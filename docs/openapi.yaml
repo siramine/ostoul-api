@@ -234,7 +234,7 @@ paths:
   /overview/status-distribution:
     get:
       operationId: getOverviewStatusDistribution
-      x-ostoul-status: planned
+      x-ostoul-status: implemented
       tags: [Overview]
       summary: Vehicle status segment counts
       responses:
@@ -254,7 +254,7 @@ paths:
   /overview/distance-trend:
     get:
       operationId: getOverviewDistanceTrend
-      x-ostoul-status: planned
+      x-ostoul-status: implemented
       tags: [Overview]
       summary: Distance sparkline series
       parameters:
@@ -278,7 +278,7 @@ paths:
   /overview/active-trips:
     get:
       operationId: listOverviewActiveTrips
-      x-ostoul-status: planned
+      x-ostoul-status: implemented
       tags: [Overview]
       summary: Active trip strip for overview
       responses:
@@ -298,7 +298,7 @@ paths:
   /overview/recent-alerts:
     get:
       operationId: listOverviewRecentAlerts
-      x-ostoul-status: planned
+      x-ostoul-status: implemented
       tags: [Overview]
       summary: Recent alert feed
       parameters:
@@ -567,7 +567,7 @@ paths:
   /trips/{tripId}/route:
     get:
       operationId: getTripRoute
-      x-ostoul-status: planned
+      x-ostoul-status: implemented
       tags: [Trips]
       summary: Route polyline for playback
       parameters:
@@ -583,7 +583,7 @@ paths:
   /trips/{tripId}/events:
     get:
       operationId: listTripEvents
-      x-ostoul-status: planned
+      x-ostoul-status: implemented
       tags: [Trips]
       summary: Trip timeline events
       parameters:
@@ -605,7 +605,7 @@ paths:
   /trips/{tripId}/series:
     get:
       operationId: getTripSeries
-      x-ostoul-status: planned
+      x-ostoul-status: implemented
       tags: [Trips]
       summary: Time-indexed speed and fuel series
       parameters:
@@ -3187,6 +3187,8 @@ components:
       type: object
       required: [plate, driver, from, to, dist, dur]
       properties:
+        id:
+          type: string
         plate:
           type: string
         driver:
@@ -3463,6 +3465,21 @@ components:
         time:
           type: string
           format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        vehicleId:
+          type: string
+        acknowledgedAt:
+          type: [string, 'null']
+          format: date-time
+        resolvedAt:
+          type: [string, 'null']
+          format: date-time
+        acknowledgedBy:
+          type: [string, 'null']
+        resolvedBy:
+          type: [string, 'null']
         status:
           $ref: '#/components/schemas/AlertStatus'
         assignedTo:

@@ -270,8 +270,12 @@ func (s *AlertService) Acknowledge(ctx context.Context, tenantID, id, actorID st
 	if err != nil {
 		return alerts.Alert{}, err
 	}
+	now := time.Now().UTC()
 	a.Status = alerts.StatusAcknowledged
 	a.AssignedTo = actorID
+	a.AcknowledgedAt = &now
+	a.AcknowledgedBy = actorID
+	a.Time = a.CreatedAt
 	s.mu.Lock()
 	s.byID[id] = a
 	s.mu.Unlock()
@@ -283,10 +287,18 @@ func (s *AlertService) Resolve(ctx context.Context, tenantID, id, actorID string
 	if err != nil {
 		return alerts.Alert{}, err
 	}
+	now := time.Now().UTC()
 	a.Status = alerts.StatusResolved
 	if a.AssignedTo == "" {
 		a.AssignedTo = actorID
 	}
+	if a.AcknowledgedAt == nil {
+		a.AcknowledgedAt = &now
+		a.AcknowledgedBy = actorID
+	}
+	a.ResolvedAt = &now
+	a.ResolvedBy = actorID
+	a.Time = a.CreatedAt
 	s.mu.Lock()
 	s.byID[id] = a
 	s.mu.Unlock()

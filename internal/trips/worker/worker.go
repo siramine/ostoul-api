@@ -9,6 +9,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/outbox"
 	"github.com/ostoul/ostoul-api/internal/trips"
 	tripspg "github.com/ostoul/ostoul-api/internal/trips/postgres"
+	"github.com/ostoul/ostoul-api/pkg/geo"
 	"github.com/ostoul/ostoul-api/pkg/ids"
 )
 
@@ -31,6 +32,8 @@ func (w *TripWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
 		return nil
 	}
 	speed, _ := asFloat(evt.Payload["speedKmh"])
+	lat, hasLat := asFloat(evt.Payload["lat"])
+	lng, hasLng := asFloat(evt.Payload["lng"])
 	moving := speed > 5
 	ignition := false
 	if v, ok := evt.Payload["ignition"].(*bool); ok && v != nil {
@@ -61,6 +64,15 @@ func (w *TripWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
 		return nil
 	}
 
+	if hasLat && hasLng {
+		if delta, ok := w.deltaFromPrevious(ctx, tenantID, vehicleID, evt.OccurredAt, lat, lng); ok {
+			active.DistanceKm += delta
+			if _, err := w.Repo.Update(ctx, active); err != nil {
+				return err
+			}
+		}
+	}
+
 	if !moving && !ignition {
 		now := evt.OccurredAt
 		if now.IsZero() {
@@ -76,6 +88,27 @@ func (w *TripWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
 		}, active.ID+":ended")
 	}
 	return nil
+}
+
+// deltaFromPrevious returns haversine km from the prior position strictly before at.
+func (w *TripWorker) deltaFromPrevious(ctx context.Context, tenantID, vehicleID string, at time.Time, lat, lng float64) (float64, bool) {
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	var prevLat, prevLng float64
+	err := w.Pool.QueryRow(ctx, `
+		SELECT lat, lng FROM positions
+		WHERE tenant_id=$1 AND vehicle_id=$2 AND recorded_at < $3
+		ORDER BY recorded_at DESC LIMIT 1`, tenantID, vehicleID, at).Scan(&prevLat, &prevLng)
+	if err != nil {
+		return 0, false
+	}
+	d := geo.HaversineKm(prevLat, prevLng, lat, lng)
+	// Ignore GPS jumps larger than 50 km between consecutive points.
+	if d <= 0 || d > 50 {
+		return 0, false
+	}
+	return d, true
 }
 
 func (w *TripWorker) publish(ctx context.Context, t eventbus.Type, tenant string, payload map[string]any, key string) error {

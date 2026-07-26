@@ -2,7 +2,8 @@ package geofences
 
 import (
 	"context"
-	"math"
+
+	"github.com/ostoul/ostoul-api/pkg/geo"
 )
 
 type Shape string
@@ -66,22 +67,12 @@ func Contains(g Geofence, lat, lng float64) bool {
 		if g.CenterLat == nil || g.CenterLng == nil || g.RadiusM == nil {
 			return false
 		}
-		return haversineM(*g.CenterLat, *g.CenterLng, lat, lng) <= *g.RadiusM
+		return geo.HaversineM(*g.CenterLat, *g.CenterLng, lat, lng) <= *g.RadiusM
 	case ShapePolygon:
 		return pointInRing(g.Ring, lat, lng)
 	default:
 		return false
 	}
-}
-
-func haversineM(lat1, lng1, lat2, lng2 float64) float64 {
-	const r = 6371000.0
-	toRad := func(d float64) float64 { return d * math.Pi / 180 }
-	dLat := toRad(lat2 - lat1)
-	dLng := toRad(lng2 - lng1)
-	a := math.Sin(dLat/2)*math.Sin(dLat/2) + math.Cos(toRad(lat1))*math.Cos(toRad(lat2))*math.Sin(dLng/2)*math.Sin(dLng/2)
-	c := 2 * math.Atan2(math.Sqrt(a), math.Sqrt(1-a))
-	return r * c
 }
 
 func pointInRing(ring []Point, lat, lng float64) bool {

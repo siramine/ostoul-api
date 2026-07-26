@@ -23,6 +23,43 @@ type Trip struct {
 	StartedAt  time.Time  `json:"startedAt"`
 	EndedAt    *time.Time `json:"endedAt,omitempty"`
 	DistanceKm float64    `json:"distanceKm"`
+
+	// Enriched presentation fields (OpenAPI Trip / TripDetail).
+	Plate       string  `json:"plate,omitempty"`
+	DriverName  string  `json:"driverName,omitempty"`
+	From        string  `json:"from,omitempty"`
+	To          string  `json:"to,omitempty"`
+	Duration    string  `json:"duration,omitempty"`
+	MaxSpeedKmh float64 `json:"maxSpeedKmh,omitempty"`
+	HarshEvents int     `json:"harshEvents,omitempty"`
+	AvgSpeedKmh float64 `json:"avgSpeedKmh,omitempty"`
+	IdleMinutes float64 `json:"idleMinutes,omitempty"`
+	FuelUsedL   float64 `json:"fuelUsedL,omitempty"`
+	Stops       int     `json:"stops,omitempty"`
+}
+
+type RoutePoint struct {
+	Lat float64   `json:"lat"`
+	Lng float64   `json:"lng"`
+	T   time.Time `json:"t"`
+}
+
+type Route struct {
+	TripID string       `json:"tripId"`
+	Points []RoutePoint `json:"points"`
+}
+
+type Event struct {
+	Type  string   `json:"type"`
+	At    time.Time `json:"at"`
+	Label string   `json:"label,omitempty"`
+	Lat   *float64 `json:"lat,omitempty"`
+	Lng   *float64 `json:"lng,omitempty"`
+}
+
+type Series struct {
+	Speed []float64 `json:"speed"`
+	Fuel  []float64 `json:"fuel"`
 }
 
 type Service interface {
@@ -40,4 +77,58 @@ type Repository interface {
 
 type Detector interface {
 	OnPosition(ctx context.Context, tenantID, vehicleID string, ignition bool, moving bool) error
+}
+
+// FormatDuration returns a short display duration (e.g. "2h 14m").
+func FormatDuration(d time.Duration) string {
+	if d < 0 {
+		d = 0
+	}
+	h := int(d.Hours())
+	m := int(d.Minutes()) % 60
+	if h > 0 {
+		return formatHM(h, m)
+	}
+	if m > 0 {
+		return formatM(m)
+	}
+	s := int(d.Seconds())
+	if s < 1 {
+		s = 0
+	}
+	return formatS(s)
+}
+
+func formatHM(h, m int) string {
+	return itoa(h) + "h " + itoa(m) + "m"
+}
+
+func formatM(m int) string {
+	return itoa(m) + "m"
+}
+
+func formatS(s int) string {
+	return itoa(s) + "s"
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	var b [12]byte
+	i := len(b)
+	for n > 0 {
+		i--
+		b[i] = byte('0' + n%10)
+		n /= 10
+	}
+	if neg {
+		i--
+		b[i] = '-'
+	}
+	return string(b[i:])
 }

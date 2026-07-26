@@ -1,0 +1,257 @@
+package postgres
+
+import (
+	"context"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/ostoul/ostoul-api/internal/telemetry"
+	"github.com/ostoul/ostoul-api/internal/trips"
+)
+
+// Playback builds trip route / events / series from positions and related tables.
+type Playback struct {
+	Pool      *pgxpool.Pool
+	Positions telemetry.Store
+}
+
+func (p *Playback) Route(ctx context.Context, tenantID string, t trips.Trip) (trips.Route, error) {
+	hist, err := p.history(ctx, tenantID, t)
+	if err != nil {
+		return trips.Route{}, err
+	}
+	pts := make([]trips.RoutePoint, 0, len(hist))
+	for _, pos := range hist {
+		pts = append(pts, trips.RoutePoint{Lat: pos.Lat, Lng: pos.Lng, T: pos.RecordedAt})
+	}
+	return trips.Route{TripID: t.ID, Points: pts}, nil
+}
+
+func (p *Playback) Series(ctx context.Context, tenantID string, t trips.Trip) (trips.Series, error) {
+	hist, err := p.history(ctx, tenantID, t)
+	if err != nil {
+		return trips.Series{}, err
+	}
+	speed := make([]float64, 0, len(hist))
+	fuel := make([]float64, 0, len(hist))
+	for _, pos := range hist {
+		speed = append(speed, pos.SpeedKmh)
+		f, ok := telemetry.AttrFloat(pos.Attributes, "fuel", "fuelLevel")
+		if !ok {
+			f = 0
+		}
+		fuel = append(fuel, f)
+	}
+	return trips.Series{Speed: speed, Fuel: fuel}, nil
+}
+
+func (p *Playback) Events(ctx context.Context, tenantID string, t trips.Trip) ([]trips.Event, error) {
+	hist, err := p.history(ctx, tenantID, t)
+	if err != nil {
+		return nil, err
+	}
+	var startLat, startLng, endLat, endLng *float64
+	if len(hist) > 0 {
+		slat, slng := hist[0].Lat, hist[0].Lng
+		elat, elng := hist[len(hist)-1].Lat, hist[len(hist)-1].Lng
+		startLat, startLng = &slat, &slng
+		endLat, endLng = &elat, &elng
+	}
+	events := []trips.Event{{
+		Type: "trip_started", At: t.StartedAt, Label: "Trip started",
+		Lat: startLat, Lng: startLng,
+	}}
+
+	ended := time.Now().UTC()
+	if t.EndedAt != nil {
+		ended = *t.EndedAt
+	}
+
+	if p.Pool != nil {
+		rows, err := p.Pool.Query(ctx, `
+			SELECT event_type, occurred_at FROM geofence_events
+			WHERE tenant_id=$1 AND vehicle_id=$2
+			  AND occurred_at >= $3 AND occurred_at <= $4
+			ORDER BY occurred_at ASC`, tenantID, t.VehicleID, t.StartedAt, ended)
+		if err == nil {
+			defer rows.Close()
+			for rows.Next() {
+				var et string
+				var at time.Time
+				if err := rows.Scan(&et, &at); err != nil {
+					return nil, err
+				}
+				label := "Geofence " + et
+				events = append(events, trips.Event{Type: "geofence_" + et, At: at, Label: label})
+			}
+			if err := rows.Err(); err != nil {
+				return nil, err
+			}
+		}
+
+		arows, err := p.Pool.Query(ctx, `
+			SELECT type, created_at FROM alerts
+			WHERE tenant_id=$1 AND vehicle_id=$2
+			  AND created_at >= $3 AND created_at <= $4
+			ORDER BY created_at ASC`, tenantID, t.VehicleID, t.StartedAt, ended)
+		if err == nil {
+			defer arows.Close()
+			for arows.Next() {
+				var typ string
+				var at time.Time
+				if err := arows.Scan(&typ, &at); err != nil {
+					return nil, err
+				}
+				events = append(events, trips.Event{Type: typ, At: at, Label: typ})
+			}
+			if err := arows.Err(); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	if t.EndedAt != nil {
+		events = append(events, trips.Event{
+			Type: "trip_ended", At: *t.EndedAt, Label: "Trip ended",
+			Lat: endLat, Lng: endLng,
+		})
+	}
+
+	sortEvents(events)
+	return events, nil
+}
+
+func (p *Playback) Enrich(ctx context.Context, tenantID string, t *trips.Trip) {
+	p.EnrichLight(ctx, tenantID, t)
+	p.enrichFromHistory(ctx, tenantID, t)
+}
+
+// EnrichLight fills plate/driver/duration without scanning position history.
+func (p *Playback) EnrichLight(ctx context.Context, tenantID string, t *trips.Trip) {
+	if t == nil {
+		return
+	}
+	end := time.Now().UTC()
+	if t.EndedAt != nil {
+		end = *t.EndedAt
+	}
+	t.Duration = trips.FormatDuration(end.Sub(t.StartedAt))
+
+	if p.Pool != nil {
+		_ = p.Pool.QueryRow(ctx, `
+			SELECT COALESCE(v.plate, $2), COALESCE(d.name, ''),
+			       COALESCE((
+			         SELECT p.attributes->>'city' FROM positions p
+			         WHERE p.tenant_id=$1 AND p.vehicle_id=$2 AND p.recorded_at >= $4
+			         ORDER BY p.recorded_at ASC LIMIT 1
+			       ), ''),
+			       COALESCE((
+			         SELECT p.attributes->>'city' FROM positions p
+			         WHERE p.tenant_id=$1 AND p.vehicle_id=$2 AND p.recorded_at >= $4
+			           AND ($5::timestamptz IS NULL OR p.recorded_at <= $5)
+			         ORDER BY p.recorded_at DESC LIMIT 1
+			       ), '')
+			FROM vehicles v
+			LEFT JOIN drivers d ON d.id = COALESCE(NULLIF($3,''), v.driver_id) AND d.tenant_id = v.tenant_id
+			WHERE v.tenant_id=$1 AND v.id=$2`,
+			tenantID, t.VehicleID, t.DriverID, t.StartedAt, t.EndedAt).Scan(&t.Plate, &t.DriverName, &t.From, &t.To)
+		if t.Plate == "" {
+			t.Plate = t.VehicleID
+		}
+		if t.From == "" {
+			t.From = "—"
+		}
+		if t.To == "" {
+			t.To = t.From
+		}
+
+		var harsh int
+		_ = p.Pool.QueryRow(ctx, `
+			SELECT count(*) FROM alerts
+			WHERE tenant_id=$1 AND vehicle_id=$2
+			  AND created_at >= $3 AND created_at <= $4
+			  AND type ILIKE '%harsh%'`,
+			tenantID, t.VehicleID, t.StartedAt, end).Scan(&harsh)
+		t.HarshEvents = harsh
+	}
+}
+
+func (p *Playback) enrichFromHistory(ctx context.Context, tenantID string, t *trips.Trip) {
+	if t == nil {
+		return
+	}
+	end := time.Now().UTC()
+	if t.EndedAt != nil {
+		end = *t.EndedAt
+	}
+	hist, err := p.history(ctx, tenantID, *t)
+	if err != nil || len(hist) == 0 {
+		return
+	}
+	var maxSpeed, sumSpeed float64
+	var idle int
+	var fuelStart, fuelEnd float64
+	var hasFuel bool
+	for i, pos := range hist {
+		if pos.SpeedKmh > maxSpeed {
+			maxSpeed = pos.SpeedKmh
+		}
+		sumSpeed += pos.SpeedKmh
+		if pos.SpeedKmh < 3 {
+			idle++
+		}
+		if f, ok := telemetry.AttrFloat(pos.Attributes, "fuel", "fuelLevel"); ok {
+			if !hasFuel {
+				fuelStart = f
+				hasFuel = true
+			}
+			fuelEnd = f
+		}
+		if i == 0 {
+			if city, ok := telemetry.AttrString(pos.Attributes, "city", "address.city"); ok {
+				t.From = city
+			}
+		}
+		if i == len(hist)-1 {
+			if city, ok := telemetry.AttrString(pos.Attributes, "city", "address.city"); ok {
+				t.To = city
+			}
+		}
+	}
+	t.MaxSpeedKmh = maxSpeed
+	t.AvgSpeedKmh = sumSpeed / float64(len(hist))
+	spanMin := end.Sub(t.StartedAt).Minutes()
+	if spanMin > 0 && len(hist) > 1 {
+		t.IdleMinutes = (float64(idle) / float64(len(hist))) * spanMin
+	}
+	if hasFuel && fuelStart >= fuelEnd {
+		t.FuelUsedL = fuelStart - fuelEnd
+	}
+	if t.From == "" {
+		t.From = "—"
+	}
+	if t.To == "" {
+		t.To = t.From
+	}
+}
+
+func (p *Playback) history(ctx context.Context, tenantID string, t trips.Trip) ([]telemetry.Position, error) {
+	if p.Positions == nil {
+		return nil, nil
+	}
+	to := time.Now().UTC()
+	if t.EndedAt != nil {
+		to = *t.EndedAt
+	}
+	return p.Positions.History(ctx, tenantID, t.VehicleID, t.StartedAt, to)
+}
+
+func sortEvents(events []trips.Event) {
+	for i := 1; i < len(events); i++ {
+		j := i
+		for j > 0 && events[j].At.Before(events[j-1].At) {
+			events[j], events[j-1] = events[j-1], events[j]
+			j--
+		}
+	}
+}

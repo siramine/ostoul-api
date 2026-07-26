@@ -3,6 +3,7 @@ package v1
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,6 +25,14 @@ type PositionLister interface {
 	ListLatest(ctx context.Context, tenantID string, limit int) ([]telemetry.Position, error)
 }
 
+type TripPlayback interface {
+	Route(ctx context.Context, tenantID string, t trips.Trip) (trips.Route, error)
+	Series(ctx context.Context, tenantID string, t trips.Trip) (trips.Series, error)
+	Events(ctx context.Context, tenantID string, t trips.Trip) ([]trips.Event, error)
+	Enrich(ctx context.Context, tenantID string, t *trips.Trip)
+	EnrichLight(ctx context.Context, tenantID string, t *trips.Trip)
+}
+
 type Dependencies struct {
 	Auth       auth.Authenticator
 	AuthSvc    auth.Service
@@ -36,6 +45,7 @@ type Dependencies struct {
 	Geofences  geofences.Service
 	Analytics  analytics.Service
 	Positions  PositionLister
+	TripPlay   TripPlayback
 	Catalog    catalog.Service
 }
 
@@ -63,6 +73,10 @@ func (h *Handler) routes() {
 	h.mux.Handle("POST /api/v1/auth/logout", h.withAuth(h.logout))
 
 	h.mux.Handle("GET /api/v1/overview/stats", h.withAuth(h.overviewStats))
+	h.mux.Handle("GET /api/v1/overview/status-distribution", h.withAuth(h.overviewStatusDistribution))
+	h.mux.Handle("GET /api/v1/overview/distance-trend", h.withAuth(h.overviewDistanceTrend))
+	h.mux.Handle("GET /api/v1/overview/active-trips", h.withAuth(h.overviewActiveTrips))
+	h.mux.Handle("GET /api/v1/overview/recent-alerts", h.withAuth(h.overviewRecentAlerts))
 	h.mux.Handle("GET /api/v1/vehicles/positions", h.withAuth(h.listPositions))
 	h.mux.Handle("GET /api/v1/stream/positions", h.withAuth(h.streamPositions))
 	h.mux.Handle("GET /api/v1/map/cities", h.withAuth(h.listMapCities))
@@ -94,6 +108,9 @@ func (h *Handler) routes() {
 
 	h.mux.Handle("GET /api/v1/trips", h.withAuth(h.listTrips))
 	h.mux.Handle("GET /api/v1/trips/{id}", h.withAuth(h.getTrip))
+	h.mux.Handle("GET /api/v1/trips/{id}/route", h.withAuth(h.getTripRoute))
+	h.mux.Handle("GET /api/v1/trips/{id}/events", h.withAuth(h.listTripEvents))
+	h.mux.Handle("GET /api/v1/trips/{id}/series", h.withAuth(h.getTripSeries))
 
 	h.mux.Handle("GET /api/v1/geofences", h.withAuth(h.listGeofences))
 	h.mux.Handle("POST /api/v1/geofences", h.withAuth(h.createGeofence))
@@ -306,6 +323,100 @@ func (h *Handler) overviewStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, st)
+}
+
+func (h *Handler) overviewStatusDistribution(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.Analytics == nil {
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": []any{}})
+		return
+	}
+	items, err := h.deps.Analytics.StatusDistribution(r.Context(), tid)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) overviewDistanceTrend(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	from, to := parseRange(r)
+	if h.deps.Analytics == nil {
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"points": []float64{}})
+		return
+	}
+	points, err := h.deps.Analytics.DistanceTrend(r.Context(), tid, from, to)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"points": points})
+}
+
+func (h *Handler) overviewActiveTrips(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.Analytics == nil {
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": []any{}})
+		return
+	}
+	items, err := h.deps.Analytics.ActiveTrips(r.Context(), tid)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) overviewRecentAlerts(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	limit := 10
+	if v := r.URL.Query().Get("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			limit = n
+			if limit > 50 {
+				limit = 50
+			}
+		}
+	}
+	if h.deps.Analytics == nil {
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": []any{}})
+		return
+	}
+	items, err := h.deps.Analytics.RecentAlerts(r.Context(), tid, limit)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func parseRange(r *http.Request) (time.Time, time.Time) {
+	q := r.URL.Query()
+	var from, to time.Time
+	if v := q.Get("from"); v != "" {
+		from, _ = time.Parse(time.RFC3339, v)
+	}
+	if v := q.Get("to"); v != "" {
+		to, _ = time.Parse(time.RFC3339, v)
+	}
+	return from, to
 }
 
 func (h *Handler) listPositions(w http.ResponseWriter, r *http.Request) {
@@ -742,6 +853,11 @@ func (h *Handler) listTrips(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	if h.deps.TripPlay != nil {
+		for i := range items {
+			h.deps.TripPlay.EnrichLight(r.Context(), tid, &items[i])
+		}
+	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
@@ -756,7 +872,79 @@ func (h *Handler) getTrip(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	if h.deps.TripPlay != nil {
+		h.deps.TripPlay.Enrich(r.Context(), tid, &t)
+	}
 	httpx.WriteJSON(w, http.StatusOK, t)
+}
+
+func (h *Handler) getTripRoute(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	t, err := h.deps.Trips.Get(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.TripPlay == nil {
+		httpx.WriteJSON(w, http.StatusOK, trips.Route{TripID: t.ID, Points: []trips.RoutePoint{}})
+		return
+	}
+	route, err := h.deps.TripPlay.Route(r.Context(), tid, t)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, route)
+}
+
+func (h *Handler) listTripEvents(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	t, err := h.deps.Trips.Get(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.TripPlay == nil {
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": []any{}})
+		return
+	}
+	items, err := h.deps.TripPlay.Events(r.Context(), tid, t)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) getTripSeries(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	t, err := h.deps.Trips.Get(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.TripPlay == nil {
+		httpx.WriteJSON(w, http.StatusOK, trips.Series{Speed: []float64{}, Fuel: []float64{}})
+		return
+	}
+	series, err := h.deps.TripPlay.Series(r.Context(), tid, t)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, series)
 }
 
 func (h *Handler) listGeofences(w http.ResponseWriter, r *http.Request) {

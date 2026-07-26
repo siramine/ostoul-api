@@ -17,6 +17,10 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET | `/auth/me` | implemented | |
 | POST | `/auth/logout` | implemented | Client discard |
 | GET | `/overview/stats` | implemented | |
+| GET | `/overview/status-distribution` | implemented | Vehicle status counts |
+| GET | `/overview/distance-trend` | implemented | Daily trip distance series |
+| GET | `/overview/active-trips` | implemented | Enriched active trip strip |
+| GET | `/overview/recent-alerts` | implemented | Enriched recent alerts |
 | GET | `/vehicles/positions` | implemented | Latest positions |
 | GET | `/stream/positions` | implemented | SSE; auth via Bearer or `access_token` query |
 | GET | `/map/cities` | implemented | Unique cities from sites (Morocco XY→lat/lng) |
@@ -30,15 +34,18 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | POST | `/devices/{id}/configure` | stub | Accepts; no Traccar command yet |
 | POST | `/devices/{id}/reboot` | stub | Accepts; no Traccar command yet |
 | POST | `/devices/{id}/unassign` | implemented | |
-| GET | `/alerts` | implemented | |
+| GET | `/alerts` | implemented | Enriched (plate/driver/city); ack/resolve timestamps |
 | POST | `/alerts/bulk-acknowledge` | implemented | |
 | POST | `/alerts/bulk-resolve` | implemented | |
-| GET | `/alerts/{id}` | implemented | |
-| POST | `/alerts/{id}/acknowledge` | implemented | |
-| POST | `/alerts/{id}/resolve` | implemented | |
+| GET | `/alerts/{id}` | implemented | Enriched |
+| POST | `/alerts/{id}/acknowledge` | implemented | Sets acknowledgedAt |
+| POST | `/alerts/{id}/resolve` | implemented | Sets resolvedAt |
 | POST | `/alerts/{id}/assign` | implemented | |
-| GET | `/trips` | implemented | |
-| GET | `/trips/{id}` | implemented | |
+| GET | `/trips` | implemented | Enriched list (plate/driver/from/to) |
+| GET | `/trips/{id}` | implemented | Enriched trip detail |
+| GET | `/trips/{id}/route` | implemented | GPS breadcrumbs for playback |
+| GET | `/trips/{id}/events` | implemented | Start/end + geofence/alert timeline |
+| GET | `/trips/{id}/series` | implemented | Speed/fuel series from positions |
 | GET/POST | `/geofences` | implemented | |
 | GET/PATCH/DELETE | `/geofences/{id}` | implemented | |
 | PATCH | `/geofences/{id}/active` | implemented | |
@@ -101,14 +108,7 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | Method | Path | Target iteration |
 |--------|------|------------------|
 | GET | `/orgs` | I1 |
-| GET | `/overview/status-distribution` | I3 |
-| GET | `/overview/distance-trend` | I3 |
-| GET | `/overview/active-trips` | I3 |
-| GET | `/overview/recent-alerts` | I3 |
 | POST | `/vehicles/{id}/schedule-service` | I5/K |
-| GET | `/trips/{id}/route` | I3 |
-| GET | `/trips/{id}/events` | I3 |
-| GET | `/trips/{id}/series` | I3 |
 | POST | `/drivers/{id}/assign-vehicle` | I4 |
 | GET | `/ota/campaigns/{id}/devices` | I5 |
 | GET | `/webhooks/{id}/deliveries` | I5 |

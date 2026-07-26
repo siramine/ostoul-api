@@ -115,6 +115,7 @@ func main() {
 			Geofences:  &geopg.GeofenceService{Repo: &geopg.GeofenceRepo{Pool: pool}},
 			Analytics:  &analyticspg.AnalyticsService{Pool: pool},
 			Positions:  posStore,
+			TripPlay:   &tripspg.Playback{Pool: pool, Positions: posStore},
 			Catalog:    &catalogpg.CatalogService{Repo: &catalogpg.CatalogRepo{Pool: pool}},
 		}
 	}

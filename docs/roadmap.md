@@ -86,7 +86,7 @@ flowchart LR
 
 **Exit:** Deep link opens correct entity; positions update without full page refresh beyond stream/poll.
 
-### I3 — TripAlert `todo`
+### I3 — TripAlert `done`
 
 **Goal:** Trips and alerts are telemetry-backed, not synthetic UI.
 
@@ -97,6 +97,8 @@ flowchart LR
 - **O** Drop remaining trip/alert prototype fillers in mappers
 
 **Exit:** Trip detail replays GPS from API; overview charts use live endpoints.
+
+Feature notes: [trip-alert](features/trip-alert.md).
 
 ### I4 — DeviceInteg `todo`
 

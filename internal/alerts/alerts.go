@@ -34,6 +34,19 @@ type Alert struct {
 	Status     Status    `json:"status"`
 	AssignedTo string    `json:"assignedTo,omitempty"`
 	CreatedAt  time.Time `json:"createdAt"`
+	// Time mirrors CreatedAt for OpenAPI Alert.time.
+	Time time.Time `json:"time"`
+
+	AcknowledgedAt *time.Time `json:"acknowledgedAt,omitempty"`
+	ResolvedAt     *time.Time `json:"resolvedAt,omitempty"`
+	AcknowledgedBy string     `json:"acknowledgedBy,omitempty"`
+	ResolvedBy     string     `json:"resolvedBy,omitempty"`
+
+	// Enriched presentation fields.
+	Plate      string `json:"plate,omitempty"`
+	DriverName string `json:"driverName,omitempty"`
+	City       string `json:"city,omitempty"`
+	Location   string `json:"location,omitempty"`
 }
 
 // Service is the alerts application boundary.

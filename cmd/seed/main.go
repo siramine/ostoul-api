@@ -12,6 +12,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/platform/config"
 	"github.com/ostoul/ostoul-api/internal/platform/db"
 	"github.com/ostoul/ostoul-api/internal/platform/logx"
+	"github.com/ostoul/ostoul-api/pkg/geo"
 )
 
 func main() {
@@ -363,18 +364,54 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		return err
 	}
 
+	// Breadcrumb polylines for trip playback (I3).
+	byID := map[string]veh{}
+	for _, v := range vehicles {
+		byID[v.id] = v
+	}
+	routes := []struct {
+		tripID       string
+		v            veh
+		from, to     time.Time
+		n            int
+		path         [][2]float64
+		syncLivePos  bool
+	}{
+		{"seed_trip_1", byID[veh1], tripStart, now, 10, [][2]float64{
+			{33.5731, -7.5898}, {33.65, -7.40}, {33.80, -7.20}, {33.95, -7.00}, {34.02, -6.84},
+		}, true},
+		{"seed_trip_2", byID[veh2], tripStart, now, 10, [][2]float64{
+			{33.9716, -6.8498}, {34.10, -6.70}, {34.30, -6.50}, {34.50, -6.20}, {34.70, -5.95},
+		}, true},
+		{"seed_trip_3", byID[veh8], tripEarlier, tripStart, 12, [][2]float64{
+			{30.4278, -9.5981}, {30.80, -9.20}, {31.20, -8.80}, {31.60, -8.40}, {32.00, -8.00}, {32.50, -7.70},
+		}, false},
+	}
+	for _, rt := range routes {
+		dist := pathDistanceKm(rt.path)
+		if err := insertTripBreadcrumbs(mustExec, tenant, rt.tripID, rt.v.id, rt.v.deviceID, rt.v.speed, rt.from, rt.to, rt.n, rt.path, rt.syncLivePos); err != nil {
+			return err
+		}
+		if err := mustExec(`UPDATE trips SET distance_km=$2 WHERE id=$1`, rt.tripID, dist); err != nil {
+			return err
+		}
+	}
+
+	ackAt := now.Add(-2 * time.Minute)
+	resAt := now.Add(-1 * time.Minute)
 	if err := mustExec(`
-		INSERT INTO alerts (id, tenant_id, severity, type, vehicle_id, status, assigned_to, created_at) VALUES
-		('seed_al_1',$1,'critical','harsh_braking',$2,'active','dispatcher@atlas-transport.ma',$3),
-		('seed_al_2',$1,'warning','overspeed',$4,'active','ops@atlas-transport.ma',$5),
-		('seed_al_3',$1,'warning','idle_timeout',$6,'acknowledged','dispatcher@atlas-transport.ma',$7),
-		('seed_al_4',$1,'info','ignition_on',$8,'resolved','',$9),
-		('seed_al_5',$1,'critical','power_disconnect',$10,'active','ops@atlas-transport.ma',$11)
+		INSERT INTO alerts (id, tenant_id, severity, type, vehicle_id, status, assigned_to, created_at,
+			acknowledged_at, resolved_at, acknowledged_by, resolved_by) VALUES
+		('seed_al_1',$1,'critical','harsh_braking',$2,'active','dispatcher@atlas-transport.ma',$3,NULL,NULL,'',''),
+		('seed_al_2',$1,'warning','overspeed',$4,'active','ops@atlas-transport.ma',$5,NULL,NULL,'',''),
+		('seed_al_3',$1,'warning','idle_timeout',$6,'acknowledged','dispatcher@atlas-transport.ma',$7,$8,NULL,'dispatcher@atlas-transport.ma',''),
+		('seed_al_4',$1,'info','ignition_on',$9,'resolved','',$10,$11,$12,'dispatcher@atlas-transport.ma','dispatcher@atlas-transport.ma'),
+		('seed_al_5',$1,'critical','power_disconnect',$13,'active','ops@atlas-transport.ma',$14,NULL,NULL,'','')
 	`, tenant,
 		veh7, now.Add(-1*time.Minute),
 		veh2, now.Add(-2*time.Minute),
-		veh3, now.Add(-3*time.Minute),
-		veh1, now.Add(-4*time.Minute),
+		veh3, now.Add(-3*time.Minute), ackAt,
+		veh1, now.Add(-4*time.Minute), ackAt, resAt,
 		veh5, now.Add(-5*time.Minute)); err != nil {
 		return err
 	}
@@ -520,3 +557,98 @@ func cityFromLatLng(lat, lng float64) string {
 	}
 	return best
 }
+
+func insertTripBreadcrumbs(
+	exec func(string, ...any) error,
+	tenant, tripID, vehicleID, deviceID string,
+	baseSpeed float64,
+	from, to time.Time,
+	n int,
+	path [][2]float64,
+	syncLivePos bool,
+) error {
+	if n < 2 {
+		n = 2
+	}
+	if len(path) < 2 {
+		return nil
+	}
+	span := to.Sub(from)
+	if span <= 0 {
+		span = time.Hour
+	}
+	var endLat, endLng float64
+	var endCity string
+	var endFuel float64
+	for i := 0; i < n; i++ {
+		frac := float64(i) / float64(n-1)
+		seg := frac * float64(len(path)-1)
+		si := int(seg)
+		if si >= len(path)-1 {
+			si = len(path) - 2
+		}
+		local := seg - float64(si)
+		lat := path[si][0] + (path[si+1][0]-path[si][0])*local
+		lng := path[si][1] + (path[si+1][1]-path[si][1])*local
+		endLat, endLng = lat, lng
+		at := from.Add(time.Duration(float64(span) * frac))
+		speed := baseSpeed
+		if speed <= 0 {
+			speed = 55
+		}
+		city := cityFromLatLng(lat, lng)
+		fuel := 70.0 - float64(i)*1.5
+		endCity, endFuel = city, fuel
+		attrs, err := json.Marshal(map[string]any{"city": city, "fuel": fuel, "odometer": 50000 + float64(i)*12})
+		if err != nil {
+			return err
+		}
+		ignition := true
+		if err := exec(`
+			INSERT INTO positions (id, tenant_id, device_id, vehicle_id, lat, lng, speed_kmh, heading, altitude_m, ignition, recorded_at, received_at, attributes)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,90,40,$8,$9,$9,$10::jsonb)`,
+			"seed_bc_"+tripID+"_"+itoa(i), tenant, deviceID, vehicleID, lat, lng, speed, ignition, at, string(attrs)); err != nil {
+			return err
+		}
+	}
+	if syncLivePos {
+		attrs, err := json.Marshal(map[string]any{"city": endCity, "fuel": endFuel, "odometer": 50000 + float64(n-1)*12})
+		if err != nil {
+			return err
+		}
+		speed := baseSpeed
+		if speed <= 0 {
+			speed = 55
+		}
+		if err := exec(`
+			UPDATE positions SET lat=$3, lng=$4, speed_kmh=$5, recorded_at=$6, received_at=$6, attributes=$7::jsonb, ignition=true
+			WHERE id=$1 AND tenant_id=$2`,
+			"seed_pos_"+vehicleID, tenant, endLat, endLng, speed, to, string(attrs)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func pathDistanceKm(path [][2]float64) float64 {
+	var sum float64
+	for i := 1; i < len(path); i++ {
+		sum += geo.HaversineKm(path[i-1][0], path[i-1][1], path[i][0], path[i][1])
+	}
+	return sum
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var b [12]byte
+	i := len(b)
+	for n > 0 {
+		i--
+		b[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(b[i:])
+}
+
