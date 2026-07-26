@@ -1,6 +1,6 @@
 # Data Models
 
-Domain models are owned by Ostoul packages under `internal/`. Persistence is not yet Postgres-backed (except migration placeholders).
+Domain models are owned by Ostoul packages under `internal/`. Postgres is the system of record (`OSTOUL_STORE=postgres` by default). The in-memory store remains for tests and scaffolding only.
 
 | Doc | Domain |
 |-----|--------|

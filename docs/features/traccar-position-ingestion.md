@@ -24,14 +24,13 @@ Devices speak many protocols. Ostoul needs reliable positions without owning pro
 ### Out of scope
 
 - Traccar UI
-- Trip detection
-- Alert rules evaluation
+- Complex alert rule DSL (overspeed worker is separate)
 
 ## Dependencies
 
 - Domains: devices, telemetry, ingestion, eventbus, traccar
-- External systems: Traccar
-- Feature docs: none
+- External systems: Traccar, Postgres, Kafka
+- Feature docs: [position-domain-workers.md](position-domain-workers.md)
 
 ## API changes
 
@@ -39,12 +38,12 @@ Devices speak many protocols. Ostoul needs reliable positions without owning pro
 
 ## Database changes
 
-- Future: `device_mappings`, `positions` tables
+- `device_mappings`, `positions` (+ outbox) tables
 
 ## Event changes
 
 - Produced: `position.received`, `device.online`, `device.offline`
-- Consumed: logger scaffold
+- Consumed: Kafka workers handle `position.received` (trip / geofence / overspeed)
 
 ## UI changes
 

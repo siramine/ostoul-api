@@ -4,10 +4,15 @@ info:
   version: 0.1.0
   summary: Multi-tenant fleet telematics API for Ostoul Fleet Control
   description: |
-    First OpenAPI sketch derived from the `ostoul-web` Fleet Control UI contract.
+    Live API contract aligned with Go handlers and the planned Ostoul Fleet Control UI surface.
 
-    Covers operations (overview, map, trips, alerts), fleet, drivers, locations,
+    Covers operations (overview, map, trips, alerts), fleets, drivers, locations,
     devices/OTA, integrations, and administration (SSO/SCIM, API keys, audit, GDPR).
+
+    Operation status via `x-ostoul-status`:
+    - `implemented` — default when omitted; handler registered with real behavior
+    - `stub` — handler exists without a real side effect yet
+    - `planned` — documented but not registered
 
     Conventions:
     - Base path `/api/v1`
@@ -30,6 +35,7 @@ servers:
 tags:
   - name: Auth
     description: Session, login, and current user
+  - name: Fleets
   - name: Overview
     description: Dashboard aggregates
   - name: Vehicles
@@ -127,9 +133,69 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /fleets:
+    get:
+      operationId: listFleets
+      tags: [Fleets]
+      summary: List fleets
+      responses:
+        '200':
+          description: Fleet list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Fleet'
+    post:
+      operationId: createFleet
+      tags: [Fleets]
+      summary: Create fleet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FleetWrite'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fleet'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /fleets/{fleetId}:
+    parameters:
+      - name: fleetId
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getFleet
+      tags: [Fleets]
+      summary: Get fleet
+      responses:
+        '200':
+          description: Fleet
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fleet'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /orgs:
     get:
       operationId: listOrgs
+      x-ostoul-status: planned
       tags: [Auth]
       summary: Organizations the user can access
       responses:
@@ -168,6 +234,7 @@ paths:
   /overview/status-distribution:
     get:
       operationId: getOverviewStatusDistribution
+      x-ostoul-status: planned
       tags: [Overview]
       summary: Vehicle status segment counts
       responses:
@@ -187,6 +254,7 @@ paths:
   /overview/distance-trend:
     get:
       operationId: getOverviewDistanceTrend
+      x-ostoul-status: planned
       tags: [Overview]
       summary: Distance sparkline series
       parameters:
@@ -210,6 +278,7 @@ paths:
   /overview/active-trips:
     get:
       operationId: listOverviewActiveTrips
+      x-ostoul-status: planned
       tags: [Overview]
       summary: Active trip strip for overview
       responses:
@@ -229,6 +298,7 @@ paths:
   /overview/recent-alerts:
     get:
       operationId: listOverviewRecentAlerts
+      x-ostoul-status: planned
       tags: [Overview]
       summary: Recent alert feed
       parameters:
@@ -404,6 +474,7 @@ paths:
       - $ref: '#/components/parameters/VehicleId'
     post:
       operationId: scheduleVehicleService
+      x-ostoul-status: planned
       tags: [Vehicles, Maintenance]
       summary: Create a work order for a vehicle
       requestBody:
@@ -423,6 +494,7 @@ paths:
   /map/cities:
     get:
       operationId: listMapCities
+      x-ostoul-status: planned
       tags: [Vehicles]
       summary: City labels for map overlay
       responses:
@@ -495,6 +567,7 @@ paths:
   /trips/{tripId}/route:
     get:
       operationId: getTripRoute
+      x-ostoul-status: planned
       tags: [Trips]
       summary: Route polyline for playback
       parameters:
@@ -510,6 +583,7 @@ paths:
   /trips/{tripId}/events:
     get:
       operationId: listTripEvents
+      x-ostoul-status: planned
       tags: [Trips]
       summary: Trip timeline events
       parameters:
@@ -531,6 +605,7 @@ paths:
   /trips/{tripId}/series:
     get:
       operationId: getTripSeries
+      x-ostoul-status: planned
       tags: [Trips]
       summary: Time-indexed speed and fuel series
       parameters:
@@ -847,6 +922,7 @@ paths:
   /drivers/{driverId}/assign-vehicle:
     post:
       operationId: assignDriverVehicle
+      x-ostoul-status: planned
       tags: [Drivers]
       summary: Assign vehicle to driver
       parameters:
@@ -1323,6 +1399,29 @@ paths:
               schema:
                 $ref: '#/components/schemas/WorkOrder'
 
+  /maintenance:
+    get:
+      operationId: listMaintenance
+      tags: [Maintenance]
+      summary: Alias of listWorkOrders
+      description: Deprecated alias for GET /work-orders.
+      deprecated: true
+      responses:
+        '200':
+          description: Work orders page (same as listWorkOrders)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/WorkOrder'
+
   /work-orders/{workOrderId}:
     parameters:
       - name: workOrderId
@@ -1643,8 +1742,10 @@ paths:
   /devices/{deviceId}/configure:
     post:
       operationId: configureDevice
+      x-ostoul-status: stub
       tags: [Devices]
       summary: Push device configuration
+      description: Stub — no real side effect yet.
       parameters:
         - $ref: '#/components/parameters/DeviceId'
       requestBody:
@@ -1665,8 +1766,10 @@ paths:
   /devices/{deviceId}/reboot:
     post:
       operationId: rebootDevice
+      x-ostoul-status: stub
       tags: [Devices]
       summary: Request device reboot
+      description: Stub — no real side effect yet.
       parameters:
         - $ref: '#/components/parameters/DeviceId'
       responses:
@@ -1888,6 +1991,7 @@ paths:
   /ota/campaigns/{campaignId}/devices:
     get:
       operationId: listOtaCampaignDevices
+      x-ostoul-status: planned
       tags: [OTA]
       summary: Per-device OTA progress
       parameters:
@@ -1913,8 +2017,10 @@ paths:
   /ota/campaigns/{campaignId}/start:
     post:
       operationId: startOtaCampaign
+      x-ostoul-status: stub
       tags: [OTA]
       summary: Start campaign
+      description: Stub — no real side effect yet.
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       responses:
@@ -1928,8 +2034,10 @@ paths:
   /ota/campaigns/{campaignId}/pause:
     post:
       operationId: pauseOtaCampaign
+      x-ostoul-status: stub
       tags: [OTA]
       summary: Pause campaign
+      description: Stub — no real side effect yet.
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       responses:
@@ -1943,8 +2051,10 @@ paths:
   /ota/campaigns/{campaignId}/resume:
     post:
       operationId: resumeOtaCampaign
+      x-ostoul-status: stub
       tags: [OTA]
       summary: Resume campaign
+      description: Stub — no real side effect yet.
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       responses:
@@ -1958,8 +2068,10 @@ paths:
   /ota/campaigns/{campaignId}/cancel:
     post:
       operationId: cancelOtaCampaign
+      x-ostoul-status: stub
       tags: [OTA]
       summary: Cancel campaign
+      description: Stub — no real side effect yet.
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       responses:
@@ -1973,8 +2085,10 @@ paths:
   /ota/campaigns/{campaignId}/retry-failed:
     post:
       operationId: retryFailedOtaDevices
+      x-ostoul-status: stub
       tags: [OTA]
       summary: Retry failed device updates
+      description: Stub — no real side effect yet.
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       responses:
@@ -2084,6 +2198,7 @@ paths:
   /webhooks/{webhookId}/deliveries:
     get:
       operationId: listWebhookDeliveries
+      x-ostoul-status: planned
       tags: [Webhooks]
       summary: Recent delivery attempts
       parameters:
@@ -2256,8 +2371,10 @@ paths:
   /sso/connections/{connectionId}/test:
     post:
       operationId: testSsoConnection
+      x-ostoul-status: stub
       tags: [SSO]
       summary: Test SSO connection
+      description: Stub — no real side effect yet.
       parameters:
         - name: connectionId
           in: path
@@ -2275,8 +2392,10 @@ paths:
   /sso/connections/{connectionId}/sync:
     post:
       operationId: syncSsoConnection
+      x-ostoul-status: stub
       tags: [SSO]
       summary: Trigger SCIM sync
+      description: Stub — no real side effect yet.
       parameters:
         - name: connectionId
           in: path
@@ -2294,6 +2413,7 @@ paths:
   /scim/v2/Users:
     get:
       operationId: scimListUsers
+      x-ostoul-status: planned
       tags: [SSO]
       summary: SCIM list users
       security:
@@ -2327,6 +2447,7 @@ paths:
                 additionalProperties: true
     post:
       operationId: scimCreateUser
+      x-ostoul-status: planned
       tags: [SSO]
       summary: SCIM create user
       security:
@@ -2577,8 +2698,10 @@ paths:
   /exports:
     post:
       operationId: createExportJob
+      x-ostoul-status: stub
       tags: [Exports]
       summary: Queue an async export (lists, trips, alerts, overview)
+      description: Stub — no real side effect yet.
       requestBody:
         required: true
         content:
@@ -2596,8 +2719,10 @@ paths:
   /exports/{exportId}:
     get:
       operationId: getExportJob
+      x-ostoul-status: stub
       tags: [Exports]
       summary: Export job status / download URL
+      description: Stub — no real side effect yet.
       parameters:
         - name: exportId
           in: path
@@ -2617,6 +2742,7 @@ paths:
   /stream/positions:
     get:
       operationId: streamPositions
+      x-ostoul-status: planned
       tags: [Realtime]
       summary: SSE stream of live vehicle positions
       description: |
@@ -2636,6 +2762,7 @@ paths:
   /stream/alerts:
     get:
       operationId: streamAlerts
+      x-ostoul-status: planned
       tags: [Realtime]
       summary: SSE stream of new/updated alerts
       responses:
@@ -2649,6 +2776,7 @@ paths:
   /ws/fleet:
     get:
       operationId: fleetWebSocket
+      x-ostoul-status: planned
       tags: [Realtime]
       summary: WebSocket fleet channel (positions, alerts, OTA, devices)
       description: |
@@ -2670,7 +2798,7 @@ components:
       type: apiKey
       in: header
       name: X-Api-Key
-      description: Machine credential (`ost_…` prefix). Scopes: `read`, `write`.
+      description: "Machine credential (`ost_…` prefix). Scopes: `read`, `write`."
 
   parameters:
     Query:
@@ -2838,6 +2966,28 @@ components:
         version:
           type: string
           example: 0.1.0
+
+    Fleet:
+      type: object
+      required: [id, tenantId, name, region]
+      properties:
+        id:
+          type: string
+        tenantId:
+          type: string
+        name:
+          type: string
+        region:
+          type: string
+
+    FleetWrite:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        region:
+          type: string
 
     PageMeta:
       type: object

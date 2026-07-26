@@ -10,7 +10,7 @@
 
 ## Goal / problem statement
 
-Dispatchers need to acknowledge and resolve alerts from the console. Scaffold list/get/ack/resolve endpoints matching ostoul-web flows.
+Dispatchers need to acknowledge, resolve, and assign alerts from the console against Postgres-backed alert rows.
 
 ## Scope
 
@@ -18,28 +18,30 @@ Dispatchers need to acknowledge and resolve alerts from the console. Scaffold li
 
 - List/get alerts
 - Acknowledge / resolve mutations
+- Bulk acknowledge / bulk resolve
+- Assign alert to a user
 
 ### Out of scope
 
-- Rule engine
-- Bulk operations
+- Full alert rule DSL
 - Realtime alert stream
 
 ## Dependencies
 
 - Domains: alerts, auth
+- External: Postgres
 
 ## API changes
 
-- `/api/v1/alerts` family
+- `/api/v1/alerts` family (including bulk and assign)
 
 ## Database changes
 
-- None yet
+- `alerts` (and related) via migrate/seed
 
 ## Event changes
 
-- Future: `alert.acknowledged`, `alert.resolved`
+- None for ack/resolve/assign today
 
 ## UI changes
 
@@ -52,7 +54,7 @@ Dispatchers need to acknowledge and resolve alerts from the console. Scaffold li
 
 ## Rollout plan
 
-- Memory seed alert for demo
+- `make seed` for demo alerts
 
 ## Open questions
 

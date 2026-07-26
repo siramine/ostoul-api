@@ -843,6 +843,7 @@ func (h *Handler) deleteGeofence(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// createExport is a stub: returns a synthetic queued job; no file/job worker (I5).
 func (h *Handler) createExport(w http.ResponseWriter, r *http.Request) {
 	tid, err := tenant(r)
 	if err != nil {
@@ -874,6 +875,7 @@ func (h *Handler) createExport(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// getExport is a stub: always reports ready with an empty downloadUrl (I5).
 func (h *Handler) getExport(w http.ResponseWriter, r *http.Request) {
 	tid, err := tenant(r)
 	if err != nil {

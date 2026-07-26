@@ -1,4 +1,4 @@
-# Feature: Fleet & Vehicle CRUD (API skeleton)
+# Feature: Fleet & Vehicle CRUD
 
 | Field | Value |
 |-------|-------|
@@ -6,37 +6,37 @@
 | **Owner** | platform |
 | **Created** | 2026-07-26 |
 | **Updated** | 2026-07-26 |
-| **Related ADRs** | ADR-0003 |
+| **Related ADRs** | ADR-0003, ADR-0004 |
 
 ## Goal / problem statement
 
-ostoul-web needs tenant-scoped fleet and vehicle management. Scaffold REST endpoints with clean service boundaries and in-memory persistence for local development.
+ostoul-web needs tenant-scoped fleet and vehicle management over Postgres with JWT auth.
 
 ## Scope
 
 ### In scope
 
 - `GET/POST /api/v1/fleets`, `GET /api/v1/fleets/{id}`
-- `GET/POST /api/v1/vehicles`, `GET /api/v1/vehicles/{id}`
-- Stub bearer auth + `X-Org-Id`
+- `GET/POST /api/v1/vehicles`, `GET/PATCH /api/v1/vehicles/{id}`
+- `POST /api/v1/vehicles/{id}/assign-driver`
+- JWT auth; optional soft `X-Org-Id` override
 
 ### Out of scope
 
-- Postgres persistence
-- Assign driver / live positions
+- Live position embedding on vehicle list responses
 
 ## Dependencies
 
 - Domains: auth, tenants, fleets, vehicles
-- External systems: none
+- External systems: Postgres
 
 ## API changes
 
-- See `docs/api/overview.md`
+- See `docs/api/overview.md` / `docs/api/implemented.md`
 
 ## Database changes
 
-- None yet (memory)
+- `fleets`, `vehicles` tables via migrate/seed
 
 ## Event changes
 
@@ -44,7 +44,7 @@ ostoul-web needs tenant-scoped fleet and vehicle management. Scaffold REST endpo
 
 ## UI changes
 
-- Future: replace mock fleets/vehicles in ostoul-web
+- ostoul-web fleets/vehicles against live API
 
 ## Edge cases
 
@@ -53,7 +53,7 @@ ostoul-web needs tenant-scoped fleet and vehicle management. Scaffold REST endpo
 
 ## Rollout plan
 
-- Local only until DB wired
+- `make migrate` + `make seed`; `OSTOUL_STORE=postgres` default
 
 ## Open questions
 

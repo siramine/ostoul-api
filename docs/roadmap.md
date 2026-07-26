@@ -50,7 +50,7 @@ flowchart LR
   I7 --> I8[I8 Commercial]
 ```
 
-### I0 — Truth `todo`
+### I0 — Truth `done`
 
 **Goal:** Docs and contracts match reality; stubs labeled; CI skeleton.
 

@@ -1,8 +1,8 @@
 # API Contract Overview
 
-Canonical machine-readable contract: [`../openapi.yaml`](../openapi.yaml) (full UI sketch).
+Canonical machine-readable contract: [`../openapi.yaml`](../openapi.yaml).
 
-This folder documents the **scaffolded** Go routes that exist today and shared conventions.
+Live Go routes: [`implemented.md`](implemented.md). Operations may carry `x-ostoul-status: stub` or `planned`.
 
 ## Conventions
 
@@ -10,14 +10,15 @@ This folder documents the **scaffolded** Go routes that exist today and shared c
 
 All product routes: `/api/v1/...`
 
-### Auth (placeholder)
+### Auth
 
 ```
-Authorization: Bearer <token>
-X-Org-Id: <tenantId>   # optional override when permitted
+Authorization: Bearer <jwt>
+X-Org-Id: <tenantId>   # optional override when permitted (soft today)
 ```
 
-Stub authenticator accepts any non-empty bearer token.
+- **Local JWT:** `POST /api/v1/auth/login` issues an HS256 token; `GET /auth/me` returns the principal.
+- **OIDC:** optional JWKS path when `OSTOUL_OIDC_ISSUER` is set — skeleton (`stub`); full Keycloak deferred.
 
 ### Pagination
 
@@ -64,33 +65,10 @@ Response envelope:
 - resource-specific filters (`status`, `groupId`, …) per OpenAPI
 - `sort` — field name; prefix `-` for descending
 
-## Scaffolded endpoints
+### Stub vs planned
 
-See [`implemented.md`](implemented.md) for the live Go surface.
-
-| Method | Path | Summary |
-|--------|------|---------|
-| GET | `/health`, `/api/v1/health` | Liveness |
-| POST | `/api/v1/auth/login` | JWT login |
-| GET | `/api/v1/auth/me` | Current principal |
-| POST | `/api/v1/auth/logout` | Client discard |
-| GET | `/api/v1/overview/stats` | Dashboard KPIs |
-| GET | `/api/v1/vehicles/positions` | Latest positions |
-| GET/POST | `/api/v1/fleets` | List / create fleets |
-| GET | `/api/v1/fleets/{id}` | Get fleet |
-| GET/POST | `/api/v1/vehicles` | List / create vehicles |
-| GET | `/api/v1/vehicles/{id}` | Get vehicle |
-| GET/POST | `/api/v1/devices` | List / provision |
-| GET | `/api/v1/devices/{id}` | Get device |
-| GET | `/api/v1/alerts` | List alerts |
-| GET | `/api/v1/alerts/{id}` | Get alert |
-| POST | `/api/v1/alerts/{id}/acknowledge` | Acknowledge |
-| POST | `/api/v1/alerts/{id}/resolve` | Resolve |
-| GET | `/api/v1/trips` | List trips |
-| GET | `/api/v1/trips/{id}` | Get trip |
-| GET/POST | `/api/v1/geofences` | List / create |
-| GET | `/api/v1/geofences/{id}` | Get geofence |
-| PATCH | `/api/v1/geofences/{id}/active` | Toggle active |
+- **stub** — route exists; side effect is incomplete (exports, SSO test/sync, OTA push, device configure/reboot, OIDC JWKS parse).
+- **planned** — documented in OpenAPI for the UI contract; not registered in Go yet.
 
 ## Internal (non-product)
 

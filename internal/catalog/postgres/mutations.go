@@ -866,18 +866,27 @@ func (s *CatalogService) setOtaStatus(ctx context.Context, tenantID, id, status 
 	c.Status = status
 	return s.Repo.UpdateOtaCampaign(ctx, c)
 }
+// StartOtaCampaign is a stub: flips status only; no device firmware push (I5).
 func (s *CatalogService) StartOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
 	return s.setOtaStatus(ctx, tenantID, id, "running")
 }
+
+// PauseOtaCampaign is a stub: status flip only; no device protocol (I5).
 func (s *CatalogService) PauseOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
 	return s.setOtaStatus(ctx, tenantID, id, "paused")
 }
+
+// ResumeOtaCampaign is a stub: status flip only; no device protocol (I5).
 func (s *CatalogService) ResumeOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
 	return s.setOtaStatus(ctx, tenantID, id, "running")
 }
+
+// CancelOtaCampaign is a stub: status flip only; no device protocol (I5).
 func (s *CatalogService) CancelOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
 	return s.setOtaStatus(ctx, tenantID, id, "cancelled")
 }
+
+// RetryFailedOtaCampaign is a stub: clears failed count / status; no device push (I5).
 func (s *CatalogService) RetryFailedOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
 	c, err := s.Repo.GetOtaCampaign(ctx, tenantID, id)
 	if err != nil {
@@ -972,12 +981,15 @@ func (s *CatalogService) UpdateSsoConnection(ctx context.Context, tenantID strin
 func (s *CatalogService) DeleteSsoConnection(ctx context.Context, tenantID, id string) error {
 	return s.Repo.DeleteSsoConnection(ctx, tenantID, id)
 }
+// TestSsoConnection is a stub: returns success without calling the IdP (I8).
 func (s *CatalogService) TestSsoConnection(ctx context.Context, tenantID, id string) (map[string]any, error) {
 	if _, err := s.Repo.GetSsoConnection(ctx, tenantID, id); err != nil {
 		return nil, err
 	}
 	return map[string]any{"success": true}, nil
 }
+
+// SyncSsoConnection is a stub: updates lastSync only; no SCIM/user sync (I8).
 func (s *CatalogService) SyncSsoConnection(ctx context.Context, tenantID, id string) (catalog.SsoConnection, error) {
 	conn, err := s.Repo.GetSsoConnection(ctx, tenantID, id)
 	if err != nil {

@@ -204,10 +204,12 @@ func (s *DeviceService) List(_ context.Context, tenantID string) ([]devices.Devi
 	return out, nil
 }
 
+// Configure is a stub: no Traccar command (I4).
 func (s *DeviceService) Configure(ctx context.Context, tenantID, id string, _ map[string]any) (devices.Device, error) {
 	return s.Get(ctx, tenantID, id)
 }
 
+// Reboot is a stub: no Traccar command (I4).
 func (s *DeviceService) Reboot(ctx context.Context, tenantID, id string) (devices.Device, error) {
 	return s.Get(ctx, tenantID, id)
 }

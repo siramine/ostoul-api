@@ -37,8 +37,14 @@ tidy:
 lint:
 	@command -v golangci-lint >/dev/null 2>&1 && golangci-lint run ./... || echo "golangci-lint not installed; skipping"
 
+# Local Windows: PowerShell checker. CI (Linux) runs scripts/check-traccar-boundary.sh.
 check-boundaries:
+ifeq ($(OS),Windows_NT)
 	powershell -ExecutionPolicy Bypass -File ./scripts/check-traccar-boundary.ps1
+else
+	bash ./scripts/check-traccar-boundary.sh
+endif
+
 
 compose-up:
 	docker compose -f deploy/docker/docker-compose.yml up -d --build

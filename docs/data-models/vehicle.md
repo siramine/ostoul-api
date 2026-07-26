@@ -12,4 +12,4 @@ Vehicle
   updated_at
 ```
 
-Align naming carefully with ostoul-web (`groups` / `classes` are separate domains still to scaffold in persistence).
+Vehicle groups and classes are persisted (migrations + catalog API) and align with ostoul-web naming.

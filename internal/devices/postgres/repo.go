@@ -139,9 +139,12 @@ func (s *DeviceService) Get(ctx context.Context, tenantID, id string) (devices.D
 func (s *DeviceService) List(ctx context.Context, tenantID string) ([]devices.Device, error) {
 	return s.Repo.List(ctx, tenantID)
 }
+// Configure is a stub: validates the device exists but does not push config to Traccar (I4).
 func (s *DeviceService) Configure(ctx context.Context, tenantID, id string, _ map[string]any) (devices.Device, error) {
 	return s.Repo.Get(ctx, tenantID, id)
 }
+
+// Reboot is a stub: validates the device exists but does not send a Traccar reboot (I4).
 func (s *DeviceService) Reboot(ctx context.Context, tenantID, id string) (devices.Device, error) {
 	return s.Repo.Get(ctx, tenantID, id)
 }

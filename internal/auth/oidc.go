@@ -21,6 +21,7 @@ type OIDCConfig struct {
 
 // JWKSAuthenticator validates RS256 tokens via the issuer's JWKS.
 // Disabled (Authenticate returns unauthorized) when Issuer is empty.
+// Stub: refreshLocked does not parse JWKS keys yet (I8); use SetKeysForTest in unit tests.
 type JWKSAuthenticator struct {
 	Cfg    OIDCConfig
 	Client *http.Client
@@ -127,8 +128,7 @@ func (a *JWKSAuthenticator) refreshLocked(ctx context.Context) error {
 	if disc.JWKSURI == "" {
 		return fmt.Errorf("jwks_uri missing")
 	}
-	// Skeleton: store raw JWKS document; full JWK parse can be expanded.
-	// For now mark fetched so unit tests can inject keys via SetKeysForTest.
+	// Stub (I8): discovery succeeds but JWK parse is not implemented; tests inject keys.
 	a.fetchedAt = time.Now()
 	_ = disc
 	return nil

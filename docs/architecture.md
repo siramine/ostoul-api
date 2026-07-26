@@ -64,7 +64,7 @@ Local HS256 JWT from `/auth/login`, plus optional OIDC/JWKS verifier when `OSTOU
 2. `ingestion.Pipeline` persists (when store configured) and publishes `position.received`.
 3. Subscribers (trip detector, geofence evaluator, alert engine, analytics) react.
 4. Consumers are **idempotent** using `Envelope.IdempotencyKey`.
-5. Failed handling eventually goes to a Dead Letter Store (placeholder).
+5. Failed handling goes to Dead Letter (`event_dlq` + Kafka DLQ). Replay/discard tooling is deferred (I7).
 
 See [`events.md`](events.md).
 
@@ -83,16 +83,16 @@ See [`events.md`](events.md).
 ## Multi-tenancy strategy
 
 - Every domain entity includes `TenantID`.
-- Request tenant resolved from JWT claim and/or `X-Org-Id` (scaffolded).
+- Request tenant resolved primarily from JWT; `X-Org-Id` is a soft override when permitted.
 - Repositories must filter by tenant on every query.
 - Event envelopes always carry `tenantId`.
 - No cross-tenant reads without an explicit admin break-glass path (future ADR).
 
 ## Non-goals of early scaffolding (now addressed or deferred)
 
-- ~~Full JWT/OIDC~~ → local JWT + OIDC skeleton (ADR-0006)
+- ~~Full JWT/OIDC~~ → local JWT implemented; OIDC JWKS parse still stub (ADR-0006)
 - ~~Production message broker~~ → Kafka (ADR-0005)
-- Complete OpenAPI route coverage in Go (incremental; see `docs/openapi.yaml`)
+- OpenAPI route coverage tracked in [`api/implemented.md`](api/implemented.md); stubs/planned tagged in OpenAPI
 - Running Traccar business rules inside Ostoul handlers
 - TimescaleDB (deferred)
 - Full Keycloak in compose (deferred)
