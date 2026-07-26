@@ -27,13 +27,13 @@ All domain events use the `eventbus.Envelope` shape:
 | Type | Producer | Intended consumers | Payload (sketch) |
 |------|----------|--------------------|------------------|
 | `position.received` | `ingestion` | trips, geofences, alerts, analytics | `deviceId`, `vehicleId`, `lat`, `lng`, `speedKmh`, `heading` |
-| `device.online` | `ingestion` | devices, notifications | `deviceId`, `online: true` |
-| `device.offline` | `ingestion` | devices, alerts, notifications | `deviceId`, `online: false` |
+| `device.online` | `ingestion` | devices presence worker | `deviceId`, `online: true` |
+| `device.offline` | `ingestion` | devices presence worker | `deviceId`, `online: false` |
 | `trip.started` | trips worker | analytics, webhooks, notifications | `tripId`, `vehicleId`, `driverId`, `startedAt` |
 | `trip.ended` | trips worker | analytics, webhooks | `tripId`, `vehicleId`, `distanceKm`, `endedAt` |
 | `overspeed.detected` | alerts engine | notifications, webhooks | `vehicleId`, `speedKmh`, `limitKmh`, `position` |
-| `geofence.entered` | geofences | alerts, webhooks, dispatch | `geofenceId`, `vehicleId`, `at` |
-| `geofence.exited` | geofences | alerts, webhooks | `geofenceId`, `vehicleId`, `at` |
+| `geofence.entered` | geofences | alerts (+ webhook_deliveries), webhooks, dispatch | `geofenceId`, `vehicleId`, `at` |
+| `geofence.exited` | geofences | alerts (+ webhook_deliveries), webhooks | `geofenceId`, `vehicleId`, `at` |
 
 ## Dead-letter handling
 

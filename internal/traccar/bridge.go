@@ -4,6 +4,7 @@ package traccar
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/ostoul/ostoul-api/internal/devices"
@@ -90,7 +91,7 @@ func (b *Bridge) OnDeviceEvent(ctx context.Context, raw RawDeviceEvent) error {
 // DispatchCommand is the outbound path: Ostoul → Traccar → device.
 func (b *Bridge) DispatchCommand(ctx context.Context, ostoulDeviceID, commandType string, attrs map[string]any) error {
 	if b.Commands == nil {
-		return nil
+		return fmt.Errorf("traccar api token not configured")
 	}
 	m, err := b.Mapper.TraccarID(ctx, ostoulDeviceID)
 	if err != nil {

@@ -31,8 +31,8 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | POST | `/vehicles/{id}/assign-driver` | implemented | |
 | GET/POST | `/devices` | implemented | |
 | GET | `/devices/{id}` | implemented | |
-| POST | `/devices/{id}/configure` | stub | Accepts; no Traccar command yet |
-| POST | `/devices/{id}/reboot` | stub | Accepts; no Traccar command yet |
+| POST | `/devices/{id}/configure` | implemented | Traccar `custom` when token set; else 503 |
+| POST | `/devices/{id}/reboot` | implemented | Traccar `deviceReboot` when token set; else 503 |
 | POST | `/devices/{id}/unassign` | implemented | |
 | GET | `/alerts` | implemented | Enriched (plate/driver/city); ack/resolve timestamps |
 | POST | `/alerts/bulk-acknowledge` | implemented | |
@@ -53,6 +53,7 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | PATCH/DELETE | `/alert-rules/{id}` | implemented | |
 | GET/POST | `/drivers` | implemented | |
 | GET/PATCH | `/drivers/{id}` | implemented | |
+| POST | `/drivers/{id}/assign-vehicle` | implemented | Sets vehicle.driver_id + driver.vehicle_plate |
 | GET/POST | `/assets` | implemented | |
 | GET/PATCH/DELETE | `/assets/{id}` | implemented | |
 | GET/POST | `/vehicle-classes` | implemented | |
@@ -109,7 +110,6 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 |--------|------|------------------|
 | GET | `/orgs` | I1 |
 | POST | `/vehicles/{id}/schedule-service` | I5/K |
-| POST | `/drivers/{id}/assign-vehicle` | I4 |
 | GET | `/ota/campaigns/{id}/devices` | I5 |
 | GET | `/webhooks/{id}/deliveries` | I5 |
 | GET/POST | `/scim/v2/Users` | I8 |

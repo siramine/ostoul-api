@@ -156,8 +156,9 @@ func (s *VehicleService) AssignDriver(ctx context.Context, tenantID, vehicleID, 
 
 // DeviceService is an in-memory devices.Service.
 type DeviceService struct {
-	mu   sync.RWMutex
-	byID map[string]devices.Device
+	mu       sync.RWMutex
+	byID     map[string]devices.Device
+	Commands devices.CommandPort
 }
 
 func NewDeviceService() *DeviceService {
@@ -204,14 +205,34 @@ func (s *DeviceService) List(_ context.Context, tenantID string) ([]devices.Devi
 	return out, nil
 }
 
-// Configure is a stub: no Traccar command (I4).
-func (s *DeviceService) Configure(ctx context.Context, tenantID, id string, _ map[string]any) (devices.Device, error) {
-	return s.Get(ctx, tenantID, id)
+// Configure pushes config via CommandPort when wired; otherwise returns unavailable.
+func (s *DeviceService) Configure(ctx context.Context, tenantID, id string, config map[string]any) (devices.Device, error) {
+	d, err := s.Get(ctx, tenantID, id)
+	if err != nil {
+		return devices.Device{}, err
+	}
+	if s.Commands == nil {
+		return devices.Device{}, apperr.Unavailable("traccar api token not configured")
+	}
+	if err := s.Commands.Send(ctx, id, "custom", config); err != nil {
+		return devices.Device{}, err
+	}
+	return d, nil
 }
 
-// Reboot is a stub: no Traccar command (I4).
+// Reboot sends a reboot via CommandPort when wired; otherwise returns unavailable.
 func (s *DeviceService) Reboot(ctx context.Context, tenantID, id string) (devices.Device, error) {
-	return s.Get(ctx, tenantID, id)
+	d, err := s.Get(ctx, tenantID, id)
+	if err != nil {
+		return devices.Device{}, err
+	}
+	if s.Commands == nil {
+		return devices.Device{}, apperr.Unavailable("traccar api token not configured")
+	}
+	if err := s.Commands.Send(ctx, id, "deviceReboot", nil); err != nil {
+		return devices.Device{}, err
+	}
+	return d, nil
 }
 
 func (s *DeviceService) Unassign(ctx context.Context, tenantID, id string) (devices.Device, error) {

@@ -45,6 +45,12 @@ type Mapper interface {
 	Upsert(ctx context.Context, m Mapping) error
 }
 
+// CommandPort sends outbound device commands (implemented by the Traccar adapter).
+// Domain code must not import the Traccar package; wire this at the composition root.
+type CommandPort interface {
+	Send(ctx context.Context, ostoulDeviceID, commandType string, attrs map[string]any) error
+}
+
 // Repository persists devices.
 type Repository interface {
 	Get(ctx context.Context, tenantID, id string) (Device, error)

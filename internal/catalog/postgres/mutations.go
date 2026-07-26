@@ -797,6 +797,60 @@ func (s *CatalogService) UpdateDriver(ctx context.Context, tenantID string, d ca
 	return s.Repo.UpdateDriver(ctx, d)
 }
 
+// AssignVehicle links a driver to a vehicle: sets vehicles.driver_id and drivers.vehicle_plate.
+func (s *CatalogService) AssignVehicle(ctx context.Context, tenantID, driverID, vehicleID string) (catalog.Driver, error) {
+	d, err := s.Repo.GetDriver(ctx, tenantID, driverID)
+	if err != nil {
+		return catalog.Driver{}, err
+	}
+	var plate string
+	err = s.Repo.Pool.QueryRow(ctx, `
+		SELECT plate FROM vehicles WHERE id=$1 AND tenant_id=$2`, vehicleID, tenantID).Scan(&plate)
+	if err != nil {
+		return catalog.Driver{}, apperr.NotFound("vehicle")
+	}
+	tx, err := s.Repo.Pool.Begin(ctx)
+	if err != nil {
+		return catalog.Driver{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	// Clear this driver from any other vehicle.
+	_, err = tx.Exec(ctx, `
+		UPDATE vehicles SET driver_id='', updated_at=now()
+		WHERE tenant_id=$1 AND driver_id=$2 AND id<>$3`, tenantID, driverID, vehicleID)
+	if err != nil {
+		return catalog.Driver{}, err
+	}
+	// Clear previous driver's plate if this vehicle had someone else.
+	var prevDriver string
+	_ = tx.QueryRow(ctx, `
+		SELECT driver_id FROM vehicles WHERE id=$1 AND tenant_id=$2`, vehicleID, tenantID).Scan(&prevDriver)
+	if prevDriver != "" && prevDriver != driverID {
+		_, _ = tx.Exec(ctx, `
+			UPDATE drivers SET vehicle_plate=''
+			WHERE id=$1 AND tenant_id=$2`, prevDriver, tenantID)
+	}
+	_, err = tx.Exec(ctx, `
+		UPDATE vehicles SET driver_id=$3, updated_at=now()
+		WHERE id=$1 AND tenant_id=$2`, vehicleID, tenantID, driverID)
+	if err != nil {
+		return catalog.Driver{}, err
+	}
+	d.VehiclePlate = plate
+	d.TenantID = tenantID
+	_, err = tx.Exec(ctx, `
+		UPDATE drivers SET vehicle_plate=$3
+		WHERE id=$1 AND tenant_id=$2`, driverID, tenantID, plate)
+	if err != nil {
+		return catalog.Driver{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return catalog.Driver{}, err
+	}
+	return d, nil
+}
+
 func (s *CatalogService) CreateAsset(ctx context.Context, tenantID string, a catalog.Asset) (catalog.Asset, error) {
 	a.ID = ""
 	a.TenantID = tenantID

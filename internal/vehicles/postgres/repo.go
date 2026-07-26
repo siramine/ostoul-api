@@ -124,6 +124,48 @@ func (s *VehicleService) AssignDriver(ctx context.Context, tenantID, vehicleID, 
 	if err != nil {
 		return vehicles.Vehicle{}, err
 	}
+	tx, err := s.Repo.Pool.Begin(ctx)
+	if err != nil {
+		return vehicles.Vehicle{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	if driverID != "" {
+		var exists string
+		err = tx.QueryRow(ctx, `SELECT id FROM drivers WHERE id=$1 AND tenant_id=$2`, driverID, tenantID).Scan(&exists)
+		if err != nil {
+			return vehicles.Vehicle{}, apperr.NotFound("driver")
+		}
+		_, err = tx.Exec(ctx, `
+			UPDATE vehicles SET driver_id='', updated_at=now()
+			WHERE tenant_id=$1 AND driver_id=$2 AND id<>$3`, tenantID, driverID, vehicleID)
+		if err != nil {
+			return vehicles.Vehicle{}, err
+		}
+	}
+	if v.DriverID != "" && v.DriverID != driverID {
+		_, _ = tx.Exec(ctx, `
+			UPDATE drivers SET vehicle_plate=''
+			WHERE id=$1 AND tenant_id=$2`, v.DriverID, tenantID)
+	}
 	v.DriverID = driverID
-	return s.Repo.Update(ctx, v)
+	v.UpdatedAt = time.Now().UTC()
+	_, err = tx.Exec(ctx, `
+		UPDATE vehicles SET driver_id=$3, updated_at=$4
+		WHERE id=$1 AND tenant_id=$2`, vehicleID, tenantID, driverID, v.UpdatedAt)
+	if err != nil {
+		return vehicles.Vehicle{}, err
+	}
+	if driverID != "" {
+		_, err = tx.Exec(ctx, `
+			UPDATE drivers SET vehicle_plate=$3
+			WHERE id=$1 AND tenant_id=$2`, driverID, tenantID, v.Plate)
+		if err != nil {
+			return vehicles.Vehicle{}, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return vehicles.Vehicle{}, err
+	}
+	return v, nil
 }

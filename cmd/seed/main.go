@@ -61,6 +61,7 @@ func main() {
 func clearSeedData(ctx context.Context, tx pgx.Tx) error {
 	queries := []string{
 		`DELETE FROM positions WHERE id LIKE 'seed_%' OR id LIKE 'traccar:%'`,
+		`DELETE FROM webhook_deliveries WHERE id LIKE 'seed_%' OR webhook_id LIKE 'seed_%'`,
 		`DELETE FROM alerts WHERE id LIKE 'seed_%'`,
 		`DELETE FROM trips WHERE id LIKE 'seed_%'`,
 		`DELETE FROM geofence_events WHERE id LIKE 'seed_%'`,
@@ -147,6 +148,7 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 
 		gfCasa = "seed_gf_1"
 		gfPort = "seed_gf_2"
+		gfYard = "seed_gf_3"
 
 		modelT400    = "OST-T400"
 		modelT200    = "OST-T200"
@@ -322,12 +324,15 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 	}
 
 	// Geofences aligned with vehicle positions near Casa DC / Tangier port.
+	// Includes a polygon yard so map draw/edit has a non-circle fixture (I4).
 	if err := mustExec(`
 		INSERT INTO geofences (id, tenant_id, name, shape, active, center_lat, center_lng, radius_m, ring)
 		VALUES
 		($2,$1,'Casablanca DC','circle',true,33.58,-7.62,1500,'[]'::jsonb),
-		($3,$1,'Port Approach','circle',true,35.78,-5.80,2000,'[]'::jsonb)
-	`, tenant, gfCasa, gfPort); err != nil {
+		($3,$1,'Port Approach','circle',true,35.78,-5.80,2000,'[]'::jsonb),
+		($4,$1,'Casa Yard','polygon',true,33.575,-7.615,NULL,
+		 '[{"lat":33.572,"lng":-7.620},{"lat":33.572,"lng":-7.610},{"lat":33.578,"lng":-7.610},{"lat":33.578,"lng":-7.620}]'::jsonb)
+	`, tenant, gfCasa, gfPort, gfYard); err != nil {
 		return err
 	}
 
@@ -336,19 +341,22 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		($1,$2,$3,true,$4),
 		($1,$5,$3,true,$4),
 		($1,$6,$3,true,$4),
-		($1,$7,$8,true,$4)
-	`, tenant, veh1, gfCasa, now, veh6, veh7, veh3, gfPort); err != nil {
+		($1,$7,$8,true,$4),
+		($1,$2,$9,true,$4)
+	`, tenant, veh1, gfCasa, now, veh6, veh7, veh3, gfPort, gfYard); err != nil {
 		return err
 	}
 
 	if err := mustExec(`
 		INSERT INTO geofence_events (id, tenant_id, geofence_id, vehicle_id, event_type, occurred_at) VALUES
-		('seed_gfe_1',$1,$2,$3,'enter',$4),
-		('seed_gfe_2',$1,$2,$5,'enter',$6),
-		('seed_gfe_3',$1,$7,$8,'enter',$9)
+		('seed_gfe_1',$1,$2,$3,'entered',$4),
+		('seed_gfe_2',$1,$2,$5,'entered',$6),
+		('seed_gfe_3',$1,$7,$8,'entered',$9),
+		('seed_gfe_4',$1,$10,$3,'exited',$11)
 	`, tenant, gfCasa, veh1, now.Add(-90*time.Minute),
 		veh7, now.Add(-40*time.Minute),
-		gfPort, veh3, now.Add(-3*time.Hour)); err != nil {
+		gfPort, veh3, now.Add(-3*time.Hour),
+		gfYard, now.Add(-70*time.Minute)); err != nil {
 		return err
 	}
 
@@ -406,13 +414,17 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		('seed_al_2',$1,'warning','overspeed',$4,'active','ops@atlas-transport.ma',$5,NULL,NULL,'',''),
 		('seed_al_3',$1,'warning','idle_timeout',$6,'acknowledged','dispatcher@atlas-transport.ma',$7,$8,NULL,'dispatcher@atlas-transport.ma',''),
 		('seed_al_4',$1,'info','ignition_on',$9,'resolved','',$10,$11,$12,'dispatcher@atlas-transport.ma','dispatcher@atlas-transport.ma'),
-		('seed_al_5',$1,'critical','power_disconnect',$13,'active','ops@atlas-transport.ma',$14,NULL,NULL,'','')
+		('seed_al_5',$1,'critical','power_disconnect',$13,'active','ops@atlas-transport.ma',$14,NULL,NULL,'',''),
+		('seed_al_6',$1,'info','geofence_enter',$15,'active','dispatcher@atlas-transport.ma',$16,NULL,NULL,'',''),
+		('seed_al_7',$1,'info','geofence_exit',$17,'resolved','',$18,$19,$20,'dispatcher@atlas-transport.ma','dispatcher@atlas-transport.ma')
 	`, tenant,
 		veh7, now.Add(-1*time.Minute),
 		veh2, now.Add(-2*time.Minute),
 		veh3, now.Add(-3*time.Minute), ackAt,
 		veh1, now.Add(-4*time.Minute), ackAt, resAt,
-		veh5, now.Add(-5*time.Minute)); err != nil {
+		veh5, now.Add(-5*time.Minute),
+		veh1, now.Add(-90*time.Minute),
+		veh1, now.Add(-70*time.Minute), ackAt, resAt); err != nil {
 		return err
 	}
 
@@ -482,8 +494,8 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 
 	if err := mustExec(`
 		INSERT INTO webhooks (id, tenant_id, name, endpoint, events, active, success_rate, last_delivery, deliveries) VALUES
-		('seed_wh_1',$1,'Dispatch Slack','https://hooks.example/slack','alert.created,trip.ended',true,99.2,'2m ago',1280),
-		('seed_wh_2',$1,'ERP Sync','https://erp.example/ostoul','vehicle.updated',true,97.5,'11m ago',440)
+		('seed_wh_1',$1,'Dispatch Slack','https://hooks.example/slack','alert.created,trip.ended,geofence.entered,geofence.exited,overspeed.detected',true,99.2,'2m ago',1280),
+		('seed_wh_2',$1,'ERP Sync','https://erp.example/ostoul','vehicle.updated,geofence.entered',true,97.5,'11m ago',440)
 	`, tenant); err != nil {
 		return err
 	}

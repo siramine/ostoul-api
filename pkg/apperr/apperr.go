@@ -78,6 +78,13 @@ func Internal(msg string, cause error) *Error {
 	}
 }
 
+func Unavailable(msg string) *Error {
+	if msg == "" {
+		msg = "service unavailable"
+	}
+	return New(CodeUnavailable, msg, true)
+}
+
 // Envelope is the JSON error response body.
 type Envelope struct {
 	Error *Error `json:"error"`

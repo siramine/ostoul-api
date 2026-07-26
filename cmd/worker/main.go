@@ -9,6 +9,7 @@ import (
 
 	alertspg "github.com/ostoul/ostoul-api/internal/alerts/postgres"
 	alertworker "github.com/ostoul/ostoul-api/internal/alerts/worker"
+	devicesworker "github.com/ostoul/ostoul-api/internal/devices/worker"
 	"github.com/ostoul/ostoul-api/internal/eventbus"
 	kafkabus "github.com/ostoul/ostoul-api/internal/eventbus/kafka"
 	geopg "github.com/ostoul/ostoul-api/internal/geofences/postgres"
@@ -46,14 +47,44 @@ func main() {
 	tripsW := &tripworker.TripWorker{Pool: pool, Repo: &tripspg.TripRepo{Pool: pool}, Bus: publishBus}
 	geoW := &geoworker.GeofenceWorker{Pool: pool, Repo: &geopg.GeofenceRepo{Pool: pool}, Bus: publishBus}
 	alertW := &alertworker.AlertWorker{Pool: pool, Alerts: &alertspg.AlertRepo{Pool: pool}, Bus: publishBus, DefaultLimit: cfg.OverspeedKmh}
+	presenceW := &devicesworker.PresenceWorker{Pool: pool}
 
 	handlers := []struct {
-		name string
-		fn   func(context.Context, eventbus.Envelope) error
+		name   string
+		accept map[eventbus.Type]struct{}
+		fn     func(context.Context, eventbus.Envelope) error
 	}{
-		{tripworker.ConsumerTrips, tripsW.Handle},
-		{geoworker.ConsumerGeofences, geoW.Handle},
-		{alertworker.ConsumerAlerts, alertW.Handle},
+		{
+			name: tripworker.ConsumerTrips,
+			accept: map[eventbus.Type]struct{}{
+				eventbus.TypePositionReceived: {},
+			},
+			fn: tripsW.Handle,
+		},
+		{
+			name: geoworker.ConsumerGeofences,
+			accept: map[eventbus.Type]struct{}{
+				eventbus.TypePositionReceived: {},
+			},
+			fn: geoW.Handle,
+		},
+		{
+			name: alertworker.ConsumerAlerts,
+			accept: map[eventbus.Type]struct{}{
+				eventbus.TypePositionReceived: {},
+				eventbus.TypeGeofenceEntered:  {},
+				eventbus.TypeGeofenceExited:   {},
+			},
+			fn: alertW.Handle,
+		},
+		{
+			name: devicesworker.ConsumerDevices,
+			accept: map[eventbus.Type]struct{}{
+				eventbus.TypeDeviceOnline:  {},
+				eventbus.TypeDeviceOffline: {},
+			},
+			fn: presenceW.Handle,
+		},
 	}
 
 	if cfg.EventBus.Driver != "kafka" {
@@ -76,9 +107,11 @@ func main() {
 					log.Error("fetch", "consumer", h.name, "err", err)
 					continue
 				}
-				if evt.Type != "" && evt.Type != eventbus.TypePositionReceived {
-					_ = cons.Commit(ctx, msg)
-					continue
+				if evt.Type != "" {
+					if _, ok := h.accept[evt.Type]; !ok {
+						_ = cons.Commit(ctx, msg)
+						continue
+					}
 				}
 				if err := h.fn(ctx, evt); err != nil {
 					log.Error("handle", "consumer", h.name, "err", err)

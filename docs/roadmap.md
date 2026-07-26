@@ -14,7 +14,7 @@ Related: [architecture](architecture.md) · [events](events.md) · [features](fe
 
 ## Baseline (today)
 
-Core path runs: JWT login, Postgres fleets/vehicles/devices/positions, Traccar webhook → outbox → Kafka → trip/geofence/overspeed workers, broad catalog CRUD, web ops screens on live API. Live map uses SSE positions with 8s poll fallback; History API deep links for vehicle/trip/alert/view. Seed: `dispatcher@atlas-transport.ma` / `password` via login form. Stubs: OIDC, device commands, OTA push, webhook delivery, exports, SSO test, Redis unused, no WS multiplex / alert stream.
+Core path runs: JWT login, Postgres fleets/vehicles/devices/positions, Traccar webhook → outbox → Kafka → trip/geofence/overspeed/presence workers, broad catalog CRUD, web ops screens on live API. Live map uses SSE positions with 8s poll fallback; History API deep links for vehicle/trip/alert/view. Device configure/reboot hit Traccar when token set. Geofence map draw/edit + enter/exit alerts. Seed: `dispatcher@atlas-transport.ma` / `password` via login form. Stubs: OIDC, OTA push, webhook HTTP delivery, exports, SSO test, Redis unused, no WS multiplex / alert stream.
 
 ## Workstreams
 
@@ -56,7 +56,7 @@ flowchart LR
 
 - **A** Sync `docs/openapi.yaml` ↔ handlers; refresh `docs/api/implemented.md`
 - **A** Fix stale feature / data-model docs still describing memory/stub scopes
-- **A/J/K** Inventory and tag `stub`: exports, SSO test/sync, OTA push, webhooks delivery, device configure/reboot, OIDC
+- **A/J/K** Inventory and tag `stub`: exports, SSO test/sync, OTA push, webhooks delivery, OIDC
 - **O** Quarantine or delete unused web mock datasets (`catalog.ts` seed arrays, etc.)
 - **N** CI: api `test` + lint + `check-boundaries`; web `tsc` + build
 
@@ -100,7 +100,7 @@ flowchart LR
 
 Feature notes: [trip-alert](features/trip-alert.md).
 
-### I4 — DeviceInteg `todo`
+### I4 — DeviceInteg `done`
 
 **Goal:** Device control and geofences behave for real ingest.
 
@@ -111,6 +111,8 @@ Feature notes: [trip-alert](features/trip-alert.md).
 - **D** Driver ↔ vehicle assign end-to-end in UI + API
 
 **Exit:** Reboot/configure hit Traccar (or explicit error); geofence polygon editable on map.
+
+Feature notes: [device-integ](features/device-integ.md).
 
 ### I5 — AdminReal `todo`
 

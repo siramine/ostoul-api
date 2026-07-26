@@ -90,6 +90,23 @@ func (h *Handler) updateDriver(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (h *Handler) assignDriverVehicle(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		VehicleID string `json:"vehicleId"`
+	}
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if body.VehicleID == "" {
+		httpx.WriteError(w, apperr.Validation("vehicleId is required"))
+		return
+	}
+	h.catalogWrite(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.AssignVehicle(r.Context(), tid, r.PathValue("id"), body.VehicleID)
+	})
+}
+
 func (h *Handler) createAsset(w http.ResponseWriter, r *http.Request) {
 	var body catalog.Asset
 	if err := httpx.DecodeJSON(r, &body); err != nil {

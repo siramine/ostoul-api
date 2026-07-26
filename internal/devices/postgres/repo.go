@@ -122,7 +122,10 @@ func (m *Mapper) Upsert(ctx context.Context, mapping devices.Mapping) error {
 	return err
 }
 
-type DeviceService struct{ Repo *DeviceRepo }
+type DeviceService struct {
+	Repo     *DeviceRepo
+	Commands devices.CommandPort
+}
 
 func (s *DeviceService) Provision(ctx context.Context, tenantID, imei, serial, model string) (devices.Device, error) {
 	return s.Repo.Create(ctx, devices.Device{
@@ -139,15 +142,42 @@ func (s *DeviceService) Get(ctx context.Context, tenantID, id string) (devices.D
 func (s *DeviceService) List(ctx context.Context, tenantID string) ([]devices.Device, error) {
 	return s.Repo.List(ctx, tenantID)
 }
-// Configure is a stub: validates the device exists but does not push config to Traccar (I4).
-func (s *DeviceService) Configure(ctx context.Context, tenantID, id string, _ map[string]any) (devices.Device, error) {
-	return s.Repo.Get(ctx, tenantID, id)
+
+func (s *DeviceService) Configure(ctx context.Context, tenantID, id string, config map[string]any) (devices.Device, error) {
+	d, err := s.Repo.Get(ctx, tenantID, id)
+	if err != nil {
+		return devices.Device{}, err
+	}
+	if err := s.sendCommand(ctx, id, "custom", config); err != nil {
+		return devices.Device{}, err
+	}
+	return d, nil
 }
 
-// Reboot is a stub: validates the device exists but does not send a Traccar reboot (I4).
 func (s *DeviceService) Reboot(ctx context.Context, tenantID, id string) (devices.Device, error) {
-	return s.Repo.Get(ctx, tenantID, id)
+	d, err := s.Repo.Get(ctx, tenantID, id)
+	if err != nil {
+		return devices.Device{}, err
+	}
+	if err := s.sendCommand(ctx, id, "deviceReboot", nil); err != nil {
+		return devices.Device{}, err
+	}
+	return d, nil
 }
+
+func (s *DeviceService) sendCommand(ctx context.Context, ostoulDeviceID, commandType string, attrs map[string]any) error {
+	if s.Commands == nil {
+		return apperr.Unavailable("traccar api token not configured")
+	}
+	if err := s.Commands.Send(ctx, ostoulDeviceID, commandType, attrs); err != nil {
+		if ae, ok := err.(*apperr.Error); ok {
+			return ae
+		}
+		return apperr.Unavailable(err.Error())
+	}
+	return nil
+}
+
 func (s *DeviceService) Unassign(ctx context.Context, tenantID, id string) (devices.Device, error) {
 	d, err := s.Repo.Get(ctx, tenantID, id)
 	if err != nil {

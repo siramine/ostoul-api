@@ -2,6 +2,7 @@ package traccar
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/ostoul/ostoul-api/internal/devices"
@@ -89,9 +90,9 @@ func (m *StubMapper) Upsert(_ context.Context, mapping devices.Mapping) error {
 	return nil
 }
 
-// NoopCommandClient is a placeholder CommandClient.
+// NoopCommandClient rejects outbound commands — used when no Traccar token is configured.
 type NoopCommandClient struct{}
 
 func (NoopCommandClient) SendCommand(context.Context, string, string, map[string]any) error {
-	return nil
+	return fmt.Errorf("traccar api token not configured")
 }

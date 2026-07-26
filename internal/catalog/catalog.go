@@ -230,6 +230,7 @@ type Service interface {
 	CreateDriver(ctx context.Context, tenantID string, d Driver) (Driver, error)
 	GetDriver(ctx context.Context, tenantID, id string) (Driver, error)
 	UpdateDriver(ctx context.Context, tenantID string, d Driver) (Driver, error)
+	AssignVehicle(ctx context.Context, tenantID, driverID, vehicleID string) (Driver, error)
 
 	ListAssets(ctx context.Context, tenantID string) ([]Asset, error)
 	CreateAsset(ctx context.Context, tenantID string, a Asset) (Asset, error)

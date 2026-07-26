@@ -67,7 +67,7 @@ Response envelope:
 
 ### Stub vs planned
 
-- **stub** — route exists; side effect is incomplete (exports, SSO test/sync, OTA push, device configure/reboot, OIDC JWKS parse).
+- **stub** — route exists; side effect is incomplete (exports, SSO test/sync, OTA push, OIDC JWKS parse).
 - **planned** — documented in OpenAPI for the UI contract; not registered in Go yet.
 
 ## Internal (non-product)

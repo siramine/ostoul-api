@@ -41,6 +41,7 @@ Derive trips, geofence crossings, and overspeed alerts from `position.received`.
 ## Event changes
 
 - Produced: trip.started, trip.ended, geofence.entered/exited, overspeed.detected
+- Consumed (I4): device.online/offline → device state; geofence.entered/exited → alerts + webhook_deliveries
 
 ## UI changes
 

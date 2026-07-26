@@ -15,6 +15,7 @@ import (
 	alertspg "github.com/ostoul/ostoul-api/internal/alerts/postgres"
 	analyticspg "github.com/ostoul/ostoul-api/internal/analytics/postgres"
 	catalogpg "github.com/ostoul/ostoul-api/internal/catalog/postgres"
+	"github.com/ostoul/ostoul-api/internal/devices"
 	devicespg "github.com/ostoul/ostoul-api/internal/devices/postgres"
 	membus "github.com/ostoul/ostoul-api/internal/eventbus/memory"
 	fleetspg "github.com/ostoul/ostoul-api/internal/fleets/postgres"
@@ -90,8 +91,10 @@ func main() {
 		pipeline := &ingestion.Pipeline{Store: posStore, Bus: outBus}
 		mapper := &devicespg.Mapper{Pool: pool}
 		var cmds traccar.CommandClient = traccar.NoopCommandClient{}
+		var deviceCmds devices.CommandPort
 		if cfg.Traccar.APIToken != "" {
 			cmds = traccar.NewHTTPCommandClient(cfg.Traccar.BaseURL, cfg.Traccar.APIToken)
+			deviceCmds = &traccar.DeviceCommands{Mapper: mapper, Client: cmds}
 		}
 		bridge = &traccar.Bridge{
 			Mapper: mapper, Normalizer: traccar.DefaultNormalizer{}, Pipeline: pipeline, Commands: cmds,
@@ -109,7 +112,7 @@ func main() {
 			Membership: users,
 			Fleets:     &fleetspg.FleetService{Repo: &fleetspg.FleetRepo{Pool: pool}},
 			Vehicles:   &vehiclespg.VehicleService{Repo: &vehiclespg.VehicleRepo{Pool: pool}},
-			Devices:    &devicespg.DeviceService{Repo: &devicespg.DeviceRepo{Pool: pool}},
+			Devices:    &devicespg.DeviceService{Repo: &devicespg.DeviceRepo{Pool: pool}, Commands: deviceCmds},
 			Alerts:     &alertspg.AlertService{Repo: &alertspg.AlertRepo{Pool: pool}},
 			Trips:      &tripspg.TripService{Repo: &tripspg.TripRepo{Pool: pool}},
 			Geofences:  &geopg.GeofenceService{Repo: &geopg.GeofenceRepo{Pool: pool}},

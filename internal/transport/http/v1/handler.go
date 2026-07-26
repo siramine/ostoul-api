@@ -128,6 +128,7 @@ func (h *Handler) routes() {
 	h.mux.Handle("POST /api/v1/drivers", h.withAuth(h.createDriver))
 	h.mux.Handle("GET /api/v1/drivers/{id}", h.withAuth(h.getDriver))
 	h.mux.Handle("PATCH /api/v1/drivers/{id}", h.withAuth(h.updateDriver))
+	h.mux.Handle("POST /api/v1/drivers/{id}/assign-vehicle", h.withAuth(h.assignDriverVehicle))
 
 	h.mux.Handle("GET /api/v1/assets", h.withAuth(h.listAssets))
 	h.mux.Handle("POST /api/v1/assets", h.withAuth(h.createAsset))

@@ -922,7 +922,6 @@ paths:
   /drivers/{driverId}/assign-vehicle:
     post:
       operationId: assignDriverVehicle
-      x-ostoul-status: planned
       tags: [Drivers]
       summary: Assign vehicle to driver
       parameters:
@@ -1742,10 +1741,9 @@ paths:
   /devices/{deviceId}/configure:
     post:
       operationId: configureDevice
-      x-ostoul-status: stub
       tags: [Devices]
       summary: Push device configuration
-      description: Stub — no real side effect yet.
+      description: Sends a Traccar `custom` command when `OSTOUL_TRACCAR_API_TOKEN` is set; otherwise returns 503.
       parameters:
         - $ref: '#/components/parameters/DeviceId'
       requestBody:
@@ -1762,14 +1760,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AsyncAccepted'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 
   /devices/{deviceId}/reboot:
     post:
       operationId: rebootDevice
-      x-ostoul-status: stub
       tags: [Devices]
       summary: Request device reboot
-      description: Stub — no real side effect yet.
+      description: Sends a Traccar `deviceReboot` command when `OSTOUL_TRACCAR_API_TOKEN` is set; otherwise returns 503.
       parameters:
         - $ref: '#/components/parameters/DeviceId'
       responses:
@@ -1779,6 +1778,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AsyncAccepted'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 
   /devices/{deviceId}/unassign:
     post:
@@ -2915,6 +2916,17 @@ components:
               code: not_found
               message: Resource not found
               retryable: false
+    ServiceUnavailable:
+      description: Dependency unavailable (e.g. Traccar token not configured)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: unavailable
+              message: traccar api token not configured
+              retryable: true
     ValidationError:
       description: Request validation failed
       content:
