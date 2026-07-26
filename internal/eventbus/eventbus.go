@@ -1,0 +1,69 @@
+package eventbus
+
+import (
+	"context"
+	"time"
+)
+
+// Type is a stable event name from the event catalog.
+type Type string
+
+const (
+	TypePositionReceived Type = "position.received"
+	TypeDeviceOnline     Type = "device.online"
+	TypeDeviceOffline    Type = "device.offline"
+	TypeTripStarted      Type = "trip.started"
+	TypeTripEnded        Type = "trip.ended"
+	TypeOverspeed        Type = "overspeed.detected"
+	TypeGeofenceEntered  Type = "geofence.entered"
+	TypeGeofenceExited   Type = "geofence.exited"
+)
+
+// Envelope is the transport-independent event contract.
+//
+// Idempotency: producers SHOULD set IdempotencyKey (e.g. traccar position id + device).
+// Consumers MUST treat duplicate keys as no-ops.
+type Envelope struct {
+	ID             string         `json:"id"`
+	Type           Type           `json:"type"`
+	TenantID       string         `json:"tenantId"`
+	OccurredAt     time.Time      `json:"occurredAt"`
+	IdempotencyKey string         `json:"idempotencyKey,omitempty"`
+	Producer       string         `json:"producer"`
+	Payload        map[string]any `json:"payload"`
+	TraceID        string         `json:"traceId,omitempty"`
+}
+
+// Handler processes a single event.
+type Handler func(ctx context.Context, evt Envelope) error
+
+// Subscription identifies a consumer group for a topic.
+type Subscription struct {
+	Name    string
+	Types   []Type
+	Handler Handler
+}
+
+// Bus is the internal publish/subscribe abstraction.
+// Implementations may be in-memory (dev) or broker-backed (prod).
+type Bus interface {
+	Publish(ctx context.Context, evt Envelope) error
+	Subscribe(sub Subscription) error
+	Close(ctx context.Context) error
+}
+
+// DeadLetterStore is a placeholder for failed events after retries.
+type DeadLetterStore interface {
+	Put(ctx context.Context, evt Envelope, reason error, attempts int) error
+}
+
+// RetryPolicy describes placeholder retry behavior for consumers.
+type RetryPolicy struct {
+	MaxAttempts int
+	Backoff     time.Duration
+}
+
+// DefaultRetry is a conservative starting point.
+func DefaultRetry() RetryPolicy {
+	return RetryPolicy{MaxAttempts: 5, Backoff: time.Second}
+}

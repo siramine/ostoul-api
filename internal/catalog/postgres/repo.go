@@ -1,0 +1,451 @@
+package postgres
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/ostoul/ostoul-api/internal/catalog"
+)
+
+type CatalogRepo struct{ Pool *pgxpool.Pool }
+
+func (r *CatalogRepo) ListDrivers(ctx context.Context, tenantID string) ([]catalog.Driver, error) {
+	rows, err := r.Pool.Query(ctx, `
+		SELECT id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip
+		FROM drivers WHERE tenant_id=$1 ORDER BY name`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.Driver
+	for rows.Next() {
+		var d catalog.Driver
+		if err := rows.Scan(&d.ID, &d.TenantID, &d.Name, &d.Status, &d.VehiclePlate, &d.Phone, &d.License, &d.Safety, &d.LastTrip); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (r *CatalogRepo) ListAssets(ctx context.Context, tenantID string) ([]catalog.Asset, error) {
+	rows, err := r.Pool.Query(ctx, `
+		SELECT id, tenant_id, name, type, plate, assigned_vehicle, site, status
+		FROM assets WHERE tenant_id=$1 ORDER BY name`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.Asset
+	for rows.Next() {
+		var a catalog.Asset
+		if err := rows.Scan(&a.ID, &a.TenantID, &a.Name, &a.Type, &a.Plate, &a.AssignedVehicle, &a.Site, &a.Status); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+func (r *CatalogRepo) ListVehicleClasses(ctx context.Context, tenantID string) ([]catalog.VehicleClass, error) {
+	rows, err := r.Pool.Query(ctx, `
+		SELECT id, tenant_id, name, capacity, fuel_type, marker_color, vehicle_count
+		FROM vehicle_classes WHERE tenant_id=$1 ORDER BY name`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.VehicleClass
+	for rows.Next() {
+		var c catalog.VehicleClass
+		if err := rows.Scan(&c.ID, &c.TenantID, &c.Name, &c.Capacity, &c.FuelType, &c.MarkerColor, &c.VehicleCount); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (r *CatalogRepo) ListVehicleGroups(ctx context.Context, tenantID string) ([]catalog.VehicleGroup, error) {
+	rows, err := r.Pool.Query(ctx, `
+		SELECT id, tenant_id, name, parent, manager, vehicle_count, region
+		FROM vehicle_groups WHERE tenant_id=$1 ORDER BY name`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.VehicleGroup
+	for rows.Next() {
+		var g catalog.VehicleGroup
+		if err := rows.Scan(&g.ID, &g.TenantID, &g.Name, &g.Parent, &g.Manager, &g.VehicleCount, &g.Region); err != nil {
+			return nil, err
+		}
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
+func (r *CatalogRepo) ListCoPairs(ctx context.Context, tenantID string) ([]catalog.CoPair, error) {
+	rows, err := r.Pool.Query(ctx, `
+		SELECT id, tenant_id, primary_driver, co_driver, vehicle, effective_from, effective_to, status
+		FROM co_driver_pairs WHERE tenant_id=$1 ORDER BY id`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.CoPair
+	for rows.Next() {
+		var p catalog.CoPair
+		if err := rows.Scan(&p.ID, &p.TenantID, &p.PrimaryDriver, &p.CoDriver, &p.Vehicle, &p.EffectiveFrom, &p.EffectiveTo, &p.Status); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (r *CatalogRepo) ListWorkOrders(ctx context.Context, tenantID string) ([]catalog.WorkOrder, error) {
+	rows, err := r.Pool.Query(ctx, `
+		SELECT id, tenant_id, vehicle, type, priority, due, assignee, status, cost
+		FROM work_orders WHERE tenant_id=$1 ORDER BY due`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.WorkOrder
+	for rows.Next() {
+		var w catalog.WorkOrder
+		if err := rows.Scan(&w.ID, &w.TenantID, &w.Vehicle, &w.Type, &w.Priority, &w.Due, &w.Assignee, &w.Status, &w.Cost); err != nil {
+			return nil, err
+		}
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}
+
+func (r *CatalogRepo) ListSites(ctx context.Context, tenantID string) ([]catalog.Site, error) {
+	rows, err := r.Pool.Query(ctx, `
+		SELECT id, tenant_id, name, type, address, city, contact, vehicles_present, hours, x, y
+		FROM sites WHERE tenant_id=$1 ORDER BY name`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.Site
+	for rows.Next() {
+		var s catalog.Site
+		if err := rows.Scan(&s.ID, &s.TenantID, &s.Name, &s.Type, &s.Address, &s.City, &s.Contact, &s.VehiclesPresent, &s.Hours, &s.X, &s.Y); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+func (r *CatalogRepo) ListComplianceDocs(ctx context.Context, tenantID string) ([]catalog.ComplianceDoc, error) {
+	rows, err := r.Pool.Query(ctx, `
+		SELECT id, tenant_id, entity, entity_type, doc, expiry, status
+		FROM compliance_docs WHERE tenant_id=$1 ORDER BY expiry`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.ComplianceDoc
+	for rows.Next() {
+		var d catalog.ComplianceDoc
+		if err := rows.Scan(&d.ID, &d.TenantID, &d.Entity, &d.EntityType, &d.Doc, &d.Expiry, &d.Status); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (r *CatalogRepo) ListIftaCrossings(ctx context.Context, tenantID string) ([]catalog.IftaCrossing, error) {
+	rows, err := r.Pool.Query(ctx, `
+		SELECT id, tenant_id, plate, from_juris, to_juris, date, odo
+		FROM ifta_crossings WHERE tenant_id=$1 ORDER BY date DESC`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.IftaCrossing
+	for rows.Next() {
+		var c catalog.IftaCrossing
+		if err := rows.Scan(&c.ID, &c.TenantID, &c.Plate, &c.FromJuris, &c.ToJuris, &c.Date, &c.Odo); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (r *CatalogRepo) ListWebhooks(ctx context.Context, tenantID string) ([]catalog.Webhook, error) {
+	rows, err := r.Pool.Query(ctx, `
+		SELECT id, tenant_id, name, endpoint, events, active, success_rate, last_delivery, deliveries
+		FROM webhooks WHERE tenant_id=$1 ORDER BY name`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.Webhook
+	for rows.Next() {
+		var w catalog.Webhook
+		if err := rows.Scan(&w.ID, &w.TenantID, &w.Name, &w.Endpoint, &w.Events, &w.Active, &w.SuccessRate, &w.LastDelivery, &w.Deliveries); err != nil {
+			return nil, err
+		}
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}
+
+func (r *CatalogRepo) ListDeviceModels(ctx context.Context, tenantID string) ([]catalog.DeviceModel, error) {
+	rows, err := r.Pool.Query(ctx, `
+		SELECT id, tenant_id, name, manufacturer, protocol, decoder, capabilities, firmware_compat
+		FROM device_models WHERE tenant_id=$1 ORDER BY name`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.DeviceModel
+	for rows.Next() {
+		var m catalog.DeviceModel
+		if err := rows.Scan(&m.ID, &m.TenantID, &m.Name, &m.Manufacturer, &m.Protocol, &m.Decoder, &m.Capabilities, &m.FirmwareCompat); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+func (r *CatalogRepo) ListFirmware(ctx context.Context, tenantID string) ([]catalog.FirmwareRelease, error) {
+	rows, err := r.Pool.Query(ctx, `
+		SELECT id, tenant_id, version, model, rollout, size, released, notes
+		FROM firmware_releases WHERE tenant_id=$1 ORDER BY released DESC`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.FirmwareRelease
+	for rows.Next() {
+		var f catalog.FirmwareRelease
+		if err := rows.Scan(&f.ID, &f.TenantID, &f.Version, &f.Model, &f.Rollout, &f.Size, &f.Released, &f.Notes); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+func (r *CatalogRepo) ListOtaCampaigns(ctx context.Context, tenantID string) ([]catalog.OtaCampaign, error) {
+	rows, err := r.Pool.Query(ctx, `
+		SELECT id, tenant_id, name, model, firmware, targets, progress, success, failed, status, created_by
+		FROM ota_campaigns WHERE tenant_id=$1 ORDER BY id`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.OtaCampaign
+	for rows.Next() {
+		var c catalog.OtaCampaign
+		if err := rows.Scan(&c.ID, &c.TenantID, &c.Name, &c.Model, &c.Firmware, &c.Targets, &c.Progress, &c.Success, &c.Failed, &c.Status, &c.CreatedBy); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (r *CatalogRepo) ListOrgUsers(ctx context.Context, tenantID string) ([]catalog.OrgUser, error) {
+	rows, err := r.Pool.Query(ctx, `
+		SELECT id, tenant_id, name, email, role, status, mfa, last_active
+		FROM org_users WHERE tenant_id=$1 ORDER BY name`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.OrgUser
+	for rows.Next() {
+		var u catalog.OrgUser
+		if err := rows.Scan(&u.ID, &u.TenantID, &u.Name, &u.Email, &u.Role, &u.Status, &u.MFA, &u.LastActive); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+func (r *CatalogRepo) ListApiKeys(ctx context.Context, tenantID string) ([]catalog.ApiKey, error) {
+	rows, err := r.Pool.Query(ctx, `
+		SELECT id, tenant_id, name, prefix, scopes, created, last_used, status
+		FROM api_keys WHERE tenant_id=$1 ORDER BY name`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.ApiKey
+	for rows.Next() {
+		var k catalog.ApiKey
+		if err := rows.Scan(&k.ID, &k.TenantID, &k.Name, &k.Prefix, &k.Scopes, &k.Created, &k.LastUsed, &k.Status); err != nil {
+			return nil, err
+		}
+		out = append(out, k)
+	}
+	return out, rows.Err()
+}
+
+func (r *CatalogRepo) ListAudit(ctx context.Context, tenantID string) ([]catalog.AuditEntry, error) {
+	rows, err := r.Pool.Query(ctx, `
+		SELECT id, tenant_id, actor, action, entity, time, ip
+		FROM audit_entries WHERE tenant_id=$1 ORDER BY time DESC`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.AuditEntry
+	for rows.Next() {
+		var a catalog.AuditEntry
+		if err := rows.Scan(&a.ID, &a.TenantID, &a.Actor, &a.Action, &a.Entity, &a.Time, &a.IP); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+func (r *CatalogRepo) ListFeatureFlags(ctx context.Context, tenantID string) ([]catalog.FeatureFlag, error) {
+	rows, err := r.Pool.Query(ctx, `
+		SELECT id, tenant_id, name, env, enabled, rollout_pct, owner, updated
+		FROM feature_flags WHERE tenant_id=$1 ORDER BY name`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.FeatureFlag
+	for rows.Next() {
+		var f catalog.FeatureFlag
+		if err := rows.Scan(&f.ID, &f.TenantID, &f.Name, &f.Env, &f.Enabled, &f.RolloutPct, &f.Owner, &f.Updated); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+func (r *CatalogRepo) ListGdprRequests(ctx context.Context, tenantID string) ([]catalog.GdprRequest, error) {
+	rows, err := r.Pool.Query(ctx, `
+		SELECT id, tenant_id, type, subject, status, requested, due
+		FROM gdpr_requests WHERE tenant_id=$1 ORDER BY due`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.GdprRequest
+	for rows.Next() {
+		var g catalog.GdprRequest
+		if err := rows.Scan(&g.ID, &g.TenantID, &g.Type, &g.Subject, &g.Status, &g.Requested, &g.Due); err != nil {
+			return nil, err
+		}
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
+func (r *CatalogRepo) ListSsoConnections(ctx context.Context, tenantID string) ([]catalog.SsoConnection, error) {
+	rows, err := r.Pool.Query(ctx, `
+		SELECT id, tenant_id, name, protocol, status, domain, last_sync
+		FROM sso_connections WHERE tenant_id=$1 ORDER BY name`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.SsoConnection
+	for rows.Next() {
+		var s catalog.SsoConnection
+		if err := rows.Scan(&s.ID, &s.TenantID, &s.Name, &s.Protocol, &s.Status, &s.Domain, &s.LastSync); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+func (r *CatalogRepo) ListAlertRules(ctx context.Context, tenantID string) ([]catalog.AlertRule, error) {
+	rows, err := r.Pool.Query(ctx, `
+		SELECT id, tenant_id, name, rule_type, threshold, active
+		FROM alert_rules WHERE tenant_id=$1 ORDER BY name`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.AlertRule
+	for rows.Next() {
+		var rule catalog.AlertRule
+		if err := rows.Scan(&rule.ID, &rule.TenantID, &rule.Name, &rule.RuleType, &rule.Threshold, &rule.Active); err != nil {
+			return nil, err
+		}
+		out = append(out, rule)
+	}
+	return out, rows.Err()
+}
+
+// CatalogService implements catalog.Service.
+type CatalogService struct{ Repo *CatalogRepo }
+
+func (s *CatalogService) ListDrivers(ctx context.Context, tenantID string) ([]catalog.Driver, error) {
+	return s.Repo.ListDrivers(ctx, tenantID)
+}
+func (s *CatalogService) ListAssets(ctx context.Context, tenantID string) ([]catalog.Asset, error) {
+	return s.Repo.ListAssets(ctx, tenantID)
+}
+func (s *CatalogService) ListVehicleClasses(ctx context.Context, tenantID string) ([]catalog.VehicleClass, error) {
+	return s.Repo.ListVehicleClasses(ctx, tenantID)
+}
+func (s *CatalogService) ListVehicleGroups(ctx context.Context, tenantID string) ([]catalog.VehicleGroup, error) {
+	return s.Repo.ListVehicleGroups(ctx, tenantID)
+}
+func (s *CatalogService) ListCoPairs(ctx context.Context, tenantID string) ([]catalog.CoPair, error) {
+	return s.Repo.ListCoPairs(ctx, tenantID)
+}
+func (s *CatalogService) ListWorkOrders(ctx context.Context, tenantID string) ([]catalog.WorkOrder, error) {
+	return s.Repo.ListWorkOrders(ctx, tenantID)
+}
+func (s *CatalogService) ListSites(ctx context.Context, tenantID string) ([]catalog.Site, error) {
+	return s.Repo.ListSites(ctx, tenantID)
+}
+func (s *CatalogService) ListComplianceDocs(ctx context.Context, tenantID string) ([]catalog.ComplianceDoc, error) {
+	return s.Repo.ListComplianceDocs(ctx, tenantID)
+}
+func (s *CatalogService) ListIftaCrossings(ctx context.Context, tenantID string) ([]catalog.IftaCrossing, error) {
+	return s.Repo.ListIftaCrossings(ctx, tenantID)
+}
+func (s *CatalogService) ListWebhooks(ctx context.Context, tenantID string) ([]catalog.Webhook, error) {
+	return s.Repo.ListWebhooks(ctx, tenantID)
+}
+func (s *CatalogService) ListDeviceModels(ctx context.Context, tenantID string) ([]catalog.DeviceModel, error) {
+	return s.Repo.ListDeviceModels(ctx, tenantID)
+}
+func (s *CatalogService) ListFirmware(ctx context.Context, tenantID string) ([]catalog.FirmwareRelease, error) {
+	return s.Repo.ListFirmware(ctx, tenantID)
+}
+func (s *CatalogService) ListOtaCampaigns(ctx context.Context, tenantID string) ([]catalog.OtaCampaign, error) {
+	return s.Repo.ListOtaCampaigns(ctx, tenantID)
+}
+func (s *CatalogService) ListOrgUsers(ctx context.Context, tenantID string) ([]catalog.OrgUser, error) {
+	return s.Repo.ListOrgUsers(ctx, tenantID)
+}
+func (s *CatalogService) ListApiKeys(ctx context.Context, tenantID string) ([]catalog.ApiKey, error) {
+	return s.Repo.ListApiKeys(ctx, tenantID)
+}
+func (s *CatalogService) ListAudit(ctx context.Context, tenantID string) ([]catalog.AuditEntry, error) {
+	return s.Repo.ListAudit(ctx, tenantID)
+}
+func (s *CatalogService) ListFeatureFlags(ctx context.Context, tenantID string) ([]catalog.FeatureFlag, error) {
+	return s.Repo.ListFeatureFlags(ctx, tenantID)
+}
+func (s *CatalogService) ListGdprRequests(ctx context.Context, tenantID string) ([]catalog.GdprRequest, error) {
+	return s.Repo.ListGdprRequests(ctx, tenantID)
+}
+func (s *CatalogService) ListSsoConnections(ctx context.Context, tenantID string) ([]catalog.SsoConnection, error) {
+	return s.Repo.ListSsoConnections(ctx, tenantID)
+}

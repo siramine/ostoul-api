@@ -1,0 +1,4295 @@
+openapi: 3.1.0
+info:
+  title: Ostoul Fleet Control API
+  version: 0.1.0
+  summary: Multi-tenant fleet telematics API for Ostoul Fleet Control
+  description: |
+    First OpenAPI sketch derived from the `ostoul-web` Fleet Control UI contract.
+
+    Covers operations (overview, map, trips, alerts), fleet, drivers, locations,
+    devices/OTA, integrations, and administration (SSO/SCIM, API keys, audit, GDPR).
+
+    Conventions:
+    - Base path `/api/v1`
+    - JSON request/response bodies unless noted (multipart for firmware/docs)
+    - ISO-8601 timestamps (`date-time`)
+    - Distances in km, speeds in km/h, currency in MAD unless noted
+    - Cursor-or-offset pagination via `page` + `pageSize` returning `Page<T>`
+    - Multi-tenant via authenticated org context (`X-Org-Id` optional override when permitted)
+  contact:
+    name: Ostoul
+  license:
+    name: Proprietary
+
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Local development
+  - url: https://api.ostoul.example/api/v1
+    description: Production (placeholder)
+
+tags:
+  - name: Auth
+    description: Session, login, and current user
+  - name: Overview
+    description: Dashboard aggregates
+  - name: Vehicles
+  - name: Trips
+  - name: Alerts
+  - name: Drivers
+  - name: Compliance
+  - name: Assets
+  - name: VehicleClasses
+  - name: VehicleGroups
+  - name: Maintenance
+  - name: Sites
+  - name: Geofences
+  - name: Devices
+  - name: DeviceModels
+  - name: Firmware
+  - name: OTA
+  - name: Webhooks
+  - name: Users
+  - name: SSO
+  - name: ApiKeys
+  - name: Audit
+  - name: FeatureFlags
+  - name: GDPR
+  - name: Exports
+  - name: Realtime
+    description: WebSocket / SSE streams (documented as HTTP upgrade or SSE)
+
+security:
+  - bearerAuth: []
+
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      tags: [Auth]
+      security: []
+      summary: Liveness probe
+      responses:
+        '200':
+          description: Service is up
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  /auth/login:
+    post:
+      operationId: login
+      tags: [Auth]
+      security: []
+      summary: Password login (dev / local IdP)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              email: amine.kaabouch@atlas-transport.ma
+              password: '********'
+      responses:
+        '200':
+          description: Authenticated session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokenResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /auth/logout:
+    post:
+      operationId: logout
+      tags: [Auth]
+      summary: Invalidate current session
+      responses:
+        '204':
+          description: Logged out
+
+  /auth/me:
+    get:
+      operationId: getMe
+      tags: [Auth]
+      summary: Current user, roles, and org context
+      responses:
+        '200':
+          description: Current principal
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /orgs:
+    get:
+      operationId: listOrgs
+      tags: [Auth]
+      summary: Organizations the user can access
+      responses:
+        '200':
+          description: Org list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Org'
+
+  /overview/stats:
+    get:
+      operationId: getOverviewStats
+      tags: [Overview]
+      summary: Overview KPI cards
+      responses:
+        '200':
+          description: Stat cards
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/StatCard'
+
+  /overview/status-distribution:
+    get:
+      operationId: getOverviewStatusDistribution
+      tags: [Overview]
+      summary: Vehicle status segment counts
+      responses:
+        '200':
+          description: Status segments
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/StatusSegment'
+
+  /overview/distance-trend:
+    get:
+      operationId: getOverviewDistanceTrend
+      tags: [Overview]
+      summary: Distance sparkline series
+      parameters:
+        - $ref: '#/components/parameters/RangeFrom'
+        - $ref: '#/components/parameters/RangeTo'
+      responses:
+        '200':
+          description: Numeric series
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [points]
+                properties:
+                  points:
+                    type: array
+                    items:
+                      type: number
+                    example: [42, 55, 61, 48, 70]
+
+  /overview/active-trips:
+    get:
+      operationId: listOverviewActiveTrips
+      tags: [Overview]
+      summary: Active trip strip for overview
+      responses:
+        '200':
+          description: Active trips
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ActiveTrip'
+
+  /overview/recent-alerts:
+    get:
+      operationId: listOverviewRecentAlerts
+      tags: [Overview]
+      summary: Recent alert feed
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 10
+      responses:
+        '200':
+          description: Recent alerts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Alert'
+
+  /vehicles:
+    get:
+      operationId: listVehicles
+      tags: [Vehicles]
+      summary: List vehicles
+      parameters:
+        - $ref: '#/components/parameters/Query'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Sort'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/VehicleStatus'
+        - name: groupId
+          in: query
+          schema:
+            type: string
+        - name: classId
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paged vehicles
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Vehicle'
+    post:
+      operationId: createVehicle
+      tags: [Vehicles]
+      summary: Register a vehicle
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VehicleCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vehicle'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /vehicles/positions:
+    get:
+      operationId: listVehiclePositions
+      tags: [Vehicles]
+      summary: Latest positions for live map
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/VehicleStatus'
+        - $ref: '#/components/parameters/Query'
+      responses:
+        '200':
+          description: Position snapshots
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/VehiclePosition'
+
+  /vehicles/{vehicleId}:
+    parameters:
+      - $ref: '#/components/parameters/VehicleId'
+    get:
+      operationId: getVehicle
+      tags: [Vehicles]
+      summary: Vehicle detail
+      responses:
+        '200':
+          description: Vehicle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VehicleDetail'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateVehicle
+      tags: [Vehicles]
+      summary: Update vehicle
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VehicleUpdate'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vehicle'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /vehicles/{vehicleId}/assign-driver:
+    parameters:
+      - $ref: '#/components/parameters/VehicleId'
+    post:
+      operationId: assignVehicleDriver
+      tags: [Vehicles]
+      summary: Assign driver to vehicle
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [driverId]
+              properties:
+                driverId:
+                  type: string
+                  example: d-204
+      responses:
+        '200':
+          description: Assignment applied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vehicle'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /vehicles/{vehicleId}/schedule-service:
+    parameters:
+      - $ref: '#/components/parameters/VehicleId'
+    post:
+      operationId: scheduleVehicleService
+      tags: [Vehicles, Maintenance]
+      summary: Create a work order for a vehicle
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkOrderCreate'
+      responses:
+        '201':
+          description: Work order created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkOrder'
+
+  /map/cities:
+    get:
+      operationId: listMapCities
+      tags: [Vehicles]
+      summary: City labels for map overlay
+      responses:
+        '200':
+          description: City tags
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CityTag'
+
+  /trips:
+    get:
+      operationId: listTrips
+      tags: [Trips]
+      summary: List trips
+      parameters:
+        - $ref: '#/components/parameters/Query'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/RangeFrom'
+        - $ref: '#/components/parameters/RangeTo'
+        - name: vehicleId
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/TripStatus'
+      responses:
+        '200':
+          description: Paged trips
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Trip'
+
+  /trips/{tripId}:
+    get:
+      operationId: getTrip
+      tags: [Trips]
+      summary: Trip detail and metrics
+      parameters:
+        - $ref: '#/components/parameters/TripId'
+      responses:
+        '200':
+          description: Trip detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TripDetail'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /trips/{tripId}/route:
+    get:
+      operationId: getTripRoute
+      tags: [Trips]
+      summary: Route polyline for playback
+      parameters:
+        - $ref: '#/components/parameters/TripId'
+      responses:
+        '200':
+          description: Ordered coordinates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TripRoute'
+
+  /trips/{tripId}/events:
+    get:
+      operationId: listTripEvents
+      tags: [Trips]
+      summary: Trip timeline events
+      parameters:
+        - $ref: '#/components/parameters/TripId'
+      responses:
+        '200':
+          description: Events
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TripEvent'
+
+  /trips/{tripId}/series:
+    get:
+      operationId: getTripSeries
+      tags: [Trips]
+      summary: Time-indexed speed and fuel series
+      parameters:
+        - $ref: '#/components/parameters/TripId'
+      responses:
+        '200':
+          description: Telemetry series
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TripSeries'
+
+  /alerts:
+    get:
+      operationId: listAlerts
+      tags: [Alerts]
+      summary: List alerts
+      parameters:
+        - $ref: '#/components/parameters/Query'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/AlertStatus'
+        - name: severity
+          in: query
+          schema:
+            $ref: '#/components/schemas/AlertSeverity'
+        - name: type
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paged alerts
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Alert'
+
+  /alerts/bulk-acknowledge:
+    post:
+      operationId: bulkAcknowledgeAlerts
+      tags: [Alerts]
+      summary: Acknowledge multiple alerts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertIdsRequest'
+      responses:
+        '200':
+          description: Updated count
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkMutationResult'
+
+  /alerts/bulk-resolve:
+    post:
+      operationId: bulkResolveAlerts
+      tags: [Alerts]
+      summary: Resolve multiple alerts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertIdsRequest'
+      responses:
+        '200':
+          description: Updated count
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkMutationResult'
+
+  /alerts/{alertId}:
+    get:
+      operationId: getAlert
+      tags: [Alerts]
+      summary: Alert detail
+      parameters:
+        - $ref: '#/components/parameters/AlertId'
+      responses:
+        '200':
+          description: Alert
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alert'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /alerts/{alertId}/acknowledge:
+    post:
+      operationId: acknowledgeAlert
+      tags: [Alerts]
+      summary: Acknowledge alert
+      parameters:
+        - $ref: '#/components/parameters/AlertId'
+      responses:
+        '200':
+          description: Acknowledged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alert'
+
+  /alerts/{alertId}/resolve:
+    post:
+      operationId: resolveAlert
+      tags: [Alerts]
+      summary: Resolve alert
+      parameters:
+        - $ref: '#/components/parameters/AlertId'
+      responses:
+        '200':
+          description: Resolved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alert'
+
+  /alerts/{alertId}/assign:
+    post:
+      operationId: assignAlert
+      tags: [Alerts]
+      summary: Assign alert to a user
+      parameters:
+        - $ref: '#/components/parameters/AlertId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [assigneeUserId]
+              properties:
+                assigneeUserId:
+                  type: string
+      responses:
+        '200':
+          description: Assigned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alert'
+
+  /alert-rules:
+    get:
+      operationId: listAlertRules
+      tags: [Alerts]
+      summary: List alert rules
+      responses:
+        '200':
+          description: Rules
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AlertRule'
+    post:
+      operationId: createAlertRule
+      tags: [Alerts]
+      summary: Create alert rule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertRuleWrite'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertRule'
+
+  /alert-rules/{ruleId}:
+    parameters:
+      - name: ruleId
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      operationId: updateAlertRule
+      tags: [Alerts]
+      summary: Update or toggle alert rule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertRuleWrite'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertRule'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      operationId: deleteAlertRule
+      tags: [Alerts]
+      summary: Delete alert rule
+      responses:
+        '204':
+          description: Deleted
+
+  /drivers:
+    get:
+      operationId: listDrivers
+      tags: [Drivers]
+      summary: List drivers
+      parameters:
+        - $ref: '#/components/parameters/Query'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/DriverStatus'
+        - name: license
+          in: query
+          schema:
+            $ref: '#/components/schemas/LicenseStatus'
+      responses:
+        '200':
+          description: Paged drivers
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Driver'
+    post:
+      operationId: createDriver
+      tags: [Drivers]
+      summary: Create driver
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DriverCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Driver'
+
+  /drivers/{driverId}:
+    parameters:
+      - $ref: '#/components/parameters/DriverId'
+    get:
+      operationId: getDriver
+      tags: [Drivers]
+      summary: Driver detail
+      responses:
+        '200':
+          description: Driver
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DriverDetail'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateDriver
+      tags: [Drivers]
+      summary: Update driver
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DriverUpdate'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Driver'
+
+  /drivers/{driverId}/assign-vehicle:
+    post:
+      operationId: assignDriverVehicle
+      tags: [Drivers]
+      summary: Assign vehicle to driver
+      parameters:
+        - $ref: '#/components/parameters/DriverId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [vehicleId]
+              properties:
+                vehicleId:
+                  type: string
+      responses:
+        '200':
+          description: Assigned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Driver'
+
+  /co-pairs:
+    get:
+      operationId: listCoPairs
+      tags: [Drivers]
+      summary: List co-driver pairs
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [active, scheduled, ended]
+      responses:
+        '200':
+          description: Paged pairs
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/CoPair'
+    post:
+      operationId: createCoPair
+      tags: [Drivers]
+      summary: Create co-driver pair
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CoPairCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoPair'
+
+  /co-pairs/{pairId}:
+    patch:
+      operationId: updateCoPair
+      tags: [Drivers]
+      summary: Update co-driver pair
+      parameters:
+        - name: pairId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CoPairUpdate'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoPair'
+
+  /compliance/ifta/crossings:
+    get:
+      operationId: listIftaCrossings
+      tags: [Compliance]
+      summary: IFTA jurisdiction crossings
+      parameters:
+        - $ref: '#/components/parameters/RangeFrom'
+        - $ref: '#/components/parameters/RangeTo'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: plate
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Crossings
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/IftaCrossing'
+
+  /compliance/documents:
+    get:
+      operationId: listComplianceDocuments
+      tags: [Compliance]
+      summary: Compliance documents
+      parameters:
+        - name: entityType
+          in: query
+          schema:
+            type: string
+            enum: [driver, vehicle]
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Documents
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/ComplianceDocument'
+    post:
+      operationId: createComplianceDocument
+      tags: [Compliance]
+      summary: Upload compliance document
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [entityType, entityId, doc, file]
+              properties:
+                entityType:
+                  type: string
+                  enum: [driver, vehicle]
+                entityId:
+                  type: string
+                doc:
+                  type: string
+                  description: Document label (license, insurance, …)
+                expiry:
+                  type: string
+                  format: date
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplianceDocument'
+
+  /assets:
+    get:
+      operationId: listAssets
+      tags: [Assets]
+      summary: List assets
+      parameters:
+        - $ref: '#/components/parameters/Query'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: type
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [active, idle, maintenance, retired]
+        - name: siteId
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paged assets
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Asset'
+    post:
+      operationId: createAsset
+      tags: [Assets]
+      summary: Create asset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssetWrite'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Asset'
+
+  /assets/{assetId}:
+    parameters:
+      - name: assetId
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getAsset
+      tags: [Assets]
+      summary: Get asset
+      responses:
+        '200':
+          description: Asset
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Asset'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateAsset
+      tags: [Assets]
+      summary: Update asset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssetWrite'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Asset'
+    delete:
+      operationId: deleteAsset
+      tags: [Assets]
+      summary: Delete asset
+      responses:
+        '204':
+          description: Deleted
+
+  /vehicle-classes:
+    get:
+      operationId: listVehicleClasses
+      tags: [VehicleClasses]
+      summary: List vehicle classes
+      responses:
+        '200':
+          description: Classes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/VehicleClass'
+    post:
+      operationId: createVehicleClass
+      tags: [VehicleClasses]
+      summary: Create vehicle class
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VehicleClassWrite'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VehicleClass'
+
+  /vehicle-classes/{classId}:
+    parameters:
+      - name: classId
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      operationId: updateVehicleClass
+      tags: [VehicleClasses]
+      summary: Update vehicle class
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VehicleClassWrite'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VehicleClass'
+    delete:
+      operationId: deleteVehicleClass
+      tags: [VehicleClasses]
+      summary: Delete vehicle class
+      responses:
+        '204':
+          description: Deleted
+
+  /vehicle-groups:
+    get:
+      operationId: listVehicleGroups
+      tags: [VehicleGroups]
+      summary: List vehicle groups
+      responses:
+        '200':
+          description: Groups
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/VehicleGroup'
+    post:
+      operationId: createVehicleGroup
+      tags: [VehicleGroups]
+      summary: Create vehicle group
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VehicleGroupWrite'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VehicleGroup'
+
+  /vehicle-groups/{groupId}:
+    parameters:
+      - name: groupId
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      operationId: updateVehicleGroup
+      tags: [VehicleGroups]
+      summary: Update vehicle group
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VehicleGroupWrite'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VehicleGroup'
+    delete:
+      operationId: deleteVehicleGroup
+      tags: [VehicleGroups]
+      summary: Delete vehicle group
+      responses:
+        '204':
+          description: Deleted
+
+  /work-orders:
+    get:
+      operationId: listWorkOrders
+      tags: [Maintenance]
+      summary: List maintenance work orders
+      parameters:
+        - $ref: '#/components/parameters/Query'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/WorkOrderStatus'
+        - name: priority
+          in: query
+          schema:
+            type: string
+            enum: [High, Medium, Low]
+        - name: vehicleId
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paged work orders
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/WorkOrder'
+    post:
+      operationId: createWorkOrder
+      tags: [Maintenance]
+      summary: Create work order
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkOrderCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkOrder'
+
+  /work-orders/{workOrderId}:
+    parameters:
+      - name: workOrderId
+        in: path
+        required: true
+        schema:
+          type: string
+          example: WO-4471
+    get:
+      operationId: getWorkOrder
+      tags: [Maintenance]
+      summary: Get work order
+      responses:
+        '200':
+          description: Work order
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkOrder'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateWorkOrder
+      tags: [Maintenance]
+      summary: Update work order
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkOrderUpdate'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkOrder'
+
+  /sites:
+    get:
+      operationId: listSites
+      tags: [Sites]
+      summary: List sites
+      parameters:
+        - $ref: '#/components/parameters/Query'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: type
+          in: query
+          schema:
+            $ref: '#/components/schemas/SiteType'
+      responses:
+        '200':
+          description: Paged sites
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Site'
+    post:
+      operationId: createSite
+      tags: [Sites]
+      summary: Create site
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SiteWrite'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Site'
+
+  /sites/{siteId}:
+    parameters:
+      - name: siteId
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getSite
+      tags: [Sites]
+      summary: Get site
+      responses:
+        '200':
+          description: Site
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Site'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateSite
+      tags: [Sites]
+      summary: Update site
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SiteWrite'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Site'
+    delete:
+      operationId: deleteSite
+      tags: [Sites]
+      summary: Delete site
+      responses:
+        '204':
+          description: Deleted
+
+  /geofences:
+    get:
+      operationId: listGeofences
+      tags: [Geofences]
+      summary: List geofences
+      parameters:
+        - $ref: '#/components/parameters/Query'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: active
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Paged geofences
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Geofence'
+    post:
+      operationId: createGeofence
+      tags: [Geofences]
+      summary: Create geofence
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GeofenceWrite'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Geofence'
+
+  /geofences/{geofenceId}:
+    parameters:
+      - name: geofenceId
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getGeofence
+      tags: [Geofences]
+      summary: Get geofence
+      responses:
+        '200':
+          description: Geofence
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Geofence'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateGeofence
+      tags: [Geofences]
+      summary: Update geofence geometry and rules
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GeofenceWrite'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Geofence'
+    delete:
+      operationId: deleteGeofence
+      tags: [Geofences]
+      summary: Delete geofence
+      responses:
+        '204':
+          description: Deleted
+
+  /geofences/{geofenceId}/active:
+    parameters:
+      - name: geofenceId
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      operationId: setGeofenceActive
+      tags: [Geofences]
+      summary: Toggle geofence active flag
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [active]
+              properties:
+                active:
+                  type: boolean
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Geofence'
+
+  /devices:
+    get:
+      operationId: listDevices
+      tags: [Devices]
+      summary: List telematics devices
+      parameters:
+        - $ref: '#/components/parameters/Query'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: state
+          in: query
+          schema:
+            $ref: '#/components/schemas/DeviceState'
+        - name: model
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paged devices
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Device'
+    post:
+      operationId: provisionDevice
+      tags: [Devices]
+      summary: Provision a device
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceProvision'
+      responses:
+        '201':
+          description: Provisioned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+
+  /devices/{deviceId}:
+    parameters:
+      - $ref: '#/components/parameters/DeviceId'
+    get:
+      operationId: getDevice
+      tags: [Devices]
+      summary: Device detail (by serial or IMEI)
+      responses:
+        '200':
+          description: Device
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceDetail'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /devices/{deviceId}/configure:
+    post:
+      operationId: configureDevice
+      tags: [Devices]
+      summary: Push device configuration
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '202':
+          description: Configuration queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AsyncAccepted'
+
+  /devices/{deviceId}/reboot:
+    post:
+      operationId: rebootDevice
+      tags: [Devices]
+      summary: Request device reboot
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+      responses:
+        '202':
+          description: Reboot queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AsyncAccepted'
+
+  /devices/{deviceId}/unassign:
+    post:
+      operationId: unassignDevice
+      tags: [Devices]
+      summary: Unassign device from vehicle
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+      responses:
+        '200':
+          description: Unassigned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+
+  /device-models:
+    get:
+      operationId: listDeviceModels
+      tags: [DeviceModels]
+      summary: List device models
+      responses:
+        '200':
+          description: Models
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DeviceModel'
+    post:
+      operationId: createDeviceModel
+      tags: [DeviceModels]
+      summary: Create device model
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceModelWrite'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceModel'
+
+  /device-models/{modelId}:
+    parameters:
+      - name: modelId
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      operationId: updateDeviceModel
+      tags: [DeviceModels]
+      summary: Update device model
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceModelWrite'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceModel'
+    delete:
+      operationId: deleteDeviceModel
+      tags: [DeviceModels]
+      summary: Delete device model
+      responses:
+        '204':
+          description: Deleted
+
+  /firmware:
+    get:
+      operationId: listFirmware
+      tags: [Firmware]
+      summary: List firmware releases
+      parameters:
+        - name: model
+          in: query
+          schema:
+            type: string
+        - name: rollout
+          in: query
+          schema:
+            $ref: '#/components/schemas/FirmwareRollout'
+      responses:
+        '200':
+          description: Releases
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/FirmwareRelease'
+    post:
+      operationId: uploadFirmware
+      tags: [Firmware]
+      summary: Upload firmware package
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [version, model, file]
+              properties:
+                version:
+                  type: string
+                  example: 2.4.1
+                model:
+                  type: string
+                  example: OST-T400
+                notes:
+                  type: string
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: Uploaded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FirmwareRelease'
+
+  /ota/campaigns:
+    get:
+      operationId: listOtaCampaigns
+      tags: [OTA]
+      summary: List OTA campaigns
+      parameters:
+        - $ref: '#/components/parameters/Query'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/OtaCampaignStatus'
+        - name: model
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paged campaigns
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/OtaCampaign'
+    post:
+      operationId: createOtaCampaign
+      tags: [OTA]
+      summary: Create OTA campaign
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OtaCampaignCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OtaCampaign'
+
+  /ota/campaigns/{campaignId}:
+    parameters:
+      - $ref: '#/components/parameters/CampaignId'
+    get:
+      operationId: getOtaCampaign
+      tags: [OTA]
+      summary: OTA campaign detail
+      responses:
+        '200':
+          description: Campaign
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OtaCampaignDetail'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /ota/campaigns/{campaignId}/devices:
+    get:
+      operationId: listOtaCampaignDevices
+      tags: [OTA]
+      summary: Per-device OTA progress
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Device rows
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/OtaDeviceStatus'
+
+  /ota/campaigns/{campaignId}/start:
+    post:
+      operationId: startOtaCampaign
+      tags: [OTA]
+      summary: Start campaign
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      responses:
+        '200':
+          description: Started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OtaCampaign'
+
+  /ota/campaigns/{campaignId}/pause:
+    post:
+      operationId: pauseOtaCampaign
+      tags: [OTA]
+      summary: Pause campaign
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      responses:
+        '200':
+          description: Paused
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OtaCampaign'
+
+  /ota/campaigns/{campaignId}/resume:
+    post:
+      operationId: resumeOtaCampaign
+      tags: [OTA]
+      summary: Resume campaign
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      responses:
+        '200':
+          description: Resumed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OtaCampaign'
+
+  /ota/campaigns/{campaignId}/cancel:
+    post:
+      operationId: cancelOtaCampaign
+      tags: [OTA]
+      summary: Cancel campaign
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      responses:
+        '200':
+          description: Cancelled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OtaCampaign'
+
+  /ota/campaigns/{campaignId}/retry-failed:
+    post:
+      operationId: retryFailedOtaDevices
+      tags: [OTA]
+      summary: Retry failed device updates
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      responses:
+        '202':
+          description: Retry queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AsyncAccepted'
+
+  /ota/campaigns/{campaignId}/duplicate:
+    post:
+      operationId: duplicateOtaCampaign
+      tags: [OTA]
+      summary: Duplicate a completed or failed campaign
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      responses:
+        '201':
+          description: Duplicated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OtaCampaign'
+
+  /webhooks:
+    get:
+      operationId: listWebhooks
+      tags: [Webhooks]
+      summary: List outbound webhooks
+      responses:
+        '200':
+          description: Webhooks
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Webhook'
+    post:
+      operationId: createWebhook
+      tags: [Webhooks]
+      summary: Create webhook
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookWrite'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Webhook'
+
+  /webhooks/{webhookId}:
+    parameters:
+      - name: webhookId
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getWebhook
+      tags: [Webhooks]
+      summary: Get webhook
+      responses:
+        '200':
+          description: Webhook
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Webhook'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateWebhook
+      tags: [Webhooks]
+      summary: Update webhook
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookWrite'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Webhook'
+    delete:
+      operationId: deleteWebhook
+      tags: [Webhooks]
+      summary: Delete webhook
+      responses:
+        '204':
+          description: Deleted
+
+  /webhooks/{webhookId}/deliveries:
+    get:
+      operationId: listWebhookDeliveries
+      tags: [Webhooks]
+      summary: Recent delivery attempts
+      parameters:
+        - name: webhookId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Deliveries
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/WebhookDelivery'
+
+  /users:
+    get:
+      operationId: listUsers
+      tags: [Users]
+      summary: List users
+      parameters:
+        - $ref: '#/components/parameters/Query'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: role
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/UserStatus'
+      responses:
+        '200':
+          description: Paged users
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/User'
+    post:
+      operationId: inviteUser
+      tags: [Users]
+      summary: Invite user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserInvite'
+      responses:
+        '201':
+          description: Invited
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+
+  /users/{userId}:
+    parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      operationId: updateUser
+      tags: [Users]
+      summary: Update user role/status
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserUpdate'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+
+  /sso/connections:
+    get:
+      operationId: listSsoConnections
+      tags: [SSO]
+      summary: List SSO connections
+      responses:
+        '200':
+          description: Connections
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SsoConnection'
+    post:
+      operationId: createSsoConnection
+      tags: [SSO]
+      summary: Add SSO connection
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SsoConnectionWrite'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SsoConnection'
+
+  /sso/connections/{connectionId}:
+    parameters:
+      - name: connectionId
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      operationId: updateSsoConnection
+      tags: [SSO]
+      summary: Update SSO connection
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SsoConnectionWrite'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SsoConnection'
+    delete:
+      operationId: deleteSsoConnection
+      tags: [SSO]
+      summary: Delete SSO connection
+      responses:
+        '204':
+          description: Deleted
+
+  /sso/connections/{connectionId}/test:
+    post:
+      operationId: testSsoConnection
+      tags: [SSO]
+      summary: Test SSO connection
+      parameters:
+        - name: connectionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Test result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SsoTestResult'
+
+  /sso/connections/{connectionId}/sync:
+    post:
+      operationId: syncSsoConnection
+      tags: [SSO]
+      summary: Trigger SCIM sync
+      parameters:
+        - name: connectionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: Sync started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AsyncAccepted'
+
+  /scim/v2/Users:
+    get:
+      operationId: scimListUsers
+      tags: [SSO]
+      summary: SCIM list users
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: filter
+          in: query
+          schema:
+            type: string
+        - name: startIndex
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: count
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: SCIM ListResponse
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      operationId: scimCreateUser
+      tags: [SSO]
+      summary: SCIM create user
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema:
+              type: object
+              additionalProperties: true
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '201':
+          description: Created
+          content:
+            application/scim+json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api-keys:
+    get:
+      operationId: listApiKeys
+      tags: [ApiKeys]
+      summary: List API keys
+      responses:
+        '200':
+          description: Keys
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ApiKey'
+    post:
+      operationId: createApiKey
+      tags: [ApiKeys]
+      summary: Create API key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApiKeyCreate'
+      responses:
+        '201':
+          description: Created (secret shown once)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiKeyCreated'
+
+  /api-keys/{keyId}/rotate:
+    post:
+      operationId: rotateApiKey
+      tags: [ApiKeys]
+      summary: Rotate API key
+      parameters:
+        - name: keyId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Rotated (new secret once)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiKeyCreated'
+
+  /api-keys/{keyId}/revoke:
+    post:
+      operationId: revokeApiKey
+      tags: [ApiKeys]
+      summary: Revoke API key
+      parameters:
+        - name: keyId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiKey'
+
+  /audit:
+    get:
+      operationId: listAuditEntries
+      tags: [Audit]
+      summary: Audit log (newest first)
+      parameters:
+        - $ref: '#/components/parameters/Query'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/RangeFrom'
+        - $ref: '#/components/parameters/RangeTo'
+        - name: actor
+          in: query
+          schema:
+            type: string
+        - name: action
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Audit entries
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/AuditEntry'
+
+  /feature-flags:
+    get:
+      operationId: listFeatureFlags
+      tags: [FeatureFlags]
+      summary: List feature flags
+      responses:
+        '200':
+          description: Flags
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/FeatureFlag'
+    post:
+      operationId: createFeatureFlag
+      tags: [FeatureFlags]
+      summary: Create feature flag
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeatureFlagWrite'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeatureFlag'
+
+  /feature-flags/{flagId}:
+    parameters:
+      - name: flagId
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      operationId: updateFeatureFlag
+      tags: [FeatureFlags]
+      summary: Update flag toggle / rollout
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeatureFlagWrite'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeatureFlag'
+    delete:
+      operationId: deleteFeatureFlag
+      tags: [FeatureFlags]
+      summary: Delete feature flag
+      responses:
+        '204':
+          description: Deleted
+
+  /gdpr/requests:
+    get:
+      operationId: listGdprRequests
+      tags: [GDPR]
+      summary: List GDPR requests
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Requests
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/GdprRequest'
+    post:
+      operationId: createGdprRequest
+      tags: [GDPR]
+      summary: Create export or deletion request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GdprRequestCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GdprRequest'
+
+  /exports:
+    post:
+      operationId: createExportJob
+      tags: [Exports]
+      summary: Queue an async export (lists, trips, alerts, overview)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExportJobCreate'
+      responses:
+        '202':
+          description: Export queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+
+  /exports/{exportId}:
+    get:
+      operationId: getExportJob
+      tags: [Exports]
+      summary: Export job status / download URL
+      parameters:
+        - name: exportId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Export job
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /stream/positions:
+    get:
+      operationId: streamPositions
+      tags: [Realtime]
+      summary: SSE stream of live vehicle positions
+      description: |
+        Server-Sent Events. Each event `data` is a `VehiclePosition` JSON object.
+        Alternative to WebSocket for map updates.
+      responses:
+        '200':
+          description: text/event-stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                example: |
+                  event: position
+                  data: {"vehicleId":"v-1042","lat":33.5731,"lng":-7.5898,"speed":64,"heading":120,"status":"moving","updatedAt":"2026-07-26T00:30:00Z"}
+
+  /stream/alerts:
+    get:
+      operationId: streamAlerts
+      tags: [Realtime]
+      summary: SSE stream of new/updated alerts
+      responses:
+        '200':
+          description: text/event-stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+
+  /ws/fleet:
+    get:
+      operationId: fleetWebSocket
+      tags: [Realtime]
+      summary: WebSocket fleet channel (positions, alerts, OTA, devices)
+      description: |
+        Upgrade to WebSocket. Client may subscribe to channels:
+        `positions`, `alerts`, `devices`, `ota`.
+        Message envelope: `{ "type": "...", "payload": { ... } }`.
+      responses:
+        '101':
+          description: Switching Protocols
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: User session JWT from `/auth/login` or SSO callback.
+    apiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: Machine credential (`ost_…` prefix). Scopes: `read`, `write`.
+
+  parameters:
+    Query:
+      name: q
+      in: query
+      description: Substring search across primary display fields
+      schema:
+        type: string
+        example: Casablanca
+    Page:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PageSize:
+      name: pageSize
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    Sort:
+      name: sort
+      in: query
+      description: Field sort; prefix `-` for descending (e.g. `-updatedAt`)
+      schema:
+        type: string
+        example: -updatedAt
+    RangeFrom:
+      name: from
+      in: query
+      schema:
+        type: string
+        format: date-time
+    RangeTo:
+      name: to
+      in: query
+      schema:
+        type: string
+        format: date-time
+    VehicleId:
+      name: vehicleId
+      in: path
+      required: true
+      schema:
+        type: string
+        example: v-1042
+    TripId:
+      name: tripId
+      in: path
+      required: true
+      schema:
+        type: string
+        example: T-88213
+    AlertId:
+      name: alertId
+      in: path
+      required: true
+      schema:
+        type: string
+        example: AL-2291
+    DriverId:
+      name: driverId
+      in: path
+      required: true
+      schema:
+        type: string
+        example: d-204
+    DeviceId:
+      name: deviceId
+      in: path
+      required: true
+      description: Device serial or IMEI
+      schema:
+        type: string
+        example: OST-8821
+    CampaignId:
+      name: campaignId
+      in: path
+      required: true
+      schema:
+        type: string
+        example: CMP-118
+    OrgIdHeader:
+      name: X-Org-Id
+      in: header
+      description: Optional org override when the user belongs to multiple orgs
+      schema:
+        type: string
+
+  responses:
+    Unauthorized:
+      description: Missing or invalid credentials
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: unauthorized
+              message: Authentication required
+              retryable: false
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: not_found
+              message: Resource not found
+              retryable: false
+    ValidationError:
+      description: Request validation failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: validation_failed
+              message: Invalid request body
+              retryable: false
+              details:
+                - field: plate
+                  issue: required
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, retryable]
+          properties:
+            code:
+              type: string
+              example: validation_failed
+            message:
+              type: string
+            retryable:
+              type: boolean
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field:
+                    type: string
+                  issue:
+                    type: string
+
+    HealthResponse:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        version:
+          type: string
+          example: 0.1.0
+
+    PageMeta:
+      type: object
+      required: [total, page, pageSize]
+      properties:
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+
+    AsyncAccepted:
+      type: object
+      required: [accepted, jobId]
+      properties:
+        accepted:
+          type: boolean
+          example: true
+        jobId:
+          type: string
+          example: job_01HZX…
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+
+    AuthTokenResponse:
+      type: object
+      required: [accessToken, tokenType, expiresIn, user]
+      properties:
+        accessToken:
+          type: string
+        tokenType:
+          type: string
+          enum: [Bearer]
+        expiresIn:
+          type: integer
+          description: Seconds until expiry
+        user:
+          $ref: '#/components/schemas/User'
+
+    MeResponse:
+      type: object
+      required: [user, org, roles, permissions]
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        org:
+          $ref: '#/components/schemas/Org'
+        roles:
+          type: array
+          items:
+            type: string
+          example: [Dispatcher]
+        permissions:
+          type: array
+          items:
+            type: string
+
+    Org:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          example: org_atlas
+        name:
+          type: string
+          example: Atlas Transport
+        plan:
+          type: string
+          example: Enterprise
+        hq:
+          type: string
+          example: Casablanca
+
+    GeoPoint:
+      type: object
+      required: [lat, lng]
+      properties:
+        lat:
+          type: number
+          format: double
+          example: 33.5731
+        lng:
+          type: number
+          format: double
+          example: -7.5898
+
+    VehicleStatus:
+      type: string
+      enum: [moving, idling, parked, offline, maintenance, critical]
+
+    TripStatus:
+      type: string
+      enum: [active, completed, interrupted, invalid]
+
+    AlertSeverity:
+      type: string
+      enum: [critical, warning, info]
+
+    AlertStatus:
+      type: string
+      enum: [active, acknowledged, resolved]
+
+    DriverStatus:
+      type: string
+      enum: [driving, on-duty, rest, off-duty]
+
+    LicenseStatus:
+      type: string
+      enum: [valid, expiring, expired]
+
+    DeviceState:
+      type: string
+      enum: [online, delayed, offline, unassigned, updating, failed]
+
+    UserStatus:
+      type: string
+      enum: [active, invited, suspended]
+
+    WorkOrderStatus:
+      type: string
+      enum: [scheduled, due-soon, overdue, in-progress, completed, cancelled]
+
+    OtaCampaignStatus:
+      type: string
+      enum: [scheduled, running, paused, completed, failed]
+
+    FirmwareRollout:
+      type: string
+      enum: [draft, staged, rolling, stable, deprecated]
+
+    SiteType:
+      type: string
+      enum: [depot, hub, port, yard, office]
+
+    StatCard:
+      type: object
+      required: [label, value, unit, delta, dir, tone, note]
+      properties:
+        label:
+          type: string
+        value:
+          type: string
+        unit:
+          type: string
+        delta:
+          type: string
+        dir:
+          type: string
+          enum: [up, down]
+        tone:
+          type: string
+          enum: [neutral, good, bad]
+        note:
+          type: string
+
+    StatusSegment:
+      type: object
+      required: [label, count]
+      properties:
+        label:
+          type: string
+        count:
+          type: integer
+
+    ActiveTrip:
+      type: object
+      required: [plate, driver, from, to, dist, dur]
+      properties:
+        plate:
+          type: string
+        driver:
+          type: string
+        from:
+          type: string
+        to:
+          type: string
+        dist:
+          type: string
+        dur:
+          type: string
+
+    CityTag:
+      allOf:
+        - $ref: '#/components/schemas/GeoPoint'
+        - type: object
+          required: [name]
+          properties:
+            name:
+              type: string
+              example: Casablanca
+
+    Vehicle:
+      type: object
+      required:
+        - id
+        - plate
+        - model
+        - status
+        - speed
+        - heading
+        - odo
+        - fuel
+        - updatedAt
+        - position
+      properties:
+        id:
+          type: string
+          example: v-1042
+        plate:
+          type: string
+          example: 12345-A-6
+        model:
+          type: string
+        driverId:
+          type: [string, 'null']
+        driverName:
+          type: [string, 'null']
+        groupId:
+          type: [string, 'null']
+        groupName:
+          type: [string, 'null']
+        classId:
+          type: [string, 'null']
+        className:
+          type: [string, 'null']
+        status:
+          $ref: '#/components/schemas/VehicleStatus'
+        speed:
+          type: number
+          description: km/h
+        heading:
+          type: number
+          description: Degrees 0–360
+        city:
+          type: [string, 'null']
+        odo:
+          type: number
+          description: km
+        fuel:
+          type: number
+          description: Percent 0–100
+        deviceId:
+          type: [string, 'null']
+        address:
+          type: [string, 'null']
+        updatedAt:
+          type: string
+          format: date-time
+        position:
+          $ref: '#/components/schemas/GeoPoint'
+
+    VehicleDetail:
+      allOf:
+        - $ref: '#/components/schemas/Vehicle'
+        - type: object
+          properties:
+            vin:
+              type: string
+            fuelType:
+              type: string
+            ignition:
+              type: boolean
+            runtimeHours:
+              type: number
+            gpsSats:
+              type: integer
+            coolantC:
+              type: number
+            batteryV:
+              type: number
+
+    VehicleCreate:
+      type: object
+      required: [plate, model]
+      properties:
+        plate:
+          type: string
+        model:
+          type: string
+        vin:
+          type: string
+        classId:
+          type: string
+        groupId:
+          type: string
+        deviceId:
+          type: string
+
+    VehicleUpdate:
+      type: object
+      properties:
+        plate:
+          type: string
+        model:
+          type: string
+        classId:
+          type: string
+        groupId:
+          type: string
+        status:
+          $ref: '#/components/schemas/VehicleStatus'
+
+    VehiclePosition:
+      type: object
+      required: [vehicleId, lat, lng, speed, heading, status, updatedAt]
+      properties:
+        vehicleId:
+          type: string
+        plate:
+          type: string
+        lat:
+          type: number
+        lng:
+          type: number
+        speed:
+          type: number
+        heading:
+          type: number
+        status:
+          $ref: '#/components/schemas/VehicleStatus'
+        fuel:
+          type: number
+        updatedAt:
+          type: string
+          format: date-time
+
+    Trip:
+      type: object
+      required: [id, plate, driverName, from, to, startedAt, distanceKm, duration, maxSpeedKmh, harshEvents, status]
+      properties:
+        id:
+          type: string
+          example: T-88213
+        plate:
+          type: string
+        driverName:
+          type: string
+        from:
+          type: string
+        to:
+          type: string
+        startedAt:
+          type: string
+          format: date-time
+        distanceKm:
+          type: number
+        duration:
+          type: string
+          description: Human or ISO duration; sketch uses display string
+          example: 2h 14m
+        maxSpeedKmh:
+          type: number
+        harshEvents:
+          type: integer
+        status:
+          $ref: '#/components/schemas/TripStatus'
+
+    TripDetail:
+      allOf:
+        - $ref: '#/components/schemas/Trip'
+        - type: object
+          properties:
+            avgSpeedKmh:
+              type: number
+            idleMinutes:
+              type: number
+            fuelUsedL:
+              type: number
+            stops:
+              type: integer
+            endedAt:
+              type: string
+              format: date-time
+
+    TripRoute:
+      type: object
+      required: [tripId, points]
+      properties:
+        tripId:
+          type: string
+        points:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/GeoPoint'
+              - type: object
+                properties:
+                  t:
+                    type: string
+                    format: date-time
+
+    TripEvent:
+      type: object
+      required: [type, at]
+      properties:
+        type:
+          type: string
+          example: harsh_braking
+        at:
+          type: string
+          format: date-time
+        label:
+          type: string
+        lat:
+          type: number
+        lng:
+          type: number
+
+    TripSeries:
+      type: object
+      required: [speed, fuel]
+      properties:
+        speed:
+          type: array
+          items:
+            type: number
+        fuel:
+          type: array
+          items:
+            type: number
+
+    Alert:
+      type: object
+      required: [id, severity, type, plate, time, status]
+      properties:
+        id:
+          type: string
+          example: AL-2291
+        severity:
+          $ref: '#/components/schemas/AlertSeverity'
+        type:
+          type: string
+          example: harsh_braking
+        plate:
+          type: string
+        driverName:
+          type: [string, 'null']
+        city:
+          type: [string, 'null']
+        location:
+          type: [string, 'null']
+        time:
+          type: string
+          format: date-time
+        status:
+          $ref: '#/components/schemas/AlertStatus'
+        assignedTo:
+          type: [string, 'null']
+
+    AlertIdsRequest:
+      type: object
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          items:
+            type: string
+          minItems: 1
+
+    BulkMutationResult:
+      type: object
+      required: [updated]
+      properties:
+        updated:
+          type: integer
+
+    AlertRule:
+      type: object
+      required: [id, name, condition, severity, scope, active]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        condition:
+          type: string
+        severity:
+          $ref: '#/components/schemas/AlertSeverity'
+        scope:
+          type: string
+        active:
+          type: boolean
+
+    AlertRuleWrite:
+      type: object
+      properties:
+        name:
+          type: string
+        condition:
+          type: string
+        severity:
+          $ref: '#/components/schemas/AlertSeverity'
+        scope:
+          type: string
+        active:
+          type: boolean
+
+    Driver:
+      type: object
+      required: [id, name, status, phone, license, safetyScore]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        status:
+          $ref: '#/components/schemas/DriverStatus'
+        vehicleId:
+          type: [string, 'null']
+        vehiclePlate:
+          type: [string, 'null']
+        phone:
+          type: string
+        license:
+          $ref: '#/components/schemas/LicenseStatus'
+        safetyScore:
+          type: number
+        lastTripAt:
+          type: [string, 'null']
+          format: date-time
+
+    DriverDetail:
+      allOf:
+        - $ref: '#/components/schemas/Driver'
+        - type: object
+          properties:
+            licenseClass:
+              type: string
+            licenseExpiry:
+              type: string
+              format: date
+            hireDate:
+              type: string
+              format: date
+
+    DriverCreate:
+      type: object
+      required: [name, phone]
+      properties:
+        name:
+          type: string
+        phone:
+          type: string
+        licenseClass:
+          type: string
+
+    DriverUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+        phone:
+          type: string
+        status:
+          $ref: '#/components/schemas/DriverStatus'
+        license:
+          $ref: '#/components/schemas/LicenseStatus'
+
+    CoPair:
+      type: object
+      required: [id, primaryDriverId, coDriverId, vehicleId, effectiveFrom, status]
+      properties:
+        id:
+          type: string
+        primaryDriverId:
+          type: string
+        primaryDriverName:
+          type: string
+        coDriverId:
+          type: string
+        coDriverName:
+          type: string
+        vehicleId:
+          type: string
+        effectiveFrom:
+          type: string
+          format: date
+        effectiveTo:
+          type: [string, 'null']
+          format: date
+        status:
+          type: string
+          enum: [active, scheduled, ended]
+
+    CoPairCreate:
+      type: object
+      required: [primaryDriverId, coDriverId, vehicleId, effectiveFrom]
+      properties:
+        primaryDriverId:
+          type: string
+        coDriverId:
+          type: string
+        vehicleId:
+          type: string
+        effectiveFrom:
+          type: string
+          format: date
+        effectiveTo:
+          type: string
+          format: date
+
+    CoPairUpdate:
+      type: object
+      properties:
+        effectiveTo:
+          type: string
+          format: date
+        status:
+          type: string
+          enum: [active, scheduled, ended]
+
+    IftaCrossing:
+      type: object
+      required: [id, plate, fromJuris, toJuris, date, distanceKm]
+      properties:
+        id:
+          type: string
+        plate:
+          type: string
+        fromJuris:
+          type: string
+          example: MA-CAS
+        toJuris:
+          type: string
+        date:
+          type: string
+          format: date
+        distanceKm:
+          type: number
+
+    ComplianceDocument:
+      type: object
+      required: [id, entityType, entityId, doc, status]
+      properties:
+        id:
+          type: string
+        entityType:
+          type: string
+          enum: [driver, vehicle]
+        entityId:
+          type: string
+        entityLabel:
+          type: string
+        doc:
+          type: string
+        expiry:
+          type: [string, 'null']
+          format: date
+        status:
+          type: string
+          example: valid
+        downloadUrl:
+          type: [string, 'null']
+          format: uri
+
+    Asset:
+      type: object
+      required: [id, name, type, siteId, status]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        type:
+          type: string
+        plate:
+          type: [string, 'null']
+        assignedVehicleId:
+          type: [string, 'null']
+        siteId:
+          type: string
+        siteName:
+          type: string
+        status:
+          type: string
+          enum: [active, idle, maintenance, retired]
+
+    AssetWrite:
+      type: object
+      required: [name, type, siteId]
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+        plate:
+          type: string
+        assignedVehicleId:
+          type: string
+        siteId:
+          type: string
+        status:
+          type: string
+          enum: [active, idle, maintenance, retired]
+
+    VehicleClass:
+      type: object
+      required: [id, name, capacity, fuelType, markerColor, vehicleCount]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        capacity:
+          type: string
+        fuelType:
+          type: string
+        markerColor:
+          type: string
+        vehicleCount:
+          type: integer
+
+    VehicleClassWrite:
+      type: object
+      required: [name, capacity, fuelType, markerColor]
+      properties:
+        name:
+          type: string
+        capacity:
+          type: string
+        fuelType:
+          type: string
+        markerColor:
+          type: string
+
+    VehicleGroup:
+      type: object
+      required: [id, name, manager, vehicleCount, region]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        parentId:
+          type: [string, 'null']
+        manager:
+          type: string
+        vehicleCount:
+          type: integer
+        region:
+          type: string
+
+    VehicleGroupWrite:
+      type: object
+      required: [name, manager, region]
+      properties:
+        name:
+          type: string
+        parentId:
+          type: string
+        manager:
+          type: string
+        region:
+          type: string
+
+    WorkOrder:
+      type: object
+      required: [id, vehicleId, type, priority, dueAt, assignee, status]
+      properties:
+        id:
+          type: string
+          example: WO-4471
+        vehicleId:
+          type: string
+        vehiclePlate:
+          type: string
+        type:
+          type: string
+        priority:
+          type: string
+          enum: [High, Medium, Low]
+        dueAt:
+          type: string
+          format: date
+        assignee:
+          type: string
+        status:
+          $ref: '#/components/schemas/WorkOrderStatus'
+        costMad:
+          type: [number, 'null']
+
+    WorkOrderCreate:
+      type: object
+      required: [vehicleId, type, priority, dueAt, assignee]
+      properties:
+        vehicleId:
+          type: string
+        type:
+          type: string
+        priority:
+          type: string
+          enum: [High, Medium, Low]
+        dueAt:
+          type: string
+          format: date
+        assignee:
+          type: string
+        costMad:
+          type: number
+
+    WorkOrderUpdate:
+      type: object
+      properties:
+        type:
+          type: string
+        priority:
+          type: string
+          enum: [High, Medium, Low]
+        dueAt:
+          type: string
+          format: date
+        assignee:
+          type: string
+        status:
+          $ref: '#/components/schemas/WorkOrderStatus'
+        costMad:
+          type: number
+
+    Site:
+      type: object
+      required: [id, name, type, address, city, position]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        type:
+          $ref: '#/components/schemas/SiteType'
+        address:
+          type: string
+        city:
+          type: string
+        contact:
+          type: [string, 'null']
+        vehiclesPresent:
+          type: integer
+        hours:
+          type: [string, 'null']
+        position:
+          $ref: '#/components/schemas/GeoPoint'
+
+    SiteWrite:
+      type: object
+      required: [name, type, address, city, position]
+      properties:
+        name:
+          type: string
+        type:
+          $ref: '#/components/schemas/SiteType'
+        address:
+          type: string
+        city:
+          type: string
+        contact:
+          type: string
+        hours:
+          type: string
+        position:
+          $ref: '#/components/schemas/GeoPoint'
+
+    Geofence:
+      type: object
+      required: [id, name, category, shape, active, geometry]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        category:
+          type: string
+        shape:
+          type: string
+          enum: [polygon, circle]
+        groupIds:
+          type: array
+          items:
+            type: string
+        entryRule:
+          type: [string, 'null']
+        exitRule:
+          type: [string, 'null']
+        active:
+          type: boolean
+        geometry:
+          $ref: '#/components/schemas/GeofenceGeometry'
+
+    GeofenceGeometry:
+      type: object
+      description: Circle uses center+radiusM; polygon uses ring of lat/lng
+      properties:
+        center:
+          $ref: '#/components/schemas/GeoPoint'
+        radiusM:
+          type: number
+        ring:
+          type: array
+          items:
+            $ref: '#/components/schemas/GeoPoint'
+          minItems: 3
+
+    GeofenceWrite:
+      type: object
+      required: [name, category, shape, geometry]
+      properties:
+        name:
+          type: string
+        category:
+          type: string
+        shape:
+          type: string
+          enum: [polygon, circle]
+        groupIds:
+          type: array
+          items:
+            type: string
+        entryRule:
+          type: string
+        exitRule:
+          type: string
+        active:
+          type: boolean
+        geometry:
+          $ref: '#/components/schemas/GeofenceGeometry'
+
+    Device:
+      type: object
+      required: [imei, serial, model, state, firmware, signal, battery, lastMessageAt]
+      properties:
+        imei:
+          type: string
+        serial:
+          type: string
+          example: OST-8821
+        model:
+          type: string
+        vehicleId:
+          type: [string, 'null']
+        vehiclePlate:
+          type: [string, 'null']
+        state:
+          $ref: '#/components/schemas/DeviceState'
+        firmware:
+          type: string
+        signal:
+          type: number
+          description: Percent
+        battery:
+          type: number
+          description: Percent
+        lastMessageAt:
+          type: string
+          format: date-time
+
+    DeviceDetail:
+      allOf:
+        - $ref: '#/components/schemas/Device'
+        - type: object
+          properties:
+            iccid:
+              type: string
+            apn:
+              type: string
+
+    DeviceProvision:
+      type: object
+      required: [imei, serial, model]
+      properties:
+        imei:
+          type: string
+        serial:
+          type: string
+        model:
+          type: string
+        vehicleId:
+          type: string
+
+    DeviceModel:
+      type: object
+      required: [id, name, manufacturer, protocol]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        manufacturer:
+          type: string
+        protocol:
+          type: string
+        decoder:
+          type: [string, 'null']
+        capabilities:
+          type: array
+          items:
+            type: string
+        firmwareCompat:
+          type: [string, 'null']
+
+    DeviceModelWrite:
+      type: object
+      required: [name, manufacturer, protocol]
+      properties:
+        name:
+          type: string
+        manufacturer:
+          type: string
+        protocol:
+          type: string
+        decoder:
+          type: string
+        capabilities:
+          type: array
+          items:
+            type: string
+        firmwareCompat:
+          type: string
+
+    FirmwareRelease:
+      type: object
+      required: [id, version, model, rollout, sizeBytes, releasedAt]
+      properties:
+        id:
+          type: string
+        version:
+          type: string
+        model:
+          type: string
+        rollout:
+          $ref: '#/components/schemas/FirmwareRollout'
+        sizeBytes:
+          type: integer
+        releasedAt:
+          type: string
+          format: date-time
+        notes:
+          type: [string, 'null']
+
+    OtaCampaign:
+      type: object
+      required: [id, name, model, firmware, targets, progress, success, failed, status, createdBy]
+      properties:
+        id:
+          type: string
+          example: CMP-118
+        name:
+          type: string
+        model:
+          type: string
+        firmware:
+          type: string
+        targets:
+          type: integer
+        progress:
+          type: number
+          description: 0–100
+        success:
+          type: integer
+        failed:
+          type: integer
+        status:
+          $ref: '#/components/schemas/OtaCampaignStatus'
+        createdBy:
+          type: string
+
+    OtaCampaignDetail:
+      allOf:
+        - $ref: '#/components/schemas/OtaCampaign'
+        - type: object
+          properties:
+            createdAt:
+              type: string
+              format: date-time
+            startedAt:
+              type: string
+              format: date-time
+            finishedAt:
+              type: string
+              format: date-time
+
+    OtaCampaignCreate:
+      type: object
+      required: [name, model, firmwareId, targetDeviceIds]
+      properties:
+        name:
+          type: string
+        model:
+          type: string
+        firmwareId:
+          type: string
+        targetDeviceIds:
+          type: array
+          items:
+            type: string
+          minItems: 1
+        scheduledAt:
+          type: string
+          format: date-time
+
+    OtaDeviceStatus:
+      type: object
+      required: [deviceId, state]
+      properties:
+        deviceId:
+          type: string
+        serial:
+          type: string
+        state:
+          type: string
+          enum: [success, updating, pending, failed]
+        message:
+          type: [string, 'null']
+        updatedAt:
+          type: string
+          format: date-time
+
+    Webhook:
+      type: object
+      required: [id, name, endpoint, events, active]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        endpoint:
+          type: string
+          format: uri
+        events:
+          type: array
+          items:
+            type: string
+          example: [trip.completed, geofence.entry, alert.critical]
+        active:
+          type: boolean
+        successRate:
+          type: number
+        lastDeliveryAt:
+          type: [string, 'null']
+          format: date-time
+        deliveries:
+          type: integer
+
+    WebhookWrite:
+      type: object
+      required: [name, endpoint, events]
+      properties:
+        name:
+          type: string
+        endpoint:
+          type: string
+          format: uri
+        events:
+          type: array
+          items:
+            type: string
+        active:
+          type: boolean
+          default: true
+        secret:
+          type: string
+
+    WebhookDelivery:
+      type: object
+      required: [id, event, status, attemptedAt]
+      properties:
+        id:
+          type: string
+        event:
+          type: string
+        status:
+          type: string
+          enum: [success, failed]
+        httpStatus:
+          type: [integer, 'null']
+        attemptedAt:
+          type: string
+          format: date-time
+
+    User:
+      type: object
+      required: [id, name, email, role, status, mfa]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          example: Dispatcher
+        status:
+          $ref: '#/components/schemas/UserStatus'
+        mfa:
+          type: boolean
+        lastActiveAt:
+          type: [string, 'null']
+          format: date-time
+
+    UserInvite:
+      type: object
+      required: [name, email, role]
+      properties:
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+
+    UserUpdate:
+      type: object
+      properties:
+        role:
+          type: string
+        status:
+          $ref: '#/components/schemas/UserStatus'
+        mfa:
+          type: boolean
+
+    SsoConnection:
+      type: object
+      required: [id, name, protocol, status]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        protocol:
+          type: string
+          enum: [OIDC, SAML]
+        status:
+          type: string
+          enum: [connected, error, draft]
+        lastSyncAt:
+          type: [string, 'null']
+          format: date-time
+        usersProvisioned:
+          type: integer
+
+    SsoConnectionWrite:
+      type: object
+      required: [name, protocol]
+      properties:
+        name:
+          type: string
+        protocol:
+          type: string
+          enum: [OIDC, SAML]
+        metadataUrl:
+          type: string
+          format: uri
+        clientId:
+          type: string
+        clientSecret:
+          type: string
+        scimEnabled:
+          type: boolean
+          default: true
+
+    SsoTestResult:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
+        message:
+          type: string
+
+    ApiKey:
+      type: object
+      required: [id, name, prefix, scopes, createdAt, status]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        prefix:
+          type: string
+          example: ost_live_ab12
+        scopes:
+          type: array
+          items:
+            type: string
+            enum: [read, write]
+        createdAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: [string, 'null']
+          format: date-time
+        status:
+          type: string
+          enum: [active, revoked]
+
+    ApiKeyCreate:
+      type: object
+      required: [name, scopes]
+      properties:
+        name:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+            enum: [read, write]
+          minItems: 1
+
+    ApiKeyCreated:
+      allOf:
+        - $ref: '#/components/schemas/ApiKey'
+        - type: object
+          required: [secret]
+          properties:
+            secret:
+              type: string
+              description: Shown only once at create/rotate
+
+    AuditEntry:
+      type: object
+      required: [id, actor, action, entity, at]
+      properties:
+        id:
+          type: string
+        actor:
+          type: string
+        action:
+          type: string
+        entity:
+          type: string
+        at:
+          type: string
+          format: date-time
+        ip:
+          type: [string, 'null']
+
+    FeatureFlag:
+      type: object
+      required: [id, name, env, enabled, rolloutPct, owner, updatedAt]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        env:
+          type: string
+          example: production
+        enabled:
+          type: boolean
+        rolloutPct:
+          type: integer
+          minimum: 0
+          maximum: 100
+        owner:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+
+    FeatureFlagWrite:
+      type: object
+      properties:
+        name:
+          type: string
+        env:
+          type: string
+        enabled:
+          type: boolean
+        rolloutPct:
+          type: integer
+          minimum: 0
+          maximum: 100
+        owner:
+          type: string
+
+    GdprRequest:
+      type: object
+      required: [id, type, subject, status, requestedAt, dueAt]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [export, deletion]
+        subject:
+          type: string
+        status:
+          type: string
+        requestedAt:
+          type: string
+          format: date-time
+        dueAt:
+          type: string
+          format: date-time
+
+    GdprRequestCreate:
+      type: object
+      required: [type, subject]
+      properties:
+        type:
+          type: string
+          enum: [export, deletion]
+        subject:
+          type: string
+          description: Email or subject identifier
+
+    ExportJobCreate:
+      type: object
+      required: [resource]
+      properties:
+        resource:
+          type: string
+          enum: [overview, trips, alerts, vehicles, drivers, devices, audit, ota, compliance]
+        format:
+          type: string
+          enum: [csv, xlsx, json]
+          default: csv
+        filters:
+          type: object
+          additionalProperties: true
+
+    ExportJob:
+      type: object
+      required: [id, resource, status]
+      properties:
+        id:
+          type: string
+        resource:
+          type: string
+        status:
+          type: string
+          enum: [queued, running, ready, failed]
+        downloadUrl:
+          type: [string, 'null']
+          format: uri
+        createdAt:
+          type: string
+          format: date-time
+        readyAt:
+          type: [string, 'null']
+          format: date-time

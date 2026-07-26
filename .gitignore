@@ -1,0 +1,9 @@
+bin/
+dist/
+coverage.out
+*.exe
+*.test
+.env
+.idea/
+.vscode/
+vendor/

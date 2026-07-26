@@ -1,0 +1,59 @@
+package alerts
+
+import (
+	"context"
+	"time"
+
+	"github.com/ostoul/ostoul-api/pkg/paging"
+)
+
+// Severity and Status mirror Ostoul UI.
+type Severity string
+
+const (
+	SeverityCritical Severity = "critical"
+	SeverityWarning  Severity = "warning"
+	SeverityInfo     Severity = "info"
+)
+
+type Status string
+
+const (
+	StatusActive       Status = "active"
+	StatusAcknowledged Status = "acknowledged"
+	StatusResolved     Status = "resolved"
+)
+
+// Alert is an Ostoul business alert.
+type Alert struct {
+	ID         string    `json:"id"`
+	TenantID   string    `json:"tenantId"`
+	Severity   Severity  `json:"severity"`
+	Type       string    `json:"type"`
+	VehicleID  string    `json:"vehicleId,omitempty"`
+	Status     Status    `json:"status"`
+	AssignedTo string    `json:"assignedTo,omitempty"`
+	CreatedAt  time.Time `json:"createdAt"`
+}
+
+// Service is the alerts application boundary.
+type Service interface {
+	List(ctx context.Context, tenantID string, p paging.Params) (paging.Result[Alert], error)
+	Get(ctx context.Context, tenantID, id string) (Alert, error)
+	Acknowledge(ctx context.Context, tenantID, id, actorID string) (Alert, error)
+	Resolve(ctx context.Context, tenantID, id, actorID string) (Alert, error)
+	Assign(ctx context.Context, tenantID, id, assignee string) (Alert, error)
+}
+
+// Repository persists alerts.
+type Repository interface {
+	List(ctx context.Context, tenantID string, p paging.Params) (paging.Result[Alert], error)
+	Get(ctx context.Context, tenantID, id string) (Alert, error)
+	Update(ctx context.Context, a Alert) (Alert, error)
+	Create(ctx context.Context, a Alert) (Alert, error)
+}
+
+// Engine evaluates rules against events (placeholder).
+type Engine interface {
+	HandleEvent(ctx context.Context, eventType string, payload map[string]any) error
+}

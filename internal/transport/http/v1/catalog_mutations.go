@@ -1,0 +1,596 @@
+package v1
+
+import (
+	"net/http"
+
+	"github.com/ostoul/ostoul-api/internal/catalog"
+	"github.com/ostoul/ostoul-api/internal/platform/httpx"
+	"github.com/ostoul/ostoul-api/pkg/apperr"
+)
+
+func (h *Handler) catalogCreate(w http.ResponseWriter, r *http.Request, run func(tenantID string) (any, error)) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.Catalog == nil {
+		httpx.WriteError(w, apperr.Internal("catalog unavailable", nil))
+		return
+	}
+	out, err := run(tid)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, out)
+}
+
+func (h *Handler) catalogWrite(w http.ResponseWriter, r *http.Request, run func(tenantID string) (any, error)) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.Catalog == nil {
+		httpx.WriteError(w, apperr.Internal("catalog unavailable", nil))
+		return
+	}
+	out, err := run(tid)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) catalogDelete(w http.ResponseWriter, r *http.Request, run func(tenantID string) error) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.Catalog == nil {
+		httpx.WriteError(w, apperr.Internal("catalog unavailable", nil))
+		return
+	}
+	if err := run(tid); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) createDriver(w http.ResponseWriter, r *http.Request) {
+	var body catalog.Driver
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.catalogCreate(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.CreateDriver(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) getDriver(w http.ResponseWriter, r *http.Request) {
+	h.catalogWrite(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.GetDriver(r.Context(), tid, r.PathValue("id"))
+	})
+}
+
+func (h *Handler) updateDriver(w http.ResponseWriter, r *http.Request) {
+	var body catalog.Driver
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	body.ID = r.PathValue("id")
+	h.catalogWrite(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.UpdateDriver(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) createAsset(w http.ResponseWriter, r *http.Request) {
+	var body catalog.Asset
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.catalogCreate(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.CreateAsset(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) getAsset(w http.ResponseWriter, r *http.Request) {
+	h.catalogWrite(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.GetAsset(r.Context(), tid, r.PathValue("id"))
+	})
+}
+
+func (h *Handler) updateAsset(w http.ResponseWriter, r *http.Request) {
+	var body catalog.Asset
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	body.ID = r.PathValue("id")
+	h.catalogWrite(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.UpdateAsset(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) deleteAsset(w http.ResponseWriter, r *http.Request) {
+	h.catalogDelete(w, r, func(tid string) error {
+		return h.deps.Catalog.DeleteAsset(r.Context(), tid, r.PathValue("id"))
+	})
+}
+
+func (h *Handler) createVehicleClass(w http.ResponseWriter, r *http.Request) {
+	var body catalog.VehicleClass
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.catalogCreate(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.CreateVehicleClass(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) updateVehicleClass(w http.ResponseWriter, r *http.Request) {
+	var body catalog.VehicleClass
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	body.ID = r.PathValue("id")
+	h.catalogWrite(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.UpdateVehicleClass(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) deleteVehicleClass(w http.ResponseWriter, r *http.Request) {
+	h.catalogDelete(w, r, func(tid string) error {
+		return h.deps.Catalog.DeleteVehicleClass(r.Context(), tid, r.PathValue("id"))
+	})
+}
+
+func (h *Handler) createVehicleGroup(w http.ResponseWriter, r *http.Request) {
+	var body catalog.VehicleGroup
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.catalogCreate(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.CreateVehicleGroup(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) updateVehicleGroup(w http.ResponseWriter, r *http.Request) {
+	var body catalog.VehicleGroup
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	body.ID = r.PathValue("id")
+	h.catalogWrite(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.UpdateVehicleGroup(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) deleteVehicleGroup(w http.ResponseWriter, r *http.Request) {
+	h.catalogDelete(w, r, func(tid string) error {
+		return h.deps.Catalog.DeleteVehicleGroup(r.Context(), tid, r.PathValue("id"))
+	})
+}
+
+func (h *Handler) createCoPair(w http.ResponseWriter, r *http.Request) {
+	var body catalog.CoPair
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.catalogCreate(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.CreateCoPair(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) updateCoPair(w http.ResponseWriter, r *http.Request) {
+	var body catalog.CoPair
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	body.ID = r.PathValue("id")
+	h.catalogWrite(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.UpdateCoPair(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) createWorkOrder(w http.ResponseWriter, r *http.Request) {
+	var body catalog.WorkOrder
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.catalogCreate(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.CreateWorkOrder(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) getWorkOrder(w http.ResponseWriter, r *http.Request) {
+	h.catalogWrite(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.GetWorkOrder(r.Context(), tid, r.PathValue("id"))
+	})
+}
+
+func (h *Handler) updateWorkOrder(w http.ResponseWriter, r *http.Request) {
+	var body catalog.WorkOrder
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	body.ID = r.PathValue("id")
+	h.catalogWrite(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.UpdateWorkOrder(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) createSite(w http.ResponseWriter, r *http.Request) {
+	var body catalog.Site
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.catalogCreate(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.CreateSite(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) getSite(w http.ResponseWriter, r *http.Request) {
+	h.catalogWrite(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.GetSite(r.Context(), tid, r.PathValue("id"))
+	})
+}
+
+func (h *Handler) updateSite(w http.ResponseWriter, r *http.Request) {
+	var body catalog.Site
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	body.ID = r.PathValue("id")
+	h.catalogWrite(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.UpdateSite(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) deleteSite(w http.ResponseWriter, r *http.Request) {
+	h.catalogDelete(w, r, func(tid string) error {
+		return h.deps.Catalog.DeleteSite(r.Context(), tid, r.PathValue("id"))
+	})
+}
+
+func (h *Handler) createComplianceDoc(w http.ResponseWriter, r *http.Request) {
+	var body catalog.ComplianceDoc
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.catalogCreate(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.CreateComplianceDoc(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) createWebhook(w http.ResponseWriter, r *http.Request) {
+	var body catalog.Webhook
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.catalogCreate(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.CreateWebhook(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) getWebhook(w http.ResponseWriter, r *http.Request) {
+	h.catalogWrite(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.GetWebhook(r.Context(), tid, r.PathValue("id"))
+	})
+}
+
+func (h *Handler) updateWebhook(w http.ResponseWriter, r *http.Request) {
+	var body catalog.Webhook
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	body.ID = r.PathValue("id")
+	h.catalogWrite(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.UpdateWebhook(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) deleteWebhook(w http.ResponseWriter, r *http.Request) {
+	h.catalogDelete(w, r, func(tid string) error {
+		return h.deps.Catalog.DeleteWebhook(r.Context(), tid, r.PathValue("id"))
+	})
+}
+
+func (h *Handler) createDeviceModel(w http.ResponseWriter, r *http.Request) {
+	var body catalog.DeviceModel
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.catalogCreate(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.CreateDeviceModel(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) updateDeviceModel(w http.ResponseWriter, r *http.Request) {
+	var body catalog.DeviceModel
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	body.ID = r.PathValue("id")
+	h.catalogWrite(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.UpdateDeviceModel(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) deleteDeviceModel(w http.ResponseWriter, r *http.Request) {
+	h.catalogDelete(w, r, func(tid string) error {
+		return h.deps.Catalog.DeleteDeviceModel(r.Context(), tid, r.PathValue("id"))
+	})
+}
+
+func (h *Handler) createFirmware(w http.ResponseWriter, r *http.Request) {
+	var body catalog.FirmwareRelease
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.catalogCreate(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.CreateFirmware(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) createOtaCampaign(w http.ResponseWriter, r *http.Request) {
+	var body catalog.OtaCampaign
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.catalogCreate(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.CreateOtaCampaign(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) getOtaCampaign(w http.ResponseWriter, r *http.Request) {
+	h.catalogWrite(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.GetOtaCampaign(r.Context(), tid, r.PathValue("id"))
+	})
+}
+
+func (h *Handler) startOtaCampaign(w http.ResponseWriter, r *http.Request) {
+	h.catalogWrite(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.StartOtaCampaign(r.Context(), tid, r.PathValue("id"))
+	})
+}
+
+func (h *Handler) pauseOtaCampaign(w http.ResponseWriter, r *http.Request) {
+	h.catalogWrite(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.PauseOtaCampaign(r.Context(), tid, r.PathValue("id"))
+	})
+}
+
+func (h *Handler) resumeOtaCampaign(w http.ResponseWriter, r *http.Request) {
+	h.catalogWrite(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.ResumeOtaCampaign(r.Context(), tid, r.PathValue("id"))
+	})
+}
+
+func (h *Handler) cancelOtaCampaign(w http.ResponseWriter, r *http.Request) {
+	h.catalogWrite(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.CancelOtaCampaign(r.Context(), tid, r.PathValue("id"))
+	})
+}
+
+func (h *Handler) retryFailedOtaCampaign(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.Catalog == nil {
+		httpx.WriteError(w, apperr.Internal("catalog unavailable", nil))
+		return
+	}
+	out, err := h.deps.Catalog.RetryFailedOtaCampaign(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusAccepted, out)
+}
+
+func (h *Handler) duplicateOtaCampaign(w http.ResponseWriter, r *http.Request) {
+	h.catalogCreate(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.DuplicateOtaCampaign(r.Context(), tid, r.PathValue("id"))
+	})
+}
+
+func (h *Handler) createOrgUser(w http.ResponseWriter, r *http.Request) {
+	var body catalog.OrgUser
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.catalogCreate(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.CreateOrgUser(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) updateOrgUser(w http.ResponseWriter, r *http.Request) {
+	var body catalog.OrgUser
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	body.ID = r.PathValue("id")
+	h.catalogWrite(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.UpdateOrgUser(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) createApiKey(w http.ResponseWriter, r *http.Request) {
+	var body catalog.ApiKey
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.catalogCreate(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.CreateApiKey(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) rotateApiKey(w http.ResponseWriter, r *http.Request) {
+	h.catalogWrite(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.RotateApiKey(r.Context(), tid, r.PathValue("id"))
+	})
+}
+
+func (h *Handler) revokeApiKey(w http.ResponseWriter, r *http.Request) {
+	h.catalogWrite(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.RevokeApiKey(r.Context(), tid, r.PathValue("id"))
+	})
+}
+
+func (h *Handler) createFeatureFlag(w http.ResponseWriter, r *http.Request) {
+	var body catalog.FeatureFlag
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.catalogCreate(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.CreateFeatureFlag(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) updateFeatureFlag(w http.ResponseWriter, r *http.Request) {
+	var body catalog.FeatureFlag
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	body.ID = r.PathValue("id")
+	h.catalogWrite(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.UpdateFeatureFlag(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) deleteFeatureFlag(w http.ResponseWriter, r *http.Request) {
+	h.catalogDelete(w, r, func(tid string) error {
+		return h.deps.Catalog.DeleteFeatureFlag(r.Context(), tid, r.PathValue("id"))
+	})
+}
+
+func (h *Handler) createGdprRequest(w http.ResponseWriter, r *http.Request) {
+	var body catalog.GdprRequest
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.catalogCreate(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.CreateGdprRequest(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) createSsoConnection(w http.ResponseWriter, r *http.Request) {
+	var body catalog.SsoConnection
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.catalogCreate(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.CreateSsoConnection(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) updateSsoConnection(w http.ResponseWriter, r *http.Request) {
+	var body catalog.SsoConnection
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	body.ID = r.PathValue("id")
+	h.catalogWrite(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.UpdateSsoConnection(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) deleteSsoConnection(w http.ResponseWriter, r *http.Request) {
+	h.catalogDelete(w, r, func(tid string) error {
+		return h.deps.Catalog.DeleteSsoConnection(r.Context(), tid, r.PathValue("id"))
+	})
+}
+
+func (h *Handler) testSsoConnection(w http.ResponseWriter, r *http.Request) {
+	h.catalogWrite(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.TestSsoConnection(r.Context(), tid, r.PathValue("id"))
+	})
+}
+
+func (h *Handler) syncSsoConnection(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.Catalog == nil {
+		httpx.WriteError(w, apperr.Internal("catalog unavailable", nil))
+		return
+	}
+	out, err := h.deps.Catalog.SyncSsoConnection(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusAccepted, out)
+}
+
+func (h *Handler) listAlertRules(w http.ResponseWriter, r *http.Request) {
+	h.writeCatalogList(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.ListAlertRules(r.Context(), tid)
+	})
+}
+
+func (h *Handler) createAlertRule(w http.ResponseWriter, r *http.Request) {
+	var body catalog.AlertRule
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.catalogCreate(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.CreateAlertRule(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) updateAlertRule(w http.ResponseWriter, r *http.Request) {
+	var body catalog.AlertRule
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	body.ID = r.PathValue("id")
+	h.catalogWrite(w, r, func(tid string) (any, error) {
+		return h.deps.Catalog.UpdateAlertRule(r.Context(), tid, body)
+	})
+}
+
+func (h *Handler) deleteAlertRule(w http.ResponseWriter, r *http.Request) {
+	h.catalogDelete(w, r, func(tid string) error {
+		return h.deps.Catalog.DeleteAlertRule(r.Context(), tid, r.PathValue("id"))
+	})
+}

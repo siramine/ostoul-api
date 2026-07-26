@@ -1,0 +1,1004 @@
+package postgres
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"time"
+
+	"github.com/ostoul/ostoul-api/internal/catalog"
+	"github.com/ostoul/ostoul-api/pkg/apperr"
+	"github.com/ostoul/ostoul-api/pkg/ids"
+)
+
+func (r *CatalogRepo) CreateDriver(ctx context.Context, d catalog.Driver) (catalog.Driver, error) {
+	if d.ID == "" {
+		d.ID = ids.New("drv")
+	}
+	if d.Status == "" {
+		d.Status = "off-duty"
+	}
+	if d.License == "" {
+		d.License = "valid"
+	}
+	_, err := r.Pool.Exec(ctx, `
+		INSERT INTO drivers (id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+		d.ID, d.TenantID, d.Name, d.Status, d.VehiclePlate, d.Phone, d.License, d.Safety, d.LastTrip)
+	return d, err
+}
+
+func (r *CatalogRepo) GetDriver(ctx context.Context, tenantID, id string) (catalog.Driver, error) {
+	var d catalog.Driver
+	err := r.Pool.QueryRow(ctx, `
+		SELECT id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip
+		FROM drivers WHERE id=$1 AND tenant_id=$2`, id, tenantID).
+		Scan(&d.ID, &d.TenantID, &d.Name, &d.Status, &d.VehiclePlate, &d.Phone, &d.License, &d.Safety, &d.LastTrip)
+	if err != nil {
+		return catalog.Driver{}, apperr.NotFound("driver")
+	}
+	return d, nil
+}
+
+func (r *CatalogRepo) UpdateDriver(ctx context.Context, d catalog.Driver) (catalog.Driver, error) {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE drivers SET name=$3, status=$4, vehicle_plate=$5, phone=$6, license=$7, safety=$8, last_trip=$9
+		WHERE id=$1 AND tenant_id=$2`,
+		d.ID, d.TenantID, d.Name, d.Status, d.VehiclePlate, d.Phone, d.License, d.Safety, d.LastTrip)
+	if err != nil {
+		return catalog.Driver{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return catalog.Driver{}, apperr.NotFound("driver")
+	}
+	return d, nil
+}
+
+func (r *CatalogRepo) CreateAsset(ctx context.Context, a catalog.Asset) (catalog.Asset, error) {
+	if a.ID == "" {
+		a.ID = ids.New("ast")
+	}
+	if a.Status == "" {
+		a.Status = "active"
+	}
+	_, err := r.Pool.Exec(ctx, `
+		INSERT INTO assets (id, tenant_id, name, type, plate, assigned_vehicle, site, status)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		a.ID, a.TenantID, a.Name, a.Type, a.Plate, a.AssignedVehicle, a.Site, a.Status)
+	return a, err
+}
+
+func (r *CatalogRepo) GetAsset(ctx context.Context, tenantID, id string) (catalog.Asset, error) {
+	var a catalog.Asset
+	err := r.Pool.QueryRow(ctx, `
+		SELECT id, tenant_id, name, type, plate, assigned_vehicle, site, status
+		FROM assets WHERE id=$1 AND tenant_id=$2`, id, tenantID).
+		Scan(&a.ID, &a.TenantID, &a.Name, &a.Type, &a.Plate, &a.AssignedVehicle, &a.Site, &a.Status)
+	if err != nil {
+		return catalog.Asset{}, apperr.NotFound("asset")
+	}
+	return a, nil
+}
+
+func (r *CatalogRepo) UpdateAsset(ctx context.Context, a catalog.Asset) (catalog.Asset, error) {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE assets SET name=$3, type=$4, plate=$5, assigned_vehicle=$6, site=$7, status=$8
+		WHERE id=$1 AND tenant_id=$2`,
+		a.ID, a.TenantID, a.Name, a.Type, a.Plate, a.AssignedVehicle, a.Site, a.Status)
+	if err != nil {
+		return catalog.Asset{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return catalog.Asset{}, apperr.NotFound("asset")
+	}
+	return a, nil
+}
+
+func (r *CatalogRepo) DeleteAsset(ctx context.Context, tenantID, id string) error {
+	tag, err := r.Pool.Exec(ctx, `DELETE FROM assets WHERE id=$1 AND tenant_id=$2`, id, tenantID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("asset")
+	}
+	return nil
+}
+
+func (r *CatalogRepo) CreateVehicleClass(ctx context.Context, c catalog.VehicleClass) (catalog.VehicleClass, error) {
+	if c.ID == "" {
+		c.ID = ids.New("cls")
+	}
+	_, err := r.Pool.Exec(ctx, `
+		INSERT INTO vehicle_classes (id, tenant_id, name, capacity, fuel_type, marker_color, vehicle_count)
+		VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+		c.ID, c.TenantID, c.Name, c.Capacity, c.FuelType, c.MarkerColor, c.VehicleCount)
+	return c, err
+}
+
+func (r *CatalogRepo) UpdateVehicleClass(ctx context.Context, c catalog.VehicleClass) (catalog.VehicleClass, error) {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE vehicle_classes SET name=$3, capacity=$4, fuel_type=$5, marker_color=$6, vehicle_count=$7
+		WHERE id=$1 AND tenant_id=$2`,
+		c.ID, c.TenantID, c.Name, c.Capacity, c.FuelType, c.MarkerColor, c.VehicleCount)
+	if err != nil {
+		return catalog.VehicleClass{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return catalog.VehicleClass{}, apperr.NotFound("vehicle class")
+	}
+	return c, nil
+}
+
+func (r *CatalogRepo) DeleteVehicleClass(ctx context.Context, tenantID, id string) error {
+	tag, err := r.Pool.Exec(ctx, `DELETE FROM vehicle_classes WHERE id=$1 AND tenant_id=$2`, id, tenantID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("vehicle class")
+	}
+	return nil
+}
+
+func (r *CatalogRepo) CreateVehicleGroup(ctx context.Context, g catalog.VehicleGroup) (catalog.VehicleGroup, error) {
+	if g.ID == "" {
+		g.ID = ids.New("grp")
+	}
+	_, err := r.Pool.Exec(ctx, `
+		INSERT INTO vehicle_groups (id, tenant_id, name, parent, manager, vehicle_count, region)
+		VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+		g.ID, g.TenantID, g.Name, g.Parent, g.Manager, g.VehicleCount, g.Region)
+	return g, err
+}
+
+func (r *CatalogRepo) UpdateVehicleGroup(ctx context.Context, g catalog.VehicleGroup) (catalog.VehicleGroup, error) {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE vehicle_groups SET name=$3, parent=$4, manager=$5, vehicle_count=$6, region=$7
+		WHERE id=$1 AND tenant_id=$2`,
+		g.ID, g.TenantID, g.Name, g.Parent, g.Manager, g.VehicleCount, g.Region)
+	if err != nil {
+		return catalog.VehicleGroup{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return catalog.VehicleGroup{}, apperr.NotFound("vehicle group")
+	}
+	return g, nil
+}
+
+func (r *CatalogRepo) DeleteVehicleGroup(ctx context.Context, tenantID, id string) error {
+	tag, err := r.Pool.Exec(ctx, `DELETE FROM vehicle_groups WHERE id=$1 AND tenant_id=$2`, id, tenantID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("vehicle group")
+	}
+	return nil
+}
+
+func (r *CatalogRepo) CreateCoPair(ctx context.Context, p catalog.CoPair) (catalog.CoPair, error) {
+	if p.ID == "" {
+		p.ID = ids.New("pair")
+	}
+	if p.Status == "" {
+		p.Status = "active"
+	}
+	_, err := r.Pool.Exec(ctx, `
+		INSERT INTO co_driver_pairs (id, tenant_id, primary_driver, co_driver, vehicle, effective_from, effective_to, status)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		p.ID, p.TenantID, p.PrimaryDriver, p.CoDriver, p.Vehicle, p.EffectiveFrom, p.EffectiveTo, p.Status)
+	return p, err
+}
+
+func (r *CatalogRepo) UpdateCoPair(ctx context.Context, p catalog.CoPair) (catalog.CoPair, error) {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE co_driver_pairs SET primary_driver=$3, co_driver=$4, vehicle=$5, effective_from=$6, effective_to=$7, status=$8
+		WHERE id=$1 AND tenant_id=$2`,
+		p.ID, p.TenantID, p.PrimaryDriver, p.CoDriver, p.Vehicle, p.EffectiveFrom, p.EffectiveTo, p.Status)
+	if err != nil {
+		return catalog.CoPair{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return catalog.CoPair{}, apperr.NotFound("co pair")
+	}
+	return p, nil
+}
+
+func (r *CatalogRepo) CreateWorkOrder(ctx context.Context, w catalog.WorkOrder) (catalog.WorkOrder, error) {
+	if w.ID == "" {
+		w.ID = ids.New("wo")
+	}
+	if w.Priority == "" {
+		w.Priority = "Medium"
+	}
+	if w.Status == "" {
+		w.Status = "open"
+	}
+	_, err := r.Pool.Exec(ctx, `
+		INSERT INTO work_orders (id, tenant_id, vehicle, type, priority, due, assignee, status, cost)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+		w.ID, w.TenantID, w.Vehicle, w.Type, w.Priority, w.Due, w.Assignee, w.Status, w.Cost)
+	return w, err
+}
+
+func (r *CatalogRepo) GetWorkOrder(ctx context.Context, tenantID, id string) (catalog.WorkOrder, error) {
+	var w catalog.WorkOrder
+	err := r.Pool.QueryRow(ctx, `
+		SELECT id, tenant_id, vehicle, type, priority, due, assignee, status, cost
+		FROM work_orders WHERE id=$1 AND tenant_id=$2`, id, tenantID).
+		Scan(&w.ID, &w.TenantID, &w.Vehicle, &w.Type, &w.Priority, &w.Due, &w.Assignee, &w.Status, &w.Cost)
+	if err != nil {
+		return catalog.WorkOrder{}, apperr.NotFound("work order")
+	}
+	return w, nil
+}
+
+func (r *CatalogRepo) UpdateWorkOrder(ctx context.Context, w catalog.WorkOrder) (catalog.WorkOrder, error) {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE work_orders SET vehicle=$3, type=$4, priority=$5, due=$6, assignee=$7, status=$8, cost=$9
+		WHERE id=$1 AND tenant_id=$2`,
+		w.ID, w.TenantID, w.Vehicle, w.Type, w.Priority, w.Due, w.Assignee, w.Status, w.Cost)
+	if err != nil {
+		return catalog.WorkOrder{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return catalog.WorkOrder{}, apperr.NotFound("work order")
+	}
+	return w, nil
+}
+
+func (r *CatalogRepo) CreateSite(ctx context.Context, s catalog.Site) (catalog.Site, error) {
+	if s.ID == "" {
+		s.ID = ids.New("site")
+	}
+	if s.Type == "" {
+		s.Type = "depot"
+	}
+	if s.X == 0 {
+		s.X = 50
+	}
+	if s.Y == 0 {
+		s.Y = 50
+	}
+	_, err := r.Pool.Exec(ctx, `
+		INSERT INTO sites (id, tenant_id, name, type, address, city, contact, vehicles_present, hours, x, y)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+		s.ID, s.TenantID, s.Name, s.Type, s.Address, s.City, s.Contact, s.VehiclesPresent, s.Hours, s.X, s.Y)
+	return s, err
+}
+
+func (r *CatalogRepo) GetSite(ctx context.Context, tenantID, id string) (catalog.Site, error) {
+	var s catalog.Site
+	err := r.Pool.QueryRow(ctx, `
+		SELECT id, tenant_id, name, type, address, city, contact, vehicles_present, hours, x, y
+		FROM sites WHERE id=$1 AND tenant_id=$2`, id, tenantID).
+		Scan(&s.ID, &s.TenantID, &s.Name, &s.Type, &s.Address, &s.City, &s.Contact, &s.VehiclesPresent, &s.Hours, &s.X, &s.Y)
+	if err != nil {
+		return catalog.Site{}, apperr.NotFound("site")
+	}
+	return s, nil
+}
+
+func (r *CatalogRepo) UpdateSite(ctx context.Context, s catalog.Site) (catalog.Site, error) {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE sites SET name=$3, type=$4, address=$5, city=$6, contact=$7, vehicles_present=$8, hours=$9, x=$10, y=$11
+		WHERE id=$1 AND tenant_id=$2`,
+		s.ID, s.TenantID, s.Name, s.Type, s.Address, s.City, s.Contact, s.VehiclesPresent, s.Hours, s.X, s.Y)
+	if err != nil {
+		return catalog.Site{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return catalog.Site{}, apperr.NotFound("site")
+	}
+	return s, nil
+}
+
+func (r *CatalogRepo) DeleteSite(ctx context.Context, tenantID, id string) error {
+	tag, err := r.Pool.Exec(ctx, `DELETE FROM sites WHERE id=$1 AND tenant_id=$2`, id, tenantID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("site")
+	}
+	return nil
+}
+
+func (r *CatalogRepo) CreateComplianceDoc(ctx context.Context, d catalog.ComplianceDoc) (catalog.ComplianceDoc, error) {
+	if d.ID == "" {
+		d.ID = ids.New("doc")
+	}
+	if d.EntityType == "" {
+		d.EntityType = "vehicle"
+	}
+	if d.Status == "" {
+		d.Status = "valid"
+	}
+	_, err := r.Pool.Exec(ctx, `
+		INSERT INTO compliance_docs (id, tenant_id, entity, entity_type, doc, expiry, status)
+		VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+		d.ID, d.TenantID, d.Entity, d.EntityType, d.Doc, d.Expiry, d.Status)
+	return d, err
+}
+
+func (r *CatalogRepo) CreateWebhook(ctx context.Context, w catalog.Webhook) (catalog.Webhook, error) {
+	if w.ID == "" {
+		w.ID = ids.New("wh")
+	}
+	if w.SuccessRate == 0 {
+		w.SuccessRate = 100
+	}
+	_, err := r.Pool.Exec(ctx, `
+		INSERT INTO webhooks (id, tenant_id, name, endpoint, events, active, success_rate, last_delivery, deliveries)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+		w.ID, w.TenantID, w.Name, w.Endpoint, w.Events, w.Active, w.SuccessRate, w.LastDelivery, w.Deliveries)
+	return w, err
+}
+
+func (r *CatalogRepo) GetWebhook(ctx context.Context, tenantID, id string) (catalog.Webhook, error) {
+	var w catalog.Webhook
+	err := r.Pool.QueryRow(ctx, `
+		SELECT id, tenant_id, name, endpoint, events, active, success_rate, last_delivery, deliveries
+		FROM webhooks WHERE id=$1 AND tenant_id=$2`, id, tenantID).
+		Scan(&w.ID, &w.TenantID, &w.Name, &w.Endpoint, &w.Events, &w.Active, &w.SuccessRate, &w.LastDelivery, &w.Deliveries)
+	if err != nil {
+		return catalog.Webhook{}, apperr.NotFound("webhook")
+	}
+	return w, nil
+}
+
+func (r *CatalogRepo) UpdateWebhook(ctx context.Context, w catalog.Webhook) (catalog.Webhook, error) {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE webhooks SET name=$3, endpoint=$4, events=$5, active=$6, success_rate=$7, last_delivery=$8, deliveries=$9
+		WHERE id=$1 AND tenant_id=$2`,
+		w.ID, w.TenantID, w.Name, w.Endpoint, w.Events, w.Active, w.SuccessRate, w.LastDelivery, w.Deliveries)
+	if err != nil {
+		return catalog.Webhook{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return catalog.Webhook{}, apperr.NotFound("webhook")
+	}
+	return w, nil
+}
+
+func (r *CatalogRepo) DeleteWebhook(ctx context.Context, tenantID, id string) error {
+	tag, err := r.Pool.Exec(ctx, `DELETE FROM webhooks WHERE id=$1 AND tenant_id=$2`, id, tenantID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("webhook")
+	}
+	return nil
+}
+
+func (r *CatalogRepo) CreateDeviceModel(ctx context.Context, m catalog.DeviceModel) (catalog.DeviceModel, error) {
+	if m.ID == "" {
+		m.ID = ids.New("model")
+	}
+	_, err := r.Pool.Exec(ctx, `
+		INSERT INTO device_models (id, tenant_id, name, manufacturer, protocol, decoder, capabilities, firmware_compat)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		m.ID, m.TenantID, m.Name, m.Manufacturer, m.Protocol, m.Decoder, m.Capabilities, m.FirmwareCompat)
+	return m, err
+}
+
+func (r *CatalogRepo) UpdateDeviceModel(ctx context.Context, m catalog.DeviceModel) (catalog.DeviceModel, error) {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE device_models SET name=$3, manufacturer=$4, protocol=$5, decoder=$6, capabilities=$7, firmware_compat=$8
+		WHERE id=$1 AND tenant_id=$2`,
+		m.ID, m.TenantID, m.Name, m.Manufacturer, m.Protocol, m.Decoder, m.Capabilities, m.FirmwareCompat)
+	if err != nil {
+		return catalog.DeviceModel{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return catalog.DeviceModel{}, apperr.NotFound("device model")
+	}
+	return m, nil
+}
+
+func (r *CatalogRepo) DeleteDeviceModel(ctx context.Context, tenantID, id string) error {
+	tag, err := r.Pool.Exec(ctx, `DELETE FROM device_models WHERE id=$1 AND tenant_id=$2`, id, tenantID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("device model")
+	}
+	return nil
+}
+
+func (r *CatalogRepo) CreateFirmware(ctx context.Context, f catalog.FirmwareRelease) (catalog.FirmwareRelease, error) {
+	if f.ID == "" {
+		f.ID = ids.New("fw")
+	}
+	if f.Rollout == "" {
+		f.Rollout = "draft"
+	}
+	if f.Released == "" {
+		f.Released = time.Now().UTC().Format("2006-01-02")
+	}
+	_, err := r.Pool.Exec(ctx, `
+		INSERT INTO firmware_releases (id, tenant_id, version, model, rollout, size, released, notes)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		f.ID, f.TenantID, f.Version, f.Model, f.Rollout, f.Size, f.Released, f.Notes)
+	return f, err
+}
+
+func (r *CatalogRepo) CreateOtaCampaign(ctx context.Context, c catalog.OtaCampaign) (catalog.OtaCampaign, error) {
+	if c.ID == "" {
+		c.ID = ids.New("ota")
+	}
+	if c.Status == "" {
+		c.Status = "scheduled"
+	}
+	_, err := r.Pool.Exec(ctx, `
+		INSERT INTO ota_campaigns (id, tenant_id, name, model, firmware, targets, progress, success, failed, status, created_by)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+		c.ID, c.TenantID, c.Name, c.Model, c.Firmware, c.Targets, c.Progress, c.Success, c.Failed, c.Status, c.CreatedBy)
+	return c, err
+}
+
+func (r *CatalogRepo) GetOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
+	var c catalog.OtaCampaign
+	err := r.Pool.QueryRow(ctx, `
+		SELECT id, tenant_id, name, model, firmware, targets, progress, success, failed, status, created_by
+		FROM ota_campaigns WHERE id=$1 AND tenant_id=$2`, id, tenantID).
+		Scan(&c.ID, &c.TenantID, &c.Name, &c.Model, &c.Firmware, &c.Targets, &c.Progress, &c.Success, &c.Failed, &c.Status, &c.CreatedBy)
+	if err != nil {
+		return catalog.OtaCampaign{}, apperr.NotFound("ota campaign")
+	}
+	return c, nil
+}
+
+func (r *CatalogRepo) UpdateOtaCampaign(ctx context.Context, c catalog.OtaCampaign) (catalog.OtaCampaign, error) {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE ota_campaigns SET name=$3, model=$4, firmware=$5, targets=$6, progress=$7, success=$8, failed=$9, status=$10, created_by=$11
+		WHERE id=$1 AND tenant_id=$2`,
+		c.ID, c.TenantID, c.Name, c.Model, c.Firmware, c.Targets, c.Progress, c.Success, c.Failed, c.Status, c.CreatedBy)
+	if err != nil {
+		return catalog.OtaCampaign{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return catalog.OtaCampaign{}, apperr.NotFound("ota campaign")
+	}
+	return c, nil
+}
+
+func (r *CatalogRepo) CreateOrgUser(ctx context.Context, u catalog.OrgUser) (catalog.OrgUser, error) {
+	if u.ID == "" {
+		u.ID = ids.New("usr")
+	}
+	if u.Role == "" {
+		u.Role = "Dispatcher"
+	}
+	if u.Status == "" {
+		u.Status = "invited"
+	}
+	_, err := r.Pool.Exec(ctx, `
+		INSERT INTO org_users (id, tenant_id, name, email, role, status, mfa, last_active)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		u.ID, u.TenantID, u.Name, u.Email, u.Role, u.Status, u.MFA, u.LastActive)
+	return u, err
+}
+
+func (r *CatalogRepo) UpdateOrgUser(ctx context.Context, u catalog.OrgUser) (catalog.OrgUser, error) {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE org_users SET name=$3, email=$4, role=$5, status=$6, mfa=$7, last_active=$8
+		WHERE id=$1 AND tenant_id=$2`,
+		u.ID, u.TenantID, u.Name, u.Email, u.Role, u.Status, u.MFA, u.LastActive)
+	if err != nil {
+		return catalog.OrgUser{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return catalog.OrgUser{}, apperr.NotFound("user")
+	}
+	return u, nil
+}
+
+func newAPIKeySecret() (prefix, secret string) {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	secret = "ost_" + hex.EncodeToString(b[:])
+	prefix = secret
+	if len(prefix) > 12 {
+		prefix = prefix[:12]
+	}
+	return prefix, secret
+}
+
+func (r *CatalogRepo) CreateApiKey(ctx context.Context, k catalog.ApiKey) (catalog.ApiKey, error) {
+	if k.ID == "" {
+		k.ID = ids.New("key")
+	}
+	prefix, secret := newAPIKeySecret()
+	k.Prefix = prefix
+	k.Secret = secret
+	if k.Status == "" {
+		k.Status = "active"
+	}
+	if k.Created == "" {
+		k.Created = time.Now().UTC().Format(time.RFC3339)
+	}
+	_, err := r.Pool.Exec(ctx, `
+		INSERT INTO api_keys (id, tenant_id, name, prefix, scopes, created, last_used, status)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		k.ID, k.TenantID, k.Name, k.Prefix, k.Scopes, k.Created, k.LastUsed, k.Status)
+	return k, err
+}
+
+func (r *CatalogRepo) GetApiKey(ctx context.Context, tenantID, id string) (catalog.ApiKey, error) {
+	var k catalog.ApiKey
+	err := r.Pool.QueryRow(ctx, `
+		SELECT id, tenant_id, name, prefix, scopes, created, last_used, status
+		FROM api_keys WHERE id=$1 AND tenant_id=$2`, id, tenantID).
+		Scan(&k.ID, &k.TenantID, &k.Name, &k.Prefix, &k.Scopes, &k.Created, &k.LastUsed, &k.Status)
+	if err != nil {
+		return catalog.ApiKey{}, apperr.NotFound("api key")
+	}
+	return k, nil
+}
+
+func (r *CatalogRepo) UpdateApiKey(ctx context.Context, k catalog.ApiKey) (catalog.ApiKey, error) {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE api_keys SET name=$3, prefix=$4, scopes=$5, created=$6, last_used=$7, status=$8
+		WHERE id=$1 AND tenant_id=$2`,
+		k.ID, k.TenantID, k.Name, k.Prefix, k.Scopes, k.Created, k.LastUsed, k.Status)
+	if err != nil {
+		return catalog.ApiKey{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return catalog.ApiKey{}, apperr.NotFound("api key")
+	}
+	return k, nil
+}
+
+func (r *CatalogRepo) CreateFeatureFlag(ctx context.Context, f catalog.FeatureFlag) (catalog.FeatureFlag, error) {
+	if f.ID == "" {
+		f.ID = ids.New("flag")
+	}
+	if f.Env == "" {
+		f.Env = "prod"
+	}
+	if f.Updated == "" {
+		f.Updated = time.Now().UTC().Format(time.RFC3339)
+	}
+	_, err := r.Pool.Exec(ctx, `
+		INSERT INTO feature_flags (id, tenant_id, name, env, enabled, rollout_pct, owner, updated)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		f.ID, f.TenantID, f.Name, f.Env, f.Enabled, f.RolloutPct, f.Owner, f.Updated)
+	return f, err
+}
+
+func (r *CatalogRepo) UpdateFeatureFlag(ctx context.Context, f catalog.FeatureFlag) (catalog.FeatureFlag, error) {
+	f.Updated = time.Now().UTC().Format(time.RFC3339)
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE feature_flags SET name=$3, env=$4, enabled=$5, rollout_pct=$6, owner=$7, updated=$8
+		WHERE id=$1 AND tenant_id=$2`,
+		f.ID, f.TenantID, f.Name, f.Env, f.Enabled, f.RolloutPct, f.Owner, f.Updated)
+	if err != nil {
+		return catalog.FeatureFlag{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return catalog.FeatureFlag{}, apperr.NotFound("feature flag")
+	}
+	return f, nil
+}
+
+func (r *CatalogRepo) DeleteFeatureFlag(ctx context.Context, tenantID, id string) error {
+	tag, err := r.Pool.Exec(ctx, `DELETE FROM feature_flags WHERE id=$1 AND tenant_id=$2`, id, tenantID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("feature flag")
+	}
+	return nil
+}
+
+func (r *CatalogRepo) CreateGdprRequest(ctx context.Context, g catalog.GdprRequest) (catalog.GdprRequest, error) {
+	if g.ID == "" {
+		g.ID = ids.New("gdpr")
+	}
+	if g.Type == "" {
+		g.Type = "export"
+	}
+	if g.Status == "" {
+		g.Status = "queued"
+	}
+	if g.Requested == "" {
+		g.Requested = time.Now().UTC().Format(time.RFC3339)
+	}
+	_, err := r.Pool.Exec(ctx, `
+		INSERT INTO gdpr_requests (id, tenant_id, type, subject, status, requested, due)
+		VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+		g.ID, g.TenantID, g.Type, g.Subject, g.Status, g.Requested, g.Due)
+	return g, err
+}
+
+func (r *CatalogRepo) CreateSsoConnection(ctx context.Context, s catalog.SsoConnection) (catalog.SsoConnection, error) {
+	if s.ID == "" {
+		s.ID = ids.New("sso")
+	}
+	if s.Protocol == "" {
+		s.Protocol = "oidc"
+	}
+	if s.Status == "" {
+		s.Status = "active"
+	}
+	_, err := r.Pool.Exec(ctx, `
+		INSERT INTO sso_connections (id, tenant_id, name, protocol, status, domain, last_sync)
+		VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+		s.ID, s.TenantID, s.Name, s.Protocol, s.Status, s.Domain, s.LastSync)
+	return s, err
+}
+
+func (r *CatalogRepo) GetSsoConnection(ctx context.Context, tenantID, id string) (catalog.SsoConnection, error) {
+	var s catalog.SsoConnection
+	err := r.Pool.QueryRow(ctx, `
+		SELECT id, tenant_id, name, protocol, status, domain, last_sync
+		FROM sso_connections WHERE id=$1 AND tenant_id=$2`, id, tenantID).
+		Scan(&s.ID, &s.TenantID, &s.Name, &s.Protocol, &s.Status, &s.Domain, &s.LastSync)
+	if err != nil {
+		return catalog.SsoConnection{}, apperr.NotFound("sso connection")
+	}
+	return s, nil
+}
+
+func (r *CatalogRepo) UpdateSsoConnection(ctx context.Context, s catalog.SsoConnection) (catalog.SsoConnection, error) {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE sso_connections SET name=$3, protocol=$4, status=$5, domain=$6, last_sync=$7
+		WHERE id=$1 AND tenant_id=$2`,
+		s.ID, s.TenantID, s.Name, s.Protocol, s.Status, s.Domain, s.LastSync)
+	if err != nil {
+		return catalog.SsoConnection{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return catalog.SsoConnection{}, apperr.NotFound("sso connection")
+	}
+	return s, nil
+}
+
+func (r *CatalogRepo) DeleteSsoConnection(ctx context.Context, tenantID, id string) error {
+	tag, err := r.Pool.Exec(ctx, `DELETE FROM sso_connections WHERE id=$1 AND tenant_id=$2`, id, tenantID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("sso connection")
+	}
+	return nil
+}
+
+func (r *CatalogRepo) CreateAlertRule(ctx context.Context, rule catalog.AlertRule) (catalog.AlertRule, error) {
+	if rule.ID == "" {
+		rule.ID = ids.New("rule")
+	}
+	if rule.RuleType == "" {
+		rule.RuleType = "overspeed"
+	}
+	if rule.Threshold == 0 {
+		rule.Threshold = 120
+	}
+	_, err := r.Pool.Exec(ctx, `
+		INSERT INTO alert_rules (id, tenant_id, name, rule_type, threshold, active)
+		VALUES ($1,$2,$3,$4,$5,$6)`,
+		rule.ID, rule.TenantID, rule.Name, rule.RuleType, rule.Threshold, rule.Active)
+	return rule, err
+}
+
+func (r *CatalogRepo) UpdateAlertRule(ctx context.Context, rule catalog.AlertRule) (catalog.AlertRule, error) {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE alert_rules SET name=$3, rule_type=$4, threshold=$5, active=$6
+		WHERE id=$1 AND tenant_id=$2`,
+		rule.ID, rule.TenantID, rule.Name, rule.RuleType, rule.Threshold, rule.Active)
+	if err != nil {
+		return catalog.AlertRule{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return catalog.AlertRule{}, apperr.NotFound("alert rule")
+	}
+	return rule, nil
+}
+
+func (r *CatalogRepo) DeleteAlertRule(ctx context.Context, tenantID, id string) error {
+	tag, err := r.Pool.Exec(ctx, `DELETE FROM alert_rules WHERE id=$1 AND tenant_id=$2`, id, tenantID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("alert rule")
+	}
+	return nil
+}
+
+// CatalogService mutation methods.
+
+func (s *CatalogService) CreateDriver(ctx context.Context, tenantID string, d catalog.Driver) (catalog.Driver, error) {
+	d.ID = ""
+	d.TenantID = tenantID
+	return s.Repo.CreateDriver(ctx, d)
+}
+func (s *CatalogService) GetDriver(ctx context.Context, tenantID, id string) (catalog.Driver, error) {
+	return s.Repo.GetDriver(ctx, tenantID, id)
+}
+func (s *CatalogService) UpdateDriver(ctx context.Context, tenantID string, d catalog.Driver) (catalog.Driver, error) {
+	d.TenantID = tenantID
+	return s.Repo.UpdateDriver(ctx, d)
+}
+
+func (s *CatalogService) CreateAsset(ctx context.Context, tenantID string, a catalog.Asset) (catalog.Asset, error) {
+	a.ID = ""
+	a.TenantID = tenantID
+	return s.Repo.CreateAsset(ctx, a)
+}
+func (s *CatalogService) GetAsset(ctx context.Context, tenantID, id string) (catalog.Asset, error) {
+	return s.Repo.GetAsset(ctx, tenantID, id)
+}
+func (s *CatalogService) UpdateAsset(ctx context.Context, tenantID string, a catalog.Asset) (catalog.Asset, error) {
+	a.TenantID = tenantID
+	return s.Repo.UpdateAsset(ctx, a)
+}
+func (s *CatalogService) DeleteAsset(ctx context.Context, tenantID, id string) error {
+	return s.Repo.DeleteAsset(ctx, tenantID, id)
+}
+
+func (s *CatalogService) CreateVehicleClass(ctx context.Context, tenantID string, c catalog.VehicleClass) (catalog.VehicleClass, error) {
+	c.ID = ""
+	c.TenantID = tenantID
+	return s.Repo.CreateVehicleClass(ctx, c)
+}
+func (s *CatalogService) UpdateVehicleClass(ctx context.Context, tenantID string, c catalog.VehicleClass) (catalog.VehicleClass, error) {
+	c.TenantID = tenantID
+	return s.Repo.UpdateVehicleClass(ctx, c)
+}
+func (s *CatalogService) DeleteVehicleClass(ctx context.Context, tenantID, id string) error {
+	return s.Repo.DeleteVehicleClass(ctx, tenantID, id)
+}
+
+func (s *CatalogService) CreateVehicleGroup(ctx context.Context, tenantID string, g catalog.VehicleGroup) (catalog.VehicleGroup, error) {
+	g.ID = ""
+	g.TenantID = tenantID
+	return s.Repo.CreateVehicleGroup(ctx, g)
+}
+func (s *CatalogService) UpdateVehicleGroup(ctx context.Context, tenantID string, g catalog.VehicleGroup) (catalog.VehicleGroup, error) {
+	g.TenantID = tenantID
+	return s.Repo.UpdateVehicleGroup(ctx, g)
+}
+func (s *CatalogService) DeleteVehicleGroup(ctx context.Context, tenantID, id string) error {
+	return s.Repo.DeleteVehicleGroup(ctx, tenantID, id)
+}
+
+func (s *CatalogService) CreateCoPair(ctx context.Context, tenantID string, p catalog.CoPair) (catalog.CoPair, error) {
+	p.ID = ""
+	p.TenantID = tenantID
+	return s.Repo.CreateCoPair(ctx, p)
+}
+func (s *CatalogService) UpdateCoPair(ctx context.Context, tenantID string, p catalog.CoPair) (catalog.CoPair, error) {
+	p.TenantID = tenantID
+	return s.Repo.UpdateCoPair(ctx, p)
+}
+
+func (s *CatalogService) CreateWorkOrder(ctx context.Context, tenantID string, w catalog.WorkOrder) (catalog.WorkOrder, error) {
+	w.ID = ""
+	w.TenantID = tenantID
+	return s.Repo.CreateWorkOrder(ctx, w)
+}
+func (s *CatalogService) GetWorkOrder(ctx context.Context, tenantID, id string) (catalog.WorkOrder, error) {
+	return s.Repo.GetWorkOrder(ctx, tenantID, id)
+}
+func (s *CatalogService) UpdateWorkOrder(ctx context.Context, tenantID string, w catalog.WorkOrder) (catalog.WorkOrder, error) {
+	w.TenantID = tenantID
+	return s.Repo.UpdateWorkOrder(ctx, w)
+}
+
+func (s *CatalogService) CreateSite(ctx context.Context, tenantID string, site catalog.Site) (catalog.Site, error) {
+	site.ID = ""
+	site.TenantID = tenantID
+	return s.Repo.CreateSite(ctx, site)
+}
+func (s *CatalogService) GetSite(ctx context.Context, tenantID, id string) (catalog.Site, error) {
+	return s.Repo.GetSite(ctx, tenantID, id)
+}
+func (s *CatalogService) UpdateSite(ctx context.Context, tenantID string, site catalog.Site) (catalog.Site, error) {
+	site.TenantID = tenantID
+	return s.Repo.UpdateSite(ctx, site)
+}
+func (s *CatalogService) DeleteSite(ctx context.Context, tenantID, id string) error {
+	return s.Repo.DeleteSite(ctx, tenantID, id)
+}
+
+func (s *CatalogService) CreateComplianceDoc(ctx context.Context, tenantID string, d catalog.ComplianceDoc) (catalog.ComplianceDoc, error) {
+	d.ID = ""
+	d.TenantID = tenantID
+	return s.Repo.CreateComplianceDoc(ctx, d)
+}
+
+func (s *CatalogService) CreateWebhook(ctx context.Context, tenantID string, w catalog.Webhook) (catalog.Webhook, error) {
+	w.ID = ""
+	w.TenantID = tenantID
+	return s.Repo.CreateWebhook(ctx, w)
+}
+func (s *CatalogService) GetWebhook(ctx context.Context, tenantID, id string) (catalog.Webhook, error) {
+	return s.Repo.GetWebhook(ctx, tenantID, id)
+}
+func (s *CatalogService) UpdateWebhook(ctx context.Context, tenantID string, w catalog.Webhook) (catalog.Webhook, error) {
+	w.TenantID = tenantID
+	return s.Repo.UpdateWebhook(ctx, w)
+}
+func (s *CatalogService) DeleteWebhook(ctx context.Context, tenantID, id string) error {
+	return s.Repo.DeleteWebhook(ctx, tenantID, id)
+}
+
+func (s *CatalogService) CreateDeviceModel(ctx context.Context, tenantID string, m catalog.DeviceModel) (catalog.DeviceModel, error) {
+	m.ID = ""
+	m.TenantID = tenantID
+	return s.Repo.CreateDeviceModel(ctx, m)
+}
+func (s *CatalogService) UpdateDeviceModel(ctx context.Context, tenantID string, m catalog.DeviceModel) (catalog.DeviceModel, error) {
+	m.TenantID = tenantID
+	return s.Repo.UpdateDeviceModel(ctx, m)
+}
+func (s *CatalogService) DeleteDeviceModel(ctx context.Context, tenantID, id string) error {
+	return s.Repo.DeleteDeviceModel(ctx, tenantID, id)
+}
+
+func (s *CatalogService) CreateFirmware(ctx context.Context, tenantID string, f catalog.FirmwareRelease) (catalog.FirmwareRelease, error) {
+	f.ID = ""
+	f.TenantID = tenantID
+	return s.Repo.CreateFirmware(ctx, f)
+}
+
+func (s *CatalogService) CreateOtaCampaign(ctx context.Context, tenantID string, c catalog.OtaCampaign) (catalog.OtaCampaign, error) {
+	c.ID = ""
+	c.TenantID = tenantID
+	return s.Repo.CreateOtaCampaign(ctx, c)
+}
+func (s *CatalogService) GetOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
+	return s.Repo.GetOtaCampaign(ctx, tenantID, id)
+}
+func (s *CatalogService) setOtaStatus(ctx context.Context, tenantID, id, status string) (catalog.OtaCampaign, error) {
+	c, err := s.Repo.GetOtaCampaign(ctx, tenantID, id)
+	if err != nil {
+		return catalog.OtaCampaign{}, err
+	}
+	c.Status = status
+	return s.Repo.UpdateOtaCampaign(ctx, c)
+}
+func (s *CatalogService) StartOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
+	return s.setOtaStatus(ctx, tenantID, id, "running")
+}
+func (s *CatalogService) PauseOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
+	return s.setOtaStatus(ctx, tenantID, id, "paused")
+}
+func (s *CatalogService) ResumeOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
+	return s.setOtaStatus(ctx, tenantID, id, "running")
+}
+func (s *CatalogService) CancelOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
+	return s.setOtaStatus(ctx, tenantID, id, "cancelled")
+}
+func (s *CatalogService) RetryFailedOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
+	c, err := s.Repo.GetOtaCampaign(ctx, tenantID, id)
+	if err != nil {
+		return catalog.OtaCampaign{}, err
+	}
+	c.Failed = 0
+	c.Status = "running"
+	return s.Repo.UpdateOtaCampaign(ctx, c)
+}
+func (s *CatalogService) DuplicateOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
+	c, err := s.Repo.GetOtaCampaign(ctx, tenantID, id)
+	if err != nil {
+		return catalog.OtaCampaign{}, err
+	}
+	c.ID = ""
+	c.Name = c.Name + " (copy)"
+	c.Progress = 0
+	c.Success = 0
+	c.Failed = 0
+	c.Status = "scheduled"
+	return s.Repo.CreateOtaCampaign(ctx, c)
+}
+
+func (s *CatalogService) CreateOrgUser(ctx context.Context, tenantID string, u catalog.OrgUser) (catalog.OrgUser, error) {
+	u.ID = ""
+	u.TenantID = tenantID
+	return s.Repo.CreateOrgUser(ctx, u)
+}
+func (s *CatalogService) UpdateOrgUser(ctx context.Context, tenantID string, u catalog.OrgUser) (catalog.OrgUser, error) {
+	u.TenantID = tenantID
+	return s.Repo.UpdateOrgUser(ctx, u)
+}
+
+func (s *CatalogService) CreateApiKey(ctx context.Context, tenantID string, k catalog.ApiKey) (catalog.ApiKey, error) {
+	k.ID = ""
+	k.TenantID = tenantID
+	return s.Repo.CreateApiKey(ctx, k)
+}
+func (s *CatalogService) RotateApiKey(ctx context.Context, tenantID, id string) (catalog.ApiKey, error) {
+	k, err := s.Repo.GetApiKey(ctx, tenantID, id)
+	if err != nil {
+		return catalog.ApiKey{}, err
+	}
+	prefix, secret := newAPIKeySecret()
+	k.Prefix = prefix
+	k.Secret = secret
+	k.Status = "active"
+	updated, err := s.Repo.UpdateApiKey(ctx, k)
+	if err != nil {
+		return catalog.ApiKey{}, err
+	}
+	updated.Secret = secret
+	return updated, nil
+}
+func (s *CatalogService) RevokeApiKey(ctx context.Context, tenantID, id string) (catalog.ApiKey, error) {
+	k, err := s.Repo.GetApiKey(ctx, tenantID, id)
+	if err != nil {
+		return catalog.ApiKey{}, err
+	}
+	k.Status = "revoked"
+	return s.Repo.UpdateApiKey(ctx, k)
+}
+
+func (s *CatalogService) CreateFeatureFlag(ctx context.Context, tenantID string, f catalog.FeatureFlag) (catalog.FeatureFlag, error) {
+	f.ID = ""
+	f.TenantID = tenantID
+	return s.Repo.CreateFeatureFlag(ctx, f)
+}
+func (s *CatalogService) UpdateFeatureFlag(ctx context.Context, tenantID string, f catalog.FeatureFlag) (catalog.FeatureFlag, error) {
+	f.TenantID = tenantID
+	return s.Repo.UpdateFeatureFlag(ctx, f)
+}
+func (s *CatalogService) DeleteFeatureFlag(ctx context.Context, tenantID, id string) error {
+	return s.Repo.DeleteFeatureFlag(ctx, tenantID, id)
+}
+
+func (s *CatalogService) CreateGdprRequest(ctx context.Context, tenantID string, g catalog.GdprRequest) (catalog.GdprRequest, error) {
+	g.ID = ""
+	g.TenantID = tenantID
+	return s.Repo.CreateGdprRequest(ctx, g)
+}
+
+func (s *CatalogService) CreateSsoConnection(ctx context.Context, tenantID string, conn catalog.SsoConnection) (catalog.SsoConnection, error) {
+	conn.ID = ""
+	conn.TenantID = tenantID
+	return s.Repo.CreateSsoConnection(ctx, conn)
+}
+func (s *CatalogService) UpdateSsoConnection(ctx context.Context, tenantID string, conn catalog.SsoConnection) (catalog.SsoConnection, error) {
+	conn.TenantID = tenantID
+	return s.Repo.UpdateSsoConnection(ctx, conn)
+}
+func (s *CatalogService) DeleteSsoConnection(ctx context.Context, tenantID, id string) error {
+	return s.Repo.DeleteSsoConnection(ctx, tenantID, id)
+}
+func (s *CatalogService) TestSsoConnection(ctx context.Context, tenantID, id string) (map[string]any, error) {
+	if _, err := s.Repo.GetSsoConnection(ctx, tenantID, id); err != nil {
+		return nil, err
+	}
+	return map[string]any{"success": true}, nil
+}
+func (s *CatalogService) SyncSsoConnection(ctx context.Context, tenantID, id string) (catalog.SsoConnection, error) {
+	conn, err := s.Repo.GetSsoConnection(ctx, tenantID, id)
+	if err != nil {
+		return catalog.SsoConnection{}, err
+	}
+	conn.LastSync = time.Now().UTC().Format(time.RFC3339)
+	return s.Repo.UpdateSsoConnection(ctx, conn)
+}
+
+func (s *CatalogService) ListAlertRules(ctx context.Context, tenantID string) ([]catalog.AlertRule, error) {
+	return s.Repo.ListAlertRules(ctx, tenantID)
+}
+func (s *CatalogService) CreateAlertRule(ctx context.Context, tenantID string, rule catalog.AlertRule) (catalog.AlertRule, error) {
+	rule.ID = ""
+	rule.TenantID = tenantID
+	return s.Repo.CreateAlertRule(ctx, rule)
+}
+func (s *CatalogService) UpdateAlertRule(ctx context.Context, tenantID string, rule catalog.AlertRule) (catalog.AlertRule, error) {
+	rule.TenantID = tenantID
+	return s.Repo.UpdateAlertRule(ctx, rule)
+}
+func (s *CatalogService) DeleteAlertRule(ctx context.Context, tenantID, id string) error {
+	return s.Repo.DeleteAlertRule(ctx, tenantID, id)
+}

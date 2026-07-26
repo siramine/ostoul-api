@@ -1,0 +1,21 @@
+# syntax=docker/dockerfile:1
+
+FROM golang:1.23-alpine AS build
+WORKDIR /src
+RUN apk add --no-cache git ca-certificates
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 GOOS=linux go build -o /out/ostoul-api ./cmd/api \
+ && CGO_ENABLED=0 GOOS=linux go build -o /out/ostoul-ingest ./cmd/ingest \
+ && CGO_ENABLED=0 GOOS=linux go build -o /out/ostoul-worker ./cmd/worker \
+ && CGO_ENABLED=0 GOOS=linux go build -o /out/ostoul-migrate ./cmd/migrate
+
+FROM alpine:3.20
+RUN apk add --no-cache ca-certificates tzdata
+WORKDIR /app
+COPY --from=build /out/ostoul-api /out/ostoul-ingest /out/ostoul-worker /out/ostoul-migrate /usr/local/bin/
+COPY migrations /app/migrations
+ENV OSTOUL_MIGRATIONS_DIR=/app/migrations
+EXPOSE 8080
+CMD ["ostoul-api"]

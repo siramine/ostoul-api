@@ -1,0 +1,889 @@
+package v1
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/ostoul/ostoul-api/internal/alerts"
+	"github.com/ostoul/ostoul-api/internal/analytics"
+	"github.com/ostoul/ostoul-api/internal/auth"
+	"github.com/ostoul/ostoul-api/internal/catalog"
+	"github.com/ostoul/ostoul-api/internal/devices"
+	"github.com/ostoul/ostoul-api/internal/fleets"
+	"github.com/ostoul/ostoul-api/internal/geofences"
+	"github.com/ostoul/ostoul-api/internal/platform/httpx"
+	"github.com/ostoul/ostoul-api/internal/telemetry"
+	"github.com/ostoul/ostoul-api/internal/trips"
+	"github.com/ostoul/ostoul-api/internal/vehicles"
+	"github.com/ostoul/ostoul-api/pkg/apperr"
+)
+
+type PositionLister interface {
+	ListLatest(ctx context.Context, tenantID string, limit int) ([]telemetry.Position, error)
+}
+
+type Dependencies struct {
+	Auth       auth.Authenticator
+	AuthSvc    auth.Service
+	Membership auth.UserLookup
+	Fleets     fleets.Service
+	Vehicles   vehicles.Service
+	Devices    devices.Service
+	Alerts     alerts.Service
+	Trips      trips.Service
+	Geofences  geofences.Service
+	Analytics  analytics.Service
+	Positions  PositionLister
+	Catalog    catalog.Service
+}
+
+type Handler struct {
+	deps Dependencies
+	mux  *http.ServeMux
+}
+
+func NewHandler(deps Dependencies) *Handler {
+	h := &Handler{deps: deps, mux: http.NewServeMux()}
+	h.routes()
+	return h
+}
+
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h.mux.ServeHTTP(w, r)
+}
+
+func (h *Handler) routes() {
+	h.mux.HandleFunc("GET /health", h.health)
+	h.mux.HandleFunc("GET /api/v1/health", h.health)
+
+	h.mux.HandleFunc("POST /api/v1/auth/login", h.login)
+	h.mux.Handle("GET /api/v1/auth/me", h.withAuth(h.me))
+	h.mux.Handle("POST /api/v1/auth/logout", h.withAuth(h.logout))
+
+	h.mux.Handle("GET /api/v1/overview/stats", h.withAuth(h.overviewStats))
+	h.mux.Handle("GET /api/v1/vehicles/positions", h.withAuth(h.listPositions))
+
+	h.mux.Handle("GET /api/v1/fleets", h.withAuth(h.listFleets))
+	h.mux.Handle("POST /api/v1/fleets", h.withAuth(h.createFleet))
+	h.mux.Handle("GET /api/v1/fleets/{id}", h.withAuth(h.getFleet))
+
+	h.mux.Handle("GET /api/v1/vehicles", h.withAuth(h.listVehicles))
+	h.mux.Handle("POST /api/v1/vehicles", h.withAuth(h.createVehicle))
+	h.mux.Handle("GET /api/v1/vehicles/{id}", h.withAuth(h.getVehicle))
+	h.mux.Handle("PATCH /api/v1/vehicles/{id}", h.withAuth(h.updateVehicle))
+	h.mux.Handle("POST /api/v1/vehicles/{id}/assign-driver", h.withAuth(h.assignVehicleDriver))
+
+	h.mux.Handle("GET /api/v1/devices", h.withAuth(h.listDevices))
+	h.mux.Handle("POST /api/v1/devices", h.withAuth(h.createDevice))
+	h.mux.Handle("GET /api/v1/devices/{id}", h.withAuth(h.getDevice))
+	h.mux.Handle("POST /api/v1/devices/{id}/configure", h.withAuth(h.configureDevice))
+	h.mux.Handle("POST /api/v1/devices/{id}/reboot", h.withAuth(h.rebootDevice))
+	h.mux.Handle("POST /api/v1/devices/{id}/unassign", h.withAuth(h.unassignDevice))
+
+	h.mux.Handle("GET /api/v1/alerts", h.withAuth(h.listAlerts))
+	h.mux.Handle("POST /api/v1/alerts/bulk-acknowledge", h.withAuth(h.bulkAcknowledgeAlerts))
+	h.mux.Handle("POST /api/v1/alerts/bulk-resolve", h.withAuth(h.bulkResolveAlerts))
+	h.mux.Handle("GET /api/v1/alerts/{id}", h.withAuth(h.getAlert))
+	h.mux.Handle("POST /api/v1/alerts/{id}/acknowledge", h.withAuth(h.ackAlert))
+	h.mux.Handle("POST /api/v1/alerts/{id}/resolve", h.withAuth(h.resolveAlert))
+	h.mux.Handle("POST /api/v1/alerts/{id}/assign", h.withAuth(h.assignAlert))
+
+	h.mux.Handle("GET /api/v1/trips", h.withAuth(h.listTrips))
+	h.mux.Handle("GET /api/v1/trips/{id}", h.withAuth(h.getTrip))
+
+	h.mux.Handle("GET /api/v1/geofences", h.withAuth(h.listGeofences))
+	h.mux.Handle("POST /api/v1/geofences", h.withAuth(h.createGeofence))
+	h.mux.Handle("GET /api/v1/geofences/{id}", h.withAuth(h.getGeofence))
+	h.mux.Handle("PATCH /api/v1/geofences/{id}", h.withAuth(h.updateGeofence))
+	h.mux.Handle("DELETE /api/v1/geofences/{id}", h.withAuth(h.deleteGeofence))
+	h.mux.Handle("PATCH /api/v1/geofences/{id}/active", h.withAuth(h.setGeofenceActive))
+
+	h.mux.Handle("GET /api/v1/alert-rules", h.withAuth(h.listAlertRules))
+	h.mux.Handle("POST /api/v1/alert-rules", h.withAuth(h.createAlertRule))
+	h.mux.Handle("PATCH /api/v1/alert-rules/{id}", h.withAuth(h.updateAlertRule))
+	h.mux.Handle("DELETE /api/v1/alert-rules/{id}", h.withAuth(h.deleteAlertRule))
+
+	h.mux.Handle("GET /api/v1/drivers", h.withAuth(h.listDrivers))
+	h.mux.Handle("POST /api/v1/drivers", h.withAuth(h.createDriver))
+	h.mux.Handle("GET /api/v1/drivers/{id}", h.withAuth(h.getDriver))
+	h.mux.Handle("PATCH /api/v1/drivers/{id}", h.withAuth(h.updateDriver))
+
+	h.mux.Handle("GET /api/v1/assets", h.withAuth(h.listAssets))
+	h.mux.Handle("POST /api/v1/assets", h.withAuth(h.createAsset))
+	h.mux.Handle("GET /api/v1/assets/{id}", h.withAuth(h.getAsset))
+	h.mux.Handle("PATCH /api/v1/assets/{id}", h.withAuth(h.updateAsset))
+	h.mux.Handle("DELETE /api/v1/assets/{id}", h.withAuth(h.deleteAsset))
+
+	h.mux.Handle("GET /api/v1/vehicle-classes", h.withAuth(h.listVehicleClasses))
+	h.mux.Handle("POST /api/v1/vehicle-classes", h.withAuth(h.createVehicleClass))
+	h.mux.Handle("PATCH /api/v1/vehicle-classes/{id}", h.withAuth(h.updateVehicleClass))
+	h.mux.Handle("DELETE /api/v1/vehicle-classes/{id}", h.withAuth(h.deleteVehicleClass))
+
+	h.mux.Handle("GET /api/v1/vehicle-groups", h.withAuth(h.listVehicleGroups))
+	h.mux.Handle("POST /api/v1/vehicle-groups", h.withAuth(h.createVehicleGroup))
+	h.mux.Handle("PATCH /api/v1/vehicle-groups/{id}", h.withAuth(h.updateVehicleGroup))
+	h.mux.Handle("DELETE /api/v1/vehicle-groups/{id}", h.withAuth(h.deleteVehicleGroup))
+
+	h.mux.Handle("GET /api/v1/co-pairs", h.withAuth(h.listCoPairs))
+	h.mux.Handle("POST /api/v1/co-pairs", h.withAuth(h.createCoPair))
+	h.mux.Handle("PATCH /api/v1/co-pairs/{id}", h.withAuth(h.updateCoPair))
+
+	h.mux.Handle("GET /api/v1/maintenance", h.withAuth(h.listWorkOrders))
+	h.mux.Handle("GET /api/v1/work-orders", h.withAuth(h.listWorkOrders))
+	h.mux.Handle("POST /api/v1/work-orders", h.withAuth(h.createWorkOrder))
+	h.mux.Handle("GET /api/v1/work-orders/{id}", h.withAuth(h.getWorkOrder))
+	h.mux.Handle("PATCH /api/v1/work-orders/{id}", h.withAuth(h.updateWorkOrder))
+
+	h.mux.Handle("GET /api/v1/sites", h.withAuth(h.listSites))
+	h.mux.Handle("POST /api/v1/sites", h.withAuth(h.createSite))
+	h.mux.Handle("GET /api/v1/sites/{id}", h.withAuth(h.getSite))
+	h.mux.Handle("PATCH /api/v1/sites/{id}", h.withAuth(h.updateSite))
+	h.mux.Handle("DELETE /api/v1/sites/{id}", h.withAuth(h.deleteSite))
+
+	h.mux.Handle("GET /api/v1/compliance/documents", h.withAuth(h.listComplianceDocs))
+	h.mux.Handle("POST /api/v1/compliance/documents", h.withAuth(h.createComplianceDoc))
+	h.mux.Handle("GET /api/v1/compliance/ifta/crossings", h.withAuth(h.listIftaCrossings))
+
+	h.mux.Handle("GET /api/v1/webhooks", h.withAuth(h.listWebhooks))
+	h.mux.Handle("POST /api/v1/webhooks", h.withAuth(h.createWebhook))
+	h.mux.Handle("GET /api/v1/webhooks/{id}", h.withAuth(h.getWebhook))
+	h.mux.Handle("PATCH /api/v1/webhooks/{id}", h.withAuth(h.updateWebhook))
+	h.mux.Handle("DELETE /api/v1/webhooks/{id}", h.withAuth(h.deleteWebhook))
+
+	h.mux.Handle("GET /api/v1/device-models", h.withAuth(h.listDeviceModels))
+	h.mux.Handle("POST /api/v1/device-models", h.withAuth(h.createDeviceModel))
+	h.mux.Handle("PATCH /api/v1/device-models/{id}", h.withAuth(h.updateDeviceModel))
+	h.mux.Handle("DELETE /api/v1/device-models/{id}", h.withAuth(h.deleteDeviceModel))
+
+	h.mux.Handle("GET /api/v1/firmware", h.withAuth(h.listFirmware))
+	h.mux.Handle("POST /api/v1/firmware", h.withAuth(h.createFirmware))
+
+	h.mux.Handle("GET /api/v1/ota/campaigns", h.withAuth(h.listOtaCampaigns))
+	h.mux.Handle("POST /api/v1/ota/campaigns", h.withAuth(h.createOtaCampaign))
+	h.mux.Handle("GET /api/v1/ota/campaigns/{id}", h.withAuth(h.getOtaCampaign))
+	h.mux.Handle("POST /api/v1/ota/campaigns/{id}/start", h.withAuth(h.startOtaCampaign))
+	h.mux.Handle("POST /api/v1/ota/campaigns/{id}/pause", h.withAuth(h.pauseOtaCampaign))
+	h.mux.Handle("POST /api/v1/ota/campaigns/{id}/resume", h.withAuth(h.resumeOtaCampaign))
+	h.mux.Handle("POST /api/v1/ota/campaigns/{id}/cancel", h.withAuth(h.cancelOtaCampaign))
+	h.mux.Handle("POST /api/v1/ota/campaigns/{id}/retry-failed", h.withAuth(h.retryFailedOtaCampaign))
+	h.mux.Handle("POST /api/v1/ota/campaigns/{id}/duplicate", h.withAuth(h.duplicateOtaCampaign))
+
+	h.mux.Handle("GET /api/v1/users", h.withAuth(h.listOrgUsers))
+	h.mux.Handle("POST /api/v1/users", h.withAuth(h.createOrgUser))
+	h.mux.Handle("PATCH /api/v1/users/{id}", h.withAuth(h.updateOrgUser))
+
+	h.mux.Handle("GET /api/v1/api-keys", h.withAuth(h.listApiKeys))
+	h.mux.Handle("POST /api/v1/api-keys", h.withAuth(h.createApiKey))
+	h.mux.Handle("POST /api/v1/api-keys/{id}/rotate", h.withAuth(h.rotateApiKey))
+	h.mux.Handle("POST /api/v1/api-keys/{id}/revoke", h.withAuth(h.revokeApiKey))
+
+	h.mux.Handle("GET /api/v1/audit", h.withAuth(h.listAudit))
+
+	h.mux.Handle("GET /api/v1/feature-flags", h.withAuth(h.listFeatureFlags))
+	h.mux.Handle("POST /api/v1/feature-flags", h.withAuth(h.createFeatureFlag))
+	h.mux.Handle("PATCH /api/v1/feature-flags/{id}", h.withAuth(h.updateFeatureFlag))
+	h.mux.Handle("DELETE /api/v1/feature-flags/{id}", h.withAuth(h.deleteFeatureFlag))
+
+	h.mux.Handle("GET /api/v1/gdpr/requests", h.withAuth(h.listGdprRequests))
+	h.mux.Handle("POST /api/v1/gdpr/requests", h.withAuth(h.createGdprRequest))
+
+	h.mux.Handle("GET /api/v1/sso/connections", h.withAuth(h.listSsoConnections))
+	h.mux.Handle("POST /api/v1/sso/connections", h.withAuth(h.createSsoConnection))
+	h.mux.Handle("PATCH /api/v1/sso/connections/{id}", h.withAuth(h.updateSsoConnection))
+	h.mux.Handle("DELETE /api/v1/sso/connections/{id}", h.withAuth(h.deleteSsoConnection))
+	h.mux.Handle("POST /api/v1/sso/connections/{id}/test", h.withAuth(h.testSsoConnection))
+	h.mux.Handle("POST /api/v1/sso/connections/{id}/sync", h.withAuth(h.syncSsoConnection))
+
+	h.mux.Handle("POST /api/v1/exports", h.withAuth(h.createExport))
+	h.mux.Handle("GET /api/v1/exports/{id}", h.withAuth(h.getExport))
+}
+
+func (h *Handler) health(w http.ResponseWriter, _ *http.Request) {
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"status":  "ok",
+		"service": "ostoul-api",
+		"time":    time.Now().UTC().Format(time.RFC3339),
+	})
+}
+
+func (h *Handler) withAuth(next http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := bearer(r.Header.Get("Authorization"))
+		p, err := h.deps.Auth.Authenticate(r.Context(), token)
+		if err != nil {
+			httpx.WriteError(w, apperr.Unauthorized(""))
+			return
+		}
+		if hint := httpx.TenantIDFromHeader(r); hint != "" && hint != p.TenantID {
+			if h.deps.Membership != nil {
+				if _, ok, _ := h.deps.Membership.HasMembership(r.Context(), p.UserID, hint); ok {
+					p.TenantID = hint
+				}
+			}
+		}
+		ctx := auth.WithPrincipal(r.Context(), p)
+		next(w, r.WithContext(ctx))
+	})
+}
+
+func bearer(h string) string {
+	const p = "Bearer "
+	if strings.HasPrefix(h, p) {
+		return strings.TrimSpace(h[len(p):])
+	}
+	return ""
+}
+
+func tenant(r *http.Request) (string, error) {
+	p, ok := auth.FromContext(r.Context())
+	if !ok || p.TenantID == "" {
+		return "", apperr.Unauthorized("tenant required")
+	}
+	return p.TenantID, nil
+}
+
+func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
+	if h.deps.AuthSvc == nil {
+		httpx.WriteError(w, apperr.Internal("auth service unavailable", nil))
+		return
+	}
+	var body struct {
+		Email    string `json:"email"`
+		Password string `json:"password"`
+	}
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	tok, user, err := h.deps.AuthSvc.Login(r.Context(), body.Email, body.Password)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"accessToken": tok.AccessToken,
+		"tokenType":   tok.TokenType,
+		"expiresIn":   tok.ExpiresIn,
+		"user":        user,
+	})
+}
+
+func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
+	p, err := h.deps.AuthSvc.Me(r.Context())
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"user": p, "roles": p.Roles})
+}
+
+func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
+	_ = h.deps.AuthSvc.Logout(r.Context())
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) overviewStats(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.Analytics == nil {
+		httpx.WriteJSON(w, http.StatusOK, analytics.OverviewStats{})
+		return
+	}
+	st, err := h.deps.Analytics.Overview(r.Context(), tid)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, st)
+}
+
+func (h *Handler) listPositions(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.Positions == nil {
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": []any{}})
+		return
+	}
+	items, err := h.deps.Positions.ListLatest(r.Context(), tid, 200)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) listFleets(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	items, err := h.deps.Fleets.List(r.Context(), tid)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) createFleet(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var body struct {
+		Name   string `json:"name"`
+		Region string `json:"region"`
+	}
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	f, err := h.deps.Fleets.Create(r.Context(), tid, fleets.CreateInput{Name: body.Name, Region: body.Region})
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, f)
+}
+
+func (h *Handler) getFleet(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	f, err := h.deps.Fleets.Get(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, f)
+}
+
+func (h *Handler) listVehicles(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	res, err := h.deps.Vehicles.List(r.Context(), tid, httpx.PageParams(r))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, res)
+}
+
+func (h *Handler) createVehicle(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var body struct {
+		FleetID string `json:"fleetId"`
+		Plate   string `json:"plate"`
+		Model   string `json:"model"`
+	}
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	v, err := h.deps.Vehicles.Create(r.Context(), tid, vehicles.CreateInput{
+		FleetID: body.FleetID, Plate: body.Plate, Model: body.Model,
+	})
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, v)
+}
+
+func (h *Handler) getVehicle(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	v, err := h.deps.Vehicles.Get(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, v)
+}
+
+func (h *Handler) updateVehicle(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var body struct {
+		FleetID  string          `json:"fleetId"`
+		Plate    string          `json:"plate"`
+		Model    string          `json:"model"`
+		Status   vehicles.Status `json:"status"`
+		DeviceID string          `json:"deviceId"`
+	}
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	v, err := h.deps.Vehicles.Update(r.Context(), tid, r.PathValue("id"), vehicles.UpdateInput{
+		FleetID: body.FleetID, Plate: body.Plate, Model: body.Model, Status: body.Status, DeviceID: body.DeviceID,
+	})
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, v)
+}
+
+func (h *Handler) assignVehicleDriver(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var body struct {
+		DriverID string `json:"driverId"`
+	}
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	v, err := h.deps.Vehicles.AssignDriver(r.Context(), tid, r.PathValue("id"), body.DriverID)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, v)
+}
+
+func (h *Handler) listDevices(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	items, err := h.deps.Devices.List(r.Context(), tid)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) createDevice(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var body struct {
+		IMEI   string `json:"imei"`
+		Serial string `json:"serial"`
+		Model  string `json:"model"`
+	}
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	d, err := h.deps.Devices.Provision(r.Context(), tid, body.IMEI, body.Serial, body.Model)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, d)
+}
+
+func (h *Handler) getDevice(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	d, err := h.deps.Devices.Get(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, d)
+}
+
+func (h *Handler) configureDevice(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var body map[string]any
+	_ = httpx.DecodeJSON(r, &body)
+	d, err := h.deps.Devices.Configure(r.Context(), tid, r.PathValue("id"), body)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"accepted": true, "device": d})
+}
+
+func (h *Handler) rebootDevice(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	d, err := h.deps.Devices.Reboot(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"accepted": true, "device": d})
+}
+
+func (h *Handler) unassignDevice(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	d, err := h.deps.Devices.Unassign(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, d)
+}
+
+func (h *Handler) listAlerts(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	res, err := h.deps.Alerts.List(r.Context(), tid, httpx.PageParams(r))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, res)
+}
+
+func (h *Handler) getAlert(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	a, err := h.deps.Alerts.Get(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, a)
+}
+
+func (h *Handler) ackAlert(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	p, _ := auth.FromContext(r.Context())
+	a, err := h.deps.Alerts.Acknowledge(r.Context(), tid, r.PathValue("id"), p.UserID)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, a)
+}
+
+func (h *Handler) resolveAlert(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	p, _ := auth.FromContext(r.Context())
+	a, err := h.deps.Alerts.Resolve(r.Context(), tid, r.PathValue("id"), p.UserID)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, a)
+}
+
+func (h *Handler) assignAlert(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var body struct {
+		AssigneeUserID string `json:"assigneeUserId"`
+	}
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	a, err := h.deps.Alerts.Assign(r.Context(), tid, r.PathValue("id"), body.AssigneeUserID)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, a)
+}
+
+func (h *Handler) bulkAcknowledgeAlerts(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var body struct {
+		IDs []string `json:"ids"`
+	}
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	p, _ := auth.FromContext(r.Context())
+	updated := 0
+	for _, id := range body.IDs {
+		if _, err := h.deps.Alerts.Acknowledge(r.Context(), tid, id, p.UserID); err == nil {
+			updated++
+		}
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"updated": updated})
+}
+
+func (h *Handler) bulkResolveAlerts(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var body struct {
+		IDs []string `json:"ids"`
+	}
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	p, _ := auth.FromContext(r.Context())
+	updated := 0
+	for _, id := range body.IDs {
+		if _, err := h.deps.Alerts.Resolve(r.Context(), tid, id, p.UserID); err == nil {
+			updated++
+		}
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"updated": updated})
+}
+
+func (h *Handler) listTrips(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.Trips == nil {
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": []any{}})
+		return
+	}
+	items, err := h.deps.Trips.List(r.Context(), tid)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) getTrip(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	t, err := h.deps.Trips.Get(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, t)
+}
+
+func (h *Handler) listGeofences(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	items, err := h.deps.Geofences.List(r.Context(), tid)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) createGeofence(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var body struct {
+		Name      string            `json:"name"`
+		Shape     geofences.Shape   `json:"shape"`
+		CenterLat *float64          `json:"centerLat"`
+		CenterLng *float64          `json:"centerLng"`
+		RadiusM   *float64          `json:"radiusM"`
+		Ring      []geofences.Point `json:"ring"`
+	}
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	g, err := h.deps.Geofences.Create(r.Context(), tid, geofences.CreateInput{
+		Name: body.Name, Shape: body.Shape, CenterLat: body.CenterLat, CenterLng: body.CenterLng,
+		RadiusM: body.RadiusM, Ring: body.Ring,
+	})
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, g)
+}
+
+func (h *Handler) getGeofence(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	g, err := h.deps.Geofences.Get(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, g)
+}
+
+func (h *Handler) setGeofenceActive(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var body struct {
+		Active bool `json:"active"`
+	}
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	g, err := h.deps.Geofences.SetActive(r.Context(), tid, r.PathValue("id"), body.Active)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, g)
+}
+
+func (h *Handler) updateGeofence(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var body struct {
+		Name      string            `json:"name"`
+		Shape     geofences.Shape   `json:"shape"`
+		CenterLat *float64          `json:"centerLat"`
+		CenterLng *float64          `json:"centerLng"`
+		RadiusM   *float64          `json:"radiusM"`
+		Ring      []geofences.Point `json:"ring"`
+	}
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	g, err := h.deps.Geofences.Update(r.Context(), tid, r.PathValue("id"), geofences.CreateInput{
+		Name: body.Name, Shape: body.Shape, CenterLat: body.CenterLat, CenterLng: body.CenterLng,
+		RadiusM: body.RadiusM, Ring: body.Ring,
+	})
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, g)
+}
+
+func (h *Handler) deleteGeofence(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if err := h.deps.Geofences.Delete(r.Context(), tid, r.PathValue("id")); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) createExport(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var body struct {
+		Type   string `json:"type"`
+		Format string `json:"format"`
+	}
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if body.Type == "" {
+		body.Type = "generic"
+	}
+	if body.Format == "" {
+		body.Format = "csv"
+	}
+	id := "exp_" + tid + "_" + time.Now().UTC().Format("20060102150405")
+	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{
+		"id":        id,
+		"tenantId":  tid,
+		"type":      body.Type,
+		"format":    body.Format,
+		"status":    "queued",
+		"createdAt": time.Now().UTC().Format(time.RFC3339),
+	})
+}
+
+func (h *Handler) getExport(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"id":       r.PathValue("id"),
+		"tenantId": tid,
+		"status":   "ready",
+		"downloadUrl": "",
+	})
+}

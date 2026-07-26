@@ -1,0 +1,304 @@
+package memory
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"github.com/ostoul/ostoul-api/internal/alerts"
+	"github.com/ostoul/ostoul-api/internal/devices"
+	"github.com/ostoul/ostoul-api/internal/fleets"
+	"github.com/ostoul/ostoul-api/internal/platform/validate"
+	"github.com/ostoul/ostoul-api/internal/vehicles"
+	"github.com/ostoul/ostoul-api/pkg/apperr"
+	"github.com/ostoul/ostoul-api/pkg/ids"
+	"github.com/ostoul/ostoul-api/pkg/paging"
+)
+
+// FleetService is an in-memory fleets.Service for scaffolding.
+type FleetService struct {
+	mu   sync.RWMutex
+	byID map[string]fleets.Fleet
+}
+
+func NewFleetService() *FleetService {
+	return &FleetService{byID: map[string]fleets.Fleet{}}
+}
+
+func (s *FleetService) Create(_ context.Context, tenantID string, in fleets.CreateInput) (fleets.Fleet, error) {
+	if err := validate.RequireNonEmpty("name", in.Name); err != nil {
+		return fleets.Fleet{}, err
+	}
+	f := fleets.Fleet{
+		ID:       ids.New("flt"),
+		TenantID: tenantID,
+		Name:     in.Name,
+		Region:   in.Region,
+	}
+	s.mu.Lock()
+	s.byID[f.ID] = f
+	s.mu.Unlock()
+	return f, nil
+}
+
+func (s *FleetService) Get(_ context.Context, tenantID, id string) (fleets.Fleet, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	f, ok := s.byID[id]
+	if !ok || f.TenantID != tenantID {
+		return fleets.Fleet{}, apperr.NotFound("fleet")
+	}
+	return f, nil
+}
+
+func (s *FleetService) List(_ context.Context, tenantID string) ([]fleets.Fleet, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]fleets.Fleet, 0)
+	for _, f := range s.byID {
+		if f.TenantID == tenantID {
+			out = append(out, f)
+		}
+	}
+	return out, nil
+}
+
+// VehicleService is an in-memory vehicles.Service.
+type VehicleService struct {
+	mu   sync.RWMutex
+	byID map[string]vehicles.Vehicle
+}
+
+func NewVehicleService() *VehicleService {
+	return &VehicleService{byID: map[string]vehicles.Vehicle{}}
+}
+
+func (s *VehicleService) Create(_ context.Context, tenantID string, in vehicles.CreateInput) (vehicles.Vehicle, error) {
+	if err := validate.RequireNonEmpty("plate", in.Plate); err != nil {
+		return vehicles.Vehicle{}, err
+	}
+	v := vehicles.Vehicle{
+		ID:        ids.New("veh"),
+		TenantID:  tenantID,
+		FleetID:   in.FleetID,
+		Plate:     in.Plate,
+		Model:     in.Model,
+		Status:    vehicles.StatusOffline,
+		UpdatedAt: time.Now().UTC(),
+	}
+	s.mu.Lock()
+	s.byID[v.ID] = v
+	s.mu.Unlock()
+	return v, nil
+}
+
+func (s *VehicleService) Get(_ context.Context, tenantID, id string) (vehicles.Vehicle, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	v, ok := s.byID[id]
+	if !ok || v.TenantID != tenantID {
+		return vehicles.Vehicle{}, apperr.NotFound("vehicle")
+	}
+	return v, nil
+}
+
+func (s *VehicleService) List(_ context.Context, tenantID string, p paging.Params) (paging.Result[vehicles.Vehicle], error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	items := make([]vehicles.Vehicle, 0)
+	for _, v := range s.byID {
+		if v.TenantID == tenantID {
+			items = append(items, v)
+		}
+	}
+	return paging.NewResult(items, len(items), p), nil
+}
+
+func (s *VehicleService) Update(ctx context.Context, tenantID, id string, in vehicles.UpdateInput) (vehicles.Vehicle, error) {
+	v, err := s.Get(ctx, tenantID, id)
+	if err != nil {
+		return vehicles.Vehicle{}, err
+	}
+	if in.FleetID != "" {
+		v.FleetID = in.FleetID
+	}
+	if in.Plate != "" {
+		v.Plate = in.Plate
+	}
+	if in.Model != "" {
+		v.Model = in.Model
+	}
+	if in.Status != "" {
+		v.Status = in.Status
+	}
+	if in.DeviceID != "" {
+		v.DeviceID = in.DeviceID
+	}
+	v.UpdatedAt = time.Now().UTC()
+	s.mu.Lock()
+	s.byID[id] = v
+	s.mu.Unlock()
+	return v, nil
+}
+
+func (s *VehicleService) AssignDriver(ctx context.Context, tenantID, vehicleID, driverID string) (vehicles.Vehicle, error) {
+	v, err := s.Get(ctx, tenantID, vehicleID)
+	if err != nil {
+		return vehicles.Vehicle{}, err
+	}
+	v.DriverID = driverID
+	v.UpdatedAt = time.Now().UTC()
+	s.mu.Lock()
+	s.byID[vehicleID] = v
+	s.mu.Unlock()
+	return v, nil
+}
+
+// DeviceService is an in-memory devices.Service.
+type DeviceService struct {
+	mu   sync.RWMutex
+	byID map[string]devices.Device
+}
+
+func NewDeviceService() *DeviceService {
+	return &DeviceService{byID: map[string]devices.Device{}}
+}
+
+func (s *DeviceService) Provision(_ context.Context, tenantID, imei, serial, model string) (devices.Device, error) {
+	if err := validate.RequireNonEmpty("imei", imei); err != nil {
+		return devices.Device{}, err
+	}
+	d := devices.Device{
+		ID:       ids.New("dev"),
+		TenantID: tenantID,
+		IMEI:     imei,
+		Serial:   serial,
+		Model:    model,
+		State:    devices.StateUnassigned,
+	}
+	s.mu.Lock()
+	s.byID[d.ID] = d
+	s.mu.Unlock()
+	return d, nil
+}
+
+func (s *DeviceService) Get(_ context.Context, tenantID, id string) (devices.Device, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	d, ok := s.byID[id]
+	if !ok || d.TenantID != tenantID {
+		return devices.Device{}, apperr.NotFound("device")
+	}
+	return d, nil
+}
+
+func (s *DeviceService) List(_ context.Context, tenantID string) ([]devices.Device, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]devices.Device, 0)
+	for _, d := range s.byID {
+		if d.TenantID == tenantID {
+			out = append(out, d)
+		}
+	}
+	return out, nil
+}
+
+func (s *DeviceService) Configure(ctx context.Context, tenantID, id string, _ map[string]any) (devices.Device, error) {
+	return s.Get(ctx, tenantID, id)
+}
+
+func (s *DeviceService) Reboot(ctx context.Context, tenantID, id string) (devices.Device, error) {
+	return s.Get(ctx, tenantID, id)
+}
+
+func (s *DeviceService) Unassign(ctx context.Context, tenantID, id string) (devices.Device, error) {
+	d, err := s.Get(ctx, tenantID, id)
+	if err != nil {
+		return devices.Device{}, err
+	}
+	d.VehicleID = ""
+	d.State = devices.StateUnassigned
+	s.mu.Lock()
+	s.byID[id] = d
+	s.mu.Unlock()
+	return d, nil
+}
+
+// AlertService is an in-memory alerts.Service.
+type AlertService struct {
+	mu   sync.RWMutex
+	byID map[string]alerts.Alert
+}
+
+func NewAlertService() *AlertService {
+	return &AlertService{byID: map[string]alerts.Alert{}}
+}
+
+func (s *AlertService) Seed(a alerts.Alert) {
+	s.mu.Lock()
+	s.byID[a.ID] = a
+	s.mu.Unlock()
+}
+
+func (s *AlertService) List(_ context.Context, tenantID string, p paging.Params) (paging.Result[alerts.Alert], error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	items := make([]alerts.Alert, 0)
+	for _, a := range s.byID {
+		if a.TenantID == tenantID {
+			items = append(items, a)
+		}
+	}
+	return paging.NewResult(items, len(items), p), nil
+}
+
+func (s *AlertService) Get(_ context.Context, tenantID, id string) (alerts.Alert, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	a, ok := s.byID[id]
+	if !ok || a.TenantID != tenantID {
+		return alerts.Alert{}, apperr.NotFound("alert")
+	}
+	return a, nil
+}
+
+func (s *AlertService) Acknowledge(ctx context.Context, tenantID, id, actorID string) (alerts.Alert, error) {
+	a, err := s.Get(ctx, tenantID, id)
+	if err != nil {
+		return alerts.Alert{}, err
+	}
+	a.Status = alerts.StatusAcknowledged
+	a.AssignedTo = actorID
+	s.mu.Lock()
+	s.byID[id] = a
+	s.mu.Unlock()
+	return a, nil
+}
+
+func (s *AlertService) Resolve(ctx context.Context, tenantID, id, actorID string) (alerts.Alert, error) {
+	a, err := s.Get(ctx, tenantID, id)
+	if err != nil {
+		return alerts.Alert{}, err
+	}
+	a.Status = alerts.StatusResolved
+	if a.AssignedTo == "" {
+		a.AssignedTo = actorID
+	}
+	s.mu.Lock()
+	s.byID[id] = a
+	s.mu.Unlock()
+	return a, nil
+}
+
+func (s *AlertService) Assign(ctx context.Context, tenantID, id, assignee string) (alerts.Alert, error) {
+	a, err := s.Get(ctx, tenantID, id)
+	if err != nil {
+		return alerts.Alert{}, err
+	}
+	a.AssignedTo = assignee
+	s.mu.Lock()
+	s.byID[id] = a
+	s.mu.Unlock()
+	return a, nil
+}

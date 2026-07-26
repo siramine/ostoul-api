@@ -1,0 +1,16 @@
+# Example static config (optional; env vars are primary)
+
+env: development
+http_addr: ":8080"
+log_level: debug
+store: postgres
+eventbus:
+  driver: kafka
+  brokers: ["localhost:9092"]
+  topic: ostoul.events
+traccar:
+  enabled: false
+  base_url: "http://localhost:8082"
+oidc:
+  issuer: ""
+  audience: ""
