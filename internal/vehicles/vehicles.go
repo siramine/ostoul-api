@@ -29,6 +29,9 @@ type Vehicle struct {
 	Status    Status    `json:"status"`
 	DeviceID  string    `json:"deviceId,omitempty"`
 	DriverID  string    `json:"driverId,omitempty"`
+	City      *string   `json:"city,omitempty"`
+	Odo       *float64  `json:"odo,omitempty"`
+	Fuel      *float64  `json:"fuel,omitempty"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 

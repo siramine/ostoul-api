@@ -18,6 +18,8 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | POST | `/auth/logout` | implemented | Client discard |
 | GET | `/overview/stats` | implemented | |
 | GET | `/vehicles/positions` | implemented | Latest positions |
+| GET | `/stream/positions` | implemented | SSE; auth via Bearer or `access_token` query |
+| GET | `/map/cities` | implemented | Unique cities from sites (Morocco XY→lat/lng) |
 | GET/POST | `/fleets` | implemented | |
 | GET | `/fleets/{id}` | implemented | |
 | GET/POST | `/vehicles` | implemented | |
@@ -103,7 +105,6 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET | `/overview/distance-trend` | I3 |
 | GET | `/overview/active-trips` | I3 |
 | GET | `/overview/recent-alerts` | I3 |
-| GET | `/map/cities` | I2 |
 | POST | `/vehicles/{id}/schedule-service` | I5/K |
 | GET | `/trips/{id}/route` | I3 |
 | GET | `/trips/{id}/events` | I3 |
@@ -112,9 +113,8 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET | `/ota/campaigns/{id}/devices` | I5 |
 | GET | `/webhooks/{id}/deliveries` | I5 |
 | GET/POST | `/scim/v2/Users` | I8 |
-| GET | `/stream/positions` | I2 |
-| GET | `/stream/alerts` | I2 |
-| GET | `/ws/fleet` | I2 |
+| GET | `/stream/alerts` | later (I2 shipped SSE positions only) |
+| GET | `/ws/fleet` | later (I2 shipped SSE positions only) |
 
 ## Auth notes
 

@@ -64,6 +64,8 @@ func (h *Handler) routes() {
 
 	h.mux.Handle("GET /api/v1/overview/stats", h.withAuth(h.overviewStats))
 	h.mux.Handle("GET /api/v1/vehicles/positions", h.withAuth(h.listPositions))
+	h.mux.Handle("GET /api/v1/stream/positions", h.withAuth(h.streamPositions))
+	h.mux.Handle("GET /api/v1/map/cities", h.withAuth(h.listMapCities))
 
 	h.mux.Handle("GET /api/v1/fleets", h.withAuth(h.listFleets))
 	h.mux.Handle("POST /api/v1/fleets", h.withAuth(h.createFleet))
@@ -211,6 +213,10 @@ func (h *Handler) health(w http.ResponseWriter, _ *http.Request) {
 func (h *Handler) withAuth(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := bearer(r.Header.Get("Authorization"))
+		if token == "" {
+			// EventSource cannot set Authorization; allow query token for SSE.
+			token = strings.TrimSpace(r.URL.Query().Get("access_token"))
+		}
 		p, err := h.deps.Auth.Authenticate(r.Context(), token)
 		if err != nil {
 			httpx.WriteError(w, apperr.Unauthorized(""))
@@ -381,6 +387,7 @@ func (h *Handler) listVehicles(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.enrichVehicles(r, tid, res.Items)
 	httpx.WriteJSON(w, http.StatusOK, res)
 }
 
@@ -420,7 +427,36 @@ func (h *Handler) getVehicle(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, v)
+	items := []vehicles.Vehicle{v}
+	h.enrichVehicles(r, tid, items)
+	httpx.WriteJSON(w, http.StatusOK, items[0])
+}
+
+func (h *Handler) enrichVehicles(r *http.Request, tid string, items []vehicles.Vehicle) {
+	if h.deps.Positions == nil || len(items) == 0 {
+		return
+	}
+	positions, err := h.deps.Positions.ListLatest(r.Context(), tid, 500)
+	if err != nil {
+		return
+	}
+	byVehicle := make(map[string]telemetry.Position, len(positions))
+	for _, p := range positions {
+		if p.VehicleID == "" {
+			continue
+		}
+		byVehicle[p.VehicleID] = p
+	}
+	for i := range items {
+		p, ok := byVehicle[items[i].ID]
+		if !ok {
+			continue
+		}
+		city, odo, fuel := telemetry.EnrichFromAttributes(p.Attributes)
+		items[i].City = city
+		items[i].Odo = odo
+		items[i].Fuel = fuel
+	}
 }
 
 func (h *Handler) updateVehicle(w http.ResponseWriter, r *http.Request) {

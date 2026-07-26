@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
@@ -103,7 +104,8 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 
 	// Stable IDs used across tables.
 	const (
-		fleetID = "seed_flt_casa"
+		fleetID      = "seed_flt_casa"
+		fleetNorthID = "seed_flt_north"
 
 		clsVan    = "seed_cls_1"
 		clsReefer = "seed_cls_2"
@@ -239,31 +241,34 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 	}
 
 	if err := mustExec(`
-		INSERT INTO fleets (id, tenant_id, name, region) VALUES ($1,$2,$3,$4)`,
-		fleetID, tenant, "Casablanca Metro", "MA-CAS"); err != nil {
+		INSERT INTO fleets (id, tenant_id, name, region) VALUES
+		($1,$2,$3,$4),
+		($5,$2,$6,$7)`,
+		fleetID, tenant, "Casablanca Metro", "MA-CAS",
+		fleetNorthID, "North Corridor", "MA-TNG"); err != nil {
 		return err
 	}
 
 	type veh struct {
-		id, plate, model, status, deviceID, serial, imei, traccarID, driverID string
-		lat, lng, speed                                                       float64
+		id, plate, model, status, deviceID, serial, imei, traccarID, driverID, fleetID string
+		lat, lng, speed                                                               float64
 	}
 	vehicles := []veh{
-		{veh1, plate[veh1], "Renault Master", "moving", dev1, "OST-8821", "356938035643801", "1001", drvYoussef, 33.5731, -7.5898, 68},
-		{veh2, plate[veh2], "Iveco Daily", "moving", dev2, "OST-7710", "356938035643802", "1002", drvSalma, 33.9716, -6.8498, 82},
-		{veh3, plate[veh3], "Mercedes Actros", "idling", dev3, "OST-9002", "356938035643803", "1003", drvKarim, 35.7595, -5.8340, 0},
-		{veh4, plate[veh4], "Ford Transit", "parked", dev4, "OST-4412", "356938035643804", "1004", "", 34.0209, -6.8416, 0},
-		{veh5, plate[veh5], "Scania R450", "offline", dev5, "OST-5501", "356938035643805", "1005", "", 31.6295, -7.9811, 0},
-		{veh6, plate[veh6], "Volvo FH", "maintenance", dev6, "OST-6608", "356938035643806", "1006", "", 33.5950, -7.6180, 0},
-		{veh7, plate[veh7], "Peugeot Partner", "critical", dev7, "OST-7703", "356938035643807", "1007", "", 33.5880, -7.6110, 12},
-		{veh8, plate[veh8], "MAN TGX", "moving", dev8, "OST-8809", "356938035643808", "1008", drvOmar, 30.4278, -9.5981, 74},
+		{veh1, plate[veh1], "Renault Master", "moving", dev1, "OST-8821", "356938035643801", "1001", drvYoussef, fleetID, 33.5731, -7.5898, 68},
+		{veh2, plate[veh2], "Iveco Daily", "moving", dev2, "OST-7710", "356938035643802", "1002", drvSalma, fleetID, 33.9716, -6.8498, 82},
+		{veh3, plate[veh3], "Mercedes Actros", "idling", dev3, "OST-9002", "356938035643803", "1003", drvKarim, fleetNorthID, 35.7595, -5.8340, 0},
+		{veh4, plate[veh4], "Ford Transit", "parked", dev4, "OST-4412", "356938035643804", "1004", "", fleetID, 34.0209, -6.8416, 0},
+		{veh5, plate[veh5], "Scania R450", "offline", dev5, "OST-5501", "356938035643805", "1005", "", fleetNorthID, 31.6295, -7.9811, 0},
+		{veh6, plate[veh6], "Volvo FH", "maintenance", dev6, "OST-6608", "356938035643806", "1006", "", fleetID, 33.5950, -7.6180, 0},
+		{veh7, plate[veh7], "Peugeot Partner", "critical", dev7, "OST-7703", "356938035643807", "1007", "", fleetID, 33.5880, -7.6110, 12},
+		{veh8, plate[veh8], "MAN TGX", "moving", dev8, "OST-8809", "356938035643808", "1008", drvOmar, fleetNorthID, 30.4278, -9.5981, 74},
 	}
 
-	for _, v := range vehicles {
+	for i, v := range vehicles {
 		if err := mustExec(`
 			INSERT INTO vehicles (id, tenant_id, fleet_id, plate, model, status, device_id, driver_id, updated_at)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-			v.id, tenant, fleetID, v.plate, v.model, v.status, v.deviceID, v.driverID, now); err != nil {
+			v.id, tenant, v.fleetID, v.plate, v.model, v.status, v.deviceID, v.driverID, now); err != nil {
 			return err
 		}
 		state := "online"
@@ -290,10 +295,27 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 			return err
 		}
 		ignition := v.status == "moving" || v.status == "idling" || v.status == "critical"
+		city := cityFromLatLng(v.lat, v.lng)
+		fuel := 35.0 + float64(i%6)*10 // 35–85
+		odo := 40000.0 + float64(i)*17500 // 40000–162500
+		attrs, err := json.Marshal(map[string]any{
+			"city":     city,
+			"fuel":     fuel,
+			"odometer": odo,
+		})
+		if err != nil {
+			return err
+		}
+		recordedAt := now
+		if v.status == "offline" {
+			recordedAt = now.Add(-20 * time.Minute)
+		} else if i == 3 {
+			recordedAt = now.Add(-5 * time.Minute)
+		}
 		if err := mustExec(`
 			INSERT INTO positions (id, tenant_id, device_id, vehicle_id, lat, lng, speed_kmh, heading, altitude_m, ignition, recorded_at, received_at, attributes)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,40,$9,$10,$10,'{}'::jsonb)`,
-			"seed_pos_"+v.id, tenant, v.deviceID, v.id, v.lat, v.lng, v.speed, 90.0, ignition, now); err != nil {
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,40,$9,$10,$11,$12::jsonb)`,
+			"seed_pos_"+v.id, tenant, v.deviceID, v.id, v.lat, v.lng, v.speed, 90.0, ignition, recordedAt, now, string(attrs)); err != nil {
 			return err
 		}
 	}
@@ -471,4 +493,30 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 	}
 
 	return nil
+}
+
+// cityFromLatLng maps seed coordinates to demo city labels.
+func cityFromLatLng(lat, lng float64) string {
+	type ref struct {
+		name     string
+		lat, lng float64
+	}
+	refs := []ref{
+		{"Casablanca", 33.57, -7.59},
+		{"Rabat", 34.02, -6.84},
+		{"Tangier", 35.76, -5.83},
+		{"Marrakech", 31.63, -7.98},
+		{"Agadir", 30.43, -9.60},
+	}
+	best := refs[0].name
+	bestD := 1e18
+	for _, r := range refs {
+		dlat, dlng := lat-r.lat, lng-r.lng
+		d := dlat*dlat + dlng*dlng
+		if d < bestD {
+			bestD = d
+			best = r.name
+		}
+	}
+	return best
 }

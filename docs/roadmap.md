@@ -14,7 +14,7 @@ Related: [architecture](architecture.md) · [events](events.md) · [features](fe
 
 ## Baseline (today)
 
-Core path runs: JWT login, Postgres fleets/vehicles/devices/positions, Traccar webhook → outbox → Kafka → trip/geofence/overspeed workers, broad catalog CRUD, web ops screens on live API (8s poll). Seed: `dispatcher@atlas-transport.ma` / `password` via login form. Stubs: OIDC, device commands, OTA push, webhook delivery, exports, SSO test, Redis unused, no realtime/routing.
+Core path runs: JWT login, Postgres fleets/vehicles/devices/positions, Traccar webhook → outbox → Kafka → trip/geofence/overspeed workers, broad catalog CRUD, web ops screens on live API. Live map uses SSE positions with 8s poll fallback; History API deep links for vehicle/trip/alert/view. Seed: `dispatcher@atlas-transport.ma` / `password` via login form. Stubs: OIDC, device commands, OTA push, webhook delivery, exports, SSO test, Redis unused, no WS multiplex / alert stream.
 
 ## Workstreams
 
@@ -74,7 +74,7 @@ flowchart LR
 
 **Exit:** Fresh browser requires credentials; seed user still works via form.
 
-### I2 — LiveOps `todo`
+### I2 — LiveOps `done`
 
 **Goal:** Shareable URLs and live ops without prototype badges.
 
