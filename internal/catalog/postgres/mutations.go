@@ -476,15 +476,66 @@ func (r *CatalogRepo) CreateOrgUser(ctx context.Context, u catalog.OrgUser) (cat
 	if u.Status == "" {
 		u.Status = "invited"
 	}
-	_, err := r.Pool.Exec(ctx, `
-		INSERT INTO org_users (id, tenant_id, name, email, role, status, mfa, last_active)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-		u.ID, u.TenantID, u.Name, u.Email, u.Role, u.Status, u.MFA, u.LastActive)
-	return u, err
+
+	tx, err := r.Pool.Begin(ctx)
+	if err != nil {
+		return catalog.OrgUser{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	authID := u.UserID
+	if authID == "" {
+		var existing string
+		_ = tx.QueryRow(ctx, `SELECT id FROM users WHERE email=$1`, u.Email).Scan(&existing)
+		if existing != "" {
+			authID = existing
+		} else {
+			authID = u.ID
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO users (id, email, name, password_hash, status)
+				VALUES ($1,$2,$3,'',$4)`,
+				authID, u.Email, u.Name, u.Status); err != nil {
+				return catalog.OrgUser{}, err
+			}
+		}
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO tenant_memberships (tenant_id, user_id, role)
+		VALUES ($1,$2,$3)
+		ON CONFLICT (tenant_id, user_id) DO UPDATE SET role = EXCLUDED.role`,
+		u.TenantID, authID, u.Role); err != nil {
+		return catalog.OrgUser{}, err
+	}
+
+	u.UserID = authID
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO org_users (id, tenant_id, user_id, name, email, role, status, mfa, last_active)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+		u.ID, u.TenantID, u.UserID, u.Name, u.Email, u.Role, u.Status, u.MFA, u.LastActive); err != nil {
+		return catalog.OrgUser{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return catalog.OrgUser{}, err
+	}
+	return u, nil
 }
 
 func (r *CatalogRepo) UpdateOrgUser(ctx context.Context, u catalog.OrgUser) (catalog.OrgUser, error) {
-	tag, err := r.Pool.Exec(ctx, `
+	tx, err := r.Pool.Begin(ctx)
+	if err != nil {
+		return catalog.OrgUser{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	var linkedUserID string
+	err = tx.QueryRow(ctx, `
+		SELECT COALESCE(user_id, '') FROM org_users WHERE id=$1 AND tenant_id=$2`,
+		u.ID, u.TenantID).Scan(&linkedUserID)
+	if err != nil {
+		return catalog.OrgUser{}, apperr.NotFound("user")
+	}
+
+	tag, err := tx.Exec(ctx, `
 		UPDATE org_users SET name=$3, email=$4, role=$5, status=$6, mfa=$7, last_active=$8
 		WHERE id=$1 AND tenant_id=$2`,
 		u.ID, u.TenantID, u.Name, u.Email, u.Role, u.Status, u.MFA, u.LastActive)
@@ -493,6 +544,24 @@ func (r *CatalogRepo) UpdateOrgUser(ctx context.Context, u catalog.OrgUser) (cat
 	}
 	if tag.RowsAffected() == 0 {
 		return catalog.OrgUser{}, apperr.NotFound("user")
+	}
+
+	if linkedUserID != "" {
+		if _, err := tx.Exec(ctx, `
+			UPDATE users SET name=$2, email=$3, status=$4 WHERE id=$1`,
+			linkedUserID, u.Name, u.Email, u.Status); err != nil {
+			return catalog.OrgUser{}, err
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE tenant_memberships SET role=$3 WHERE tenant_id=$1 AND user_id=$2`,
+			u.TenantID, linkedUserID, u.Role); err != nil {
+			return catalog.OrgUser{}, err
+		}
+		u.UserID = linkedUserID
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return catalog.OrgUser{}, err
 	}
 	return u, nil
 }

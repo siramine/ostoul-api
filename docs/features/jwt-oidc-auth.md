@@ -5,7 +5,7 @@
 | **Status** | implemented (JWT); stub (OIDC JWKS parse) |
 | **Owner** | platform |
 | **Created** | 2026-07-26 |
-| **Updated** | 2026-07-26 |
+| **Updated** | 2026-07-26 (I1 AuthShell) |
 | **Related ADRs** | ADR-0006 |
 
 ## Goal / problem statement
@@ -44,17 +44,18 @@ Replace stub auth with JWT login and a Keycloak-ready JWKS verifier.
 
 ## UI changes
 
-- Future login screen
+- Web login screen; session restore via `/auth/me`; logout clears local token
 
 ## Edge cases
 
 - Invalid password
 - X-Org-Id without membership
+- Catalog org user without `user_id` (invite-only until password set)
 
 ## Rollout plan
 
-- Seed dispatcher user for local dev
-
+- Seed dispatcher user for local dev (`dispatcher@atlas-transport.ma` / `password`)
+- Seed org_users row for dispatcher uses `id = user_id = user_dispatcher`
 ## Open questions
 
 - Password reset flow timing

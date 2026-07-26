@@ -2,14 +2,23 @@ package auth_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/ostoul/ostoul-api/internal/auth"
+	"github.com/ostoul/ostoul-api/pkg/apperr"
+	"golang.org/x/crypto/bcrypt"
 )
 
 func TestJWTRoundTrip(t *testing.T) {
 	m := auth.NewJWTManager("test-secret", 0)
-	tok, err := m.Sign(auth.Principal{UserID: "u1", TenantID: "org", Email: "a@b.c", Roles: []string{"Dispatcher"}})
+	tok, err := m.Sign(auth.Principal{
+		UserID:   "u1",
+		TenantID: "org",
+		Email:    "a@b.c",
+		Name:     "Ada",
+		Roles:    []string{"Dispatcher"},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -17,8 +26,11 @@ func TestJWTRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.UserID != "u1" || p.TenantID != "org" {
+	if p.UserID != "u1" || p.TenantID != "org" || p.Name != "Ada" {
 		t.Fatalf("%+v", p)
+	}
+	if len(p.Roles) != 1 || p.Roles[0] != "Dispatcher" {
+		t.Fatalf("roles %+v", p.Roles)
 	}
 }
 
@@ -30,5 +42,113 @@ func TestOIDCDisabled(t *testing.T) {
 	_, err := a.Authenticate(context.Background(), "x")
 	if err == nil {
 		t.Fatal("expected error")
+	}
+}
+
+type fakeUsers struct {
+	byEmail map[string]auth.UserRecord
+	primary map[string]struct{ tenant, role string }
+}
+
+func (f fakeUsers) FindByEmail(_ context.Context, email string) (auth.UserRecord, error) {
+	u, ok := f.byEmail[email]
+	if !ok {
+		return auth.UserRecord{}, apperr.NotFound("user")
+	}
+	return u, nil
+}
+
+func (f fakeUsers) HasMembership(context.Context, string, string) (string, bool, error) {
+	return "", false, nil
+}
+
+func (f fakeUsers) PrimaryMembership(_ context.Context, userID string) (string, string, error) {
+	m, ok := f.primary[userID]
+	if !ok {
+		return "", "", errors.New("no membership")
+	}
+	return m.tenant, m.role, nil
+}
+
+func TestLoginSuccess(t *testing.T) {
+	hash, err := bcrypt.GenerateFromPassword([]byte("password"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	users := fakeUsers{
+		byEmail: map[string]auth.UserRecord{
+			"dispatcher@atlas-transport.ma": {
+				ID:           "user_dispatcher",
+				Email:        "dispatcher@atlas-transport.ma",
+				Name:         "Amine Kaabouch",
+				PasswordHash: string(hash),
+				Status:       "active",
+			},
+		},
+		primary: map[string]struct{ tenant, role string }{
+			"user_dispatcher": {tenant: "org_atlas", role: "Dispatcher"},
+		},
+	}
+	svc := &auth.AppService{
+		Users: users,
+		JWT:   auth.NewJWTManager("test-secret", 0),
+	}
+	tok, p, err := svc.Login(context.Background(), "dispatcher@atlas-transport.ma", "password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tok.AccessToken == "" || tok.TokenType != "Bearer" {
+		t.Fatalf("token %+v", tok)
+	}
+	if p.UserID != "user_dispatcher" || p.TenantID != "org_atlas" || p.Name != "Amine Kaabouch" {
+		t.Fatalf("principal %+v", p)
+	}
+	if len(p.Roles) != 1 || p.Roles[0] != "Dispatcher" {
+		t.Fatalf("roles %+v", p.Roles)
+	}
+}
+
+func TestLoginInvalidPassword(t *testing.T) {
+	hash, err := bcrypt.GenerateFromPassword([]byte("password"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	users := fakeUsers{
+		byEmail: map[string]auth.UserRecord{
+			"dispatcher@atlas-transport.ma": {
+				ID:           "user_dispatcher",
+				Email:        "dispatcher@atlas-transport.ma",
+				PasswordHash: string(hash),
+			},
+		},
+	}
+	svc := &auth.AppService{
+		Users: users,
+		JWT:   auth.NewJWTManager("test-secret", 0),
+	}
+	_, _, err = svc.Login(context.Background(), "dispatcher@atlas-transport.ma", "wrong")
+	if err == nil {
+		t.Fatal("expected unauthorized")
+	}
+	if !auth.IsUnauthorized(err) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestMeRequiresPrincipal(t *testing.T) {
+	svc := &auth.AppService{}
+	_, err := svc.Me(context.Background())
+	if err == nil || !auth.IsUnauthorized(err) {
+		t.Fatalf("expected unauthorized, got %v", err)
+	}
+	ctx := auth.WithPrincipal(context.Background(), auth.Principal{
+		UserID: "u1", Email: "a@b.c", Roles: []string{"Viewer"},
+	})
+	p, err := svc.Me(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.UserID != "u1" || p.Roles[0] != "Viewer" {
+		t.Fatalf("%+v", p)
 	}
 }

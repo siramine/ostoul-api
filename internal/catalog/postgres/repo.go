@@ -258,7 +258,7 @@ func (r *CatalogRepo) ListOtaCampaigns(ctx context.Context, tenantID string) ([]
 
 func (r *CatalogRepo) ListOrgUsers(ctx context.Context, tenantID string) ([]catalog.OrgUser, error) {
 	rows, err := r.Pool.Query(ctx, `
-		SELECT id, tenant_id, name, email, role, status, mfa, last_active
+		SELECT id, tenant_id, COALESCE(user_id, ''), name, email, role, status, mfa, last_active
 		FROM org_users WHERE tenant_id=$1 ORDER BY name`, tenantID)
 	if err != nil {
 		return nil, err
@@ -267,7 +267,7 @@ func (r *CatalogRepo) ListOrgUsers(ctx context.Context, tenantID string) ([]cata
 	var out []catalog.OrgUser
 	for rows.Next() {
 		var u catalog.OrgUser
-		if err := rows.Scan(&u.ID, &u.TenantID, &u.Name, &u.Email, &u.Role, &u.Status, &u.MFA, &u.LastActive); err != nil {
+		if err := rows.Scan(&u.ID, &u.TenantID, &u.UserID, &u.Name, &u.Email, &u.Role, &u.Status, &u.MFA, &u.LastActive); err != nil {
 			return nil, err
 		}
 		out = append(out, u)

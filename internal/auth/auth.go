@@ -15,6 +15,7 @@ type Principal struct {
 	UserID   string   `json:"userId"`
 	TenantID string   `json:"tenantId"`
 	Email    string   `json:"email"`
+	Name     string   `json:"name,omitempty"`
 	Roles    []string `json:"roles"`
 }
 
@@ -64,6 +65,7 @@ type Service interface {
 type Claims struct {
 	TenantID string   `json:"tenant_id"`
 	Email    string   `json:"email"`
+	Name     string   `json:"name,omitempty"`
 	Roles    []string `json:"roles"`
 	jwt.RegisteredClaims
 }
@@ -85,6 +87,7 @@ func (m *JWTManager) Sign(p Principal) (TokenPair, error) {
 	claims := Claims{
 		TenantID: p.TenantID,
 		Email:    p.Email,
+		Name:     p.Name,
 		Roles:    p.Roles,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   p.UserID,
@@ -122,6 +125,7 @@ func (m *JWTManager) Authenticate(_ context.Context, token string) (Principal, e
 		UserID:   claims.Subject,
 		TenantID: claims.TenantID,
 		Email:    claims.Email,
+		Name:     claims.Name,
 		Roles:    claims.Roles,
 	}, nil
 }
@@ -148,7 +152,13 @@ func (s *AppService) Login(ctx context.Context, email, password string) (TokenPa
 		tenantID = "org_atlas"
 		role = "Dispatcher"
 	}
-	p := Principal{UserID: u.ID, TenantID: tenantID, Email: u.Email, Roles: []string{role}}
+	p := Principal{
+		UserID:   u.ID,
+		TenantID: tenantID,
+		Email:    u.Email,
+		Name:     u.Name,
+		Roles:    []string{role},
+	}
 	tok, err := s.JWT.Sign(p)
 	return tok, p, err
 }

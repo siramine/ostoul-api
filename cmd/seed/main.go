@@ -81,7 +81,7 @@ func clearSeedData(ctx context.Context, tx pgx.Tx) error {
 		`DELETE FROM ota_campaigns WHERE id LIKE 'seed_%'`,
 		`DELETE FROM firmware_releases WHERE id LIKE 'seed_%'`,
 		`DELETE FROM device_models WHERE id LIKE 'seed_%'`,
-		`DELETE FROM org_users WHERE id LIKE 'seed_%'`,
+		`DELETE FROM org_users WHERE id LIKE 'seed_%' OR id = 'user_dispatcher'`,
 		`DELETE FROM api_keys WHERE id LIKE 'seed_%'`,
 		`DELETE FROM audit_entries WHERE id LIKE 'seed_%'`,
 		`DELETE FROM feature_flags WHERE id LIKE 'seed_%'`,
@@ -168,12 +168,12 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		return err
 	}
 
-	// --- org catalog (referenced by names / counts elsewhere) ---
+	// --- org catalog (linked to auth users via user_id) ---
 	if err := mustExec(`
-		INSERT INTO org_users (id, tenant_id, name, email, role, status, mfa, last_active) VALUES
-		('seed_ou_1',$1,'Amine Kaabouch','dispatcher@atlas-transport.ma','Dispatcher','active',true,'now'),
-		('seed_ou_2',$1,'Sara Idrissi','ops@atlas-transport.ma','Fleet Manager','active',true,'1h ago'),
-		('seed_ou_3',$1,'Younes Benali','finance@atlas-transport.ma','Viewer','invited',false,'—')
+		INSERT INTO org_users (id, tenant_id, user_id, name, email, role, status, mfa, last_active) VALUES
+		('user_dispatcher',$1,'user_dispatcher','Amine Kaabouch','dispatcher@atlas-transport.ma','Dispatcher','active',true,'now'),
+		('seed_ou_2',$1,NULL,'Sara Idrissi','ops@atlas-transport.ma','Fleet Manager','active',true,'1h ago'),
+		('seed_ou_3',$1,NULL,'Younes Benali','finance@atlas-transport.ma','Viewer','invited',false,'—')
 	`, tenant); err != nil {
 		return err
 	}

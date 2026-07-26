@@ -14,7 +14,7 @@ Related: [architecture](architecture.md) · [events](events.md) · [features](fe
 
 ## Baseline (today)
 
-Core path runs: JWT login, Postgres fleets/vehicles/devices/positions, Traccar webhook → outbox → Kafka → trip/geofence/overspeed workers, broad catalog CRUD, web ops screens on live API (8s poll). Seed: `dispatcher@atlas-transport.ma` / `password`. Stubs: OIDC, device commands, OTA push, webhook delivery, exports, SSO test, Redis unused, no CI/realtime/routing/login UI.
+Core path runs: JWT login, Postgres fleets/vehicles/devices/positions, Traccar webhook → outbox → Kafka → trip/geofence/overspeed workers, broad catalog CRUD, web ops screens on live API (8s poll). Seed: `dispatcher@atlas-transport.ma` / `password` via login form. Stubs: OIDC, device commands, OTA push, webhook delivery, exports, SSO test, Redis unused, no realtime/routing.
 
 ## Workstreams
 
@@ -62,7 +62,7 @@ flowchart LR
 
 **Exit:** OpenAPI and `implemented.md` match registered routes; every stub tagged; CI green on both repos.
 
-### I1 — AuthShell `todo`
+### I1 — AuthShell `done`
 
 **Goal:** Real login; no hardcoded credentials in the web client.
 

@@ -153,6 +153,7 @@ type OtaCampaign struct {
 type OrgUser struct {
 	ID         string `json:"id"`
 	TenantID   string `json:"tenantId"`
+	UserID     string `json:"userId,omitempty"`
 	Name       string `json:"name"`
 	Email      string `json:"email"`
 	Role       string `json:"role"`
