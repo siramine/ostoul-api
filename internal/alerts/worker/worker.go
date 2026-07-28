@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -22,39 +23,72 @@ type AlertWorker struct {
 	DefaultLimit float64
 }
 
+type ruleRow struct {
+	ID        string
+	RuleType  string
+	Threshold float64
+}
+
 func (w *AlertWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
 	switch evt.Type {
 	case eventbus.TypePositionReceived:
-		return w.handleOverspeed(ctx, evt)
+		return w.handlePosition(ctx, evt)
 	case eventbus.TypeGeofenceEntered, eventbus.TypeGeofenceExited:
 		return w.handleGeofence(ctx, evt)
+	case eventbus.TypeDeviceOffline:
+		return w.handleOffline(ctx, evt)
 	default:
 		return nil
 	}
 }
 
-func (w *AlertWorker) handleOverspeed(ctx context.Context, evt eventbus.Envelope) error {
+func (w *AlertWorker) handlePosition(ctx context.Context, evt eventbus.Envelope) error {
 	ok, err := outbox.ClaimIdempotency(ctx, w.Pool, ConsumerAlerts, evt.IdempotencyKey)
 	if err != nil || !ok {
 		return err
 	}
-	speed, ok := asFloat(evt.Payload["speedKmh"])
-	if !ok {
-		return nil
+	rules, err := w.loadRules(ctx, evt.TenantID)
+	if err != nil {
+		return err
 	}
-	limit := w.DefaultLimit
+	speed, _ := asFloat(evt.Payload["speedKmh"])
+	vehicleID, _ := evt.Payload["vehicleId"].(string)
+	for _, rule := range rules {
+		switch rule.RuleType {
+		case "overspeed":
+			if err := w.evalOverspeed(ctx, evt, rule, vehicleID, speed); err != nil {
+				return err
+			}
+		case "idle_timeout":
+			if err := w.evalIdle(ctx, evt, rule, vehicleID, speed); err != nil {
+				return err
+			}
+		case "harsh_braking":
+			if err := w.evalHarsh(ctx, evt, rule, vehicleID, speed); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (w *AlertWorker) evalOverspeed(ctx context.Context, evt eventbus.Envelope, rule ruleRow, vehicleID string, speed float64) error {
+	limit := rule.Threshold
+	if limit <= 0 {
+		limit = w.DefaultLimit
+	}
 	if limit <= 0 {
 		limit = 120
 	}
-	_ = w.Pool.QueryRow(ctx, `
-		SELECT threshold FROM alert_rules
-		WHERE tenant_id=$1 AND rule_type='overspeed' AND active=true
-		ORDER BY threshold ASC LIMIT 1`, evt.TenantID).Scan(&limit)
-
 	if speed <= limit {
 		return nil
 	}
-	vehicleID, _ := evt.Payload["vehicleId"].(string)
+	// One overspeed alert per position event (already claimed); still dedupe per rule+vehicle+hour.
+	dedupe := fmt.Sprintf("%s:%s:%s:%s", evt.IdempotencyKey, rule.ID, vehicleID, "os")
+	ok, err := outbox.ClaimIdempotency(ctx, w.Pool, ConsumerAlerts+":rule", dedupe)
+	if err != nil || !ok {
+		return err
+	}
 	a, err := w.Alerts.Create(ctx, alerts.Alert{
 		TenantID:  evt.TenantID,
 		Severity:  alerts.SeverityWarning,
@@ -66,19 +100,159 @@ func (w *AlertWorker) handleOverspeed(ctx context.Context, evt eventbus.Envelope
 	if err != nil {
 		return err
 	}
-	_ = w.enqueueWebhooks(ctx, evt.TenantID, string(eventbus.TypeOverspeed), map[string]any{
-		"alertId": a.ID, "vehicleId": vehicleID, "speedKmh": speed, "limitKmh": limit,
-	})
-	if w.Bus == nil {
+	payload := map[string]any{
+		"alertId": a.ID, "vehicleId": vehicleID, "speedKmh": speed, "limitKmh": limit, "ruleId": rule.ID,
+	}
+	_ = w.enqueueWebhooks(ctx, evt.TenantID, string(eventbus.TypeOverspeed), payload)
+	return w.publish(ctx, eventbus.TypeOverspeed, evt.TenantID, a.ID, payload)
+}
+
+func (w *AlertWorker) evalIdle(ctx context.Context, evt eventbus.Envelope, rule ruleRow, vehicleID string, speed float64) error {
+	if vehicleID == "" || speed > 5 {
 		return nil
 	}
-	return w.Bus.Publish(ctx, eventbus.Envelope{
-		ID: ids.New("evt"), Type: eventbus.TypeOverspeed, TenantID: evt.TenantID,
-		OccurredAt: time.Now().UTC(), IdempotencyKey: a.ID, Producer: ConsumerAlerts,
-		Payload: map[string]any{
-			"alertId": a.ID, "vehicleId": vehicleID, "speedKmh": speed, "limitKmh": limit,
-		},
+	minutes := rule.Threshold
+	if minutes <= 0 {
+		minutes = 15
+	}
+	var lastMoving time.Time
+	err := w.Pool.QueryRow(ctx, `
+		SELECT COALESCE(max(recorded_at), to_timestamp(0))
+		FROM positions
+		WHERE tenant_id=$1 AND vehicle_id=$2 AND speed_kmh > 5`,
+		evt.TenantID, vehicleID).Scan(&lastMoving)
+	if err != nil {
+		return err
+	}
+	at := evt.OccurredAt
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	if lastMoving.IsZero() || lastMoving.Unix() == 0 {
+		// No prior moving sample — use earliest recent idle sample age.
+		_ = w.Pool.QueryRow(ctx, `
+			SELECT COALESCE(min(recorded_at), $3)
+			FROM positions
+			WHERE tenant_id=$1 AND vehicle_id=$2 AND recorded_at > now() - interval '24 hours'`,
+			evt.TenantID, vehicleID, at).Scan(&lastMoving)
+	}
+	if at.Sub(lastMoving) < time.Duration(minutes)*time.Minute {
+		return nil
+	}
+	// Cool down: one idle alert per vehicle per rule per hour.
+	hourKey := at.UTC().Format("2006-01-02T15")
+	ok, err := outbox.ClaimIdempotency(ctx, w.Pool, ConsumerAlerts+":idle", rule.ID+":"+vehicleID+":"+hourKey)
+	if err != nil || !ok {
+		return err
+	}
+	a, err := w.Alerts.Create(ctx, alerts.Alert{
+		TenantID:  evt.TenantID,
+		Severity:  alerts.SeverityInfo,
+		Type:      "idle_timeout",
+		VehicleID: vehicleID,
+		Status:    alerts.StatusActive,
+		CreatedAt: time.Now().UTC(),
 	})
+	if err != nil {
+		return err
+	}
+	payload := map[string]any{
+		"alertId": a.ID, "vehicleId": vehicleID, "idleMinutes": minutes, "ruleId": rule.ID, "type": "idle_timeout",
+	}
+	_ = w.enqueueWebhooks(ctx, evt.TenantID, string(eventbus.TypeAlertCreated), payload)
+	return w.publish(ctx, eventbus.TypeAlertCreated, evt.TenantID, a.ID, payload)
+}
+
+func (w *AlertWorker) evalHarsh(ctx context.Context, evt eventbus.Envelope, rule ruleRow, vehicleID string, speed float64) error {
+	if vehicleID == "" {
+		return nil
+	}
+	dropMin := rule.Threshold
+	if dropMin < 10 {
+		dropMin = 30 // seed threshold=1 means "enabled"; require meaningful deceleration
+	}
+	at := evt.OccurredAt
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	var prevSpeed float64
+	var prevAt time.Time
+	err := w.Pool.QueryRow(ctx, `
+		SELECT speed_kmh, recorded_at FROM positions
+		WHERE tenant_id=$1 AND vehicle_id=$2 AND recorded_at < $3
+		ORDER BY recorded_at DESC LIMIT 1`,
+		evt.TenantID, vehicleID, at).Scan(&prevSpeed, &prevAt)
+	if err != nil {
+		return nil // no prior sample
+	}
+	if at.Sub(prevAt) > 15*time.Second {
+		return nil
+	}
+	if prevSpeed-speed < dropMin {
+		return nil
+	}
+	ok, err := outbox.ClaimIdempotency(ctx, w.Pool, ConsumerAlerts+":harsh", evt.IdempotencyKey+":"+rule.ID)
+	if err != nil || !ok {
+		return err
+	}
+	a, err := w.Alerts.Create(ctx, alerts.Alert{
+		TenantID:  evt.TenantID,
+		Severity:  alerts.SeverityCritical,
+		Type:      "harsh_braking",
+		VehicleID: vehicleID,
+		Status:    alerts.StatusActive,
+		CreatedAt: time.Now().UTC(),
+	})
+	if err != nil {
+		return err
+	}
+	payload := map[string]any{
+		"alertId": a.ID, "vehicleId": vehicleID, "fromSpeedKmh": prevSpeed, "toSpeedKmh": speed, "ruleId": rule.ID, "type": "harsh_braking",
+	}
+	_ = w.enqueueWebhooks(ctx, evt.TenantID, string(eventbus.TypeAlertCreated), payload)
+	return w.publish(ctx, eventbus.TypeAlertCreated, evt.TenantID, a.ID, payload)
+}
+
+func (w *AlertWorker) handleOffline(ctx context.Context, evt eventbus.Envelope) error {
+	ok, err := outbox.ClaimIdempotency(ctx, w.Pool, ConsumerAlerts, evt.IdempotencyKey+":offline")
+	if err != nil || !ok {
+		return err
+	}
+	rules, err := w.loadRules(ctx, evt.TenantID)
+	if err != nil {
+		return err
+	}
+	deviceID, _ := evt.Payload["deviceId"].(string)
+	var vehicleID string
+	if deviceID != "" {
+		_ = w.Pool.QueryRow(ctx, `
+			SELECT COALESCE(vehicle_id, '') FROM devices WHERE id=$1 AND tenant_id=$2`,
+			deviceID, evt.TenantID).Scan(&vehicleID)
+	}
+	for _, rule := range rules {
+		if rule.RuleType != "offline" {
+			continue
+		}
+		a, err := w.Alerts.Create(ctx, alerts.Alert{
+			TenantID:  evt.TenantID,
+			Severity:  alerts.SeverityWarning,
+			Type:      "offline",
+			VehicleID: vehicleID,
+			Status:    alerts.StatusActive,
+			CreatedAt: time.Now().UTC(),
+		})
+		if err != nil {
+			return err
+		}
+		payload := map[string]any{
+			"alertId": a.ID, "deviceId": deviceID, "vehicleId": vehicleID, "ruleId": rule.ID, "type": "offline",
+		}
+		_ = w.enqueueWebhooks(ctx, evt.TenantID, string(eventbus.TypeAlertCreated), payload)
+		if err := w.publish(ctx, eventbus.TypeAlertCreated, evt.TenantID, a.ID, payload); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (w *AlertWorker) handleGeofence(ctx context.Context, evt eventbus.Envelope) error {
@@ -116,8 +290,45 @@ func (w *AlertWorker) handleGeofence(ctx context.Context, evt eventbus.Envelope)
 	return w.enqueueWebhooks(ctx, evt.TenantID, string(evt.Type), payload)
 }
 
+func (w *AlertWorker) loadRules(ctx context.Context, tenantID string) ([]ruleRow, error) {
+	rows, err := w.Pool.Query(ctx, `
+		SELECT id, rule_type, threshold FROM alert_rules
+		WHERE tenant_id=$1 AND active=true`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ruleRow
+	for rows.Next() {
+		var r ruleRow
+		if err := rows.Scan(&r.ID, &r.RuleType, &r.Threshold); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	if len(out) == 0 {
+		// Fallback overspeed when no rules seeded.
+		limit := w.DefaultLimit
+		if limit <= 0 {
+			limit = 120
+		}
+		out = append(out, ruleRow{ID: "default", RuleType: "overspeed", Threshold: limit})
+	}
+	return out, rows.Err()
+}
+
+func (w *AlertWorker) publish(ctx context.Context, t eventbus.Type, tenantID, key string, payload map[string]any) error {
+	if w.Bus == nil {
+		return nil
+	}
+	return w.Bus.Publish(ctx, eventbus.Envelope{
+		ID: ids.New("evt"), Type: t, TenantID: tenantID,
+		OccurredAt: time.Now().UTC(), IdempotencyKey: key, Producer: ConsumerAlerts,
+		Payload: payload,
+	})
+}
+
 // enqueueWebhooks inserts pending webhook_deliveries for active subscriptions matching eventType.
-// The API process delivery poller POSTs them (I5).
 func (w *AlertWorker) enqueueWebhooks(ctx context.Context, tenantID, eventType string, payload map[string]any) error {
 	rows, err := w.Pool.Query(ctx, `
 		SELECT id, events FROM webhooks

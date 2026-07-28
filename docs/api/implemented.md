@@ -89,7 +89,11 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET/POST | `/api-keys` | implemented | Secret hashed; `X-Api-Key` / Bearer `ost_…` auth |
 | POST | `/api-keys/{id}/rotate` | implemented | |
 | POST | `/api-keys/{id}/revoke` | implemented | |
-| GET | `/audit` | implemented | |
+| GET | `/audit` | implemented | Includes live mutation rows (`occurred_at`) |
+| GET | `/notifications` | implemented | In-app inbox |
+| GET | `/notifications/unread-count` | implemented | Topbar badge |
+| POST | `/notifications/{id}/read` | implemented | |
+| POST | `/notifications/read-all` | implemented | |
 | GET/POST | `/feature-flags` | implemented | |
 | PATCH/DELETE | `/feature-flags/{id}` | implemented | |
 | GET/POST | `/gdpr/requests` | implemented | Request rows; worker deferred (I8) |

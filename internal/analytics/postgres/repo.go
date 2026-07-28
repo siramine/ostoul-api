@@ -63,6 +63,49 @@ func (s *AnalyticsService) DistanceTrend(ctx context.Context, tenantID string, f
 	if !to.After(from) {
 		to = from.Add(24 * time.Hour)
 	}
+	byDay, err := s.distanceFromTrips(ctx, tenantID, from, to)
+	if err != nil {
+		return nil, err
+	}
+	rollup, err := s.distanceFromRollup(ctx, tenantID, from, to)
+	if err != nil {
+		return nil, err
+	}
+	for d, km := range rollup {
+		byDay[d] = km
+	}
+	points := make([]float64, 0)
+	for d := from.UTC().Truncate(24 * time.Hour); d.Before(to); d = d.Add(24 * time.Hour) {
+		points = append(points, byDay[d])
+	}
+	if len(points) == 0 {
+		points = []float64{0}
+	}
+	return points, nil
+}
+
+func (s *AnalyticsService) distanceFromRollup(ctx context.Context, tenantID string, from, to time.Time) (map[time.Time]float64, error) {
+	rows, err := s.Pool.Query(ctx, `
+		SELECT day, distance_km FROM analytics_distance_day
+		WHERE tenant_id=$1 AND day >= $2::date AND day < $3::date
+		ORDER BY day`, tenantID, from.Format("2006-01-02"), to.Format("2006-01-02"))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	byDay := map[time.Time]float64{}
+	for rows.Next() {
+		var day time.Time
+		var km float64
+		if err := rows.Scan(&day, &km); err != nil {
+			return nil, err
+		}
+		byDay[day.UTC().Truncate(24*time.Hour)] = km
+	}
+	return byDay, rows.Err()
+}
+
+func (s *AnalyticsService) distanceFromTrips(ctx context.Context, tenantID string, from, to time.Time) (map[time.Time]float64, error) {
 	rows, err := s.Pool.Query(ctx, `
 		SELECT date_trunc('day', started_at AT TIME ZONE 'UTC') AS day,
 		       COALESCE(sum(distance_km), 0)
@@ -83,17 +126,7 @@ func (s *AnalyticsService) DistanceTrend(ctx context.Context, tenantID string, f
 		}
 		byDay[day.UTC().Truncate(24*time.Hour)] = km
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	points := make([]float64, 0)
-	for d := from.UTC().Truncate(24 * time.Hour); d.Before(to); d = d.Add(24 * time.Hour) {
-		points = append(points, byDay[d])
-	}
-	if len(points) == 0 {
-		points = []float64{0}
-	}
-	return points, nil
+	return byDay, rows.Err()
 }
 
 func (s *AnalyticsService) ActiveTrips(ctx context.Context, tenantID string) ([]analytics.ActiveTrip, error) {

@@ -312,6 +312,7 @@ type Service interface {
 	RevokeApiKey(ctx context.Context, tenantID, id string) (ApiKey, error)
 
 	ListAudit(ctx context.Context, tenantID string) ([]AuditEntry, error)
+	InsertAudit(ctx context.Context, tenantID string, e AuditEntry) (AuditEntry, error)
 
 	ListFeatureFlags(ctx context.Context, tenantID string) ([]FeatureFlag, error)
 	CreateFeatureFlag(ctx context.Context, tenantID string, f FeatureFlag) (FeatureFlag, error)

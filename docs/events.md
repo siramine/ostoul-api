@@ -28,12 +28,13 @@ All domain events use the `eventbus.Envelope` shape:
 |------|----------|--------------------|------------------|
 | `position.received` | `ingestion` | trips, geofences, alerts, analytics | `deviceId`, `vehicleId`, `lat`, `lng`, `speedKmh`, `heading` |
 | `device.online` | `ingestion` | devices presence worker | `deviceId`, `online: true` |
-| `device.offline` | `ingestion` | devices presence worker | `deviceId`, `online: false` |
-| `trip.started` | trips worker | analytics, webhooks, notifications | `tripId`, `vehicleId`, `driverId`, `startedAt` |
-| `trip.ended` | trips worker | analytics, webhooks | `tripId`, `vehicleId`, `distanceKm`, `endedAt` |
-| `overspeed.detected` | alerts engine | notifications, webhooks | `vehicleId`, `speedKmh`, `limitKmh`, `position` |
-| `geofence.entered` | geofences | alerts (+ webhook_deliveries), webhooks, dispatch | `geofenceId`, `vehicleId`, `at` |
-| `geofence.exited` | geofences | alerts (+ webhook_deliveries), webhooks | `geofenceId`, `vehicleId`, `at` |
+| `device.offline` | `ingestion` | devices presence worker, alerts (`offline` rules) | `deviceId`, `online: false` |
+| `trip.started` | trips worker | notifications | `tripId`, `vehicleId`, `driverId`, `startedAt` |
+| `trip.ended` | trips worker | analytics | `tripId`, `vehicleId`, `distanceKm`, `endedAt` |
+| `overspeed.detected` | alerts engine | notifications, webhooks | `vehicleId`, `speedKmh`, `limitKmh`, `alertId` |
+| `alert.created` | alerts engine | notifications, webhooks | `alertId`, `type`, `vehicleId`, `ruleId` |
+| `geofence.entered` | geofences | alerts (+ webhook_deliveries), notifications | `geofenceId`, `vehicleId`, `at` |
+| `geofence.exited` | geofences | alerts (+ webhook_deliveries), notifications | `geofenceId`, `vehicleId`, `at` |
 
 ## Dead-letter handling
 

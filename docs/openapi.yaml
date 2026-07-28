@@ -58,6 +58,7 @@ tags:
   - name: SSO
   - name: ApiKeys
   - name: Audit
+  - name: Notifications
   - name: FeatureFlags
   - name: GDPR
   - name: Exports
@@ -2588,6 +2589,90 @@ paths:
                         items:
                           $ref: '#/components/schemas/AuditEntry'
 
+  /notifications:
+    get:
+      operationId: listNotifications
+      tags: [Notifications]
+      summary: List in-app notifications for the caller
+      parameters:
+        - name: unread
+          in: query
+          schema:
+            type: boolean
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: Notification inbox
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Notification'
+
+  /notifications/unread-count:
+    get:
+      operationId: unreadNotificationCount
+      tags: [Notifications]
+      summary: Unread notification count
+      responses:
+        '200':
+          description: Count
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [count]
+                properties:
+                  count:
+                    type: integer
+
+  /notifications/read-all:
+    post:
+      operationId: markAllNotificationsRead
+      tags: [Notifications]
+      summary: Mark all notifications read
+      responses:
+        '200':
+          description: Updated count
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [updated]
+                properties:
+                  updated:
+                    type: integer
+
+  /notifications/{id}/read:
+    post:
+      operationId: markNotificationRead
+      tags: [Notifications]
+      summary: Mark one notification read
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Updated notification
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
+
   /feature-flags:
     get:
       operationId: listFeatureFlags
@@ -3549,18 +3634,20 @@ components:
 
     AlertRule:
       type: object
-      required: [id, name, condition, severity, scope, active]
+      required: [id, name, ruleType, threshold, active]
       properties:
         id:
           type: string
+        tenantId:
+          type: string
         name:
           type: string
-        condition:
+        ruleType:
           type: string
-        severity:
-          $ref: '#/components/schemas/AlertSeverity'
-        scope:
-          type: string
+          description: overspeed | idle_timeout | harsh_braking | offline | geofence
+        threshold:
+          type: number
+          description: Rule-specific threshold (km/h, minutes, etc.)
         active:
           type: boolean
 
@@ -3569,12 +3656,10 @@ components:
       properties:
         name:
           type: string
-        condition:
+        ruleType:
           type: string
-        severity:
-          $ref: '#/components/schemas/AlertSeverity'
-        scope:
-          type: string
+        threshold:
+          type: number
         active:
           type: boolean
 
@@ -4405,9 +4490,11 @@ components:
 
     AuditEntry:
       type: object
-      required: [id, actor, action, entity, at]
+      required: [id, actor, action, entity, time]
       properties:
         id:
+          type: string
+        tenantId:
           type: string
         actor:
           type: string
@@ -4415,11 +4502,39 @@ components:
           type: string
         entity:
           type: string
-        at:
+        time:
+          type: string
+          description: RFC3339 or display timestamp
+        ip:
+          type: string
+
+    Notification:
+      type: object
+      required: [id, title, channel, createdAt]
+      properties:
+        id:
+          type: string
+        tenantId:
+          type: string
+        userId:
+          type: string
+        channel:
+          type: string
+          enum: [in_app, email, push, sms]
+        title:
+          type: string
+        body:
+          type: string
+        sourceType:
+          type: string
+        sourceId:
+          type: string
+        readAt:
+          type: [string, 'null']
+          format: date-time
+        createdAt:
           type: string
           format: date-time
-        ip:
-          type: [string, 'null']
 
     FeatureFlag:
       type: object

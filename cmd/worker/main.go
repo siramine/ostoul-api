@@ -9,11 +9,14 @@ import (
 
 	alertspg "github.com/ostoul/ostoul-api/internal/alerts/postgres"
 	alertworker "github.com/ostoul/ostoul-api/internal/alerts/worker"
+	analyticsworker "github.com/ostoul/ostoul-api/internal/analytics/worker"
 	devicesworker "github.com/ostoul/ostoul-api/internal/devices/worker"
 	"github.com/ostoul/ostoul-api/internal/eventbus"
 	kafkabus "github.com/ostoul/ostoul-api/internal/eventbus/kafka"
 	geopg "github.com/ostoul/ostoul-api/internal/geofences/postgres"
 	geoworker "github.com/ostoul/ostoul-api/internal/geofences/worker"
+	notifypg "github.com/ostoul/ostoul-api/internal/notifications/postgres"
+	notifyworker "github.com/ostoul/ostoul-api/internal/notifications/worker"
 	"github.com/ostoul/ostoul-api/internal/outbox"
 	"github.com/ostoul/ostoul-api/internal/platform/config"
 	"github.com/ostoul/ostoul-api/internal/platform/db"
@@ -48,6 +51,10 @@ func main() {
 	geoW := &geoworker.GeofenceWorker{Pool: pool, Repo: &geopg.GeofenceRepo{Pool: pool}, Bus: publishBus}
 	alertW := &alertworker.AlertWorker{Pool: pool, Alerts: &alertspg.AlertRepo{Pool: pool}, Bus: publishBus, DefaultLimit: cfg.OverspeedKmh}
 	presenceW := &devicesworker.PresenceWorker{Pool: pool}
+	notifyRepo := &notifypg.NotificationRepo{Pool: pool}
+	notifySvc := &notifypg.Service{Store: notifyRepo}
+	notifyW := &notifyworker.NotificationWorker{Pool: pool, Notif: notifySvc}
+	analyticsW := &analyticsworker.AnalyticsWorker{Pool: pool}
 
 	handlers := []struct {
 		name   string
@@ -74,6 +81,7 @@ func main() {
 				eventbus.TypePositionReceived: {},
 				eventbus.TypeGeofenceEntered:  {},
 				eventbus.TypeGeofenceExited:   {},
+				eventbus.TypeDeviceOffline:    {},
 			},
 			fn: alertW.Handle,
 		},
@@ -84,6 +92,25 @@ func main() {
 				eventbus.TypeDeviceOffline: {},
 			},
 			fn: presenceW.Handle,
+		},
+		{
+			name: notifyworker.ConsumerNotifications,
+			accept: map[eventbus.Type]struct{}{
+				eventbus.TypeOverspeed:       {},
+				eventbus.TypeAlertCreated:    {},
+				eventbus.TypeGeofenceEntered: {},
+				eventbus.TypeGeofenceExited:  {},
+				eventbus.TypeTripStarted:     {},
+			},
+			fn: notifyW.Handle,
+		},
+		{
+			name: analyticsworker.ConsumerAnalytics,
+			accept: map[eventbus.Type]struct{}{
+				eventbus.TypeTripEnded:        {},
+				eventbus.TypePositionReceived: {},
+			},
+			fn: analyticsW.Handle,
 		},
 	}
 

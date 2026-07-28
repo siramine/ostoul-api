@@ -9,11 +9,11 @@ import (
 	"syscall"
 	"time"
 
+	alertspg "github.com/ostoul/ostoul-api/internal/alerts/postgres"
+	analyticspg "github.com/ostoul/ostoul-api/internal/analytics/postgres"
 	"github.com/ostoul/ostoul-api/internal/app/memory"
 	"github.com/ostoul/ostoul-api/internal/auth"
 	authpg "github.com/ostoul/ostoul-api/internal/auth/postgres"
-	alertspg "github.com/ostoul/ostoul-api/internal/alerts/postgres"
-	analyticspg "github.com/ostoul/ostoul-api/internal/analytics/postgres"
 	catalogpg "github.com/ostoul/ostoul-api/internal/catalog/postgres"
 	"github.com/ostoul/ostoul-api/internal/devices"
 	devicespg "github.com/ostoul/ostoul-api/internal/devices/postgres"
@@ -23,6 +23,7 @@ import (
 	fleetspg "github.com/ostoul/ostoul-api/internal/fleets/postgres"
 	geopg "github.com/ostoul/ostoul-api/internal/geofences/postgres"
 	"github.com/ostoul/ostoul-api/internal/ingestion"
+	notifypg "github.com/ostoul/ostoul-api/internal/notifications/postgres"
 	"github.com/ostoul/ostoul-api/internal/outbox"
 	"github.com/ostoul/ostoul-api/internal/platform/config"
 	"github.com/ostoul/ostoul-api/internal/platform/db"
@@ -31,8 +32,8 @@ import (
 	"github.com/ostoul/ostoul-api/internal/telemetry"
 	telempg "github.com/ostoul/ostoul-api/internal/telemetry/postgres"
 	"github.com/ostoul/ostoul-api/internal/traccar"
-	tripspg "github.com/ostoul/ostoul-api/internal/trips/postgres"
 	v1 "github.com/ostoul/ostoul-api/internal/transport/http/v1"
+	tripspg "github.com/ostoul/ostoul-api/internal/trips/postgres"
 	vehiclespg "github.com/ostoul/ostoul-api/internal/vehicles/postgres"
 	webhookspg "github.com/ostoul/ostoul-api/internal/webhooks/postgres"
 	webhookworker "github.com/ostoul/ostoul-api/internal/webhooks/worker"
@@ -117,22 +118,25 @@ func main() {
 		authSvc := &auth.AppService{Users: users, JWT: jwtMgr, Authn: composite}
 		deliveryRepo := &webhookspg.DeliveryRepo{Pool: pool}
 		exportRepo := &exportspg.JobRepo{Pool: pool}
+		notifyRepo := &notifypg.NotificationRepo{Pool: pool}
+		notifySvc := &notifypg.Service{Store: notifyRepo}
 		apiDeps = v1.Dependencies{
-			Auth:       composite,
-			AuthSvc:    authSvc,
-			Membership: users,
-			Fleets:     &fleetspg.FleetService{Repo: &fleetspg.FleetRepo{Pool: pool}},
-			Vehicles:   &vehiclespg.VehicleService{Repo: &vehiclespg.VehicleRepo{Pool: pool}},
-			Devices:    &devicespg.DeviceService{Repo: &devicespg.DeviceRepo{Pool: pool}, Commands: deviceCmds},
-			Alerts:     &alertspg.AlertService{Repo: &alertspg.AlertRepo{Pool: pool}},
-			Trips:      &tripspg.TripService{Repo: &tripspg.TripRepo{Pool: pool}},
-			Geofences:  &geopg.GeofenceService{Repo: &geopg.GeofenceRepo{Pool: pool}},
-			Analytics:  &analyticspg.AnalyticsService{Pool: pool},
-			Positions:  posStore,
-			TripPlay:   &tripspg.Playback{Pool: pool, Positions: posStore},
-			Catalog:    &catalogpg.CatalogService{Repo: catalogRepo},
-			Webhooks:   deliveryRepo,
-			Exports:    exportRepo,
+			Auth:          composite,
+			AuthSvc:       authSvc,
+			Membership:    users,
+			Fleets:        &fleetspg.FleetService{Repo: &fleetspg.FleetRepo{Pool: pool}},
+			Vehicles:      &vehiclespg.VehicleService{Repo: &vehiclespg.VehicleRepo{Pool: pool}},
+			Devices:       &devicespg.DeviceService{Repo: &devicespg.DeviceRepo{Pool: pool}, Commands: deviceCmds},
+			Alerts:        &alertspg.AlertService{Repo: &alertspg.AlertRepo{Pool: pool}},
+			Trips:         &tripspg.TripService{Repo: &tripspg.TripRepo{Pool: pool}},
+			Geofences:     &geopg.GeofenceService{Repo: &geopg.GeofenceRepo{Pool: pool}},
+			Analytics:     &analyticspg.AnalyticsService{Pool: pool},
+			Positions:     posStore,
+			TripPlay:      &tripspg.Playback{Pool: pool, Positions: posStore},
+			Catalog:       &catalogpg.CatalogService{Repo: catalogRepo},
+			Webhooks:      deliveryRepo,
+			Exports:       exportRepo,
+			Notifications: notifySvc,
 		}
 
 		go (&webhookworker.DeliveryWorker{Store: deliveryRepo, Log: log}).Run(ctx)

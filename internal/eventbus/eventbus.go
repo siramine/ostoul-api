@@ -15,6 +15,7 @@ const (
 	TypeTripStarted      Type = "trip.started"
 	TypeTripEnded        Type = "trip.ended"
 	TypeOverspeed        Type = "overspeed.detected"
+	TypeAlertCreated     Type = "alert.created"
 	TypeGeofenceEntered  Type = "geofence.entered"
 	TypeGeofenceExited   Type = "geofence.exited"
 )

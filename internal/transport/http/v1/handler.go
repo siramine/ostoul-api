@@ -16,6 +16,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/exports"
 	"github.com/ostoul/ostoul-api/internal/fleets"
 	"github.com/ostoul/ostoul-api/internal/geofences"
+	"github.com/ostoul/ostoul-api/internal/notifications"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
 	"github.com/ostoul/ostoul-api/internal/trips"
@@ -37,21 +38,22 @@ type TripPlayback interface {
 }
 
 type Dependencies struct {
-	Auth       auth.Authenticator
-	AuthSvc    auth.Service
-	Membership auth.UserLookup
-	Fleets     fleets.Service
-	Vehicles   vehicles.Service
-	Devices    devices.Service
-	Alerts     alerts.Service
-	Trips      trips.Service
-	Geofences  geofences.Service
-	Analytics  analytics.Service
-	Positions  PositionLister
-	TripPlay   TripPlayback
-	Catalog    catalog.Service
-	Webhooks   webhooks.Store
-	Exports    exports.Store
+	Auth          auth.Authenticator
+	AuthSvc       auth.Service
+	Membership    auth.UserLookup
+	Fleets        fleets.Service
+	Vehicles      vehicles.Service
+	Devices       devices.Service
+	Alerts        alerts.Service
+	Trips         trips.Service
+	Geofences     geofences.Service
+	Analytics     analytics.Service
+	Positions     PositionLister
+	TripPlay      TripPlayback
+	Catalog       catalog.Service
+	Webhooks      webhooks.Store
+	Exports       exports.Store
+	Notifications notifications.Service
 }
 
 type Handler struct {
@@ -207,6 +209,11 @@ func (h *Handler) routes() {
 	h.mux.Handle("POST /api/v1/api-keys/{id}/revoke", h.withAuth(h.revokeApiKey))
 
 	h.mux.Handle("GET /api/v1/audit", h.withAuth(h.listAudit))
+
+	h.mux.Handle("GET /api/v1/notifications", h.withAuth(h.listNotifications))
+	h.mux.Handle("GET /api/v1/notifications/unread-count", h.withAuth(h.unreadNotificationCount))
+	h.mux.Handle("POST /api/v1/notifications/read-all", h.withAuth(h.markAllNotificationsRead))
+	h.mux.Handle("POST /api/v1/notifications/{id}/read", h.withAuth(h.markNotificationRead))
 
 	h.mux.Handle("GET /api/v1/feature-flags", h.withAuth(h.listFeatureFlags))
 	h.mux.Handle("POST /api/v1/feature-flags", h.withAuth(h.createFeatureFlag))
@@ -482,6 +489,7 @@ func (h *Handler) createFleet(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.recordAudit(r, tid, "fleet.create", f.ID)
 	httpx.WriteJSON(w, http.StatusCreated, f)
 }
 
@@ -536,6 +544,7 @@ func (h *Handler) createVehicle(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.recordAudit(r, tid, "vehicle.create", v.ID)
 	httpx.WriteJSON(w, http.StatusCreated, v)
 }
 
@@ -606,6 +615,7 @@ func (h *Handler) updateVehicle(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.recordAudit(r, tid, "vehicle.update", v.ID)
 	httpx.WriteJSON(w, http.StatusOK, v)
 }
 
@@ -627,6 +637,7 @@ func (h *Handler) assignVehicleDriver(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.recordAudit(r, tid, "vehicle.assign_driver", v.ID)
 	httpx.WriteJSON(w, http.StatusOK, v)
 }
 
@@ -664,6 +675,7 @@ func (h *Handler) createDevice(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.recordAudit(r, tid, "device.create", d.ID)
 	httpx.WriteJSON(w, http.StatusCreated, d)
 }
 
@@ -765,6 +777,7 @@ func (h *Handler) ackAlert(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.recordAudit(r, tid, "alert.acknowledge", a.ID)
 	httpx.WriteJSON(w, http.StatusOK, a)
 }
 
@@ -780,6 +793,7 @@ func (h *Handler) resolveAlert(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.recordAudit(r, tid, "alert.resolve", a.ID)
 	httpx.WriteJSON(w, http.StatusOK, a)
 }
 
@@ -999,6 +1013,7 @@ func (h *Handler) createGeofence(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.recordAudit(r, tid, "geofence.create", g.ID)
 	httpx.WriteJSON(w, http.StatusCreated, g)
 }
 
@@ -1034,6 +1049,7 @@ func (h *Handler) setGeofenceActive(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.recordAudit(r, tid, "geofence.set_active", g.ID)
 	httpx.WriteJSON(w, http.StatusOK, g)
 }
 
@@ -1063,6 +1079,7 @@ func (h *Handler) updateGeofence(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.recordAudit(r, tid, "geofence.update", g.ID)
 	httpx.WriteJSON(w, http.StatusOK, g)
 }
 
@@ -1076,6 +1093,7 @@ func (h *Handler) deleteGeofence(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.recordAudit(r, tid, "geofence.delete", r.PathValue("id"))
 	w.WriteHeader(http.StatusNoContent)
 }
 

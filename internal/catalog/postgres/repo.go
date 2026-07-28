@@ -2,9 +2,11 @@ package postgres
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ostoul/ostoul-api/internal/catalog"
+	"github.com/ostoul/ostoul-api/pkg/ids"
 )
 
 type CatalogRepo struct{ Pool *pgxpool.Pool }
@@ -297,7 +299,8 @@ func (r *CatalogRepo) ListApiKeys(ctx context.Context, tenantID string) ([]catal
 func (r *CatalogRepo) ListAudit(ctx context.Context, tenantID string) ([]catalog.AuditEntry, error) {
 	rows, err := r.Pool.Query(ctx, `
 		SELECT id, tenant_id, actor, action, entity, time, ip
-		FROM audit_entries WHERE tenant_id=$1 ORDER BY time DESC`, tenantID)
+		FROM audit_entries WHERE tenant_id=$1
+		ORDER BY occurred_at DESC NULLS LAST, time DESC`, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -311,6 +314,21 @@ func (r *CatalogRepo) ListAudit(ctx context.Context, tenantID string) ([]catalog
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+func (r *CatalogRepo) InsertAudit(ctx context.Context, e catalog.AuditEntry) (catalog.AuditEntry, error) {
+	if e.ID == "" {
+		e.ID = ids.New("aud")
+	}
+	now := time.Now().UTC()
+	if e.Time == "" {
+		e.Time = now.Format(time.RFC3339)
+	}
+	_, err := r.Pool.Exec(ctx, `
+		INSERT INTO audit_entries (id, tenant_id, actor, action, entity, time, ip, occurred_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		e.ID, e.TenantID, e.Actor, e.Action, e.Entity, e.Time, e.IP, now)
+	return e, err
 }
 
 func (r *CatalogRepo) ListFeatureFlags(ctx context.Context, tenantID string) ([]catalog.FeatureFlag, error) {
@@ -439,6 +457,10 @@ func (s *CatalogService) ListApiKeys(ctx context.Context, tenantID string) ([]ca
 }
 func (s *CatalogService) ListAudit(ctx context.Context, tenantID string) ([]catalog.AuditEntry, error) {
 	return s.Repo.ListAudit(ctx, tenantID)
+}
+func (s *CatalogService) InsertAudit(ctx context.Context, tenantID string, e catalog.AuditEntry) (catalog.AuditEntry, error) {
+	e.TenantID = tenantID
+	return s.Repo.InsertAudit(ctx, e)
 }
 func (s *CatalogService) ListFeatureFlags(ctx context.Context, tenantID string) ([]catalog.FeatureFlag, error) {
 	return s.Repo.ListFeatureFlags(ctx, tenantID)
