@@ -69,22 +69,24 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET/PATCH/DELETE | `/sites/{id}` | implemented | |
 | GET/POST | `/compliance/documents` | implemented | |
 | GET | `/compliance/ifta/crossings` | implemented | |
-| GET/POST | `/webhooks` | implemented | CRUD only |
-| GET/PATCH/DELETE | `/webhooks/{id}` | implemented | Delivery worker deferred (I5) |
+| GET/POST | `/webhooks` | implemented | |
+| GET/PATCH/DELETE | `/webhooks/{id}` | implemented | |
+| GET | `/webhooks/{id}/deliveries` | implemented | Delivery attempts; worker POSTs pending rows |
 | GET/POST | `/device-models` | implemented | |
 | PATCH/DELETE | `/device-models/{id}` | implemented | |
 | GET/POST | `/firmware` | implemented | |
-| GET/POST | `/ota/campaigns` | implemented | Campaign rows in Postgres |
+| GET/POST | `/ota/campaigns` | implemented | Campaign rows in Postgres; seeds device list |
 | GET | `/ota/campaigns/{id}` | implemented | |
-| POST | `/ota/campaigns/{id}/start` | stub | Status flip only; no device push |
+| GET | `/ota/campaigns/{id}/devices` | implemented | Per-device rows; push remains stub |
+| POST | `/ota/campaigns/{id}/start` | stub | Status + ensure devices; no firmware push |
 | POST | `/ota/campaigns/{id}/pause` | stub | Status flip only |
 | POST | `/ota/campaigns/{id}/resume` | stub | Status flip only |
 | POST | `/ota/campaigns/{id}/cancel` | stub | Status flip only |
-| POST | `/ota/campaigns/{id}/retry-failed` | stub | No device protocol |
-| POST | `/ota/campaigns/{id}/duplicate` | implemented | Clones campaign row |
+| POST | `/ota/campaigns/{id}/retry-failed` | stub | Resets failed rows; no device protocol |
+| POST | `/ota/campaigns/{id}/duplicate` | implemented | Clones campaign + device seed |
 | GET/POST | `/users` | implemented | Org users table |
 | PATCH | `/users/{id}` | implemented | |
-| GET/POST | `/api-keys` | implemented | Keys stored; auth path deferred (I5) |
+| GET/POST | `/api-keys` | implemented | Secret hashed; `X-Api-Key` / Bearer `ost_…` auth |
 | POST | `/api-keys/{id}/rotate` | implemented | |
 | POST | `/api-keys/{id}/revoke` | implemented | |
 | GET | `/audit` | implemented | |
@@ -95,8 +97,9 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | PATCH/DELETE | `/sso/connections/{id}` | implemented | |
 | POST | `/sso/connections/{id}/test` | stub | Always success; no IdP call |
 | POST | `/sso/connections/{id}/sync` | stub | Updates `lastSync` only |
-| POST | `/exports` | stub | Synthetic job id; no file |
-| GET | `/exports/{id}` | stub | Always `ready` with empty download URL |
+| POST | `/exports` | implemented | Queues `export_jobs` row |
+| GET | `/exports/{id}` | implemented | Status + downloadUrl when ready |
+| GET | `/exports/{id}/download` | implemented | Streams rendered CSV/JSON |
 
 ## Internal (not in public OpenAPI product surface)
 
@@ -110,8 +113,6 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 |--------|------|------------------|
 | GET | `/orgs` | I1 |
 | POST | `/vehicles/{id}/schedule-service` | I5/K |
-| GET | `/ota/campaigns/{id}/devices` | I5 |
-| GET | `/webhooks/{id}/deliveries` | I5 |
 | GET/POST | `/scim/v2/Users` | I8 |
 | GET | `/stream/alerts` | later (I2 shipped SSE positions only) |
 | GET | `/ws/fleet` | later (I2 shipped SSE positions only) |
@@ -119,6 +120,7 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 ## Auth notes
 
 - Local JWT login is real (`POST /auth/login`). OIDC JWKS verifier is **stub**/skeleton until `OSTOUL_OIDC_ISSUER` parsing is complete.
+- Machine clients: create an API key, then call protected routes with `X-Api-Key: ost_…` (or `Authorization: Bearer ost_…`). Secret is returned once; hash is stored.
 - Seed login: `dispatcher@atlas-transport.ma` / `password`.
 
 Conventions: [overview.md](overview.md).

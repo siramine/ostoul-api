@@ -14,7 +14,7 @@ Device control and geofences behave for real ingest: Traccar commands, presence 
 
 - `devices` consumer: `device.online` / `device.offline` → `devices.state` + `last_message_at`
 - `alerts` consumer: `geofence.entered` / `geofence.exited` → alert rows (`geofence_enter` / `geofence_exit`)
-- Matching active webhooks enqueue `webhook_deliveries` rows (`pending`) for I5 delivery
+- Matching active webhooks enqueue `webhook_deliveries` rows (`pending`); I5 delivery worker POSTs them
 
 ## Web
 

@@ -14,7 +14,7 @@ Related: [architecture](architecture.md) · [events](events.md) · [features](fe
 
 ## Baseline (today)
 
-Core path runs: JWT login, Postgres fleets/vehicles/devices/positions, Traccar webhook → outbox → Kafka → trip/geofence/overspeed/presence workers, broad catalog CRUD, web ops screens on live API. Live map uses SSE positions with 8s poll fallback; History API deep links for vehicle/trip/alert/view. Device configure/reboot hit Traccar when token set. Geofence map draw/edit + enter/exit alerts. Seed: `dispatcher@atlas-transport.ma` / `password` via login form. Stubs: OIDC, OTA push, webhook HTTP delivery, exports, SSO test, Redis unused, no WS multiplex / alert stream.
+Core path runs: JWT login, Postgres fleets/vehicles/devices/positions, Traccar webhook → outbox → Kafka → trip/geofence/overspeed/presence workers, broad catalog CRUD, web ops screens on live API. Live map uses SSE positions with 8s poll fallback; History API deep links for vehicle/trip/alert/view. Device configure/reboot hit Traccar when token set. Geofence map draw/edit + enter/exit alerts. Outbound webhooks deliver HTTP + delivery log; API keys authenticate via `X-Api-Key`; exports render downloadable CSV/JSON; OTA campaign device lists are real (push still stub). Seed: `dispatcher@atlas-transport.ma` / `password` via login form. Stubs: OIDC, OTA push, webhook SSO test/sync, Redis unused, no WS multiplex / alert stream.
 
 ## Workstreams
 
@@ -114,7 +114,7 @@ Feature notes: [trip-alert](features/trip-alert.md).
 
 Feature notes: [device-integ](features/device-integ.md).
 
-### I5 — AdminReal `todo`
+### I5 — AdminReal `done`
 
 **Goal:** Integration surfaces stop being no-ops.
 
@@ -125,6 +125,8 @@ Feature notes: [device-integ](features/device-integ.md).
 - **A** OpenAPI marks remaining stubs explicitly
 
 **Exit:** Webhook delivery logged; export downloads a file; API key can call a protected route.
+
+Feature notes: [admin-real](features/admin-real.md).
 
 ### I6 — AnalyticsNotify `todo`
 

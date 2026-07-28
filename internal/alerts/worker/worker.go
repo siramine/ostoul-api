@@ -117,7 +117,7 @@ func (w *AlertWorker) handleGeofence(ctx context.Context, evt eventbus.Envelope)
 }
 
 // enqueueWebhooks inserts pending webhook_deliveries for active subscriptions matching eventType.
-// Delivery HTTP fan-out is I5; this is the durable hook.
+// The API process delivery poller POSTs them (I5).
 func (w *AlertWorker) enqueueWebhooks(ctx context.Context, tenantID, eventType string, payload map[string]any) error {
 	rows, err := w.Pool.Query(ctx, `
 		SELECT id, events FROM webhooks

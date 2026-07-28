@@ -150,6 +150,15 @@ type OtaCampaign struct {
 	CreatedBy string `json:"createdBy"`
 }
 
+// OtaDeviceStatus is per-device rollout state for a campaign.
+type OtaDeviceStatus struct {
+	DeviceID  string `json:"deviceId"`
+	Serial    string `json:"serial"`
+	State     string `json:"state"` // success | updating | pending | failed
+	Message   string `json:"message,omitempty"`
+	UpdatedAt string `json:"updatedAt,omitempty"`
+}
+
 type OrgUser struct {
 	ID         string `json:"id"`
 	TenantID   string `json:"tenantId"`
@@ -285,6 +294,7 @@ type Service interface {
 	ListOtaCampaigns(ctx context.Context, tenantID string) ([]OtaCampaign, error)
 	CreateOtaCampaign(ctx context.Context, tenantID string, c OtaCampaign) (OtaCampaign, error)
 	GetOtaCampaign(ctx context.Context, tenantID, id string) (OtaCampaign, error)
+	ListOtaCampaignDevices(ctx context.Context, tenantID, campaignID string) ([]OtaDeviceStatus, error)
 	StartOtaCampaign(ctx context.Context, tenantID, id string) (OtaCampaign, error)
 	PauseOtaCampaign(ctx context.Context, tenantID, id string) (OtaCampaign, error)
 	ResumeOtaCampaign(ctx context.Context, tenantID, id string) (OtaCampaign, error)

@@ -66,6 +66,7 @@ tags:
 
 security:
   - bearerAuth: []
+  - apiKeyAuth: []
 
 paths:
   /health:
@@ -1992,9 +1993,13 @@ paths:
   /ota/campaigns/{campaignId}/devices:
     get:
       operationId: listOtaCampaignDevices
-      x-ostoul-status: planned
+      x-ostoul-status: implemented
       tags: [OTA]
       summary: Per-device OTA progress
+      description: |
+        Lists target devices for the campaign. Device rows are created on campaign
+        create/start. Push/start/pause remain stubs until a device protocol exists —
+        rows stay `pending` with message `awaiting device protocol`.
       parameters:
         - $ref: '#/components/parameters/CampaignId'
         - $ref: '#/components/parameters/Page'
@@ -2021,7 +2026,7 @@ paths:
       x-ostoul-status: stub
       tags: [OTA]
       summary: Start campaign
-      description: Stub — no real side effect yet.
+      description: Stub — flips status / ensures device rows; no firmware push to devices.
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       responses:
@@ -2038,7 +2043,7 @@ paths:
       x-ostoul-status: stub
       tags: [OTA]
       summary: Pause campaign
-      description: Stub — no real side effect yet.
+      description: Stub — status flip only; no device firmware push.
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       responses:
@@ -2055,7 +2060,7 @@ paths:
       x-ostoul-status: stub
       tags: [OTA]
       summary: Resume campaign
-      description: Stub — no real side effect yet.
+      description: Stub — status flip only; no device firmware push.
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       responses:
@@ -2072,7 +2077,7 @@ paths:
       x-ostoul-status: stub
       tags: [OTA]
       summary: Cancel campaign
-      description: Stub — no real side effect yet.
+      description: Stub — status flip only; no device firmware push.
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       responses:
@@ -2089,7 +2094,7 @@ paths:
       x-ostoul-status: stub
       tags: [OTA]
       summary: Retry failed device updates
-      description: Stub — no real side effect yet.
+      description: Stub — resets failed device rows to pending; no firmware push.
       parameters:
         - $ref: '#/components/parameters/CampaignId'
       responses:
@@ -2199,7 +2204,7 @@ paths:
   /webhooks/{webhookId}/deliveries:
     get:
       operationId: listWebhookDeliveries
-      x-ostoul-status: planned
+      x-ostoul-status: implemented
       tags: [Webhooks]
       summary: Recent delivery attempts
       parameters:
@@ -2699,10 +2704,12 @@ paths:
   /exports:
     post:
       operationId: createExportJob
-      x-ostoul-status: stub
+      x-ostoul-status: implemented
       tags: [Exports]
       summary: Queue an async export (lists, trips, alerts, overview)
-      description: Stub — no real side effect yet.
+      description: |
+        Persists an `export_jobs` row (`queued`). A poller renders CSV/JSON into
+        the row and sets `ready` with `downloadUrl` pointing at `/exports/{id}/download`.
       requestBody:
         required: true
         content:
@@ -2720,10 +2727,9 @@ paths:
   /exports/{exportId}:
     get:
       operationId: getExportJob
-      x-ostoul-status: stub
+      x-ostoul-status: implemented
       tags: [Exports]
       summary: Export job status / download URL
-      description: Stub — no real side effect yet.
       parameters:
         - name: exportId
           in: path
@@ -2737,6 +2743,33 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ExportJob'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /exports/{exportId}/download:
+    get:
+      operationId: downloadExportJob
+      x-ostoul-status: implemented
+      tags: [Exports]
+      summary: Download rendered export file
+      parameters:
+        - name: exportId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: File bytes
+          content:
+            text/csv:
+              schema:
+                type: string
+                format: binary
+            application/json:
+              schema:
+                type: string
+                format: binary
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -4217,7 +4250,7 @@ components:
           type: string
         status:
           type: string
-          enum: [success, failed]
+          enum: [pending, success, failed]
         httpStatus:
           type: [integer, 'null']
         attemptedAt:

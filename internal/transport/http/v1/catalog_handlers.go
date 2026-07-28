@@ -3,7 +3,10 @@ package v1
 import (
 	"net/http"
 
+	"github.com/ostoul/ostoul-api/internal/catalog"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
+	"github.com/ostoul/ostoul-api/internal/webhooks"
+	"github.com/ostoul/ostoul-api/pkg/apperr"
 )
 
 func (h *Handler) writeCatalogList(w http.ResponseWriter, r *http.Request, run func(tenantID string) (any, error)) {
@@ -77,6 +80,35 @@ func (h *Handler) listWebhooks(w http.ResponseWriter, r *http.Request) {
 		return h.deps.Catalog.ListWebhooks(r.Context(), tid)
 	})
 }
+
+func (h *Handler) listWebhookDeliveries(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.Catalog == nil {
+		httpx.WriteError(w, apperr.NotFound("webhook"))
+		return
+	}
+	if _, err := h.deps.Catalog.GetWebhook(r.Context(), tid, r.PathValue("id")); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.Webhooks == nil {
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": []any{}})
+		return
+	}
+	items, err := h.deps.Webhooks.ListByWebhook(r.Context(), tid, r.PathValue("id"), 100)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if items == nil {
+		items = []webhooks.Delivery{}
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
 func (h *Handler) listDeviceModels(w http.ResponseWriter, r *http.Request) {
 	h.writeCatalogList(w, r, func(tid string) (any, error) {
 		return h.deps.Catalog.ListDeviceModels(r.Context(), tid)
@@ -91,6 +123,27 @@ func (h *Handler) listOtaCampaigns(w http.ResponseWriter, r *http.Request) {
 	h.writeCatalogList(w, r, func(tid string) (any, error) {
 		return h.deps.Catalog.ListOtaCampaigns(r.Context(), tid)
 	})
+}
+
+func (h *Handler) listOtaCampaignDevices(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.Catalog == nil {
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": []any{}})
+		return
+	}
+	items, err := h.deps.Catalog.ListOtaCampaignDevices(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if items == nil {
+		items = []catalog.OtaDeviceStatus{}
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 func (h *Handler) listOrgUsers(w http.ResponseWriter, r *http.Request) {
 	h.writeCatalogList(w, r, func(tid string) (any, error) {

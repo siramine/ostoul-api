@@ -18,6 +18,8 @@ import (
 	"github.com/ostoul/ostoul-api/internal/devices"
 	devicespg "github.com/ostoul/ostoul-api/internal/devices/postgres"
 	membus "github.com/ostoul/ostoul-api/internal/eventbus/memory"
+	exportspg "github.com/ostoul/ostoul-api/internal/exports/postgres"
+	exportworker "github.com/ostoul/ostoul-api/internal/exports/worker"
 	fleetspg "github.com/ostoul/ostoul-api/internal/fleets/postgres"
 	geopg "github.com/ostoul/ostoul-api/internal/geofences/postgres"
 	"github.com/ostoul/ostoul-api/internal/ingestion"
@@ -32,6 +34,8 @@ import (
 	tripspg "github.com/ostoul/ostoul-api/internal/trips/postgres"
 	v1 "github.com/ostoul/ostoul-api/internal/transport/http/v1"
 	vehiclespg "github.com/ostoul/ostoul-api/internal/vehicles/postgres"
+	webhookspg "github.com/ostoul/ostoul-api/internal/webhooks/postgres"
+	webhookworker "github.com/ostoul/ostoul-api/internal/webhooks/worker"
 )
 
 func main() {
@@ -43,7 +47,8 @@ func main() {
 	log := logx.New(cfg.LogLevel)
 	slog.SetDefault(log)
 
-	ctx := context.Background()
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer cancel()
 
 	var (
 		apiDeps v1.Dependencies
@@ -57,9 +62,9 @@ func main() {
 	if oidcAuth.Enabled() {
 		composers = append(composers, oidcAuth)
 	}
-	composite := auth.Composite{Authns: composers}
 
 	if cfg.Store == "memory" {
+		composite := auth.Composite{Authns: composers}
 		bus := membus.New()
 		store := telemetry.NewMemoryStore()
 		pipeline := &ingestion.Pipeline{Store: store, Bus: bus}
@@ -104,8 +109,14 @@ func main() {
 			return err
 		}}
 
+		catalogRepo := &catalogpg.CatalogRepo{Pool: pool}
+		composers = append(composers, &auth.APIKeyAuthenticator{Keys: catalogRepo})
+		composite := auth.Composite{Authns: composers}
+
 		users := &authpg.UserRepo{Pool: pool}
 		authSvc := &auth.AppService{Users: users, JWT: jwtMgr, Authn: composite}
+		deliveryRepo := &webhookspg.DeliveryRepo{Pool: pool}
+		exportRepo := &exportspg.JobRepo{Pool: pool}
 		apiDeps = v1.Dependencies{
 			Auth:       composite,
 			AuthSvc:    authSvc,
@@ -119,8 +130,17 @@ func main() {
 			Analytics:  &analyticspg.AnalyticsService{Pool: pool},
 			Positions:  posStore,
 			TripPlay:   &tripspg.Playback{Pool: pool, Positions: posStore},
-			Catalog:    &catalogpg.CatalogService{Repo: &catalogpg.CatalogRepo{Pool: pool}},
+			Catalog:    &catalogpg.CatalogService{Repo: catalogRepo},
+			Webhooks:   deliveryRepo,
+			Exports:    exportRepo,
 		}
+
+		go (&webhookworker.DeliveryWorker{Store: deliveryRepo, Log: log}).Run(ctx)
+		go (&exportworker.ExportWorker{
+			Store:    exportRepo,
+			Renderer: &exportspg.Renderer{Pool: pool},
+			Log:      log,
+		}).Run(ctx)
 	}
 
 	api := v1.NewHandler(apiDeps)
@@ -139,11 +159,9 @@ func main() {
 		}
 	}()
 
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
-	<-stop
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownGrace)
-	defer cancel()
+	<-ctx.Done()
+	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), cfg.ShutdownGrace)
+	defer cancelShutdown()
 	_ = srv.Shutdown(shutdownCtx)
 	log.Info("shutdown complete")
 }

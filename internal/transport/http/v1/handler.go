@@ -2,6 +2,7 @@ package v1
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -12,12 +13,14 @@ import (
 	"github.com/ostoul/ostoul-api/internal/auth"
 	"github.com/ostoul/ostoul-api/internal/catalog"
 	"github.com/ostoul/ostoul-api/internal/devices"
+	"github.com/ostoul/ostoul-api/internal/exports"
 	"github.com/ostoul/ostoul-api/internal/fleets"
 	"github.com/ostoul/ostoul-api/internal/geofences"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
 	"github.com/ostoul/ostoul-api/internal/trips"
 	"github.com/ostoul/ostoul-api/internal/vehicles"
+	"github.com/ostoul/ostoul-api/internal/webhooks"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 )
 
@@ -47,6 +50,8 @@ type Dependencies struct {
 	Positions  PositionLister
 	TripPlay   TripPlayback
 	Catalog    catalog.Service
+	Webhooks   webhooks.Store
+	Exports    exports.Store
 }
 
 type Handler struct {
@@ -171,6 +176,7 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/webhooks/{id}", h.withAuth(h.getWebhook))
 	h.mux.Handle("PATCH /api/v1/webhooks/{id}", h.withAuth(h.updateWebhook))
 	h.mux.Handle("DELETE /api/v1/webhooks/{id}", h.withAuth(h.deleteWebhook))
+	h.mux.Handle("GET /api/v1/webhooks/{id}/deliveries", h.withAuth(h.listWebhookDeliveries))
 
 	h.mux.Handle("GET /api/v1/device-models", h.withAuth(h.listDeviceModels))
 	h.mux.Handle("POST /api/v1/device-models", h.withAuth(h.createDeviceModel))
@@ -183,6 +189,7 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/ota/campaigns", h.withAuth(h.listOtaCampaigns))
 	h.mux.Handle("POST /api/v1/ota/campaigns", h.withAuth(h.createOtaCampaign))
 	h.mux.Handle("GET /api/v1/ota/campaigns/{id}", h.withAuth(h.getOtaCampaign))
+	h.mux.Handle("GET /api/v1/ota/campaigns/{id}/devices", h.withAuth(h.listOtaCampaignDevices))
 	h.mux.Handle("POST /api/v1/ota/campaigns/{id}/start", h.withAuth(h.startOtaCampaign))
 	h.mux.Handle("POST /api/v1/ota/campaigns/{id}/pause", h.withAuth(h.pauseOtaCampaign))
 	h.mux.Handle("POST /api/v1/ota/campaigns/{id}/resume", h.withAuth(h.resumeOtaCampaign))
@@ -218,6 +225,7 @@ func (h *Handler) routes() {
 
 	h.mux.Handle("POST /api/v1/exports", h.withAuth(h.createExport))
 	h.mux.Handle("GET /api/v1/exports/{id}", h.withAuth(h.getExport))
+	h.mux.Handle("GET /api/v1/exports/{id}/download", h.withAuth(h.downloadExport))
 }
 
 func (h *Handler) health(w http.ResponseWriter, _ *http.Request) {
@@ -230,7 +238,10 @@ func (h *Handler) health(w http.ResponseWriter, _ *http.Request) {
 
 func (h *Handler) withAuth(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		token := bearer(r.Header.Get("Authorization"))
+		token := strings.TrimSpace(r.Header.Get("X-Api-Key"))
+		if token == "" {
+			token = bearer(r.Header.Get("Authorization"))
+		}
 		if token == "" {
 			// EventSource cannot set Authorization; allow query token for SSE.
 			token = strings.TrimSpace(r.URL.Query().Get("access_token"))
@@ -241,7 +252,7 @@ func (h *Handler) withAuth(next http.HandlerFunc) http.Handler {
 			return
 		}
 		if hint := httpx.TenantIDFromHeader(r); hint != "" && hint != p.TenantID {
-			if h.deps.Membership != nil {
+			if h.deps.Membership != nil && !strings.HasPrefix(p.UserID, "apikey:") {
 				if _, ok, _ := h.deps.Membership.HasMembership(r.Context(), p.UserID, hint); ok {
 					p.TenantID = hint
 				}
@@ -1068,49 +1079,106 @@ func (h *Handler) deleteGeofence(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// createExport is a stub: returns a synthetic queued job; no file/job worker (I5).
+// createExport queues an async export job; a background worker renders the file.
 func (h *Handler) createExport(w http.ResponseWriter, r *http.Request) {
 	tid, err := tenant(r)
 	if err != nil {
 		httpx.WriteError(w, err)
 		return
 	}
+	if h.deps.Exports == nil {
+		httpx.WriteError(w, apperr.Unavailable("exports unavailable"))
+		return
+	}
 	var body struct {
-		Type   string `json:"type"`
-		Format string `json:"format"`
+		Resource string         `json:"resource"`
+		Type     string         `json:"type"` // web client alias
+		Format   string         `json:"format"`
+		Filters  map[string]any `json:"filters"`
 	}
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		httpx.WriteError(w, err)
 		return
 	}
-	if body.Type == "" {
-		body.Type = "generic"
+	resource := body.Resource
+	if resource == "" {
+		resource = body.Type
+	}
+	if resource == "" {
+		resource = "overview"
 	}
 	if body.Format == "" {
 		body.Format = "csv"
 	}
-	id := "exp_" + tid + "_" + time.Now().UTC().Format("20060102150405")
-	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{
-		"id":        id,
-		"tenantId":  tid,
-		"type":      body.Type,
-		"format":    body.Format,
-		"status":    "queued",
-		"createdAt": time.Now().UTC().Format(time.RFC3339),
+	filters := []byte("{}")
+	if body.Filters != nil {
+		if b, err := jsonMarshal(body.Filters); err == nil {
+			filters = b
+		}
+	}
+	job, err := h.deps.Exports.Create(r.Context(), exports.Job{
+		TenantID: tid,
+		Resource: resource,
+		Format:   body.Format,
+		Filters:  filters,
+		Status:   "queued",
 	})
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusAccepted, job)
 }
 
-// getExport is a stub: always reports ready with an empty downloadUrl (I5).
 func (h *Handler) getExport(w http.ResponseWriter, r *http.Request) {
 	tid, err := tenant(r)
 	if err != nil {
 		httpx.WriteError(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{
-		"id":       r.PathValue("id"),
-		"tenantId": tid,
-		"status":   "ready",
-		"downloadUrl": "",
-	})
+	if h.deps.Exports == nil {
+		httpx.WriteError(w, apperr.Unavailable("exports unavailable"))
+		return
+	}
+	job, err := h.deps.Exports.Get(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, job)
+}
+
+func (h *Handler) downloadExport(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.Exports == nil {
+		httpx.WriteError(w, apperr.Unavailable("exports unavailable"))
+		return
+	}
+	name, content, err := h.deps.Exports.GetContent(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if name == "" {
+		name = "export.bin"
+	}
+	ctype := "application/octet-stream"
+	if strings.HasSuffix(name, ".csv") {
+		ctype = "text/csv"
+	} else if strings.HasSuffix(name, ".json") {
+		ctype = "application/json"
+	}
+	w.Header().Set("Content-Type", ctype)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Header().Set("Content-Length", strconv.Itoa(len(content)))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(content)
+}
+
+func jsonMarshal(v any) ([]byte, error) {
+	return json.Marshal(v)
 }

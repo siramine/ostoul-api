@@ -4,8 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/ostoul/ostoul-api/internal/auth"
 	"github.com/ostoul/ostoul-api/internal/catalog"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 	"github.com/ostoul/ostoul-api/pkg/ids"
@@ -433,11 +436,129 @@ func (r *CatalogRepo) CreateOtaCampaign(ctx context.Context, c catalog.OtaCampai
 	if c.Status == "" {
 		c.Status = "scheduled"
 	}
-	_, err := r.Pool.Exec(ctx, `
+	tx, err := r.Pool.Begin(ctx)
+	if err != nil {
+		return catalog.OtaCampaign{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	_, err = tx.Exec(ctx, `
 		INSERT INTO ota_campaigns (id, tenant_id, name, model, firmware, targets, progress, success, failed, status, created_by)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
 		c.ID, c.TenantID, c.Name, c.Model, c.Firmware, c.Targets, c.Progress, c.Success, c.Failed, c.Status, c.CreatedBy)
-	return c, err
+	if err != nil {
+		return catalog.OtaCampaign{}, err
+	}
+	n, err := r.seedOtaDevices(ctx, tx, c.TenantID, c.ID, c.Model)
+	if err != nil {
+		return catalog.OtaCampaign{}, err
+	}
+	if n > 0 {
+		c.Targets = n
+		_, err = tx.Exec(ctx, `UPDATE ota_campaigns SET targets=$3 WHERE id=$1 AND tenant_id=$2`, c.ID, c.TenantID, n)
+		if err != nil {
+			return catalog.OtaCampaign{}, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return catalog.OtaCampaign{}, err
+	}
+	return c, nil
+}
+
+// seedOtaDevices inserts pending device rows matching campaign model (or all tenant devices when model empty).
+func (r *CatalogRepo) seedOtaDevices(ctx context.Context, tx pgx.Tx, tenantID, campaignID, model string) (int, error) {
+	q := `SELECT id, COALESCE(serial,'') FROM devices WHERE tenant_id=$1`
+	args := []any{tenantID}
+	if strings.TrimSpace(model) != "" {
+		q += ` AND (model=$2 OR model='')`
+		args = append(args, model)
+	}
+	q += ` ORDER BY imei LIMIT 5000`
+	rows, err := tx.Query(ctx, q, args...)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	n := 0
+	now := time.Now().UTC()
+	for rows.Next() {
+		var deviceID, serial string
+		if err := rows.Scan(&deviceID, &serial); err != nil {
+			return 0, err
+		}
+		_, err := tx.Exec(ctx, `
+			INSERT INTO ota_campaign_devices (campaign_id, tenant_id, device_id, serial, state, message, updated_at)
+			VALUES ($1,$2,$3,$4,'pending',$5,$6)
+			ON CONFLICT (campaign_id, device_id) DO NOTHING`,
+			campaignID, tenantID, deviceID, serial, "awaiting device protocol", now)
+		if err != nil {
+			return 0, err
+		}
+		n++
+	}
+	return n, rows.Err()
+}
+
+func (r *CatalogRepo) ListOtaCampaignDevices(ctx context.Context, tenantID, campaignID string) ([]catalog.OtaDeviceStatus, error) {
+	rows, err := r.Pool.Query(ctx, `
+		SELECT d.device_id, COALESCE(NULLIF(d.serial,''), COALESCE(dev.serial,'')), d.state, d.message, d.updated_at
+		FROM ota_campaign_devices d
+		LEFT JOIN devices dev ON dev.id = d.device_id
+		WHERE d.tenant_id=$1 AND d.campaign_id=$2
+		ORDER BY d.device_id`, tenantID, campaignID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.OtaDeviceStatus
+	for rows.Next() {
+		var s catalog.OtaDeviceStatus
+		var updated time.Time
+		if err := rows.Scan(&s.DeviceID, &s.Serial, &s.State, &s.Message, &updated); err != nil {
+			return nil, err
+		}
+		s.UpdatedAt = updated.UTC().Format(time.RFC3339)
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+func (r *CatalogRepo) EnsureOtaDevices(ctx context.Context, tenantID, campaignID, model string) (int, error) {
+	var count int
+	_ = r.Pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM ota_campaign_devices WHERE tenant_id=$1 AND campaign_id=$2`,
+		tenantID, campaignID).Scan(&count)
+	if count > 0 {
+		return count, nil
+	}
+	tx, err := r.Pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx)
+	n, err := r.seedOtaDevices(ctx, tx, tenantID, campaignID, model)
+	if err != nil {
+		return 0, err
+	}
+	if n > 0 {
+		_, err = tx.Exec(ctx, `UPDATE ota_campaigns SET targets=$3 WHERE id=$1 AND tenant_id=$2`, campaignID, tenantID, n)
+		if err != nil {
+			return 0, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
+func (r *CatalogRepo) ResetFailedOtaDevices(ctx context.Context, tenantID, campaignID string) error {
+	_, err := r.Pool.Exec(ctx, `
+		UPDATE ota_campaign_devices
+		SET state='pending', message='awaiting device protocol', updated_at=now()
+		WHERE tenant_id=$1 AND campaign_id=$2 AND state='failed'`, tenantID, campaignID)
+	return err
 }
 
 func (r *CatalogRepo) GetOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
@@ -566,22 +687,20 @@ func (r *CatalogRepo) UpdateOrgUser(ctx context.Context, u catalog.OrgUser) (cat
 	return u, nil
 }
 
-func newAPIKeySecret() (prefix, secret string) {
+func newAPIKeySecret() (prefix, secret, hash string) {
 	var b [16]byte
 	_, _ = rand.Read(b[:])
 	secret = "ost_" + hex.EncodeToString(b[:])
-	prefix = secret
-	if len(prefix) > 12 {
-		prefix = prefix[:12]
-	}
-	return prefix, secret
+	prefix = auth.APIKeyPrefix(secret)
+	hash = auth.HashAPIKey(secret)
+	return prefix, secret, hash
 }
 
 func (r *CatalogRepo) CreateApiKey(ctx context.Context, k catalog.ApiKey) (catalog.ApiKey, error) {
 	if k.ID == "" {
 		k.ID = ids.New("key")
 	}
-	prefix, secret := newAPIKeySecret()
+	prefix, secret, hash := newAPIKeySecret()
 	k.Prefix = prefix
 	k.Secret = secret
 	if k.Status == "" {
@@ -591,9 +710,9 @@ func (r *CatalogRepo) CreateApiKey(ctx context.Context, k catalog.ApiKey) (catal
 		k.Created = time.Now().UTC().Format(time.RFC3339)
 	}
 	_, err := r.Pool.Exec(ctx, `
-		INSERT INTO api_keys (id, tenant_id, name, prefix, scopes, created, last_used, status)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-		k.ID, k.TenantID, k.Name, k.Prefix, k.Scopes, k.Created, k.LastUsed, k.Status)
+		INSERT INTO api_keys (id, tenant_id, name, prefix, scopes, created, last_used, status, secret_hash)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+		k.ID, k.TenantID, k.Name, k.Prefix, k.Scopes, k.Created, k.LastUsed, k.Status, hash)
 	return k, err
 }
 
@@ -621,6 +740,40 @@ func (r *CatalogRepo) UpdateApiKey(ctx context.Context, k catalog.ApiKey) (catal
 		return catalog.ApiKey{}, apperr.NotFound("api key")
 	}
 	return k, nil
+}
+
+func (r *CatalogRepo) UpdateApiKeySecret(ctx context.Context, tenantID, id, prefix, hash string) error {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE api_keys SET prefix=$3, secret_hash=$4, status='active'
+		WHERE id=$1 AND tenant_id=$2`, id, tenantID, prefix, hash)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("api key")
+	}
+	return nil
+}
+
+// FindActiveByPrefix implements auth.APIKeyLookup.
+func (r *CatalogRepo) FindActiveByPrefix(ctx context.Context, prefix string) (auth.APIKeyRecord, error) {
+	var rec auth.APIKeyRecord
+	err := r.Pool.QueryRow(ctx, `
+		SELECT id, tenant_id, name, prefix, scopes, status, secret_hash
+		FROM api_keys
+		WHERE prefix=$1 AND status='active' AND secret_hash <> ''
+		LIMIT 1`, prefix).
+		Scan(&rec.ID, &rec.TenantID, &rec.Name, &rec.Prefix, &rec.Scopes, &rec.Status, &rec.SecretHash)
+	if err != nil {
+		return auth.APIKeyRecord{}, apperr.Unauthorized("invalid api key")
+	}
+	return rec, nil
+}
+
+// TouchLastUsed implements auth.APIKeyLookup.
+func (r *CatalogRepo) TouchLastUsed(ctx context.Context, id, at string) error {
+	_, err := r.Pool.Exec(ctx, `UPDATE api_keys SET last_used=$2 WHERE id=$1`, id, at)
+	return err
 }
 
 func (r *CatalogRepo) CreateFeatureFlag(ctx context.Context, f catalog.FeatureFlag) (catalog.FeatureFlag, error) {
@@ -981,6 +1134,14 @@ func (s *CatalogService) CreateOtaCampaign(ctx context.Context, tenantID string,
 func (s *CatalogService) GetOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
 	return s.Repo.GetOtaCampaign(ctx, tenantID, id)
 }
+func (s *CatalogService) ListOtaCampaignDevices(ctx context.Context, tenantID, campaignID string) ([]catalog.OtaDeviceStatus, error) {
+	c, err := s.Repo.GetOtaCampaign(ctx, tenantID, campaignID)
+	if err != nil {
+		return nil, err
+	}
+	_, _ = s.Repo.EnsureOtaDevices(ctx, tenantID, campaignID, c.Model)
+	return s.Repo.ListOtaCampaignDevices(ctx, tenantID, campaignID)
+}
 func (s *CatalogService) setOtaStatus(ctx context.Context, tenantID, id, status string) (catalog.OtaCampaign, error) {
 	c, err := s.Repo.GetOtaCampaign(ctx, tenantID, id)
 	if err != nil {
@@ -989,32 +1150,42 @@ func (s *CatalogService) setOtaStatus(ctx context.Context, tenantID, id, status 
 	c.Status = status
 	return s.Repo.UpdateOtaCampaign(ctx, c)
 }
-// StartOtaCampaign is a stub: flips status only; no device firmware push (I5).
+
+// StartOtaCampaign is a stub: flips status and ensures device rows; no firmware push.
 func (s *CatalogService) StartOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
-	return s.setOtaStatus(ctx, tenantID, id, "running")
+	c, err := s.Repo.GetOtaCampaign(ctx, tenantID, id)
+	if err != nil {
+		return catalog.OtaCampaign{}, err
+	}
+	if n, err := s.Repo.EnsureOtaDevices(ctx, tenantID, id, c.Model); err == nil && n > 0 {
+		c.Targets = n
+	}
+	c.Status = "running"
+	return s.Repo.UpdateOtaCampaign(ctx, c)
 }
 
-// PauseOtaCampaign is a stub: status flip only; no device protocol (I5).
+// PauseOtaCampaign is a stub: status flip only; no device protocol.
 func (s *CatalogService) PauseOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
 	return s.setOtaStatus(ctx, tenantID, id, "paused")
 }
 
-// ResumeOtaCampaign is a stub: status flip only; no device protocol (I5).
+// ResumeOtaCampaign is a stub: status flip only; no device protocol.
 func (s *CatalogService) ResumeOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
 	return s.setOtaStatus(ctx, tenantID, id, "running")
 }
 
-// CancelOtaCampaign is a stub: status flip only; no device protocol (I5).
+// CancelOtaCampaign is a stub: status flip only; no device protocol.
 func (s *CatalogService) CancelOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
 	return s.setOtaStatus(ctx, tenantID, id, "cancelled")
 }
 
-// RetryFailedOtaCampaign is a stub: clears failed count / status; no device push (I5).
+// RetryFailedOtaCampaign is a stub: resets failed device rows / status; no device push.
 func (s *CatalogService) RetryFailedOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
 	c, err := s.Repo.GetOtaCampaign(ctx, tenantID, id)
 	if err != nil {
 		return catalog.OtaCampaign{}, err
 	}
+	_ = s.Repo.ResetFailedOtaDevices(ctx, tenantID, id)
 	c.Failed = 0
 	c.Status = "running"
 	return s.Repo.UpdateOtaCampaign(ctx, c)
@@ -1053,16 +1224,14 @@ func (s *CatalogService) RotateApiKey(ctx context.Context, tenantID, id string) 
 	if err != nil {
 		return catalog.ApiKey{}, err
 	}
-	prefix, secret := newAPIKeySecret()
+	prefix, secret, hash := newAPIKeySecret()
+	if err := s.Repo.UpdateApiKeySecret(ctx, tenantID, id, prefix, hash); err != nil {
+		return catalog.ApiKey{}, err
+	}
 	k.Prefix = prefix
 	k.Secret = secret
 	k.Status = "active"
-	updated, err := s.Repo.UpdateApiKey(ctx, k)
-	if err != nil {
-		return catalog.ApiKey{}, err
-	}
-	updated.Secret = secret
-	return updated, nil
+	return k, nil
 }
 func (s *CatalogService) RevokeApiKey(ctx context.Context, tenantID, id string) (catalog.ApiKey, error) {
 	k, err := s.Repo.GetApiKey(ctx, tenantID, id)
