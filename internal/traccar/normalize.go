@@ -15,9 +15,9 @@ import (
 type DefaultNormalizer struct{}
 
 func (DefaultNormalizer) Position(_ context.Context, raw RawPosition, mapping devices.Mapping) (telemetry.Position, error) {
-	recorded := raw.FixTime
+	recorded := raw.FixTime.Time
 	if recorded.IsZero() {
-		recorded = raw.DeviceTime
+		recorded = raw.DeviceTime.Time
 	}
 	if recorded.IsZero() {
 		recorded = time.Now().UTC()
@@ -45,6 +45,7 @@ func (DefaultNormalizer) Position(_ context.Context, raw RawPosition, mapping de
 		ID:         id,
 		TenantID:   mapping.TenantID,
 		DeviceID:   mapping.OstoulDeviceID,
+		VehicleID:  mapping.VehicleID,
 		Lat:        raw.Latitude,
 		Lng:        raw.Longitude,
 		SpeedKmh:   speedKmh,

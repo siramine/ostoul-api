@@ -18,6 +18,7 @@ func TestBridge_OnPosition(t *testing.T) {
 		OstoulDeviceID:  "dev_1",
 		TraccarDeviceID: "42",
 		TenantID:        "org_atlas",
+		VehicleID:       "veh_1",
 	})
 
 	store := telemetry.NewMemoryStore()
@@ -34,7 +35,7 @@ func TestBridge_OnPosition(t *testing.T) {
 		Latitude:  33.57,
 		Longitude: -7.58,
 		Speed:     10, // knots → km/h
-		FixTime:   time.Now().UTC(),
+		FixTime:   traccar.TraccarTime{Time: time.Now().UTC()},
 	})
 	if err != nil {
 		t.Fatal(err)

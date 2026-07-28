@@ -9,9 +9,11 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ostoul/ostoul-api/internal/platform/config"
 	"github.com/ostoul/ostoul-api/internal/platform/db"
 	"github.com/ostoul/ostoul-api/internal/platform/logx"
+	"github.com/ostoul/ostoul-api/internal/traccar"
 	"github.com/ostoul/ostoul-api/pkg/geo"
 )
 
@@ -47,6 +49,14 @@ func main() {
 	if err := tx.Commit(ctx); err != nil {
 		logger.Error("commit", "err", err)
 		os.Exit(1)
+	}
+
+	if synced, err := syncTraccarDevices(ctx, pool, cfg); err != nil {
+		logger.Error("traccar sync", "err", err)
+		// Seed rows are already committed; warn but don't fail the seed.
+		fmt.Printf("warning: traccar device sync failed: %v\n", err)
+	} else if synced > 0 {
+		fmt.Printf("  traccar: synced %d device mappings via API\n", synced)
 	}
 
 	fmt.Println("seed complete:")
@@ -662,5 +672,60 @@ func itoa(n int) string {
 		n /= 10
 	}
 	return string(b[i:])
+}
+
+// syncTraccarDevices registers seed devices in Traccar (by IMEI) and rewrites device_mappings
+// to the real numeric Traccar IDs. No-op when OSTOUL_TRACCAR_API_TOKEN is unset.
+func syncTraccarDevices(ctx context.Context, pool *pgxpool.Pool, cfg config.Config) (int, error) {
+	if cfg.Traccar.APIToken == "" {
+		return 0, nil
+	}
+	client := traccar.NewHTTPDeviceClient(cfg.Traccar.BaseURL, cfg.Traccar.APIToken)
+	rows, err := pool.Query(ctx, `
+		SELECT d.id, d.imei, d.serial, d.tenant_id
+		FROM devices d
+		WHERE d.id LIKE 'seed_%'
+		ORDER BY d.id`)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+
+	type row struct {
+		id, imei, serial, tenant string
+	}
+	var list []row
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.id, &r.imei, &r.serial, &r.tenant); err != nil {
+			return 0, err
+		}
+		list = append(list, r)
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+
+	synced := 0
+	for _, r := range list {
+		uniqueID := r.imei
+		if uniqueID == "" {
+			uniqueID = r.serial
+		}
+		traccarID, err := client.EnsureDevice(ctx, uniqueID, r.serial)
+		if err != nil {
+			return synced, fmt.Errorf("ensure %s: %w", r.id, err)
+		}
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO device_mappings (ostoul_device_id, traccar_device_id, tenant_id)
+			VALUES ($1,$2,$3)
+			ON CONFLICT (ostoul_device_id) DO UPDATE
+			SET traccar_device_id=EXCLUDED.traccar_device_id, tenant_id=EXCLUDED.tenant_id`,
+			r.id, traccarID, r.tenant); err != nil {
+			return synced, err
+		}
+		synced++
+	}
+	return synced, nil
 }
 

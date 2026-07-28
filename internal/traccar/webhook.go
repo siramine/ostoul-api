@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
@@ -28,6 +29,10 @@ type WebhookHandler struct {
 }
 
 func (h *WebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !h.Enabled {
+		httpx.WriteError(w, apperr.Unavailable("traccar webhook disabled"))
+		return
+	}
 	if h.Secret != "" && r.Header.Get("X-Ostoul-Webhook-Secret") != h.Secret {
 		httpx.WriteError(w, apperr.Unauthorized("invalid webhook secret"))
 		return
@@ -39,12 +44,8 @@ func (h *WebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var envelope struct {
-		Event    string          `json:"event"`
-		Position *RawPosition    `json:"position"`
-		Device   *RawDeviceEvent `json:"device"`
-	}
-	if err := json.Unmarshal(body, &envelope); err != nil {
+	positions, device, err := parseWebhookBody(body)
+	if err != nil {
 		if h.Audit != nil {
 			_ = h.Audit.Save(r.Context(), "bad_json", body, err.Error())
 		}
@@ -53,18 +54,21 @@ func (h *WebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	switch {
-	case envelope.Position != nil:
-		EnrichRaw(envelope.Position)
-		err = h.Bridge.OnPosition(ctx, *envelope.Position)
-	case envelope.Device != nil:
-		err = h.Bridge.OnDeviceEvent(ctx, *envelope.Device)
-	default:
+	if len(positions) == 0 && device == nil {
 		if h.Audit != nil {
 			_ = h.Audit.Save(ctx, "ignored", body, "")
 		}
 		httpx.WriteJSON(w, http.StatusAccepted, map[string]string{"status": "ignored"})
 		return
+	}
+	for i := range positions {
+		EnrichRaw(&positions[i])
+		if err = h.Bridge.OnPosition(ctx, positions[i]); err != nil {
+			break
+		}
+	}
+	if err == nil && device != nil {
+		err = h.Bridge.OnDeviceEvent(ctx, *device)
 	}
 	if err != nil {
 		if h.Audit != nil {
@@ -82,6 +86,104 @@ func (h *WebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = h.Audit.Save(ctx, "accepted", body, "")
 	}
 	httpx.WriteJSON(w, http.StatusAccepted, map[string]string{"status": "accepted"})
+}
+
+// parseWebhookBody accepts:
+//   - Ostoul envelope / modern PositionData: { "position": {...}, "device"?: {...} }
+//   - Legacy flat Position at root
+//   - Array of positions
+//   - Traccar EventData: { "event": { "type", "deviceId", ... }, "position"?: ... }
+//   - Ostoul slim device presence: { "device": { "deviceId", "status", "eventTime" } }
+func parseWebhookBody(body []byte) ([]RawPosition, *RawDeviceEvent, error) {
+	trimmed := strings.TrimSpace(string(body))
+	if trimmed == "" {
+		return nil, nil, errors.New("empty body")
+	}
+
+	if trimmed[0] == '[' {
+		var list []RawPosition
+		if err := json.Unmarshal(body, &list); err != nil {
+			return nil, nil, err
+		}
+		return list, nil, nil
+	}
+
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(body, &root); err != nil {
+		return nil, nil, err
+	}
+
+	var positions []RawPosition
+	if rawPos, ok := root["position"]; ok && string(rawPos) != "null" {
+		var pos RawPosition
+		if err := json.Unmarshal(rawPos, &pos); err != nil {
+			return nil, nil, err
+		}
+		positions = append(positions, pos)
+	}
+
+	// Traccar EventData: event is an object with type/deviceId.
+	if rawEvt, ok := root["event"]; ok && len(rawEvt) > 0 && rawEvt[0] == '{' {
+		var evt struct {
+			Type       string      `json:"type"`
+			DeviceID   int64       `json:"deviceId"`
+			ServerTime TraccarTime `json:"serverTime"`
+		}
+		if err := json.Unmarshal(rawEvt, &evt); err != nil {
+			return nil, nil, err
+		}
+		status := eventTypeToStatus(evt.Type)
+		if status != "" {
+			dev := &RawDeviceEvent{
+				DeviceID:  evt.DeviceID,
+				Status:    status,
+				EventTime: evt.ServerTime,
+			}
+			// Prefer nested position when present (already parsed); still emit presence.
+			return positions, dev, nil
+		}
+		// Non-presence event with position already collected — treat as position-only.
+		if len(positions) > 0 {
+			return positions, nil, nil
+		}
+		return nil, nil, nil
+	}
+
+	if len(positions) > 0 {
+		return positions, nil, nil
+	}
+
+	// Ostoul slim device envelope (status online|offline).
+	if rawDev, ok := root["device"]; ok && string(rawDev) != "null" {
+		var slim RawDeviceEvent
+		if err := json.Unmarshal(rawDev, &slim); err == nil && slim.DeviceID != 0 && (slim.Status == "online" || slim.Status == "offline") {
+			return nil, &slim, nil
+		}
+	}
+
+	// Legacy flat Position at root.
+	if _, hasLat := root["latitude"]; hasLat {
+		if _, hasDev := root["deviceId"]; hasDev {
+			var pos RawPosition
+			if err := json.Unmarshal(body, &pos); err != nil {
+				return nil, nil, err
+			}
+			return []RawPosition{pos}, nil, nil
+		}
+	}
+
+	return nil, nil, nil
+}
+
+func eventTypeToStatus(eventType string) string {
+	switch strings.ToLower(strings.TrimSpace(eventType)) {
+	case "deviceonline", "device_online", "online":
+		return "online"
+	case "deviceoffline", "device_offline", "offline":
+		return "offline"
+	default:
+		return ""
+	}
 }
 
 // PoolAuditor writes audit rows via a callback (typically pool.Exec).
@@ -106,6 +208,6 @@ func PositionIdempotencyKey(deviceID, positionID int64) string {
 // EnrichRaw ensures fix time defaults.
 func EnrichRaw(raw *RawPosition) {
 	if raw.FixTime.IsZero() {
-		raw.FixTime = time.Now().UTC()
+		raw.FixTime = TraccarTime{Time: time.Now().UTC()}
 	}
 }

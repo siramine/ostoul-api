@@ -67,6 +67,16 @@ services:
     ports:
       - "8082:8082"
       - "5000-5150:5000-5150"
+    environment:
+      # Override default conf so positions (and presence events) POST into Ostoul.
+      CONFIG_USE_ENVIRONMENT_VARIABLES: "true"
+      FORWARD_TYPE: json
+      FORWARD_URL: http://api:8080/internal/traccar/webhook
+      FORWARD_HEADER: "X-Ostoul-Webhook-Secret: dev-webhook-secret"
+      FORWARD_RETRY_ENABLE: "true"
+      EVENT_FORWARD_TYPE: json
+      EVENT_FORWARD_URL: http://api:8080/internal/traccar/webhook
+      EVENT_FORWARD_HEADER: "X-Ostoul-Webhook-Secret: dev-webhook-secret"
     volumes:
       - ostoul_traccar:/opt/traccar/data
     depends_on:
@@ -156,6 +166,35 @@ services:
       - "3000:80"
     depends_on:
       - api
+
+  # Live device simulator (OsmAnd → Traccar + webhook → Ostoul).
+  # Start with: docker compose --profile sim -f deploy/docker/docker-compose.yml up -d simulate
+  # or: make compose-sim
+  simulate:
+    profiles: ["sim"]
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.api
+    command: ["ostoul-simulate"]
+    environment:
+      OSTOUL_ENV: development
+      OSTOUL_LOG_LEVEL: info
+      OSTOUL_STORE: postgres
+      OSTOUL_DATABASE_URL: postgres://ostoul:ostoul@postgres:5432/ostoul?sslmode=disable
+      OSTOUL_TRACCAR_BASE_URL: http://traccar:8082
+      OSTOUL_TRACCAR_API_TOKEN: ${OSTOUL_TRACCAR_API_TOKEN:-}
+      OSTOUL_TRACCAR_WEBHOOK_SECRET: dev-webhook-secret
+      OSTOUL_SIM_INTERVAL: 5s
+      OSTOUL_SIM_MODE: both
+      OSTOUL_SIM_OSMAND_URL: http://traccar:5055
+      OSTOUL_SIM_WEBHOOK_URL: http://api:8080/internal/traccar/webhook
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_started
+      traccar:
+        condition: service_started
 
 volumes:
   ostoul_pg:

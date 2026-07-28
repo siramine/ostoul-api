@@ -18,9 +18,9 @@ type RawPosition struct {
 	ID           int64          `json:"id"`
 	DeviceID     int64          `json:"deviceId"`
 	Protocol     string         `json:"protocol"`
-	ServerTime   time.Time      `json:"serverTime"`
-	DeviceTime   time.Time      `json:"deviceTime"`
-	FixTime      time.Time      `json:"fixTime"`
+	ServerTime   TraccarTime    `json:"serverTime"`
+	DeviceTime   TraccarTime    `json:"deviceTime"`
+	FixTime      TraccarTime    `json:"fixTime"`
 	Valid        bool           `json:"valid"`
 	Latitude     float64        `json:"latitude"`
 	Longitude    float64        `json:"longitude"`
@@ -30,11 +30,11 @@ type RawPosition struct {
 	Attributes   map[string]any `json:"attributes"`
 }
 
-// RawDeviceEvent is a connection / status event from Traccar.
+// RawDeviceEvent is a connection / status event from Traccar (Ostoul slim envelope).
 type RawDeviceEvent struct {
-	DeviceID  int64     `json:"deviceId"`
-	Status    string    `json:"status"` // online|offline
-	EventTime time.Time `json:"eventTime"`
+	DeviceID  int64       `json:"deviceId"`
+	Status    string      `json:"status"` // online|offline
+	EventTime TraccarTime `json:"eventTime"`
 }
 
 // Normalizer converts Traccar payloads into Ostoul telemetry.
@@ -81,7 +81,7 @@ func (b *Bridge) OnDeviceEvent(ctx context.Context, raw RawDeviceEvent) error {
 		return err
 	}
 	online := raw.Status == "online"
-	at := raw.EventTime
+	at := raw.EventTime.Time
 	if at.IsZero() {
 		at = time.Now().UTC()
 	}
@@ -101,7 +101,6 @@ func (b *Bridge) DispatchCommand(ctx context.Context, ostoulDeviceID, commandTyp
 }
 
 func itoa(n int64) string {
-	// tiny helper to avoid strconv import noise in scaffolding docs
 	const digits = "0123456789"
 	if n == 0 {
 		return "0"

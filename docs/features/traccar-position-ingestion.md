@@ -17,20 +17,63 @@ Devices speak many protocols. Ostoul needs reliable positions without owning pro
 ### In scope
 
 - Webhook ingress `/internal/traccar/webhook`
-- Device ID mapping
+- Device ID mapping (+ `vehicleId` join from `devices`)
 - Normalization to `telemetry.Position`
 - Publish `position.received`, `device.online`, `device.offline`
+- Compose Traccar **position** (and **event**) JSON forward into Ostoul
+- Optional seed sync of real Traccar device IDs when `OSTOUL_TRACCAR_API_TOKEN` is set
 
 ### Out of scope
 
 - Traccar UI
 - Complex alert rule DSL (overspeed worker is separate)
+- Primary ingest via polling `GET /api/positions` (backfill only, not implemented)
 
 ## Dependencies
 
 - Domains: devices, telemetry, ingestion, eventbus, traccar
 - External systems: Traccar, Postgres, Kafka
 - Feature docs: [position-domain-workers.md](position-domain-workers.md)
+
+## Ingest path
+
+```
+Device → Traccar → POST JSON forward → /internal/traccar/webhook
+       → Bridge (map + normalize) → positions + outbox → Kafka workers
+       → GET /api/v1/vehicles/positions | SSE /stream/positions
+```
+
+### Accepted webhook shapes
+
+1. **Modern Traccar PositionData** (compose default): `{ "position": {…}, "device"?: {…} }`
+2. **Legacy flat Position** at root (`deviceId` + `latitude`)
+3. **Ostoul curl fixture**: `{ "event": "position", "position": {…} }` (`event` string ignored when `position` present)
+4. **Traccar EventData** for presence: `{ "event": { "type": "deviceOnline"|"deviceOffline", "deviceId", "serverTime" }, … }`
+5. **Ostoul slim presence**: `{ "device": { "deviceId", "status": "online"|"offline", "eventTime" } }`
+
+Timestamps accept RFC3339 and Traccar’s `+0000` zone.
+
+### Auth / flag
+
+- Header `X-Ostoul-Webhook-Secret` must match `OSTOUL_TRACCAR_WEBHOOK_SECRET` when set
+- `OSTOUL_TRACCAR_ENABLED=false` → `503 unavailable` (compose sets `true`)
+
+## Compose forward
+
+`deploy/docker/docker-compose.yml` sets Traccar env overrides:
+
+- `FORWARD_TYPE=json`
+- `FORWARD_URL=http://api:8080/internal/traccar/webhook`
+- `FORWARD_HEADER=X-Ostoul-Webhook-Secret: dev-webhook-secret`
+- matching `EVENT_FORWARD_*` for online/offline
+
+Reference XML (non-env deploys): `deploy/docker/traccar.xml`.
+
+## Device mappings
+
+Seed inserts placeholder Traccar IDs `1001`–`1008` so webhook smoke works without a token.
+
+When `OSTOUL_TRACCAR_API_TOKEN` is set, `make seed` calls Traccar `EnsureDevice` (by IMEI) and rewrites `device_mappings` to real numeric IDs — required for OsmAnd/protocol → Traccar → Ostoul.
 
 ## API changes
 
@@ -39,6 +82,7 @@ Devices speak many protocols. Ostoul needs reliable positions without owning pro
 ## Database changes
 
 - `device_mappings`, `positions` (+ outbox) tables
+- `traccar_webhook_audit`
 
 ## Event changes
 
@@ -47,13 +91,42 @@ Devices speak many protocols. Ostoul needs reliable positions without owning pro
 
 ## UI changes
 
-- Live map will consume Ostoul position APIs (not Traccar)
+- Live map consumes Ostoul position APIs (not Traccar)
+
+## Smoke
+
+Requires API up, DB seeded, webhook enabled:
+
+```bash
+make seed
+make smoke-traccar
+```
+
+Asserts a Traccar-shaped POST for `deviceId=1001` appears on `GET /api/v1/vehicles/positions` with `vehicleId=seed_veh_1`.
+
+## Live fleet simulator
+
+`cmd/simulate` drives all `seed_*` devices every few seconds:
+
+1. **OsmAnd** GET to Traccar `:5055` (real protocol path — lat/lon/speed/bearing/altitude/batt/ignition)
+2. **Webhook** PositionData to Ostoul (guarantees map updates with seed mappings `1001`–`1008`)
+
+```bash
+make seed
+# API must have OSTOUL_TRACCAR_ENABLED=true (compose does)
+make simulate          # local
+# or
+make compose-sim       # docker profile "sim"
+```
+
+Env: `OSTOUL_SIM_INTERVAL`, `OSTOUL_SIM_MODE=both|osmand|webhook`, `OSTOUL_SIM_OSMAND_URL`, `OSTOUL_SIM_WEBHOOK_URL`.
+With `OSTOUL_TRACCAR_API_TOKEN` set, the simulator syncs real Traccar device IDs before ticking.
 
 ## Edge cases
 
-- Unknown Traccar device ID
-- Duplicate position deliveries (idempotency key)
-- Invalid / zero fix
+- Unknown Traccar device ID → not found
+- Duplicate position deliveries (idempotency key `traccar:{deviceId}:{positionId}`)
+- Invalid / zero fix (still stored; filters may apply later)
 
 ## Rollout plan
 
@@ -61,7 +134,6 @@ Devices speak many protocols. Ostoul needs reliable positions without owning pro
 - Start in staging with webhook secret
 - Rollback: disable webhook / flag
 
-## Open questions
+## Decisions
 
-- Prefer webhook vs Traccar event forwarding to Kafka?
-- Store raw Traccar payloads temporarily for debug?
+- Prefer **Traccar JSON position forward → Ostoul webhook** over Kafka-from-Traccar or REST polling for primary ingest.

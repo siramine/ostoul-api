@@ -91,9 +91,11 @@ type Mapper struct{ Pool *pgxpool.Pool }
 func (m *Mapper) OstoulID(ctx context.Context, traccarDeviceID string) (devices.Mapping, error) {
 	var mapping devices.Mapping
 	err := m.Pool.QueryRow(ctx, `
-		SELECT ostoul_device_id, traccar_device_id, tenant_id
-		FROM device_mappings WHERE traccar_device_id=$1`, traccarDeviceID).
-		Scan(&mapping.OstoulDeviceID, &mapping.TraccarDeviceID, &mapping.TenantID)
+		SELECT m.ostoul_device_id, m.traccar_device_id, m.tenant_id, COALESCE(d.vehicle_id, '')
+		FROM device_mappings m
+		LEFT JOIN devices d ON d.id = m.ostoul_device_id
+		WHERE m.traccar_device_id=$1`, traccarDeviceID).
+		Scan(&mapping.OstoulDeviceID, &mapping.TraccarDeviceID, &mapping.TenantID, &mapping.VehicleID)
 	if err != nil {
 		return devices.Mapping{}, apperr.NotFound("device mapping")
 	}
@@ -103,9 +105,11 @@ func (m *Mapper) OstoulID(ctx context.Context, traccarDeviceID string) (devices.
 func (m *Mapper) TraccarID(ctx context.Context, ostoulDeviceID string) (devices.Mapping, error) {
 	var mapping devices.Mapping
 	err := m.Pool.QueryRow(ctx, `
-		SELECT ostoul_device_id, traccar_device_id, tenant_id
-		FROM device_mappings WHERE ostoul_device_id=$1`, ostoulDeviceID).
-		Scan(&mapping.OstoulDeviceID, &mapping.TraccarDeviceID, &mapping.TenantID)
+		SELECT m.ostoul_device_id, m.traccar_device_id, m.tenant_id, COALESCE(d.vehicle_id, '')
+		FROM device_mappings m
+		LEFT JOIN devices d ON d.id = m.ostoul_device_id
+		WHERE m.ostoul_device_id=$1`, ostoulDeviceID).
+		Scan(&mapping.OstoulDeviceID, &mapping.TraccarDeviceID, &mapping.TenantID, &mapping.VehicleID)
 	if err != nil {
 		return devices.Mapping{}, apperr.NotFound("device mapping")
 	}

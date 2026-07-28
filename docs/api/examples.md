@@ -47,6 +47,8 @@ Content-Type: application/json
 
 ## Traccar webhook (internal)
 
+Modern Traccar position forward (`PositionData`) and the Ostoul curl fixture both use a nested `position` object:
+
 ```json
 {
   "event": "position",
@@ -64,3 +66,5 @@ Content-Type: application/json
 ```
 
 Header: `X-Ostoul-Webhook-Secret: <secret>`
+
+Requires `OSTOUL_TRACCAR_ENABLED=true`. Smoke: `make smoke-traccar`.

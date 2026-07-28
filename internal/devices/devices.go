@@ -36,6 +36,7 @@ type Mapping struct {
 	OstoulDeviceID  string
 	TraccarDeviceID string
 	TenantID        string
+	VehicleID       string // from devices.vehicle_id when known
 }
 
 // Mapper resolves Traccar ↔ Ostoul device identity.

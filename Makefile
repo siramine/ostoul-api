@@ -1,4 +1,4 @@
-.PHONY: run run-api run-ingest run-worker test tidy lint compose-up compose-down compose-logs fmt vet migrate seed test-integration check-boundaries
+.PHONY: run run-api run-ingest run-worker test tidy lint compose-up compose-down compose-logs compose-sim fmt vet migrate seed test-integration check-boundaries smoke-traccar simulate
 
 run: run-api
 
@@ -10,6 +10,11 @@ run-ingest:
 
 run-worker:
 	go run ./cmd/worker
+
+# Live GPS simulator for seed_* vehicles (OsmAnd + Ostoul webhook).
+# Requires Postgres + API (webhook enabled) + optional Traccar on :5055.
+simulate:
+	go run ./cmd/simulate
 
 migrate:
 	go run ./cmd/migrate
@@ -45,12 +50,23 @@ else
 	bash ./scripts/check-traccar-boundary.sh
 endif
 
+# Requires API up (compose), seed applied, OSTOUL_TRACCAR_ENABLED=true on API.
+smoke-traccar:
+ifeq ($(OS),Windows_NT)
+	powershell -ExecutionPolicy Bypass -File ./scripts/smoke-traccar.ps1
+else
+	bash ./scripts/smoke-traccar.sh
+endif
 
 compose-up:
 	docker compose -f deploy/docker/docker-compose.yml up -d --build
 
+# Start / rebuild the device simulator profile (does not tear down the rest of the stack).
+compose-sim:
+	docker compose -f deploy/docker/docker-compose.yml --profile sim up -d --build simulate
+
 compose-down:
-	docker compose -f deploy/docker/docker-compose.yml down -v
+	docker compose -f deploy/docker/docker-compose.yml --profile sim down -v
 
 compose-logs:
 	docker compose -f deploy/docker/docker-compose.yml logs -f --tail=100
