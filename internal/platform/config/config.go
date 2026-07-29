@@ -15,11 +15,11 @@ type Config struct {
 	HTTPAddr      string
 	LogLevel      string
 	DatabaseURL   string
-	RedisURL      string
 	JWTSecret     string
 	Store         string // memory | postgres
 	MigrationsDir string
 	AutoMigrate   bool
+	MetricsAddr   string // optional /metrics listen addr for ingest/worker
 	Traccar       TraccarConfig
 	EventBus      EventBusConfig
 	OIDC          OIDCConfig
@@ -54,11 +54,11 @@ func Load() (Config, error) {
 		HTTPAddr:      getenv("OSTOUL_HTTP_ADDR", ":8080"),
 		LogLevel:      getenv("OSTOUL_LOG_LEVEL", "info"),
 		DatabaseURL:   os.Getenv("OSTOUL_DATABASE_URL"),
-		RedisURL:      getenv("OSTOUL_REDIS_URL", "redis://localhost:6379"),
 		JWTSecret:     getenv("OSTOUL_JWT_SECRET", "dev-only-change-me"),
 		Store:         getenv("OSTOUL_STORE", "postgres"),
 		MigrationsDir: getenv("OSTOUL_MIGRATIONS_DIR", "migrations"),
 		AutoMigrate:   boolEnv("OSTOUL_AUTO_MIGRATE", true),
+		MetricsAddr:   getenv("OSTOUL_METRICS_ADDR", ""),
 		ShutdownGrace: durationEnv("OSTOUL_SHUTDOWN_GRACE", 15*time.Second),
 		OverspeedKmh:  floatEnv("OSTOUL_OVERSPEED_KMH", 120),
 		Traccar: TraccarConfig{

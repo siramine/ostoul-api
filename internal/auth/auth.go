@@ -157,7 +157,7 @@ func (s *AppService) Login(ctx context.Context, email, password string) (TokenPa
 		TenantID: tenantID,
 		Email:    u.Email,
 		Name:     u.Name,
-		Roles:    []string{role},
+		Roles:    []string{NormalizeRole(role)},
 	}
 	tok, err := s.JWT.Sign(p)
 	return tok, p, err

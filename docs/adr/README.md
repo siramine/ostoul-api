@@ -17,3 +17,4 @@ Use ADRs for irreversible or hard-to-change choices (tenancy model, event bus, T
 | [0005](0005-kafka-event-bus.md) | Kafka event bus | accepted |
 | [0006](0006-jwt-and-oidc-skeleton.md) | Local JWT and OIDC/JWKS skeleton | accepted |
 | [0007](0007-transactional-outbox.md) | Transactional outbox | accepted |
+| [0008](0008-position-history-storage.md) | Position history: Postgres for now | accepted |

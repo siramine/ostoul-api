@@ -15,16 +15,6 @@ services:
       timeout: 5s
       retries: 10
 
-  redis:
-    image: redis:7-alpine
-    ports:
-      - "6379:6379"
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-
   kafka:
     image: apache/kafka:3.8.0
     ports:
@@ -97,7 +87,6 @@ services:
       OSTOUL_DATABASE_URL: postgres://ostoul:ostoul@postgres:5432/ostoul?sslmode=disable
       OSTOUL_AUTO_MIGRATE: "true"
       OSTOUL_MIGRATIONS_DIR: /app/migrations
-      OSTOUL_REDIS_URL: redis://redis:6379
       OSTOUL_EVENTBUS_DRIVER: kafka
       OSTOUL_KAFKA_BROKERS: kafka:29092
       OSTOUL_KAFKA_TOPIC: ostoul.events
@@ -107,8 +96,6 @@ services:
       OSTOUL_TRACCAR_WEBHOOK_SECRET: dev-webhook-secret
     depends_on:
       postgres:
-        condition: service_healthy
-      redis:
         condition: service_healthy
       kafka:
         condition: service_healthy

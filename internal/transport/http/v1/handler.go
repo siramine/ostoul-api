@@ -17,6 +17,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/fleets"
 	"github.com/ostoul/ostoul-api/internal/geofences"
 	"github.com/ostoul/ostoul-api/internal/notifications"
+	"github.com/ostoul/ostoul-api/internal/outbox"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
 	"github.com/ostoul/ostoul-api/internal/trips"
@@ -54,6 +55,15 @@ type Dependencies struct {
 	Webhooks      webhooks.Store
 	Exports       exports.Store
 	Notifications notifications.Service
+	DLQ           DLQOperator
+	Metrics       http.Handler
+}
+
+// DLQOperator is the admin path for event_dlq list/replay/discard.
+type DLQOperator interface {
+	List(ctx context.Context, status string, limit int) ([]outbox.DLQEntry, error)
+	Replay(ctx context.Context, id string) error
+	Discard(ctx context.Context, id string) error
 }
 
 type Handler struct {
@@ -74,6 +84,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) routes() {
 	h.mux.HandleFunc("GET /health", h.health)
 	h.mux.HandleFunc("GET /api/v1/health", h.health)
+	h.mux.HandleFunc("GET /metrics", h.metrics)
 
 	h.mux.HandleFunc("POST /api/v1/auth/login", h.login)
 	h.mux.Handle("GET /api/v1/auth/me", h.withAuth(h.me))
@@ -89,29 +100,29 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/map/cities", h.withAuth(h.listMapCities))
 
 	h.mux.Handle("GET /api/v1/fleets", h.withAuth(h.listFleets))
-	h.mux.Handle("POST /api/v1/fleets", h.withAuth(h.createFleet))
+	h.mux.Handle("POST /api/v1/fleets", h.withWrite(h.createFleet))
 	h.mux.Handle("GET /api/v1/fleets/{id}", h.withAuth(h.getFleet))
 
 	h.mux.Handle("GET /api/v1/vehicles", h.withAuth(h.listVehicles))
-	h.mux.Handle("POST /api/v1/vehicles", h.withAuth(h.createVehicle))
+	h.mux.Handle("POST /api/v1/vehicles", h.withWrite(h.createVehicle))
 	h.mux.Handle("GET /api/v1/vehicles/{id}", h.withAuth(h.getVehicle))
-	h.mux.Handle("PATCH /api/v1/vehicles/{id}", h.withAuth(h.updateVehicle))
-	h.mux.Handle("POST /api/v1/vehicles/{id}/assign-driver", h.withAuth(h.assignVehicleDriver))
+	h.mux.Handle("PATCH /api/v1/vehicles/{id}", h.withWrite(h.updateVehicle))
+	h.mux.Handle("POST /api/v1/vehicles/{id}/assign-driver", h.withWrite(h.assignVehicleDriver))
 
 	h.mux.Handle("GET /api/v1/devices", h.withAuth(h.listDevices))
-	h.mux.Handle("POST /api/v1/devices", h.withAuth(h.createDevice))
+	h.mux.Handle("POST /api/v1/devices", h.withWrite(h.createDevice))
 	h.mux.Handle("GET /api/v1/devices/{id}", h.withAuth(h.getDevice))
-	h.mux.Handle("POST /api/v1/devices/{id}/configure", h.withAuth(h.configureDevice))
-	h.mux.Handle("POST /api/v1/devices/{id}/reboot", h.withAuth(h.rebootDevice))
-	h.mux.Handle("POST /api/v1/devices/{id}/unassign", h.withAuth(h.unassignDevice))
+	h.mux.Handle("POST /api/v1/devices/{id}/configure", h.withWrite(h.configureDevice))
+	h.mux.Handle("POST /api/v1/devices/{id}/reboot", h.withWrite(h.rebootDevice))
+	h.mux.Handle("POST /api/v1/devices/{id}/unassign", h.withWrite(h.unassignDevice))
 
 	h.mux.Handle("GET /api/v1/alerts", h.withAuth(h.listAlerts))
-	h.mux.Handle("POST /api/v1/alerts/bulk-acknowledge", h.withAuth(h.bulkAcknowledgeAlerts))
-	h.mux.Handle("POST /api/v1/alerts/bulk-resolve", h.withAuth(h.bulkResolveAlerts))
+	h.mux.Handle("POST /api/v1/alerts/bulk-acknowledge", h.withWrite(h.bulkAcknowledgeAlerts))
+	h.mux.Handle("POST /api/v1/alerts/bulk-resolve", h.withWrite(h.bulkResolveAlerts))
 	h.mux.Handle("GET /api/v1/alerts/{id}", h.withAuth(h.getAlert))
-	h.mux.Handle("POST /api/v1/alerts/{id}/acknowledge", h.withAuth(h.ackAlert))
-	h.mux.Handle("POST /api/v1/alerts/{id}/resolve", h.withAuth(h.resolveAlert))
-	h.mux.Handle("POST /api/v1/alerts/{id}/assign", h.withAuth(h.assignAlert))
+	h.mux.Handle("POST /api/v1/alerts/{id}/acknowledge", h.withWrite(h.ackAlert))
+	h.mux.Handle("POST /api/v1/alerts/{id}/resolve", h.withWrite(h.resolveAlert))
+	h.mux.Handle("POST /api/v1/alerts/{id}/assign", h.withWrite(h.assignAlert))
 
 	h.mux.Handle("GET /api/v1/trips", h.withAuth(h.listTrips))
 	h.mux.Handle("GET /api/v1/trips/{id}", h.withAuth(h.getTrip))
@@ -120,119 +131,123 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/trips/{id}/series", h.withAuth(h.getTripSeries))
 
 	h.mux.Handle("GET /api/v1/geofences", h.withAuth(h.listGeofences))
-	h.mux.Handle("POST /api/v1/geofences", h.withAuth(h.createGeofence))
+	h.mux.Handle("POST /api/v1/geofences", h.withWrite(h.createGeofence))
 	h.mux.Handle("GET /api/v1/geofences/{id}", h.withAuth(h.getGeofence))
-	h.mux.Handle("PATCH /api/v1/geofences/{id}", h.withAuth(h.updateGeofence))
-	h.mux.Handle("DELETE /api/v1/geofences/{id}", h.withAuth(h.deleteGeofence))
-	h.mux.Handle("PATCH /api/v1/geofences/{id}/active", h.withAuth(h.setGeofenceActive))
+	h.mux.Handle("PATCH /api/v1/geofences/{id}", h.withWrite(h.updateGeofence))
+	h.mux.Handle("DELETE /api/v1/geofences/{id}", h.withWrite(h.deleteGeofence))
+	h.mux.Handle("PATCH /api/v1/geofences/{id}/active", h.withWrite(h.setGeofenceActive))
 
 	h.mux.Handle("GET /api/v1/alert-rules", h.withAuth(h.listAlertRules))
-	h.mux.Handle("POST /api/v1/alert-rules", h.withAuth(h.createAlertRule))
-	h.mux.Handle("PATCH /api/v1/alert-rules/{id}", h.withAuth(h.updateAlertRule))
-	h.mux.Handle("DELETE /api/v1/alert-rules/{id}", h.withAuth(h.deleteAlertRule))
+	h.mux.Handle("POST /api/v1/alert-rules", h.withWrite(h.createAlertRule))
+	h.mux.Handle("PATCH /api/v1/alert-rules/{id}", h.withWrite(h.updateAlertRule))
+	h.mux.Handle("DELETE /api/v1/alert-rules/{id}", h.withWrite(h.deleteAlertRule))
 
 	h.mux.Handle("GET /api/v1/drivers", h.withAuth(h.listDrivers))
-	h.mux.Handle("POST /api/v1/drivers", h.withAuth(h.createDriver))
+	h.mux.Handle("POST /api/v1/drivers", h.withWrite(h.createDriver))
 	h.mux.Handle("GET /api/v1/drivers/{id}", h.withAuth(h.getDriver))
-	h.mux.Handle("PATCH /api/v1/drivers/{id}", h.withAuth(h.updateDriver))
-	h.mux.Handle("POST /api/v1/drivers/{id}/assign-vehicle", h.withAuth(h.assignDriverVehicle))
+	h.mux.Handle("PATCH /api/v1/drivers/{id}", h.withWrite(h.updateDriver))
+	h.mux.Handle("POST /api/v1/drivers/{id}/assign-vehicle", h.withWrite(h.assignDriverVehicle))
 
 	h.mux.Handle("GET /api/v1/assets", h.withAuth(h.listAssets))
-	h.mux.Handle("POST /api/v1/assets", h.withAuth(h.createAsset))
+	h.mux.Handle("POST /api/v1/assets", h.withWrite(h.createAsset))
 	h.mux.Handle("GET /api/v1/assets/{id}", h.withAuth(h.getAsset))
-	h.mux.Handle("PATCH /api/v1/assets/{id}", h.withAuth(h.updateAsset))
-	h.mux.Handle("DELETE /api/v1/assets/{id}", h.withAuth(h.deleteAsset))
+	h.mux.Handle("PATCH /api/v1/assets/{id}", h.withWrite(h.updateAsset))
+	h.mux.Handle("DELETE /api/v1/assets/{id}", h.withWrite(h.deleteAsset))
 
 	h.mux.Handle("GET /api/v1/vehicle-classes", h.withAuth(h.listVehicleClasses))
-	h.mux.Handle("POST /api/v1/vehicle-classes", h.withAuth(h.createVehicleClass))
-	h.mux.Handle("PATCH /api/v1/vehicle-classes/{id}", h.withAuth(h.updateVehicleClass))
-	h.mux.Handle("DELETE /api/v1/vehicle-classes/{id}", h.withAuth(h.deleteVehicleClass))
+	h.mux.Handle("POST /api/v1/vehicle-classes", h.withWrite(h.createVehicleClass))
+	h.mux.Handle("PATCH /api/v1/vehicle-classes/{id}", h.withWrite(h.updateVehicleClass))
+	h.mux.Handle("DELETE /api/v1/vehicle-classes/{id}", h.withWrite(h.deleteVehicleClass))
 
 	h.mux.Handle("GET /api/v1/vehicle-groups", h.withAuth(h.listVehicleGroups))
-	h.mux.Handle("POST /api/v1/vehicle-groups", h.withAuth(h.createVehicleGroup))
-	h.mux.Handle("PATCH /api/v1/vehicle-groups/{id}", h.withAuth(h.updateVehicleGroup))
-	h.mux.Handle("DELETE /api/v1/vehicle-groups/{id}", h.withAuth(h.deleteVehicleGroup))
+	h.mux.Handle("POST /api/v1/vehicle-groups", h.withWrite(h.createVehicleGroup))
+	h.mux.Handle("PATCH /api/v1/vehicle-groups/{id}", h.withWrite(h.updateVehicleGroup))
+	h.mux.Handle("DELETE /api/v1/vehicle-groups/{id}", h.withWrite(h.deleteVehicleGroup))
 
 	h.mux.Handle("GET /api/v1/co-pairs", h.withAuth(h.listCoPairs))
-	h.mux.Handle("POST /api/v1/co-pairs", h.withAuth(h.createCoPair))
-	h.mux.Handle("PATCH /api/v1/co-pairs/{id}", h.withAuth(h.updateCoPair))
+	h.mux.Handle("POST /api/v1/co-pairs", h.withWrite(h.createCoPair))
+	h.mux.Handle("PATCH /api/v1/co-pairs/{id}", h.withWrite(h.updateCoPair))
 
 	h.mux.Handle("GET /api/v1/maintenance", h.withAuth(h.listWorkOrders))
 	h.mux.Handle("GET /api/v1/work-orders", h.withAuth(h.listWorkOrders))
-	h.mux.Handle("POST /api/v1/work-orders", h.withAuth(h.createWorkOrder))
+	h.mux.Handle("POST /api/v1/work-orders", h.withWrite(h.createWorkOrder))
 	h.mux.Handle("GET /api/v1/work-orders/{id}", h.withAuth(h.getWorkOrder))
-	h.mux.Handle("PATCH /api/v1/work-orders/{id}", h.withAuth(h.updateWorkOrder))
+	h.mux.Handle("PATCH /api/v1/work-orders/{id}", h.withWrite(h.updateWorkOrder))
 
 	h.mux.Handle("GET /api/v1/sites", h.withAuth(h.listSites))
-	h.mux.Handle("POST /api/v1/sites", h.withAuth(h.createSite))
+	h.mux.Handle("POST /api/v1/sites", h.withWrite(h.createSite))
 	h.mux.Handle("GET /api/v1/sites/{id}", h.withAuth(h.getSite))
-	h.mux.Handle("PATCH /api/v1/sites/{id}", h.withAuth(h.updateSite))
-	h.mux.Handle("DELETE /api/v1/sites/{id}", h.withAuth(h.deleteSite))
+	h.mux.Handle("PATCH /api/v1/sites/{id}", h.withWrite(h.updateSite))
+	h.mux.Handle("DELETE /api/v1/sites/{id}", h.withWrite(h.deleteSite))
 
 	h.mux.Handle("GET /api/v1/compliance/documents", h.withAuth(h.listComplianceDocs))
-	h.mux.Handle("POST /api/v1/compliance/documents", h.withAuth(h.createComplianceDoc))
+	h.mux.Handle("POST /api/v1/compliance/documents", h.withWrite(h.createComplianceDoc))
 	h.mux.Handle("GET /api/v1/compliance/ifta/crossings", h.withAuth(h.listIftaCrossings))
 
 	h.mux.Handle("GET /api/v1/webhooks", h.withAuth(h.listWebhooks))
-	h.mux.Handle("POST /api/v1/webhooks", h.withAuth(h.createWebhook))
+	h.mux.Handle("POST /api/v1/webhooks", h.withWrite(h.createWebhook))
 	h.mux.Handle("GET /api/v1/webhooks/{id}", h.withAuth(h.getWebhook))
-	h.mux.Handle("PATCH /api/v1/webhooks/{id}", h.withAuth(h.updateWebhook))
-	h.mux.Handle("DELETE /api/v1/webhooks/{id}", h.withAuth(h.deleteWebhook))
+	h.mux.Handle("PATCH /api/v1/webhooks/{id}", h.withWrite(h.updateWebhook))
+	h.mux.Handle("DELETE /api/v1/webhooks/{id}", h.withWrite(h.deleteWebhook))
 	h.mux.Handle("GET /api/v1/webhooks/{id}/deliveries", h.withAuth(h.listWebhookDeliveries))
 
 	h.mux.Handle("GET /api/v1/device-models", h.withAuth(h.listDeviceModels))
-	h.mux.Handle("POST /api/v1/device-models", h.withAuth(h.createDeviceModel))
-	h.mux.Handle("PATCH /api/v1/device-models/{id}", h.withAuth(h.updateDeviceModel))
-	h.mux.Handle("DELETE /api/v1/device-models/{id}", h.withAuth(h.deleteDeviceModel))
+	h.mux.Handle("POST /api/v1/device-models", h.withWrite(h.createDeviceModel))
+	h.mux.Handle("PATCH /api/v1/device-models/{id}", h.withWrite(h.updateDeviceModel))
+	h.mux.Handle("DELETE /api/v1/device-models/{id}", h.withWrite(h.deleteDeviceModel))
 
 	h.mux.Handle("GET /api/v1/firmware", h.withAuth(h.listFirmware))
-	h.mux.Handle("POST /api/v1/firmware", h.withAuth(h.createFirmware))
+	h.mux.Handle("POST /api/v1/firmware", h.withWrite(h.createFirmware))
 
 	h.mux.Handle("GET /api/v1/ota/campaigns", h.withAuth(h.listOtaCampaigns))
-	h.mux.Handle("POST /api/v1/ota/campaigns", h.withAuth(h.createOtaCampaign))
+	h.mux.Handle("POST /api/v1/ota/campaigns", h.withWrite(h.createOtaCampaign))
 	h.mux.Handle("GET /api/v1/ota/campaigns/{id}", h.withAuth(h.getOtaCampaign))
 	h.mux.Handle("GET /api/v1/ota/campaigns/{id}/devices", h.withAuth(h.listOtaCampaignDevices))
-	h.mux.Handle("POST /api/v1/ota/campaigns/{id}/start", h.withAuth(h.startOtaCampaign))
-	h.mux.Handle("POST /api/v1/ota/campaigns/{id}/pause", h.withAuth(h.pauseOtaCampaign))
-	h.mux.Handle("POST /api/v1/ota/campaigns/{id}/resume", h.withAuth(h.resumeOtaCampaign))
-	h.mux.Handle("POST /api/v1/ota/campaigns/{id}/cancel", h.withAuth(h.cancelOtaCampaign))
-	h.mux.Handle("POST /api/v1/ota/campaigns/{id}/retry-failed", h.withAuth(h.retryFailedOtaCampaign))
-	h.mux.Handle("POST /api/v1/ota/campaigns/{id}/duplicate", h.withAuth(h.duplicateOtaCampaign))
+	h.mux.Handle("POST /api/v1/ota/campaigns/{id}/start", h.withWrite(h.startOtaCampaign))
+	h.mux.Handle("POST /api/v1/ota/campaigns/{id}/pause", h.withWrite(h.pauseOtaCampaign))
+	h.mux.Handle("POST /api/v1/ota/campaigns/{id}/resume", h.withWrite(h.resumeOtaCampaign))
+	h.mux.Handle("POST /api/v1/ota/campaigns/{id}/cancel", h.withWrite(h.cancelOtaCampaign))
+	h.mux.Handle("POST /api/v1/ota/campaigns/{id}/retry-failed", h.withWrite(h.retryFailedOtaCampaign))
+	h.mux.Handle("POST /api/v1/ota/campaigns/{id}/duplicate", h.withWrite(h.duplicateOtaCampaign))
 
-	h.mux.Handle("GET /api/v1/users", h.withAuth(h.listOrgUsers))
-	h.mux.Handle("POST /api/v1/users", h.withAuth(h.createOrgUser))
-	h.mux.Handle("PATCH /api/v1/users/{id}", h.withAuth(h.updateOrgUser))
+	h.mux.Handle("GET /api/v1/users", h.withAdmin(h.listOrgUsers))
+	h.mux.Handle("POST /api/v1/users", h.withAdmin(h.createOrgUser))
+	h.mux.Handle("PATCH /api/v1/users/{id}", h.withAdmin(h.updateOrgUser))
 
-	h.mux.Handle("GET /api/v1/api-keys", h.withAuth(h.listApiKeys))
-	h.mux.Handle("POST /api/v1/api-keys", h.withAuth(h.createApiKey))
-	h.mux.Handle("POST /api/v1/api-keys/{id}/rotate", h.withAuth(h.rotateApiKey))
-	h.mux.Handle("POST /api/v1/api-keys/{id}/revoke", h.withAuth(h.revokeApiKey))
+	h.mux.Handle("GET /api/v1/api-keys", h.withAdmin(h.listApiKeys))
+	h.mux.Handle("POST /api/v1/api-keys", h.withAdmin(h.createApiKey))
+	h.mux.Handle("POST /api/v1/api-keys/{id}/rotate", h.withAdmin(h.rotateApiKey))
+	h.mux.Handle("POST /api/v1/api-keys/{id}/revoke", h.withAdmin(h.revokeApiKey))
 
-	h.mux.Handle("GET /api/v1/audit", h.withAuth(h.listAudit))
+	h.mux.Handle("GET /api/v1/audit", h.withAdmin(h.listAudit))
 
 	h.mux.Handle("GET /api/v1/notifications", h.withAuth(h.listNotifications))
 	h.mux.Handle("GET /api/v1/notifications/unread-count", h.withAuth(h.unreadNotificationCount))
 	h.mux.Handle("POST /api/v1/notifications/read-all", h.withAuth(h.markAllNotificationsRead))
 	h.mux.Handle("POST /api/v1/notifications/{id}/read", h.withAuth(h.markNotificationRead))
 
-	h.mux.Handle("GET /api/v1/feature-flags", h.withAuth(h.listFeatureFlags))
-	h.mux.Handle("POST /api/v1/feature-flags", h.withAuth(h.createFeatureFlag))
-	h.mux.Handle("PATCH /api/v1/feature-flags/{id}", h.withAuth(h.updateFeatureFlag))
-	h.mux.Handle("DELETE /api/v1/feature-flags/{id}", h.withAuth(h.deleteFeatureFlag))
+	h.mux.Handle("GET /api/v1/feature-flags", h.withAdmin(h.listFeatureFlags))
+	h.mux.Handle("POST /api/v1/feature-flags", h.withAdmin(h.createFeatureFlag))
+	h.mux.Handle("PATCH /api/v1/feature-flags/{id}", h.withAdmin(h.updateFeatureFlag))
+	h.mux.Handle("DELETE /api/v1/feature-flags/{id}", h.withAdmin(h.deleteFeatureFlag))
 
-	h.mux.Handle("GET /api/v1/gdpr/requests", h.withAuth(h.listGdprRequests))
-	h.mux.Handle("POST /api/v1/gdpr/requests", h.withAuth(h.createGdprRequest))
+	h.mux.Handle("GET /api/v1/gdpr/requests", h.withAdmin(h.listGdprRequests))
+	h.mux.Handle("POST /api/v1/gdpr/requests", h.withAdmin(h.createGdprRequest))
 
-	h.mux.Handle("GET /api/v1/sso/connections", h.withAuth(h.listSsoConnections))
-	h.mux.Handle("POST /api/v1/sso/connections", h.withAuth(h.createSsoConnection))
-	h.mux.Handle("PATCH /api/v1/sso/connections/{id}", h.withAuth(h.updateSsoConnection))
-	h.mux.Handle("DELETE /api/v1/sso/connections/{id}", h.withAuth(h.deleteSsoConnection))
-	h.mux.Handle("POST /api/v1/sso/connections/{id}/test", h.withAuth(h.testSsoConnection))
-	h.mux.Handle("POST /api/v1/sso/connections/{id}/sync", h.withAuth(h.syncSsoConnection))
+	h.mux.Handle("GET /api/v1/sso/connections", h.withAdmin(h.listSsoConnections))
+	h.mux.Handle("POST /api/v1/sso/connections", h.withAdmin(h.createSsoConnection))
+	h.mux.Handle("PATCH /api/v1/sso/connections/{id}", h.withAdmin(h.updateSsoConnection))
+	h.mux.Handle("DELETE /api/v1/sso/connections/{id}", h.withAdmin(h.deleteSsoConnection))
+	h.mux.Handle("POST /api/v1/sso/connections/{id}/test", h.withAdmin(h.testSsoConnection))
+	h.mux.Handle("POST /api/v1/sso/connections/{id}/sync", h.withAdmin(h.syncSsoConnection))
 
-	h.mux.Handle("POST /api/v1/exports", h.withAuth(h.createExport))
+	h.mux.Handle("POST /api/v1/exports", h.withWrite(h.createExport))
 	h.mux.Handle("GET /api/v1/exports/{id}", h.withAuth(h.getExport))
 	h.mux.Handle("GET /api/v1/exports/{id}/download", h.withAuth(h.downloadExport))
+
+	h.mux.Handle("GET /api/v1/admin/dlq", h.withAdmin(h.listDLQ))
+	h.mux.Handle("POST /api/v1/admin/dlq/{id}/replay", h.withAdmin(h.replayDLQ))
+	h.mux.Handle("POST /api/v1/admin/dlq/{id}/discard", h.withAdmin(h.discardDLQ))
 }
 
 func (h *Handler) health(w http.ResponseWriter, _ *http.Request) {
@@ -244,6 +259,18 @@ func (h *Handler) health(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (h *Handler) withAuth(next http.HandlerFunc) http.Handler {
+	return h.require(auth.PermRead, next)
+}
+
+func (h *Handler) withWrite(next http.HandlerFunc) http.Handler {
+	return h.require(auth.PermWrite, next)
+}
+
+func (h *Handler) withAdmin(next http.HandlerFunc) http.Handler {
+	return h.require(auth.PermAdmin, next)
+}
+
+func (h *Handler) require(perm auth.Permission, next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := strings.TrimSpace(r.Header.Get("X-Api-Key"))
 		if token == "" {
@@ -260,10 +287,17 @@ func (h *Handler) withAuth(next http.HandlerFunc) http.Handler {
 		}
 		if hint := httpx.TenantIDFromHeader(r); hint != "" && hint != p.TenantID {
 			if h.deps.Membership != nil && !strings.HasPrefix(p.UserID, "apikey:") {
-				if _, ok, _ := h.deps.Membership.HasMembership(r.Context(), p.UserID, hint); ok {
+				if role, ok, _ := h.deps.Membership.HasMembership(r.Context(), p.UserID, hint); ok {
 					p.TenantID = hint
+					if role != "" {
+						p.Roles = []string{auth.NormalizeRole(role)}
+					}
 				}
 			}
+		}
+		if !auth.HasPermission(p.Roles, perm) {
+			httpx.WriteError(w, apperr.Forbidden(""))
+			return
 		}
 		ctx := auth.WithPrincipal(r.Context(), p)
 		next(w, r.WithContext(ctx))

@@ -21,6 +21,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/platform/config"
 	"github.com/ostoul/ostoul-api/internal/platform/db"
 	"github.com/ostoul/ostoul-api/internal/platform/logx"
+	"github.com/ostoul/ostoul-api/internal/platform/observ"
 	tripspg "github.com/ostoul/ostoul-api/internal/trips/postgres"
 	tripworker "github.com/ostoul/ostoul-api/internal/trips/worker"
 )
@@ -34,8 +35,18 @@ func main() {
 	log := logx.New(cfg.LogLevel)
 	slog.SetDefault(log)
 
+	metrics := observ.NewRegistry("ostoul-worker")
+
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
+
+	if cfg.MetricsAddr != "" {
+		go func() {
+			if err := observ.ServeMetrics(ctx, cfg.MetricsAddr, metrics); err != nil {
+				log.Error("metrics server", "err", err)
+			}
+		}()
+	}
 
 	pool, err := db.Connect(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -141,8 +152,11 @@ func main() {
 					}
 				}
 				if err := h.fn(ctx, evt); err != nil {
-					log.Error("handle", "consumer", h.name, "err", err)
-					_ = dlq.Put(ctx, evt, err, 1)
+					log.Error("handle", "consumer", h.name, "err", err, "traceId", evt.TraceID)
+					_ = dlq.PutWithConsumer(ctx, evt, err, 1, h.name)
+					metrics.Inc("ostoul_worker_handle_errors_total", map[string]string{"consumer": h.name})
+				} else {
+					metrics.Inc("ostoul_worker_handle_success_total", map[string]string{"consumer": h.name})
 				}
 				_ = cons.Commit(ctx, msg)
 			}

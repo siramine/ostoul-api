@@ -64,7 +64,7 @@ Local HS256 JWT from `/auth/login`, plus optional OIDC/JWKS verifier when `OSTOU
 2. `ingestion.Pipeline` persists (when store configured) and publishes `position.received`.
 3. Subscribers (trip detector, geofence evaluator, alert engine, analytics) react.
 4. Consumers are **idempotent** using `Envelope.IdempotencyKey`.
-5. Failed handling goes to Dead Letter (`event_dlq` + Kafka DLQ). Replay/discard tooling is deferred (I7).
+5. Failed handling goes to Dead Letter (`event_dlq`). Operators replay/discard via `ostoul-dlq` CLI or Admin API (`/api/v1/admin/dlq`).
 
 See [`events.md`](events.md).
 

@@ -14,6 +14,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/platform/config"
 	"github.com/ostoul/ostoul-api/internal/platform/db"
 	"github.com/ostoul/ostoul-api/internal/platform/logx"
+	"github.com/ostoul/ostoul-api/internal/platform/observ"
 )
 
 func main() {
@@ -25,6 +26,8 @@ func main() {
 	log := logx.New(cfg.LogLevel)
 	slog.SetDefault(log)
 
+	metrics := observ.NewRegistry("ostoul-ingest")
+
 	if cfg.EventBus.Driver != "kafka" {
 		log.Info("ostoul-ingest idle (set OSTOUL_EVENTBUS_DRIVER=kafka)")
 		select {}
@@ -32,6 +35,14 @@ func main() {
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
+
+	if cfg.MetricsAddr != "" {
+		go func() {
+			if err := observ.ServeMetrics(ctx, cfg.MetricsAddr, metrics); err != nil {
+				log.Error("metrics server", "err", err)
+			}
+		}()
+	}
 
 	pool, err := db.Connect(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -56,25 +67,33 @@ func main() {
 		case <-ticker.C:
 			rows, err := store.ClaimBatch(ctx, 50)
 			if err != nil {
+				metrics.Inc("ostoul_ingest_claim_errors_total", nil)
 				log.Error("claim outbox", "err", err)
 				continue
 			}
 			for _, row := range rows {
+				start := time.Now()
 				key := row.ID
 				var meta struct {
 					TenantID string `json:"tenantId"`
+					TraceID  string `json:"traceId"`
 				}
 				_ = json.Unmarshal(row.Payload, &meta)
 				if meta.TenantID != "" {
 					key = meta.TenantID
 				}
-				if err := kafkabus.PublishRaw(ctx, writer, key, row.Payload); err != nil {
-					log.Error("publish", "id", row.ID, "err", err)
+				pubCtx := observ.WithTraceID(ctx, meta.TraceID)
+				if err := kafkabus.PublishRaw(pubCtx, writer, key, row.Payload); err != nil {
+					metrics.Inc("ostoul_ingest_publish_errors_total", nil)
+					log.Error("publish", "id", row.ID, "err", err, "traceId", meta.TraceID)
 					continue
 				}
 				if err := store.MarkPublished(ctx, row.ID); err != nil {
 					log.Error("mark published", "id", row.ID, "err", err)
+					continue
 				}
+				metrics.Inc("ostoul_ingest_published_total", nil)
+				metrics.Observe("ostoul_ingest_publish_duration", time.Since(start).Seconds(), nil)
 			}
 		}
 	}

@@ -25,7 +25,7 @@ Operators need a shareable live map and vehicle list without prototype badges: r
 ### Out of scope
 
 - `GET /stream/alerts` and `GET /ws/fleet` (still planned)
-- Push-based pub/sub (Redis) — current SSE polls Postgres
+- Push-based pub/sub — current SSE polls Postgres (Redis removed in I7; revisit with ADR if needed)
 
 ## Dependencies
 

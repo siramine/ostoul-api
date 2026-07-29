@@ -1,4 +1,4 @@
-.PHONY: run run-api run-ingest run-worker test tidy lint compose-up compose-down compose-logs compose-sim fmt vet migrate seed test-integration check-boundaries smoke-traccar simulate
+.PHONY: run run-api run-ingest run-worker test tidy lint compose-up compose-down compose-logs compose-sim fmt vet migrate seed test-integration check-boundaries smoke-traccar simulate dlq
 
 run: run-api
 
@@ -10,6 +10,10 @@ run-ingest:
 
 run-worker:
 	go run ./cmd/worker
+
+# DLQ operator tooling (list | replay | discard)
+dlq:
+	go run ./cmd/dlq $(ARGS)
 
 # Live GPS simulator for seed_* vehicles (OsmAnd + Ostoul webhook).
 # Requires Postgres + API (webhook enabled) + optional Traccar on :5055.

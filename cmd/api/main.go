@@ -29,6 +29,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/platform/db"
 	"github.com/ostoul/ostoul-api/internal/platform/logx"
 	"github.com/ostoul/ostoul-api/internal/platform/migrate"
+	"github.com/ostoul/ostoul-api/internal/platform/observ"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
 	telempg "github.com/ostoul/ostoul-api/internal/telemetry/postgres"
 	"github.com/ostoul/ostoul-api/internal/traccar"
@@ -47,6 +48,8 @@ func main() {
 	}
 	log := logx.New(cfg.LogLevel)
 	slog.SetDefault(log)
+
+	metrics := observ.NewRegistry("ostoul-api")
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
@@ -77,6 +80,7 @@ func main() {
 			Auth: composite, AuthSvc: &auth.AppService{JWT: jwtMgr, Authn: composite},
 			Fleets: memory.NewFleetService(), Vehicles: memory.NewVehicleService(),
 			Devices: memory.NewDeviceService(), Alerts: memory.NewAlertService(),
+			Metrics: metrics.Handler(),
 		}
 	} else {
 		if cfg.AutoMigrate {
@@ -137,6 +141,8 @@ func main() {
 			Webhooks:      deliveryRepo,
 			Exports:       exportRepo,
 			Notifications: notifySvc,
+			DLQ:           &outbox.DLQStore{Pool: pool},
+			Metrics:       metrics.Handler(),
 		}
 
 		go (&webhookworker.DeliveryWorker{Store: deliveryRepo, Log: log}).Run(ctx)
@@ -149,10 +155,10 @@ func main() {
 
 	api := v1.NewHandler(apiDeps)
 	mux := http.NewServeMux()
-	mux.Handle("/", api)
-	mux.Handle("/internal/traccar/webhook", &traccar.WebhookHandler{
+	mux.Handle("/", observ.HTTPMiddleware(metrics, api))
+	mux.Handle("/internal/traccar/webhook", observ.HTTPMiddleware(metrics, &traccar.WebhookHandler{
 		Bridge: bridge, Secret: cfg.Traccar.WebhookSecret, Audit: whAudit, Enabled: cfg.Traccar.Enabled,
-	})
+	}))
 
 	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {

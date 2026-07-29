@@ -1,0 +1,201 @@
+package observ
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+type ctxKey struct{}
+
+// TraceIDFromContext returns the request/event trace id if present.
+func TraceIDFromContext(ctx context.Context) string {
+	v, _ := ctx.Value(ctxKey{}).(string)
+	return v
+}
+
+// WithTraceID stores a trace id on the context.
+func WithTraceID(ctx context.Context, id string) context.Context {
+	if id == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, ctxKey{}, id)
+}
+
+// NewTraceID returns a 16-byte hex trace id.
+func NewTraceID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}
+
+// Registry holds process-local Prometheus-style counters and histograms.
+type Registry struct {
+	service string
+	mu      sync.Mutex
+	counters map[string]*atomic.Int64
+	histSum  map[string]*atomic.Uint64 // milliseconds sum
+	histCount map[string]*atomic.Int64
+}
+
+// NewRegistry creates a metrics registry labeled with service name.
+func NewRegistry(service string) *Registry {
+	return &Registry{
+		service:   service,
+		counters:  map[string]*atomic.Int64{},
+		histSum:   map[string]*atomic.Uint64{},
+		histCount: map[string]*atomic.Int64{},
+	}
+}
+
+func (r *Registry) key(name string, labels map[string]string) string {
+	parts := make([]string, 0, len(labels)+1)
+	parts = append(parts, name)
+	keys := make([]string, 0, len(labels))
+	for k := range labels {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		parts = append(parts, k+"="+labels[k])
+	}
+	return strings.Join(parts, "|")
+}
+
+// Inc increments a counter.
+func (r *Registry) Inc(name string, labels map[string]string) {
+	if r == nil {
+		return
+	}
+	k := r.key(name, labels)
+	r.mu.Lock()
+	c, ok := r.counters[k]
+	if !ok {
+		c = &atomic.Int64{}
+		r.counters[k] = c
+	}
+	r.mu.Unlock()
+	c.Add(1)
+}
+
+// Observe records a duration sample (seconds) into a simple histogram sum/count.
+func (r *Registry) Observe(name string, seconds float64, labels map[string]string) {
+	if r == nil {
+		return
+	}
+	k := r.key(name, labels)
+	ms := uint64(seconds * 1000)
+	r.mu.Lock()
+	sum, ok := r.histSum[k]
+	if !ok {
+		sum = &atomic.Uint64{}
+		r.histSum[k] = sum
+		r.histCount[k] = &atomic.Int64{}
+	}
+	cnt := r.histCount[k]
+	r.mu.Unlock()
+	sum.Add(ms)
+	cnt.Add(1)
+}
+
+// Handler serves Prometheus text exposition.
+func (r *Registry) Handler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+		if r == nil {
+			return
+		}
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		fmt.Fprintf(w, "# HELP ostoul_info Service info\n# TYPE ostoul_info gauge\nostoul_info{service=%q} 1\n", r.service)
+		for k, c := range r.counters {
+			name, labelStr := splitKey(k)
+			fmt.Fprintf(w, "# TYPE %s counter\n%s%s %d\n", name, name, labelStr, c.Load())
+		}
+		for k, sum := range r.histSum {
+			name, labelStr := splitKey(k)
+			cnt := r.histCount[k].Load()
+			fmt.Fprintf(w, "# TYPE %s_ms summary\n%s_ms_sum%s %d\n%s_ms_count%s %d\n",
+				name, name, labelStr, sum.Load(), name, labelStr, cnt)
+		}
+	})
+}
+
+func splitKey(k string) (name, labelStr string) {
+	parts := strings.Split(k, "|")
+	name = parts[0]
+	if len(parts) == 1 {
+		return name, ""
+	}
+	labels := make([]string, 0, len(parts)-1)
+	for _, p := range parts[1:] {
+		kk, vv, ok := strings.Cut(p, "=")
+		if !ok {
+			continue
+		}
+		labels = append(labels, fmt.Sprintf("%s=%q", kk, vv))
+	}
+	return name, "{" + strings.Join(labels, ",") + "}"
+}
+
+// HTTPMiddleware adds trace ids and records request latency/status metrics.
+func HTTPMiddleware(reg *Registry, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		tid := r.Header.Get("X-Trace-Id")
+		if tid == "" {
+			tid = NewTraceID()
+		}
+		w.Header().Set("X-Trace-Id", tid)
+		ctx := WithTraceID(r.Context(), tid)
+		rw := &statusRecorder{ResponseWriter: w, status: 200}
+		next.ServeHTTP(rw, r.WithContext(ctx))
+		reg.Inc("ostoul_http_requests_total", map[string]string{
+			"method": r.Method,
+			"code":   fmt.Sprintf("%d", rw.status),
+		})
+		reg.Observe("ostoul_http_request_duration", time.Since(start).Seconds(), map[string]string{
+			"method": r.Method,
+		})
+	})
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusRecorder) WriteHeader(code int) {
+	s.status = code
+	s.ResponseWriter.WriteHeader(code)
+}
+
+// ServeMetrics starts a small HTTP server exposing /metrics (for ingest/worker).
+func ServeMetrics(ctx context.Context, addr string, reg *Registry) error {
+	if addr == "" || reg == nil {
+		return nil
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/metrics", reg.Handler())
+	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	})
+	srv := &http.Server{Addr: addr, Handler: mux}
+	go func() {
+		<-ctx.Done()
+		_ = srv.Shutdown(context.Background())
+	}()
+	err := srv.ListenAndServe()
+	if err == http.ErrServerClosed {
+		return nil
+	}
+	return err
+}

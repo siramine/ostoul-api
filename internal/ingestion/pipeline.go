@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/ostoul/ostoul-api/internal/eventbus"
+	"github.com/ostoul/ostoul-api/internal/platform/observ"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
 	"github.com/ostoul/ostoul-api/pkg/ids"
 )
@@ -41,6 +42,7 @@ func (p *Pipeline) HandlePosition(ctx context.Context, pos telemetry.Position) e
 		OccurredAt:     pos.RecordedAt,
 		IdempotencyKey: pos.ID,
 		Producer:       "ingestion",
+		TraceID:        observ.TraceIDFromContext(ctx),
 		Payload: map[string]any{
 			"deviceId":  pos.DeviceID,
 			"vehicleId": pos.VehicleID,

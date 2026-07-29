@@ -104,6 +104,10 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | POST | `/exports` | implemented | Queues `export_jobs` row |
 | GET | `/exports/{id}` | implemented | Status + downloadUrl when ready |
 | GET | `/exports/{id}/download` | implemented | Streams rendered CSV/JSON |
+| GET | `/admin/dlq` | implemented | Admin-only; list `event_dlq` (`?status=&limit=`) |
+| POST | `/admin/dlq/{id}/replay` | implemented | Re-queue to outbox + clear idempotency |
+| POST | `/admin/dlq/{id}/discard` | implemented | Mark discarded |
+| GET | `/metrics` | implemented | Prometheus text (process-local) |
 
 ## Internal (not in public OpenAPI product surface)
 
@@ -125,6 +129,7 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 
 - Local JWT login is real (`POST /auth/login`). OIDC JWKS verifier is **stub**/skeleton until `OSTOUL_OIDC_ISSUER` parsing is complete.
 - Machine clients: create an API key, then call protected routes with `X-Api-Key: ost_…` (or `Authorization: Bearer ost_…`). Secret is returned once; hash is stored.
-- Seed login: `dispatcher@atlas-transport.ma` / `password`.
+- RBAC: `Viewer` / `apikey:read` → read; `Dispatcher`/`Manager`/`apikey:write` → fleet mutations; `Admin`/`apikey:admin` → administration + DLQ. Mutations by unauthorized roles return **403**.
+- Seed logins (password `password`): `dispatcher@atlas-transport.ma`, `viewer@atlas-transport.ma`, `admin@atlas-transport.ma`.
 
 Conventions: [overview.md](overview.md).

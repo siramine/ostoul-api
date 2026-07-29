@@ -60,6 +60,20 @@ func Unauthorized(msg string) *Error {
 	return New(CodeUnauthorized, msg, false)
 }
 
+func Forbidden(msg string) *Error {
+	if msg == "" {
+		msg = "insufficient permissions"
+	}
+	return New(CodeForbidden, msg, false)
+}
+
+func Conflict(msg string) *Error {
+	if msg == "" {
+		msg = "conflict"
+	}
+	return New(CodeConflict, msg, false)
+}
+
 func Validation(msg string, details ...FieldIssue) *Error {
 	return &Error{
 		Code:      CodeValidationFailed,

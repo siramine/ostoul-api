@@ -62,6 +62,8 @@ tags:
   - name: FeatureFlags
   - name: GDPR
   - name: Exports
+  - name: Admin
+    description: Operator tooling (Admin role)
   - name: Realtime
     description: WebSocket / SSE streams (documented as HTTP upgrade or SSE)
 
@@ -2858,6 +2860,81 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /admin/dlq:
+    get:
+      operationId: listEventDlq
+      x-ostoul-status: implemented
+      tags: [Admin]
+      summary: List dead-letter events (Admin)
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, replayed, discarded, all]
+            default: pending
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+      responses:
+        '200':
+          description: DLQ rows
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                  count:
+                    type: integer
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /admin/dlq/{dlqId}/replay:
+    post:
+      operationId: replayEventDlq
+      x-ostoul-status: implemented
+      tags: [Admin]
+      summary: Re-queue a DLQ event to the outbox
+      parameters:
+        - name: dlqId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Marked replayed
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /admin/dlq/{dlqId}/discard:
+    post:
+      operationId: discardEventDlq
+      x-ostoul-status: implemented
+      tags: [Admin]
+      summary: Discard a pending DLQ event
+      parameters:
+        - name: dlqId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Marked discarded
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
   /stream/positions:
     get:
       operationId: streamPositions
@@ -3022,6 +3099,28 @@ components:
             error:
               code: unauthorized
               message: Authentication required
+              retryable: false
+    Forbidden:
+      description: Authenticated but insufficient role
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: forbidden
+              message: insufficient permissions
+              retryable: false
+    Conflict:
+      description: Resource state conflict
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: conflict
+              message: conflict
               retryable: false
     NotFound:
       description: Resource not found

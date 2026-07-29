@@ -21,7 +21,7 @@ Starts the full local stack (build + run):
 | **Traccar** | http://localhost:8082 |
 | Kafka | `localhost:9092` (host) / `kafka:29092` (in-compose) |
 | Postgres | `localhost:5432` |
-| Redis | `localhost:6379` |
+
 
 Also runs `ingest` and `worker` against Kafka.
 
@@ -96,7 +96,7 @@ New feature: `.\scripts\new-feature.ps1 <name>`
 
 | Target | What |
 |--------|------|
-| `make compose-up` | Full stack: UI, API, ingest, worker, Kafka, Kafka UI, Traccar, Postgres, Redis |
+| `make compose-up` | Full stack: UI, API, ingest, worker, Kafka, Kafka UI, Traccar, Postgres |
 | `make compose-down` | Stop stack (+ volumes) |
 | `make compose-logs` | Tail compose logs |
 | `make run-api` | API process (host) |
