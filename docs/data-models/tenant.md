@@ -29,4 +29,4 @@ OrgUser (catalog / Users UI)
 - Auth identity lives in `users` + `tenant_memberships`.
 - Catalog `org_users` rows link via `user_id` (same email as auth user for the seed dispatcher).
 - Creating an org user also upserts `users` + membership so catalog and JWT identity stay aligned.
-- API resolves tenant from JWT claims / `X-Org-Id`.
+- API resolves tenant from JWT claims; `X-Org-Id` / `?org=` override requires membership (403 otherwise).

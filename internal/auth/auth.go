@@ -159,8 +159,7 @@ func (s *AppService) Login(ctx context.Context, email, password string) (TokenPa
 	}
 	tenantID, role, err := s.Users.PrimaryMembership(ctx, u.ID)
 	if err != nil || tenantID == "" {
-		tenantID = "org_atlas"
-		role = "Dispatcher"
+		return TokenPair{}, Principal{}, apperr.Forbidden("no organization membership")
 	}
 	p := Principal{
 		UserID:   u.ID,
@@ -215,4 +214,9 @@ func HashPassword(pw string) (string, error) {
 func IsUnauthorized(err error) bool {
 	var ae *apperr.Error
 	return errors.As(err, &ae) && ae.Code == apperr.CodeUnauthorized
+}
+
+func IsForbidden(err error) bool {
+	var ae *apperr.Error
+	return errors.As(err, &ae) && ae.Code == apperr.CodeForbidden
 }

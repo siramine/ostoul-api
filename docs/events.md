@@ -40,7 +40,8 @@ All domain events use the `eventbus.Envelope` shape:
 
 - Interface: `eventbus.DeadLetterStore` (Postgres `event_dlq` is system of record)
 - Kafka topic `ostoul.events.dlq` remains configured for future broker-side DLQ; workers write to Postgres today
-- Ops: `go run ./cmd/dlq list|replay|discard` or Admin API `GET/POST /api/v1/admin/dlq…` (Admin role)
+- Ops: `go run ./cmd/dlq list|replay|discard` or Admin API `GET/POST /api/v1/admin/dlq…` (Admin role, **tenant-scoped**)
+- `event_outbox` / `event_dlq` store `tenant_id` for ops filtering (also present on envelope JSON)
 - Replay re-inserts into `event_outbox` and clears matching `processed_events` rows
 
 ## Transport

@@ -20,6 +20,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/outbox"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
+	"github.com/ostoul/ostoul-api/internal/tenants"
 	"github.com/ostoul/ostoul-api/internal/trips"
 	"github.com/ostoul/ostoul-api/internal/vehicles"
 	"github.com/ostoul/ostoul-api/internal/webhooks"
@@ -61,9 +62,9 @@ type Dependencies struct {
 
 // DLQOperator is the admin path for event_dlq list/replay/discard.
 type DLQOperator interface {
-	List(ctx context.Context, status string, limit int) ([]outbox.DLQEntry, error)
-	Replay(ctx context.Context, id string) error
-	Discard(ctx context.Context, id string) error
+	List(ctx context.Context, tenantID, status string, limit int) ([]outbox.DLQEntry, error)
+	Replay(ctx context.Context, tenantID, id string) error
+	Discard(ctx context.Context, tenantID, id string) error
 }
 
 type Handler struct {
@@ -290,25 +291,23 @@ func (h *Handler) require(perm auth.Permission, next http.HandlerFunc) http.Hand
 			httpx.WriteError(w, apperr.Unauthorized(""))
 			return
 		}
-		if hint := httpx.TenantIDFromHeader(r); hint != "" && hint != p.TenantID {
-			if h.deps.Membership != nil && !strings.HasPrefix(p.UserID, "apikey:") {
-				if role, ok, _ := h.deps.Membership.HasMembership(r.Context(), p.UserID, hint); ok {
-					p.TenantID = hint
-					if role != "" {
-						p.Roles = []string{auth.NormalizeRole(role)}
-					}
-				}
+		if p.TenantID == "" {
+			httpx.WriteError(w, apperr.Unauthorized("tenant required"))
+			return
+		}
+		if hint := httpx.TenantIDFromHeader(r); hint != "" {
+			p, err = applyTenantOverride(r.Context(), h.deps.Membership, p, hint)
+			if err != nil {
+				httpx.WriteError(w, err)
+				return
 			}
 		}
 		// EventSource / WebSocket cannot set X-Org-Id; allow ?org= as override.
-		if org := strings.TrimSpace(r.URL.Query().Get("org")); org != "" && org != p.TenantID {
-			if h.deps.Membership != nil && !strings.HasPrefix(p.UserID, "apikey:") {
-				if role, ok, _ := h.deps.Membership.HasMembership(r.Context(), p.UserID, org); ok {
-					p.TenantID = org
-					if role != "" {
-						p.Roles = []string{auth.NormalizeRole(role)}
-					}
-				}
+		if org := strings.TrimSpace(r.URL.Query().Get("org")); org != "" {
+			p, err = applyTenantOverride(r.Context(), h.deps.Membership, p, org)
+			if err != nil {
+				httpx.WriteError(w, err)
+				return
 			}
 		}
 		if !auth.HasPermission(p.Roles, perm) {
@@ -320,6 +319,33 @@ func (h *Handler) require(perm auth.Permission, next http.HandlerFunc) http.Hand
 	})
 }
 
+// applyTenantOverride switches the principal to hint when the user is a member.
+// Mismatched or unauthorized org hints return 403 (never silently ignored).
+func applyTenantOverride(ctx context.Context, membership auth.UserLookup, p auth.Principal, hint string) (auth.Principal, error) {
+	hint = strings.TrimSpace(hint)
+	if hint == "" || hint == p.TenantID {
+		return p, nil
+	}
+	if strings.HasPrefix(p.UserID, "apikey:") {
+		return p, apperr.Forbidden("api keys cannot switch organization")
+	}
+	if membership == nil {
+		return p, apperr.Forbidden("organization switch unavailable")
+	}
+	role, ok, err := membership.HasMembership(ctx, p.UserID, hint)
+	if err != nil {
+		return p, apperr.Internal("membership check failed", err)
+	}
+	if !ok {
+		return p, apperr.Forbidden("not a member of organization")
+	}
+	p.TenantID = hint
+	if role != "" {
+		p.Roles = []string{auth.NormalizeRole(role)}
+	}
+	return p, nil
+}
+
 func bearer(h string) string {
 	const p = "Bearer "
 	if strings.HasPrefix(h, p) {
@@ -329,11 +355,7 @@ func bearer(h string) string {
 }
 
 func tenant(r *http.Request) (string, error) {
-	p, ok := auth.FromContext(r.Context())
-	if !ok || p.TenantID == "" {
-		return "", apperr.Unauthorized("tenant required")
-	}
-	return p.TenantID, nil
+	return tenants.Require(r.Context())
 }
 
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {

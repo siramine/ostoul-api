@@ -14,7 +14,7 @@ All product routes: `/api/v1/...`
 
 ```
 Authorization: Bearer <jwt>
-X-Org-Id: <tenantId>   # optional override when permitted (soft today)
+X-Org-Id: <tenantId>   # optional override; 403 if caller is not a member
 ```
 
 - **Local JWT:** `POST /api/v1/auth/login` issues an HS256 token; `GET /auth/me` returns the principal.

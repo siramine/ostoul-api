@@ -27,8 +27,8 @@ func (b *BusPublisher) Publish(ctx context.Context, evt eventbus.Envelope) error
 		return err
 	}
 	_, err = b.Pool.Exec(ctx, `
-		INSERT INTO event_outbox (id, topic, payload, created_at)
-		VALUES ($1, $2, $3, now())`, evt.ID, string(evt.Type), raw)
+		INSERT INTO event_outbox (id, topic, payload, tenant_id, created_at)
+		VALUES ($1, $2, $3, $4, now())`, evt.ID, string(evt.Type), raw, evt.TenantID)
 	return err
 }
 

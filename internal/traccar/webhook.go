@@ -17,7 +17,7 @@ import (
 
 // AuditStore optionally records raw webhook payloads.
 type AuditStore interface {
-	Save(ctx context.Context, status string, body []byte, errMsg string) error
+	Save(ctx context.Context, tenantID, status string, body []byte, errMsg string) error
 }
 
 // WebhookHandler receives Traccar event bridge / webhook POSTs.
@@ -47,7 +47,7 @@ func (h *WebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	positions, device, err := parseWebhookBody(body)
 	if err != nil {
 		if h.Audit != nil {
-			_ = h.Audit.Save(r.Context(), "bad_json", body, err.Error())
+			_ = h.Audit.Save(r.Context(), "", "bad_json", body, err.Error())
 		}
 		httpx.WriteError(w, apperr.Validation("invalid JSON body"))
 		return
@@ -56,7 +56,7 @@ func (h *WebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if len(positions) == 0 && device == nil {
 		if h.Audit != nil {
-			_ = h.Audit.Save(ctx, "ignored", body, "")
+			_ = h.Audit.Save(ctx, "", "ignored", body, "")
 		}
 		httpx.WriteJSON(w, http.StatusAccepted, map[string]string{"status": "ignored"})
 		return
@@ -70,9 +70,10 @@ func (h *WebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err == nil && device != nil {
 		err = h.Bridge.OnDeviceEvent(ctx, *device)
 	}
+	tenantID := h.resolveAuditTenant(ctx, positions, device)
 	if err != nil {
 		if h.Audit != nil {
-			_ = h.Audit.Save(ctx, "error", body, err.Error())
+			_ = h.Audit.Save(ctx, tenantID, "error", body, err.Error())
 		}
 		var ae *apperr.Error
 		if errors.As(err, &ae) {
@@ -83,9 +84,31 @@ func (h *WebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.Audit != nil {
-		_ = h.Audit.Save(ctx, "accepted", body, "")
+		_ = h.Audit.Save(ctx, tenantID, "accepted", body, "")
 	}
 	httpx.WriteJSON(w, http.StatusAccepted, map[string]string{"status": "accepted"})
+}
+
+// resolveAuditTenant looks up the Ostoul tenant from device_mappings only.
+// Unmapped devices leave tenant empty — never guess an org.
+func (h *WebhookHandler) resolveAuditTenant(ctx context.Context, positions []RawPosition, device *RawDeviceEvent) string {
+	if h.Bridge == nil || h.Bridge.Mapper == nil {
+		return ""
+	}
+	var traccarID string
+	if len(positions) > 0 && positions[0].DeviceID != 0 {
+		traccarID = itoa(positions[0].DeviceID)
+	} else if device != nil && device.DeviceID != 0 {
+		traccarID = itoa(device.DeviceID)
+	}
+	if traccarID == "" {
+		return ""
+	}
+	m, err := h.Bridge.Mapper.OstoulID(ctx, traccarID)
+	if err != nil {
+		return ""
+	}
+	return m.TenantID
 }
 
 // parseWebhookBody accepts:
@@ -191,13 +214,13 @@ type PoolAuditor struct {
 	Exec func(ctx context.Context, sql string, arguments ...any) error
 }
 
-func (a PoolAuditor) Save(ctx context.Context, status string, body []byte, errMsg string) error {
+func (a PoolAuditor) Save(ctx context.Context, tenantID, status string, body []byte, errMsg string) error {
 	if a.Exec == nil {
 		return nil
 	}
 	return a.Exec(ctx, `
-		INSERT INTO traccar_webhook_audit (id, received_at, status, body, error)
-		VALUES ($1, now(), $2, $3::jsonb, $4)`, ids.New("aud"), status, string(body), errMsg)
+		INSERT INTO traccar_webhook_audit (id, tenant_id, received_at, status, body, error)
+		VALUES ($1, $2, now(), $3, $4::jsonb, $5)`, ids.New("aud"), tenantID, status, string(body), errMsg)
 }
 
 // PositionIdempotencyKey builds traccar:{deviceId}:{positionId}.

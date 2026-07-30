@@ -20,7 +20,7 @@ ostoul-web needs tenant-scoped fleet and vehicle management over Postgres with J
 - `GET/POST /api/v1/vehicles`, `GET/PATCH /api/v1/vehicles/{id}`
 - `POST /api/v1/vehicles/{id}/assign-driver` (syncs `drivers.vehicle_plate`)
 - `POST /api/v1/drivers/{id}/assign-vehicle` (syncs `vehicles.driver_id` + plate)
-- JWT auth; optional soft `X-Org-Id` override
+- JWT auth; optional `X-Org-Id` override (403 without membership)
 
 ### Out of scope
 

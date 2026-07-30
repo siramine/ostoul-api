@@ -3085,7 +3085,7 @@ components:
     OrgIdHeader:
       name: X-Org-Id
       in: header
-      description: Optional org override when the user belongs to multiple orgs
+      description: Optional org override; requires membership (403 if not a member)
       schema:
         type: string
 

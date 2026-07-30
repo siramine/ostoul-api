@@ -25,12 +25,17 @@ func (h *Handler) listDLQ(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, apperr.Unavailable("dlq store unavailable"))
 		return
 	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
 	status := r.URL.Query().Get("status")
 	if status == "" {
 		status = outbox.DLQStatusPending
 	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	rows, err := h.deps.DLQ.List(r.Context(), status, limit)
+	rows, err := h.deps.DLQ.List(r.Context(), tid, status, limit)
 	if err != nil {
 		httpx.WriteError(w, apperr.Internal("list dlq", err))
 		return
@@ -39,6 +44,7 @@ func (h *Handler) listDLQ(w http.ResponseWriter, r *http.Request) {
 	for _, e := range rows {
 		item := map[string]any{
 			"id":           e.ID,
+			"tenantId":     e.TenantID,
 			"reason":       e.Reason,
 			"attempts":     e.Attempts,
 			"status":       e.Status,
@@ -62,13 +68,18 @@ func (h *Handler) replayDLQ(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, apperr.Unavailable("dlq store unavailable"))
 		return
 	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
 	id := r.PathValue("id")
-	if err := h.deps.DLQ.Replay(r.Context(), id); err != nil {
+	if err := h.deps.DLQ.Replay(r.Context(), tid, id); err != nil {
 		if outbox.IsDLQNotPending(err) {
 			httpx.WriteError(w, apperr.Conflict("dlq entry is not pending"))
 			return
 		}
-		httpx.WriteError(w, apperr.Internal("replay dlq", err))
+		httpx.WriteError(w, err)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"id": id, "status": outbox.DLQStatusReplayed})
@@ -79,13 +90,18 @@ func (h *Handler) discardDLQ(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, apperr.Unavailable("dlq store unavailable"))
 		return
 	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
 	id := r.PathValue("id")
-	if err := h.deps.DLQ.Discard(r.Context(), id); err != nil {
+	if err := h.deps.DLQ.Discard(r.Context(), tid, id); err != nil {
 		if outbox.IsDLQNotPending(err) {
 			httpx.WriteError(w, apperr.Conflict("dlq entry is not pending"))
 			return
 		}
-		httpx.WriteError(w, apperr.Internal("discard dlq", err))
+		httpx.WriteError(w, err)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"id": id, "status": outbox.DLQStatusDiscarded})

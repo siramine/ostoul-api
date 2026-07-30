@@ -116,6 +116,33 @@ func TestLoginSuccess(t *testing.T) {
 	}
 }
 
+func TestLoginNoMembership(t *testing.T) {
+	hash, err := bcrypt.GenerateFromPassword([]byte("password"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	users := fakeUsers{
+		byEmail: map[string]auth.UserRecord{
+			"orphan@example.com": {
+				ID:           "user_orphan",
+				Email:        "orphan@example.com",
+				PasswordHash: string(hash),
+			},
+		},
+	}
+	svc := &auth.AppService{
+		Users: users,
+		JWT:   auth.NewJWTManager("test-secret", 0),
+	}
+	_, _, err = svc.Login(context.Background(), "orphan@example.com", "password")
+	if err == nil {
+		t.Fatal("expected forbidden")
+	}
+	if !auth.IsForbidden(err) {
+		t.Fatalf("got %v", err)
+	}
+}
+
 func TestLoginInvalidPassword(t *testing.T) {
 	hash, err := bcrypt.GenerateFromPassword([]byte("password"), bcrypt.MinCost)
 	if err != nil {

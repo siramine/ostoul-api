@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ostoul/ostoul-api/internal/eventbus"
+	"github.com/ostoul/ostoul-api/pkg/apperr"
 	"github.com/ostoul/ostoul-api/pkg/ids"
 )
 
@@ -26,10 +27,10 @@ func (Writer) Insert(ctx context.Context, tx pgx.Tx, evt eventbus.Envelope) erro
 		return err
 	}
 	_, err = tx.Exec(ctx, `
-		INSERT INTO event_outbox (id, topic, payload, created_at)
-		VALUES ($1, $2, $3, now())
+		INSERT INTO event_outbox (id, topic, payload, tenant_id, created_at)
+		VALUES ($1, $2, $3, $4, now())
 		ON CONFLICT (id) DO NOTHING`,
-		evt.ID, string(evt.Type), b)
+		evt.ID, string(evt.Type), b, evt.TenantID)
 	return err
 }
 
@@ -39,9 +40,10 @@ type Store struct {
 }
 
 type Row struct {
-	ID      string
-	Topic   string
-	Payload []byte
+	ID       string
+	Topic    string
+	Payload  []byte
+	TenantID string
 }
 
 func (s *Store) ClaimBatch(ctx context.Context, limit int) ([]Row, error) {
@@ -52,7 +54,7 @@ func (s *Store) ClaimBatch(ctx context.Context, limit int) ([]Row, error) {
 	defer tx.Rollback(ctx)
 
 	rows, err := tx.Query(ctx, `
-		SELECT id, topic, payload
+		SELECT id, topic, payload, COALESCE(tenant_id, '')
 		FROM event_outbox
 		WHERE published_at IS NULL
 		ORDER BY created_at
@@ -66,7 +68,7 @@ func (s *Store) ClaimBatch(ctx context.Context, limit int) ([]Row, error) {
 	var out []Row
 	for rows.Next() {
 		var r Row
-		if err := rows.Scan(&r.ID, &r.Topic, &r.Payload); err != nil {
+		if err := rows.Scan(&r.ID, &r.Topic, &r.Payload, &r.TenantID); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -114,6 +116,7 @@ const (
 // DLQEntry is a row in event_dlq.
 type DLQEntry struct {
 	ID           string
+	TenantID     string
 	Payload      []byte
 	Reason       string
 	Attempts     int
@@ -137,25 +140,35 @@ func (d *DLQStore) PutWithConsumer(ctx context.Context, evt eventbus.Envelope, r
 		msg = reason.Error()
 	}
 	_, err = d.Pool.Exec(ctx, `
-		INSERT INTO event_dlq (id, payload, reason, attempts, status, consumer_name)
-		VALUES ($1, $2, $3, $4, $5, $6)`,
-		ids.New("dlq"), b, msg, attempts, DLQStatusPending, consumer)
+		INSERT INTO event_dlq (id, tenant_id, payload, reason, attempts, status, consumer_name)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		ids.New("dlq"), evt.TenantID, b, msg, attempts, DLQStatusPending, consumer)
 	return err
 }
 
-func (d *DLQStore) List(ctx context.Context, status string, limit int) ([]DLQEntry, error) {
+// List returns DLQ rows. When tenantID is non-empty, results are scoped to that tenant.
+func (d *DLQStore) List(ctx context.Context, tenantID, status string, limit int) ([]DLQEntry, error) {
 	if limit <= 0 {
 		limit = 50
 	}
 	var rows pgx.Rows
 	var err error
-	if status == "" || status == "all" {
+	switch {
+	case tenantID != "" && (status == "" || status == "all"):
 		rows, err = d.Pool.Query(ctx, `
-			SELECT id, payload, reason, attempts, COALESCE(status,'pending'), COALESCE(consumer_name,''), created_at, resolved_at
+			SELECT id, COALESCE(tenant_id,''), payload, reason, attempts, COALESCE(status,'pending'), COALESCE(consumer_name,''), created_at, resolved_at
+			FROM event_dlq WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT $2`, tenantID, limit)
+	case tenantID != "":
+		rows, err = d.Pool.Query(ctx, `
+			SELECT id, COALESCE(tenant_id,''), payload, reason, attempts, COALESCE(status,'pending'), COALESCE(consumer_name,''), created_at, resolved_at
+			FROM event_dlq WHERE tenant_id=$1 AND status=$2 ORDER BY created_at DESC LIMIT $3`, tenantID, status, limit)
+	case status == "" || status == "all":
+		rows, err = d.Pool.Query(ctx, `
+			SELECT id, COALESCE(tenant_id,''), payload, reason, attempts, COALESCE(status,'pending'), COALESCE(consumer_name,''), created_at, resolved_at
 			FROM event_dlq ORDER BY created_at DESC LIMIT $1`, limit)
-	} else {
+	default:
 		rows, err = d.Pool.Query(ctx, `
-			SELECT id, payload, reason, attempts, COALESCE(status,'pending'), COALESCE(consumer_name,''), created_at, resolved_at
+			SELECT id, COALESCE(tenant_id,''), payload, reason, attempts, COALESCE(status,'pending'), COALESCE(consumer_name,''), created_at, resolved_at
 			FROM event_dlq WHERE status=$1 ORDER BY created_at DESC LIMIT $2`, status, limit)
 	}
 	if err != nil {
@@ -165,7 +178,7 @@ func (d *DLQStore) List(ctx context.Context, status string, limit int) ([]DLQEnt
 	var out []DLQEntry
 	for rows.Next() {
 		var e DLQEntry
-		if err := rows.Scan(&e.ID, &e.Payload, &e.Reason, &e.Attempts, &e.Status, &e.ConsumerName, &e.CreatedAt, &e.ResolvedAt); err != nil {
+		if err := rows.Scan(&e.ID, &e.TenantID, &e.Payload, &e.Reason, &e.Attempts, &e.Status, &e.ConsumerName, &e.CreatedAt, &e.ResolvedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, e)
@@ -176,29 +189,44 @@ func (d *DLQStore) List(ctx context.Context, status string, limit int) ([]DLQEnt
 func (d *DLQStore) Get(ctx context.Context, id string) (DLQEntry, error) {
 	var e DLQEntry
 	err := d.Pool.QueryRow(ctx, `
-		SELECT id, payload, reason, attempts, COALESCE(status,'pending'), COALESCE(consumer_name,''), created_at, resolved_at
+		SELECT id, COALESCE(tenant_id,''), payload, reason, attempts, COALESCE(status,'pending'), COALESCE(consumer_name,''), created_at, resolved_at
 		FROM event_dlq WHERE id=$1`, id).
-		Scan(&e.ID, &e.Payload, &e.Reason, &e.Attempts, &e.Status, &e.ConsumerName, &e.CreatedAt, &e.ResolvedAt)
+		Scan(&e.ID, &e.TenantID, &e.Payload, &e.Reason, &e.Attempts, &e.Status, &e.ConsumerName, &e.CreatedAt, &e.ResolvedAt)
 	return e, err
 }
 
-// Discard marks a pending DLQ row as discarded.
-func (d *DLQStore) Discard(ctx context.Context, id string) error {
-	tag, err := d.Pool.Exec(ctx, `
-		UPDATE event_dlq SET status=$2, resolved_at=now()
-		WHERE id=$1 AND status=$3`, id, DLQStatusDiscarded, DLQStatusPending)
+// Discard marks a pending DLQ row as discarded. When tenantID is set, the row must match.
+func (d *DLQStore) Discard(ctx context.Context, tenantID, id string) error {
+	var tag interface{ RowsAffected() int64 }
+	var err error
+	if tenantID == "" {
+		res, e := d.Pool.Exec(ctx, `
+			UPDATE event_dlq SET status=$2, resolved_at=now()
+			WHERE id=$1 AND status=$3`, id, DLQStatusDiscarded, DLQStatusPending)
+		tag, err = res, e
+	} else {
+		res, e := d.Pool.Exec(ctx, `
+			UPDATE event_dlq SET status=$3, resolved_at=now()
+			WHERE id=$1 AND tenant_id=$2 AND status=$4`, id, tenantID, DLQStatusDiscarded, DLQStatusPending)
+		tag, err = res, e
+	}
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
+		if tenantID != "" {
+			if _, getErr := d.getPendingForTenant(ctx, tenantID, id); getErr != nil {
+				return getErr
+			}
+		}
 		return errDLQNotPending
 	}
 	return nil
 }
 
 // Replay re-inserts the envelope into event_outbox, clears matching processed_events,
-// and marks the DLQ row replayed.
-func (d *DLQStore) Replay(ctx context.Context, id string) error {
+// and marks the DLQ row replayed. When tenantID is set, the row must match.
+func (d *DLQStore) Replay(ctx context.Context, tenantID, id string) error {
 	tx, err := d.Pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -207,11 +235,14 @@ func (d *DLQStore) Replay(ctx context.Context, id string) error {
 
 	var e DLQEntry
 	err = tx.QueryRow(ctx, `
-		SELECT id, payload, reason, attempts, COALESCE(status,'pending'), COALESCE(consumer_name,''), created_at, resolved_at
+		SELECT id, COALESCE(tenant_id,''), payload, reason, attempts, COALESCE(status,'pending'), COALESCE(consumer_name,''), created_at, resolved_at
 		FROM event_dlq WHERE id=$1 FOR UPDATE`, id).
-		Scan(&e.ID, &e.Payload, &e.Reason, &e.Attempts, &e.Status, &e.ConsumerName, &e.CreatedAt, &e.ResolvedAt)
+		Scan(&e.ID, &e.TenantID, &e.Payload, &e.Reason, &e.Attempts, &e.Status, &e.ConsumerName, &e.CreatedAt, &e.ResolvedAt)
 	if err != nil {
 		return err
+	}
+	if tenantID != "" && e.TenantID != tenantID {
+		return apperr.NotFound("dlq entry")
 	}
 	if e.Status != DLQStatusPending {
 		return errDLQNotPending
@@ -227,6 +258,9 @@ func (d *DLQStore) Replay(ctx context.Context, id string) error {
 	if evt.OccurredAt.IsZero() {
 		evt.OccurredAt = time.Now().UTC()
 	}
+	if evt.TenantID == "" {
+		evt.TenantID = e.TenantID
+	}
 	b, err := json.Marshal(evt)
 	if err != nil {
 		return err
@@ -236,10 +270,10 @@ func (d *DLQStore) Replay(ctx context.Context, id string) error {
 		topic = "unknown"
 	}
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO event_outbox (id, topic, payload, created_at)
-		VALUES ($1, $2, $3, now())
-		ON CONFLICT (id) DO UPDATE SET published_at = NULL, payload = EXCLUDED.payload, topic = EXCLUDED.topic`,
-		evt.ID, topic, b); err != nil {
+		INSERT INTO event_outbox (id, topic, payload, tenant_id, created_at)
+		VALUES ($1, $2, $3, $4, now())
+		ON CONFLICT (id) DO UPDATE SET published_at = NULL, payload = EXCLUDED.payload, topic = EXCLUDED.topic, tenant_id = EXCLUDED.tenant_id`,
+		evt.ID, topic, b, evt.TenantID); err != nil {
 		return err
 	}
 	if evt.IdempotencyKey != "" {
@@ -262,6 +296,17 @@ func (d *DLQStore) Replay(ctx context.Context, id string) error {
 		return errDLQNotPending
 	}
 	return tx.Commit(ctx)
+}
+
+func (d *DLQStore) getPendingForTenant(ctx context.Context, tenantID, id string) (DLQEntry, error) {
+	e, err := d.Get(ctx, id)
+	if err != nil {
+		return DLQEntry{}, apperr.NotFound("dlq entry")
+	}
+	if e.TenantID != tenantID {
+		return DLQEntry{}, apperr.NotFound("dlq entry")
+	}
+	return e, nil
 }
 
 var errDLQNotPending = &dlqNotPendingError{}

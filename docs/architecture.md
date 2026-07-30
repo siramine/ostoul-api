@@ -83,7 +83,7 @@ See [`events.md`](events.md).
 ## Multi-tenancy strategy
 
 - Every domain entity includes `TenantID`.
-- Request tenant resolved primarily from JWT; `X-Org-Id` is a soft override when permitted.
+- Request tenant resolved primarily from JWT; `X-Org-Id` / `?org=` override requires membership (403 otherwise).
 - Repositories must filter by tenant on every query.
 - Event envelopes always carry `tenantId`.
 - No cross-tenant reads without an explicit admin break-glass path (future ADR).

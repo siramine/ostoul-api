@@ -49,7 +49,8 @@ Replace stub auth with JWT login and a Keycloak-ready JWKS verifier.
 ## Edge cases
 
 - Invalid password
-- X-Org-Id without membership
+- Login with no tenant membership → 403 (no org_atlas fallback)
+- X-Org-Id / `?org=` without membership → 403 (hard reject)
 - Catalog org user without `user_id` (invite-only until password set)
 
 ## Rollout plan
