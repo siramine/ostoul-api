@@ -46,20 +46,26 @@ type Row struct {
 	TenantID string
 }
 
-func (s *Store) ClaimBatch(ctx context.Context, limit int) ([]Row, error) {
-	tx, err := s.Pool.Begin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback(ctx)
+const claimLease = 5 * time.Minute
 
-	rows, err := tx.Query(ctx, `
-		SELECT id, topic, payload, COALESCE(tenant_id, '')
-		FROM event_outbox
-		WHERE published_at IS NULL
-		ORDER BY created_at
-		FOR UPDATE SKIP LOCKED
-		LIMIT $1`, limit)
+// ClaimBatch leases unpublished outbox rows so concurrent ingest processes do not
+// double-publish. Leases expire after 5 minutes if MarkPublished never runs.
+func (s *Store) ClaimBatch(ctx context.Context, limit int) ([]Row, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := s.Pool.Query(ctx, `
+		UPDATE event_outbox SET claimed_at = now()
+		WHERE id IN (
+			SELECT id FROM event_outbox
+			WHERE published_at IS NULL
+			  AND (claimed_at IS NULL OR claimed_at < now() - ($2 * interval '1 second'))
+			ORDER BY created_at
+			FOR UPDATE SKIP LOCKED
+			LIMIT $1
+		)
+		RETURNING id, topic, payload, COALESCE(tenant_id, '')`,
+		limit, int64(claimLease.Seconds()))
 	if err != nil {
 		return nil, err
 	}
@@ -73,18 +79,31 @@ func (s *Store) ClaimBatch(ctx context.Context, limit int) ([]Row, error) {
 		}
 		out = append(out, r)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
-	}
-	return out, nil
+	return out, rows.Err()
+}
+
+// ReleaseClaim clears a lease so the row can be retried immediately after a publish failure.
+func (s *Store) ReleaseClaim(ctx context.Context, id string) error {
+	_, err := s.Pool.Exec(ctx, `
+		UPDATE event_outbox SET claimed_at = NULL
+		WHERE id = $1 AND published_at IS NULL`, id)
+	return err
 }
 
 func (s *Store) MarkPublished(ctx context.Context, id string) error {
-	_, err := s.Pool.Exec(ctx, `UPDATE event_outbox SET published_at = now() WHERE id = $1`, id)
+	_, err := s.Pool.Exec(ctx, `
+		UPDATE event_outbox
+		SET published_at = now(), claimed_at = NULL
+		WHERE id = $1`, id)
 	return err
+}
+
+// PendingCount returns unpublished outbox rows (including currently claimed).
+func (s *Store) PendingCount(ctx context.Context) (int64, error) {
+	var n int64
+	err := s.Pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM event_outbox WHERE published_at IS NULL`).Scan(&n)
+	return n, err
 }
 
 // Idempotency marks an event as processed for a consumer. Returns false if already seen.
@@ -131,6 +150,11 @@ func (d *DLQStore) Put(ctx context.Context, evt eventbus.Envelope, reason error,
 }
 
 func (d *DLQStore) PutWithConsumer(ctx context.Context, evt eventbus.Envelope, reason error, attempts int, consumer string) error {
+	return d.PutWithCoords(ctx, evt, reason, attempts, consumer, "", -1, -1)
+}
+
+// PutWithCoords stores a DLQ row with optional Kafka coordinates.
+func (d *DLQStore) PutWithCoords(ctx context.Context, evt eventbus.Envelope, reason error, attempts int, consumer, topic string, partition int, offset int64) error {
 	b, err := json.Marshal(evt)
 	if err != nil {
 		return err
@@ -140,9 +164,35 @@ func (d *DLQStore) PutWithConsumer(ctx context.Context, evt eventbus.Envelope, r
 		msg = reason.Error()
 	}
 	_, err = d.Pool.Exec(ctx, `
-		INSERT INTO event_dlq (id, tenant_id, payload, reason, attempts, status, consumer_name)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		ids.New("dlq"), evt.TenantID, b, msg, attempts, DLQStatusPending, consumer)
+		INSERT INTO event_dlq (
+			id, tenant_id, payload, reason, attempts, status, consumer_name,
+			kafka_topic, kafka_partition, kafka_offset
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+		ids.New("dlq"), evt.TenantID, b, msg, attempts, DLQStatusPending, consumer,
+		topic, partition, offset)
+	return err
+}
+
+// PutRaw stores an undecodable Kafka payload in the Postgres DLQ.
+func (d *DLQStore) PutRaw(ctx context.Context, tenantID, consumer string, payload []byte, reason error, attempts int, topic string, partition int, offset int64) error {
+	msg := ""
+	if reason != nil {
+		msg = reason.Error()
+	}
+	wrap, err := json.Marshal(map[string]any{
+		"type":    "poison.decode",
+		"payload": map[string]any{"raw": string(payload)},
+	})
+	if err != nil {
+		return err
+	}
+	_, err = d.Pool.Exec(ctx, `
+		INSERT INTO event_dlq (
+			id, tenant_id, payload, reason, attempts, status, consumer_name,
+			kafka_topic, kafka_partition, kafka_offset
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+		ids.New("dlq"), tenantID, wrap, msg, attempts, DLQStatusPending, consumer,
+		topic, partition, offset)
 	return err
 }
 

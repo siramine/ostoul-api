@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"net/http"
 	"sort"
 	"strings"
@@ -36,12 +37,13 @@ func NewTraceID() string {
 	return hex.EncodeToString(b[:])
 }
 
-// Registry holds process-local Prometheus-style counters and histograms.
+// Registry holds process-local Prometheus-style counters, gauges, and histograms.
 type Registry struct {
-	service string
-	mu      sync.Mutex
-	counters map[string]*atomic.Int64
-	histSum  map[string]*atomic.Uint64 // milliseconds sum
+	service   string
+	mu        sync.Mutex
+	counters  map[string]*atomic.Int64
+	gauges    map[string]*atomic.Uint64 // float bits via math.Float64bits
+	histSum   map[string]*atomic.Uint64 // milliseconds sum
 	histCount map[string]*atomic.Int64
 }
 
@@ -50,6 +52,7 @@ func NewRegistry(service string) *Registry {
 	return &Registry{
 		service:   service,
 		counters:  map[string]*atomic.Int64{},
+		gauges:    map[string]*atomic.Uint64{},
 		histSum:   map[string]*atomic.Uint64{},
 		histCount: map[string]*atomic.Int64{},
 	}
@@ -85,6 +88,22 @@ func (r *Registry) Inc(name string, labels map[string]string) {
 	c.Add(1)
 }
 
+// Set records a gauge value.
+func (r *Registry) Set(name string, value float64, labels map[string]string) {
+	if r == nil {
+		return
+	}
+	k := r.key(name, labels)
+	r.mu.Lock()
+	g, ok := r.gauges[k]
+	if !ok {
+		g = &atomic.Uint64{}
+		r.gauges[k] = g
+	}
+	r.mu.Unlock()
+	g.Store(math.Float64bits(value))
+}
+
 // Observe records a duration sample (seconds) into a simple histogram sum/count.
 func (r *Registry) Observe(name string, seconds float64, labels map[string]string) {
 	if r == nil {
@@ -118,6 +137,10 @@ func (r *Registry) Handler() http.Handler {
 		for k, c := range r.counters {
 			name, labelStr := splitKey(k)
 			fmt.Fprintf(w, "# TYPE %s counter\n%s%s %d\n", name, name, labelStr, c.Load())
+		}
+		for k, g := range r.gauges {
+			name, labelStr := splitKey(k)
+			fmt.Fprintf(w, "# TYPE %s gauge\n%s%s %g\n", name, name, labelStr, math.Float64frombits(g.Load()))
 		}
 		for k, sum := range r.histSum {
 			name, labelStr := splitKey(k)

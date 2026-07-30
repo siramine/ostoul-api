@@ -130,36 +130,30 @@ func main() {
 		os.Exit(0)
 	}
 
-	log.Info("ostoul-worker starting", "brokers", cfg.EventBus.Brokers)
+	policy := eventbus.DefaultRetry()
+	log.Info("ostoul-worker starting",
+		"brokers", cfg.EventBus.Brokers,
+		"topic", cfg.EventBus.Topic,
+		"dlqTopic", cfg.EventBus.DLQTopic,
+		"retry", policy.String(),
+	)
+
 	for _, h := range handlers {
 		h := h
 		cons := kafkabus.NewConsumer(cfg.EventBus.Brokers, cfg.EventBus.Topic, "ostoul-"+h.name)
 		go func() {
 			defer cons.Close()
-			for {
-				evt, msg, err := cons.Fetch(ctx)
-				if err != nil {
-					if ctx.Err() != nil {
-						return
-					}
-					log.Error("fetch", "consumer", h.name, "err", err)
-					continue
-				}
-				if evt.Type != "" {
-					if _, ok := h.accept[evt.Type]; !ok {
-						_ = cons.Commit(ctx, msg)
-						continue
-					}
-				}
-				if err := h.fn(ctx, evt); err != nil {
-					log.Error("handle", "consumer", h.name, "err", err, "traceId", evt.TraceID)
-					_ = dlq.PutWithConsumer(ctx, evt, err, 1, h.name)
-					metrics.Inc("ostoul_worker_handle_errors_total", map[string]string{"consumer": h.name})
-				} else {
-					metrics.Inc("ostoul_worker_handle_success_total", map[string]string{"consumer": h.name})
-				}
-				_ = cons.Commit(ctx, msg)
-			}
+			kafkabus.RunHandlerLoop(ctx, cons, kafkabus.HandlerLoopOptions{
+				Name:     h.name,
+				Accept:   h.accept,
+				Handle:   h.fn,
+				Policy:   policy,
+				DLQ:      dlq,
+				DLQTopic: cfg.EventBus.DLQTopic,
+				Brokers:  cfg.EventBus.Brokers,
+				Metrics:  metrics,
+				Log:      log,
+			})
 		}()
 	}
 

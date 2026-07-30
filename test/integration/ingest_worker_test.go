@@ -155,11 +155,11 @@ func TestIngestToWorkerPath(t *testing.T) {
 	if err := dlq.PutWithConsumer(ctx, evt, errForce{}, 1, "test"); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := dlq.List(ctx, outbox.DLQStatusPending, 5)
+	rows, err := dlq.List(ctx, tenant, outbox.DLQStatusPending, 5)
 	if err != nil || len(rows) == 0 {
 		t.Fatalf("dlq list: %v len=%d", err, len(rows))
 	}
-	if err := dlq.Discard(ctx, rows[0].ID); err != nil {
+	if err := dlq.Discard(ctx, tenant, rows[0].ID); err != nil {
 		t.Fatal(err)
 	}
 }

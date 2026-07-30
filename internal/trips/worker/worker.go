@@ -31,6 +31,11 @@ func (w *TripWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
 	if vehicleID == "" {
 		return nil
 	}
+	if stale, err := w.isStalePosition(ctx, tenantID, vehicleID, evt.OccurredAt); err != nil {
+		return err
+	} else if stale {
+		return nil
+	}
 	speed, _ := asFloat(evt.Payload["speedKmh"])
 	lat, hasLat := asFloat(evt.Payload["lat"])
 	lng, hasLng := asFloat(evt.Payload["lng"])
@@ -88,6 +93,23 @@ func (w *TripWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
 		}, active.ID+":ended")
 	}
 	return nil
+}
+
+// isStalePosition skips trip mutations when a newer fix already exists for the vehicle.
+func (w *TripWorker) isStalePosition(ctx context.Context, tenantID, vehicleID string, at time.Time) (bool, error) {
+	if at.IsZero() || vehicleID == "" {
+		return false, nil
+	}
+	var newer bool
+	err := w.Pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM positions
+			WHERE tenant_id=$1 AND vehicle_id=$2 AND recorded_at > $3
+		)`, tenantID, vehicleID, at).Scan(&newer)
+	if err != nil {
+		return false, err
+	}
+	return newer, nil
 }
 
 // deltaFromPrevious returns haversine km from the prior position strictly before at.

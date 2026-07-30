@@ -58,13 +58,18 @@ type DeadLetterStore interface {
 	Put(ctx context.Context, evt Envelope, reason error, attempts int) error
 }
 
-// RetryPolicy describes placeholder retry behavior for consumers.
+// RetryPolicy describes consumer retry behavior before DLQ.
 type RetryPolicy struct {
 	MaxAttempts int
-	Backoff     time.Duration
+	Backoff     time.Duration // initial delay after first failure
+	MaxBackoff  time.Duration
 }
 
-// DefaultRetry is a conservative starting point.
+// DefaultRetry is a conservative starting point (5 attempts, 1s→30s backoff).
 func DefaultRetry() RetryPolicy {
-	return RetryPolicy{MaxAttempts: 5, Backoff: time.Second}
+	return RetryPolicy{
+		MaxAttempts: 5,
+		Backoff:     time.Second,
+		MaxBackoff:  30 * time.Second,
+	}
 }

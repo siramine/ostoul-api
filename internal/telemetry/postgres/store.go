@@ -42,7 +42,7 @@ func (s *Store) InsertWithEvent(ctx context.Context, p telemetry.Position, evt *
 	}
 	defer tx.Rollback(ctx)
 
-	_, err = tx.Exec(ctx, `
+	tag, err := tx.Exec(ctx, `
 		INSERT INTO positions (
 			id, tenant_id, device_id, vehicle_id, lat, lng, speed_kmh, heading, altitude_m,
 			ignition, recorded_at, received_at, attributes
@@ -52,6 +52,10 @@ func (s *Store) InsertWithEvent(ctx context.Context, p telemetry.Position, evt *
 		p.Ignition, p.RecordedAt, p.ReceivedAt, attrs)
 	if err != nil {
 		return err
+	}
+	// Duplicate position id: skip outbox so consumers are not re-notified.
+	if tag.RowsAffected() == 0 {
+		return tx.Commit(ctx)
 	}
 
 	if evt != nil {

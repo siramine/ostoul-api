@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ostoul/ostoul-api/internal/eventbus"
 	kafkabus "github.com/ostoul/ostoul-api/internal/eventbus/kafka"
 	"github.com/ostoul/ostoul-api/internal/outbox"
 	"github.com/ostoul/ostoul-api/internal/platform/config"
@@ -65,6 +66,9 @@ func main() {
 			log.Info("ingest shutdown")
 			return
 		case <-ticker.C:
+			if n, err := store.PendingCount(ctx); err == nil {
+				metrics.Set("ostoul_ingest_outbox_pending", float64(n), nil)
+			}
 			rows, err := store.ClaimBatch(ctx, 50)
 			if err != nil {
 				metrics.Inc("ostoul_ingest_claim_errors_total", nil)
@@ -73,23 +77,27 @@ func main() {
 			}
 			for _, row := range rows {
 				start := time.Now()
-				key := row.ID
-				var meta struct {
-					TenantID string `json:"tenantId"`
-					TraceID  string `json:"traceId"`
+				var evt eventbus.Envelope
+				_ = json.Unmarshal(row.Payload, &evt)
+				key := eventbus.PartitionKey(evt)
+				if key == "unknown" || key == "" {
+					if row.TenantID != "" {
+						key = row.TenantID
+					} else {
+						key = row.ID
+					}
 				}
-				_ = json.Unmarshal(row.Payload, &meta)
-				if meta.TenantID != "" {
-					key = meta.TenantID
-				}
-				pubCtx := observ.WithTraceID(ctx, meta.TraceID)
+				pubCtx := observ.WithTraceID(ctx, evt.TraceID)
 				if err := kafkabus.PublishRaw(pubCtx, writer, key, row.Payload); err != nil {
 					metrics.Inc("ostoul_ingest_publish_errors_total", nil)
-					log.Error("publish", "id", row.ID, "err", err, "traceId", meta.TraceID)
+					log.Error("publish", "id", row.ID, "err", err, "traceId", evt.TraceID)
+					_ = store.ReleaseClaim(ctx, row.ID)
 					continue
 				}
 				if err := store.MarkPublished(ctx, row.ID); err != nil {
 					log.Error("mark published", "id", row.ID, "err", err)
+					// Leave claimed; lease expiry allows retry. Avoid ReleaseClaim after
+					// a successful publish to reduce duplicate Kafka risk.
 					continue
 				}
 				metrics.Inc("ostoul_ingest_published_total", nil)

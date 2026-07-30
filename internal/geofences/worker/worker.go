@@ -32,6 +32,11 @@ func (w *GeofenceWorker) Handle(ctx context.Context, evt eventbus.Envelope) erro
 	if vehicleID == "" {
 		return nil
 	}
+	if stale, err := w.isStalePosition(ctx, tenantID, vehicleID, evt.OccurredAt); err != nil {
+		return err
+	} else if stale {
+		return nil
+	}
 	fences, err := w.Repo.ListActive(ctx, tenantID)
 	if err != nil {
 		return err
@@ -59,6 +64,22 @@ func (w *GeofenceWorker) Handle(ctx context.Context, evt eventbus.Envelope) erro
 		}
 	}
 	return nil
+}
+
+func (w *GeofenceWorker) isStalePosition(ctx context.Context, tenantID, vehicleID string, at time.Time) (bool, error) {
+	if at.IsZero() || vehicleID == "" {
+		return false, nil
+	}
+	var newer bool
+	err := w.Pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM positions
+			WHERE tenant_id=$1 AND vehicle_id=$2 AND recorded_at > $3
+		)`, tenantID, vehicleID, at).Scan(&newer)
+	if err != nil {
+		return false, err
+	}
+	return newer, nil
 }
 
 func (w *GeofenceWorker) getState(ctx context.Context, tenantID, vehicleID, geofenceID string) (bool, error) {

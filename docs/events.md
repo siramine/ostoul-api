@@ -19,7 +19,8 @@ All domain events use the `eventbus.Envelope` shape:
 
 - **Names:** `noun.verb` past tense / state (`position.received`, `geofence.entered`).
 - **Idempotency:** consumers must ignore duplicate `idempotencyKey` values.
-- **Retries:** use `RetryPolicy`; after max attempts → Dead Letter Store.
+- **Partition key:** `vehicleId` → `deviceId` → `tenantId` → event `id` (per-entity ordering).
+- **Retries:** workers use `RetryPolicy` / `DefaultRetry()` (5 attempts, exponential backoff) before DLQ.
 - **Producers/consumers:** document below when wiring real code.
 
 ## Catalog
@@ -39,10 +40,18 @@ All domain events use the `eventbus.Envelope` shape:
 ## Dead-letter handling
 
 - Interface: `eventbus.DeadLetterStore` (Postgres `event_dlq` is system of record)
-- Kafka topic `ostoul.events.dlq` remains configured for future broker-side DLQ; workers write to Postgres today
+- After retries are exhausted, workers write **Postgres `event_dlq` and Kafka `ostoul.events.dlq`** (headers: original topic/partition/offset, consumer, error, attempts)
+- Poison (undecodable) messages are DLQ’d then committed so they do not block the partition
 - Ops: `go run ./cmd/dlq list|replay|discard` or Admin API `GET/POST /api/v1/admin/dlq…` (Admin role, **tenant-scoped**)
 - `event_outbox` / `event_dlq` store `tenant_id` for ops filtering (also present on envelope JSON)
+- Outbox relay uses **claim leases** (`claimed_at`) so concurrent ingest processes do not double-publish
 - Replay re-inserts into `event_outbox` and clears matching `processed_events` rows
+
+## Out-of-order positions
+
+- Kafka keys prefer `vehicleId` so one vehicle is totally ordered per partition
+- Trip and geofence workers skip mutations when a newer `positions.recorded_at` already exists for the vehicle
+- History rows are still inserted at ingest time (`ON CONFLICT (id) DO NOTHING`); duplicate ids do not re-emit outbox events
 
 ## Transport
 
@@ -54,6 +63,11 @@ All domain events use the `eventbus.Envelope` shape:
 ## Idempotency store
 
 Table `processed_events (consumer_name, idempotency_key)` — workers insert before side effects.
+
+## Metrics (ingest / worker)
+
+- `ostoul_ingest_outbox_pending`, `ostoul_ingest_published_total`, `ostoul_ingest_publish_errors_total`
+- `ostoul_worker_retry_total`, `ostoul_worker_dlq_total`, `ostoul_worker_consumer_lag`, `ostoul_worker_handler_duration`
 
 ## Adding a new event
 
