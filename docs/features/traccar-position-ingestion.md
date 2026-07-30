@@ -119,7 +119,7 @@ make simulate          # local
 make compose-sim       # docker profile "sim"
 ```
 
-Env: `OSTOUL_SIM_INTERVAL`, `OSTOUL_SIM_MODE=both|osmand|webhook`, `OSTOUL_SIM_OSMAND_URL`, `OSTOUL_SIM_WEBHOOK_URL`.
+Env: `OSTOUL_SIM_INTERVAL`, `OSTOUL_SIM_MODE=osmand|webhook|both` (default **osmand** → Traccar), `OSTOUL_SIM_OSMAND_URL`, `OSTOUL_SIM_WEBHOOK_URL`.
 With `OSTOUL_TRACCAR_API_TOKEN` set, the simulator syncs real Traccar device IDs before ticking.
 
 ## Edge cases

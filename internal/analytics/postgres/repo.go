@@ -16,7 +16,18 @@ type AnalyticsService struct{ Pool *pgxpool.Pool }
 
 func (s *AnalyticsService) Overview(ctx context.Context, tenantID string) (analytics.OverviewStats, error) {
 	var st analytics.OverviewStats
-	_ = s.Pool.QueryRow(ctx, `SELECT count(*) FROM vehicles WHERE tenant_id=$1 AND status IN ('moving','idling')`, tenantID).Scan(&st.ActiveVehicles)
+	_ = s.Pool.QueryRow(ctx, `
+		SELECT count(*) FROM vehicle_current_state cs
+		WHERE cs.tenant_id=$1
+		  AND COALESCE(NULLIF(cs.override_status,''),
+		    CASE
+		      WHEN cs.presence IN ('offline','stale') THEN 'offline'
+		      WHEN cs.presence = 'online'
+		       AND (cs.last_event_at IS NULL OR cs.last_event_at + cs.stale_after < now())
+		      THEN 'offline'
+		      ELSE cs.motion
+		    END
+		  ) IN ('moving','idling')`, tenantID).Scan(&st.ActiveVehicles)
 	_ = s.Pool.QueryRow(ctx, `SELECT count(*) FROM trips WHERE tenant_id=$1 AND status='active'`, tenantID).Scan(&st.ActiveTrips)
 	_ = s.Pool.QueryRow(ctx, `SELECT count(*) FROM alerts WHERE tenant_id=$1 AND status='active'`, tenantID).Scan(&st.OpenAlerts)
 	_ = s.Pool.QueryRow(ctx, `
@@ -33,7 +44,20 @@ func (s *AnalyticsService) StatusDistribution(ctx context.Context, tenantID stri
 	}
 	counts := map[string]int{}
 	rows, err := s.Pool.Query(ctx, `
-		SELECT status, count(*) FROM vehicles WHERE tenant_id=$1 GROUP BY status`, tenantID)
+		SELECT
+		  COALESCE(NULLIF(cs.override_status,''),
+		    CASE
+		      WHEN cs.presence IN ('offline','stale') THEN 'offline'
+		      WHEN cs.presence = 'online'
+		       AND (cs.last_event_at IS NULL OR cs.last_event_at + cs.stale_after < now())
+		      THEN 'offline'
+		      ELSE cs.motion
+		    END
+		  ) AS status,
+		  count(*)
+		FROM vehicle_current_state cs
+		WHERE cs.tenant_id=$1
+		GROUP BY 1`, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -46,6 +70,16 @@ func (s *AnalyticsService) StatusDistribution(ctx context.Context, tenantID stri
 		}
 		counts[st] = n
 	}
+	// Include vehicles that have no current-state row yet (count as offline).
+	var orphan int
+	_ = s.Pool.QueryRow(ctx, `
+		SELECT count(*) FROM vehicles v
+		WHERE v.tenant_id=$1
+		  AND NOT EXISTS (
+		    SELECT 1 FROM vehicle_current_state cs WHERE cs.vehicle_id=v.id AND cs.tenant_id=v.tenant_id
+		  )`, tenantID).Scan(&orphan)
+	counts["offline"] += orphan
+
 	out := make([]analytics.StatusSegment, 0, len(order))
 	for _, st := range order {
 		out = append(out, analytics.StatusSegment{Label: labels[st], Count: counts[st]})

@@ -70,6 +70,7 @@ func (s *Store) InsertWithEvent(ctx context.Context, p telemetry.Position, evt *
 }
 
 func (s *Store) LatestByVehicle(ctx context.Context, tenantID, vehicleID string) (telemetry.Position, error) {
+	// Latest fix always comes from positions (ingest path). current_state may lag the outbox relay.
 	var p telemetry.Position
 	var attrs []byte
 	var ign *bool
@@ -108,6 +109,10 @@ func (s *Store) ListLatest(ctx context.Context, tenantID string, limit int) ([]t
 	if limit <= 0 {
 		limit = 100
 	}
+	return s.listLatestFromPositions(ctx, tenantID, limit)
+}
+
+func (s *Store) listLatestFromPositions(ctx context.Context, tenantID string, limit int) ([]telemetry.Position, error) {
 	rows, err := s.Pool.Query(ctx, `
 		SELECT DISTINCT ON (device_id)
 			id, tenant_id, device_id, vehicle_id, lat, lng, speed_kmh, heading, altitude_m,

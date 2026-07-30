@@ -16,8 +16,9 @@ const (
 	TypeTripEnded        Type = "trip.ended"
 	TypeOverspeed        Type = "overspeed.detected"
 	TypeAlertCreated     Type = "alert.created"
-	TypeGeofenceEntered  Type = "geofence.entered"
-	TypeGeofenceExited   Type = "geofence.exited"
+	TypeGeofenceEntered      Type = "geofence.entered"
+	TypeGeofenceExited       Type = "geofence.exited"
+	TypeVehicleStateChanged  Type = "vehicle.state.changed"
 )
 
 // Envelope is the transport-independent event contract.

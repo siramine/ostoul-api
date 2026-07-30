@@ -83,13 +83,21 @@ func (r *VehicleRepo) Update(ctx context.Context, v vehicles.Vehicle) (vehicles.
 type VehicleService struct{ Repo *VehicleRepo }
 
 func (s *VehicleService) Create(ctx context.Context, tenantID string, in vehicles.CreateInput) (vehicles.Vehicle, error) {
-	return s.Repo.Create(ctx, vehicles.Vehicle{
+	v, err := s.Repo.Create(ctx, vehicles.Vehicle{
 		TenantID: tenantID,
 		FleetID:  in.FleetID,
 		Plate:    in.Plate,
 		Model:    in.Model,
 		Status:   vehicles.StatusOffline,
 	})
+	if err != nil {
+		return vehicles.Vehicle{}, err
+	}
+	_, _ = s.Repo.Pool.Exec(ctx, `
+		INSERT INTO vehicle_current_state (vehicle_id, tenant_id, presence, motion, updated_at)
+		VALUES ($1,$2,'offline','parked',now())
+		ON CONFLICT (vehicle_id) DO NOTHING`, v.ID, tenantID)
+	return v, nil
 }
 func (s *VehicleService) Get(ctx context.Context, tenantID, id string) (vehicles.Vehicle, error) {
 	return s.Repo.Get(ctx, tenantID, id)
@@ -111,13 +119,45 @@ func (s *VehicleService) Update(ctx context.Context, tenantID, id string, in veh
 	if in.Model != "" {
 		v.Model = in.Model
 	}
-	if in.Status != "" {
-		v.Status = in.Status
-	}
 	if in.DeviceID != "" {
 		v.DeviceID = in.DeviceID
 	}
-	return s.Repo.Update(ctx, v)
+
+	var overrideAction string // set | clear | ""
+	if in.Status != "" {
+		switch {
+		case vehicles.IsOverrideStatus(in.Status):
+			overrideAction = "set"
+			v.Status = in.Status
+		case in.Status == vehicles.StatusAuto:
+			overrideAction = "clear"
+		default:
+			return vehicles.Vehicle{}, apperr.Validation(
+				"status is telemetry-derived; use maintenance, critical, or auto",
+				apperr.FieldIssue{Field: "status", Issue: "invalid"},
+			)
+		}
+	}
+
+	v, err = s.Repo.Update(ctx, v)
+	if err != nil {
+		return vehicles.Vehicle{}, err
+	}
+	if overrideAction != "" {
+		state := &StateStore{Pool: s.Repo.Pool}
+		override := vehicles.Status("")
+		if overrideAction == "set" {
+			override = in.Status
+		}
+		if err := state.SetOverride(ctx, tenantID, id, override); err != nil {
+			return vehicles.Vehicle{}, err
+		}
+		v, err = s.Repo.Get(ctx, tenantID, id)
+		if err != nil {
+			return vehicles.Vehicle{}, err
+		}
+	}
+	return v, nil
 }
 func (s *VehicleService) AssignDriver(ctx context.Context, tenantID, vehicleID, driverID string) (vehicles.Vehicle, error) {
 	v, err := s.Repo.Get(ctx, tenantID, vehicleID)

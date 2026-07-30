@@ -1,4 +1,4 @@
-.PHONY: run run-api run-ingest run-worker test tidy lint compose-up compose-down compose-logs compose-sim fmt vet migrate seed test-integration check-boundaries smoke-traccar simulate dlq
+.PHONY: run run-api run-ingest run-worker test tidy lint compose-up compose-down compose-logs compose-sim fmt vet migrate seed test-integration check-boundaries smoke-traccar simulate dlq reset-telemetry
 
 run: run-api
 
@@ -15,8 +15,13 @@ run-worker:
 dlq:
 	go run ./cmd/dlq $(ARGS)
 
-# Live GPS simulator for seed_* vehicles (OsmAnd + Ostoul webhook).
-# Requires Postgres + API (webhook enabled) + optional Traccar on :5055.
+# Clear trips/alerts/positions and pipeline state; keep fleets/vehicles/devices.
+reset-telemetry:
+	go run ./cmd/reset-telemetry
+
+# Live GPS simulator for seed_* vehicles (default: OsmAnd → Traccar, like real OBDs).
+# Requires Postgres + Traccar on :5055 + API webhook from Traccar.
+# OSTOUL_SIM_MODE=webhook|both to bypass or dual-path.
 simulate:
 	go run ./cmd/simulate
 

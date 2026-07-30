@@ -1,7 +1,6 @@
 // Command simulate emits realistic device telemetry for seeded fleet vehicles.
-// It speaks Traccar OsmAnd (as a real tracker would) and also posts PositionData
-// to the Ostoul webhook so the map updates even when Traccar↔Ostoul mappings
-// are still on seed placeholder IDs.
+// Default mode is OsmAnd → Traccar (same path as OBD trackers). Optional modes
+// post PositionData straight to the Ostoul webhook, or both.
 package main
 
 import (
@@ -31,7 +30,8 @@ type simDevice struct {
 	OstoulDeviceID  string
 	VehicleID       string
 	Plate           string
-	Status          string
+	// Profile is fixed sim behavior (moving/idling/…), not live vehicles.status.
+	Profile         string
 	IMEI            string
 	Serial          string
 	TraccarDeviceID string
@@ -60,7 +60,7 @@ func main() {
 	interval := durationEnv("OSTOUL_SIM_INTERVAL", 5*time.Second)
 	osmandURL := getenv("OSTOUL_SIM_OSMAND_URL", "http://localhost:5055")
 	webhookURL := getenv("OSTOUL_SIM_WEBHOOK_URL", "http://localhost:8080/internal/traccar/webhook")
-	mode := strings.ToLower(getenv("OSTOUL_SIM_MODE", "both")) // both|osmand|webhook
+	mode := strings.ToLower(getenv("OSTOUL_SIM_MODE", "osmand")) // osmand|webhook|both
 	secret := cfg.Traccar.WebhookSecret
 	if secret == "" {
 		secret = getenv("OSTOUL_TRACCAR_WEBHOOK_SECRET", "dev-webhook-secret")
@@ -154,7 +154,7 @@ func tick(
 
 func loadDevices(ctx context.Context, pool *pgxpool.Pool) ([]*simDevice, error) {
 	rows, err := pool.Query(ctx, `
-		SELECT d.id, COALESCE(d.vehicle_id, ''), COALESCE(v.plate, ''), COALESCE(v.status, 'parked'),
+		SELECT d.id, COALESCE(d.vehicle_id, ''), COALESCE(v.plate, ''),
 		       d.imei, d.serial, m.traccar_device_id,
 		       COALESCE(p.lat, 33.57), COALESCE(p.lng, -7.59),
 		       COALESCE(p.speed_kmh, 0), COALESCE(p.heading, 90), COALESCE(p.altitude_m, 40),
@@ -184,20 +184,51 @@ func loadDevices(ctx context.Context, pool *pgxpool.Pool) ([]*simDevice, error) 
 	for rows.Next() {
 		var d simDevice
 		if err := rows.Scan(
-			&d.OstoulDeviceID, &d.VehicleID, &d.Plate, &d.Status,
+			&d.OstoulDeviceID, &d.VehicleID, &d.Plate,
 			&d.IMEI, &d.Serial, &d.TraccarDeviceID,
 			&d.Lat, &d.Lng, &d.SpeedKmh, &d.Heading, &d.AltitudeM,
 			&d.Ignition, &d.FuelPct, &d.OdometerKm,
 		); err != nil {
 			return nil, err
 		}
+		d.Profile = seedSimProfile(d.VehicleID, d.OstoulDeviceID)
 		d.BatteryPct = 55 + float64(i%40)
 		d.Sat = 8 + int(i%5)
 		d.PosSeq = baseSeq + i*1000
+		// Don't inherit a parked speed of 0 into a moving profile.
+		if (d.Profile == "moving" || d.Profile == "critical") && d.SpeedKmh < 15 {
+			d.SpeedKmh = 45 + float64(i%40)
+		}
 		i++
 		out = append(out, &d)
 	}
 	return out, rows.Err()
+}
+
+// seedSimProfile matches cmd/seed vehicle behaviors. Live vehicles.status is
+// telemetry-derived and must not drive the simulator (feedback loop).
+func seedSimProfile(vehicleID, deviceID string) string {
+	profiles := map[string]string{
+		"seed_veh_1": "moving",
+		"seed_veh_2": "moving",
+		"seed_veh_3": "idling",
+		"seed_veh_4": "parked",
+		"seed_veh_5": "offline",
+		"seed_veh_6": "maintenance",
+		"seed_veh_7": "critical",
+		"seed_veh_8": "moving",
+	}
+	if p, ok := profiles[vehicleID]; ok {
+		return p
+	}
+	// device id seed_dev_N → same index as seed_veh_N
+	if strings.HasPrefix(deviceID, "seed_dev_") {
+		n := strings.TrimPrefix(deviceID, "seed_dev_")
+		if p, ok := profiles["seed_veh_"+n]; ok {
+			return p
+		}
+	}
+	return "moving"
 }
 
 func syncMappings(ctx context.Context, pool *pgxpool.Pool, cfg config.Config, devices []*simDevice) (int, error) {
@@ -225,7 +256,7 @@ func syncMappings(ctx context.Context, pool *pgxpool.Pool, cfg config.Config, de
 
 func advance(d *simDevice, dt time.Duration, now time.Time) {
 	d.PosSeq++
-	status := strings.ToLower(d.Status)
+	status := strings.ToLower(d.Profile)
 	hours := dt.Hours()
 	if hours <= 0 {
 		hours = 5.0 / 3600.0
@@ -384,7 +415,7 @@ func sendWebhook(ctx context.Context, client *http.Client, webhookURL, secret st
 }
 
 func presenceStatus(d *simDevice) string {
-	if strings.EqualFold(d.Status, "offline") {
+	if strings.EqualFold(d.Profile, "offline") {
 		return "offline"
 	}
 	return "online"

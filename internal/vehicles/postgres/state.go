@@ -1,0 +1,348 @@
+package postgres
+
+import (
+	"context"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/ostoul/ostoul-api/internal/eventbus"
+	"github.com/ostoul/ostoul-api/internal/vehicles"
+	"github.com/ostoul/ostoul-api/pkg/apperr"
+)
+
+// StateStore persists vehicle_current_state and mirrors EffectiveStatus onto vehicles.status.
+type StateStore struct{ Pool *pgxpool.Pool }
+
+// PositionUpdate is a telemetry fix applied to current-state.
+type PositionUpdate struct {
+	VehicleID  string
+	TenantID   string
+	Lat        float64
+	Lng        float64
+	SpeedKmh   float64
+	Heading    float64
+	Ignition   *bool
+	OccurredAt time.Time
+}
+
+// UpsertFromPosition updates position/motion/presence when the fix is not stale.
+// Returns the previous and new effective status (for optional change events).
+func (s *StateStore) UpsertFromPosition(ctx context.Context, in PositionUpdate) (prev, next vehicles.Status, err error) {
+	if in.VehicleID == "" || in.TenantID == "" {
+		return "", "", nil
+	}
+	at := in.OccurredAt
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	motion := vehicles.DeriveMotion(in.SpeedKmh, in.Ignition)
+
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	defer tx.Rollback(ctx)
+
+	cur, err := getStateTx(ctx, tx, in.TenantID, in.VehicleID)
+	if err != nil && !isNotFound(err) {
+		return "", "", err
+	}
+	if err == nil {
+		prev = vehicles.EffectiveStatus(cur.Presence, cur.Motion, cur.OverrideStatus)
+		if cur.LastPositionAt != nil && eventbus.IsStale(*cur.LastPositionAt, at) {
+			return prev, prev, nil
+		}
+	}
+
+	_, err = tx.Exec(ctx, `
+		INSERT INTO vehicle_current_state (
+			vehicle_id, tenant_id, presence, motion, lat, lng, speed_kmh, ignition, heading,
+			last_event_at, last_position_at, last_online_at, updated_at
+		) VALUES ($1,$2,'online',$3,$4,$5,$6,$7,$8,$9,$9,$9,now())
+		ON CONFLICT (vehicle_id) DO UPDATE SET
+			presence = 'online',
+			motion = EXCLUDED.motion,
+			lat = EXCLUDED.lat,
+			lng = EXCLUDED.lng,
+			speed_kmh = EXCLUDED.speed_kmh,
+			ignition = EXCLUDED.ignition,
+			heading = EXCLUDED.heading,
+			last_event_at = EXCLUDED.last_event_at,
+			last_position_at = EXCLUDED.last_position_at,
+			last_online_at = EXCLUDED.last_online_at,
+			updated_at = now()
+		WHERE vehicle_current_state.last_position_at IS NULL
+		   OR EXCLUDED.last_position_at > vehicle_current_state.last_position_at`,
+		in.VehicleID, in.TenantID, motion, in.Lat, in.Lng, in.SpeedKmh, in.Ignition, in.Heading, at)
+	if err != nil {
+		return "", "", err
+	}
+
+	cur, err = getStateTx(ctx, tx, in.TenantID, in.VehicleID)
+	if err != nil {
+		return "", "", err
+	}
+	next = vehicles.EffectiveStatus(cur.Presence, cur.Motion, cur.OverrideStatus)
+	if err := syncVehicleStatusTx(ctx, tx, in.TenantID, in.VehicleID, next); err != nil {
+		return "", "", err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", "", err
+	}
+	return prev, next, nil
+}
+
+// UpsertPresence applies device.online / device.offline to current-state.
+func (s *StateStore) UpsertPresence(ctx context.Context, tenantID, vehicleID string, online bool, at time.Time) (prev, next vehicles.Status, err error) {
+	if vehicleID == "" || tenantID == "" {
+		return "", "", nil
+	}
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	presence := vehicles.PresenceOffline
+	if online {
+		presence = vehicles.PresenceOnline
+	}
+
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	defer tx.Rollback(ctx)
+
+	cur, err := getStateTx(ctx, tx, tenantID, vehicleID)
+	if err != nil && !isNotFound(err) {
+		return "", "", err
+	}
+	if err == nil {
+		prev = vehicles.EffectiveStatus(cur.Presence, cur.Motion, cur.OverrideStatus)
+		if cur.LastEventAt != nil && eventbus.IsStale(*cur.LastEventAt, at) {
+			return prev, prev, nil
+		}
+	}
+
+	motion := vehicles.MotionParked
+	if err == nil {
+		motion = cur.Motion
+	}
+
+	if online {
+		_, err = tx.Exec(ctx, `
+			INSERT INTO vehicle_current_state (
+				vehicle_id, tenant_id, presence, motion, last_event_at, last_online_at, updated_at
+			) VALUES ($1,$2,$3,$4,$5,$5,now())
+			ON CONFLICT (vehicle_id) DO UPDATE SET
+				presence = EXCLUDED.presence,
+				last_event_at = EXCLUDED.last_event_at,
+				last_online_at = EXCLUDED.last_online_at,
+				updated_at = now()
+			WHERE vehicle_current_state.last_event_at IS NULL
+			   OR EXCLUDED.last_event_at > vehicle_current_state.last_event_at`,
+			vehicleID, tenantID, presence, motion, at)
+	} else {
+		_, err = tx.Exec(ctx, `
+			INSERT INTO vehicle_current_state (
+				vehicle_id, tenant_id, presence, motion, last_event_at, updated_at
+			) VALUES ($1,$2,$3,$4,$5,now())
+			ON CONFLICT (vehicle_id) DO UPDATE SET
+				presence = EXCLUDED.presence,
+				last_event_at = EXCLUDED.last_event_at,
+				updated_at = now()
+			WHERE vehicle_current_state.last_event_at IS NULL
+			   OR EXCLUDED.last_event_at > vehicle_current_state.last_event_at`,
+			vehicleID, tenantID, presence, motion, at)
+	}
+	if err != nil {
+		return "", "", err
+	}
+
+	cur, err = getStateTx(ctx, tx, tenantID, vehicleID)
+	if err != nil {
+		return "", "", err
+	}
+	next = vehicles.EffectiveStatus(cur.Presence, cur.Motion, cur.OverrideStatus)
+	if err := syncVehicleStatusTx(ctx, tx, tenantID, vehicleID, next); err != nil {
+		return "", "", err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", "", err
+	}
+	return prev, next, nil
+}
+
+// SetOverride sets or clears a manual maintenance/critical override.
+func (s *StateStore) SetOverride(ctx context.Context, tenantID, vehicleID string, override vehicles.Status) error {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	_, err = tx.Exec(ctx, `
+		INSERT INTO vehicle_current_state (vehicle_id, tenant_id, override_status, updated_at)
+		VALUES ($1,$2,$3,now())
+		ON CONFLICT (vehicle_id) DO UPDATE SET
+			override_status = EXCLUDED.override_status,
+			updated_at = now()`, vehicleID, tenantID, string(override))
+	if err != nil {
+		return err
+	}
+	cur, err := getStateTx(ctx, tx, tenantID, vehicleID)
+	if err != nil {
+		return err
+	}
+	next := vehicles.EffectiveStatus(cur.Presence, cur.Motion, cur.OverrideStatus)
+	if err := syncVehicleStatusTx(ctx, tx, tenantID, vehicleID, next); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// MarkStale flips online → stale when last_event_at aged past stale_after.
+func (s *StateStore) MarkStale(ctx context.Context) (int64, error) {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx)
+
+	rows, err := tx.Query(ctx, `
+		UPDATE vehicle_current_state
+		SET presence = 'stale', updated_at = now()
+		WHERE presence = 'online'
+		  AND last_event_at IS NOT NULL
+		  AND last_event_at + stale_after < now()
+		RETURNING vehicle_id, tenant_id, motion, override_status`)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+
+	type hit struct {
+		vehicleID, tenantID string
+		motion              vehicles.Motion
+		override            vehicles.Status
+	}
+	var hits []hit
+	for rows.Next() {
+		var h hit
+		if err := rows.Scan(&h.vehicleID, &h.tenantID, &h.motion, &h.override); err != nil {
+			return 0, err
+		}
+		hits = append(hits, h)
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	for _, h := range hits {
+		status := vehicles.EffectiveStatus(vehicles.PresenceStale, h.motion, h.override)
+		if err := syncVehicleStatusTx(ctx, tx, h.tenantID, h.vehicleID, status); err != nil {
+			return 0, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, err
+	}
+	return int64(len(hits)), nil
+}
+
+// ListByTenant returns current-state rows for a tenant (for API enrichment).
+func (s *StateStore) ListByTenant(ctx context.Context, tenantID string) ([]vehicles.CurrentState, error) {
+	rows, err := s.Pool.Query(ctx, `
+		SELECT vehicle_id, tenant_id, presence, motion, lat, lng, speed_kmh, ignition, heading,
+		       last_event_at, last_position_at, last_online_at,
+		       EXTRACT(EPOCH FROM stale_after), override_status, updated_at
+		FROM vehicle_current_state WHERE tenant_id=$1`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]vehicles.CurrentState, 0)
+	for rows.Next() {
+		var st vehicles.CurrentState
+		var staleSecs float64
+		var override string
+		var lat, lng *float64
+		var ign *bool
+		var lastEvent, lastPos, lastOnline *time.Time
+		if err := rows.Scan(&st.VehicleID, &st.TenantID, &st.Presence, &st.Motion, &lat, &lng, &st.SpeedKmh, &ign, &st.Heading,
+			&lastEvent, &lastPos, &lastOnline, &staleSecs, &override, &st.UpdatedAt); err != nil {
+			return nil, err
+		}
+		st.Lat, st.Lng, st.Ignition = lat, lng, ign
+		st.LastEventAt, st.LastPositionAt, st.LastOnlineAt = lastEvent, lastPos, lastOnline
+		st.StaleAfter = time.Duration(staleSecs * float64(time.Second))
+		st.OverrideStatus = vehicles.Status(override)
+		out = append(out, st)
+	}
+	return out, rows.Err()
+}
+
+// ResolveVehicleID finds the vehicle linked to a device (devices.vehicle_id or vehicles.device_id).
+func (s *StateStore) ResolveVehicleID(ctx context.Context, tenantID, deviceID string) (string, error) {
+	if deviceID == "" {
+		return "", nil
+	}
+	var id string
+	err := s.Pool.QueryRow(ctx, `
+		SELECT COALESCE(NULLIF(d.vehicle_id,''), (
+			SELECT v.id FROM vehicles v WHERE v.tenant_id=$1 AND v.device_id=$2 LIMIT 1
+		), '')
+		FROM devices d
+		WHERE d.id=$2 AND d.tenant_id=$1`, tenantID, deviceID).Scan(&id)
+	if err != nil {
+		err = s.Pool.QueryRow(ctx, `
+			SELECT id FROM vehicles WHERE tenant_id=$1 AND device_id=$2 LIMIT 1`, tenantID, deviceID).Scan(&id)
+		if err != nil {
+			return "", nil
+		}
+	}
+	return id, nil
+}
+
+func syncVehicleStatusTx(ctx context.Context, tx pgx.Tx, tenantID, vehicleID string, status vehicles.Status) error {
+	_, err := tx.Exec(ctx, `
+		UPDATE vehicles SET status=$3, updated_at=now()
+		WHERE id=$1 AND tenant_id=$2`, vehicleID, tenantID, status)
+	return err
+}
+
+func getState(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, tenantID, vehicleID string) (vehicles.CurrentState, error) {
+	var st vehicles.CurrentState
+	var staleSecs float64
+	var override string
+	var lat, lng *float64
+	var ign *bool
+	var lastEvent, lastPos, lastOnline *time.Time
+	err := q.QueryRow(ctx, `
+		SELECT vehicle_id, tenant_id, presence, motion, lat, lng, speed_kmh, ignition, heading,
+		       last_event_at, last_position_at, last_online_at,
+		       EXTRACT(EPOCH FROM stale_after), override_status, updated_at
+		FROM vehicle_current_state WHERE vehicle_id=$1 AND tenant_id=$2`, vehicleID, tenantID).
+		Scan(&st.VehicleID, &st.TenantID, &st.Presence, &st.Motion, &lat, &lng, &st.SpeedKmh, &ign, &st.Heading,
+			&lastEvent, &lastPos, &lastOnline, &staleSecs, &override, &st.UpdatedAt)
+	if err != nil {
+		return vehicles.CurrentState{}, apperr.NotFound("vehicle_current_state")
+	}
+	st.Lat, st.Lng, st.Ignition = lat, lng, ign
+	st.LastEventAt, st.LastPositionAt, st.LastOnlineAt = lastEvent, lastPos, lastOnline
+	st.StaleAfter = time.Duration(staleSecs * float64(time.Second))
+	st.OverrideStatus = vehicles.Status(override)
+	return st, nil
+}
+
+func getStateTx(ctx context.Context, tx pgx.Tx, tenantID, vehicleID string) (vehicles.CurrentState, error) {
+	return getState(ctx, tx, tenantID, vehicleID)
+}
+
+func isNotFound(err error) bool {
+	if err == nil {
+		return false
+	}
+	e, ok := err.(*apperr.Error)
+	return ok && e.Code == apperr.CodeNotFound
+}

@@ -3338,6 +3338,9 @@ components:
     VehicleStatus:
       type: string
       enum: [moving, idling, parked, offline, maintenance, critical]
+      description: >
+        Telemetry-derived (or maintenance/critical override). PATCH accepts only
+        maintenance, critical, or auto (clear override; not returned on reads).
 
     TripStatus:
       type: string
@@ -3551,7 +3554,9 @@ components:
         groupId:
           type: string
         status:
-          $ref: '#/components/schemas/VehicleStatus'
+          type: string
+          enum: [maintenance, critical, auto]
+          description: Ops override only; auto clears override and restores telemetry-derived status.
 
     VehiclePosition:
       type: object

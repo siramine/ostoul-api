@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	alertspg "github.com/ostoul/ostoul-api/internal/alerts/postgres"
 	alertworker "github.com/ostoul/ostoul-api/internal/alerts/worker"
@@ -24,6 +25,8 @@ import (
 	"github.com/ostoul/ostoul-api/internal/platform/observ"
 	tripspg "github.com/ostoul/ostoul-api/internal/trips/postgres"
 	tripworker "github.com/ostoul/ostoul-api/internal/trips/worker"
+	vehiclespg "github.com/ostoul/ostoul-api/internal/vehicles/postgres"
+	vehiclestateworker "github.com/ostoul/ostoul-api/internal/vehicles/worker"
 )
 
 func main() {
@@ -66,6 +69,11 @@ func main() {
 	notifySvc := &notifypg.Service{Store: notifyRepo}
 	notifyW := &notifyworker.NotificationWorker{Pool: pool, Notif: notifySvc}
 	analyticsW := &analyticsworker.AnalyticsWorker{Pool: pool}
+	vehicleStateW := &vehiclestateworker.Worker{
+		Pool:  pool,
+		State: &vehiclespg.StateStore{Pool: pool},
+		Bus:   publishBus,
+	}
 
 	handlers := []struct {
 		name   string
@@ -123,6 +131,15 @@ func main() {
 			},
 			fn: analyticsW.Handle,
 		},
+		{
+			name: vehiclestateworker.ConsumerVehicleState,
+			accept: map[eventbus.Type]struct{}{
+				eventbus.TypePositionReceived: {},
+				eventbus.TypeDeviceOnline:     {},
+				eventbus.TypeDeviceOffline:    {},
+			},
+			fn: vehicleStateW.Handle,
+		},
 	}
 
 	if cfg.EventBus.Driver != "kafka" {
@@ -156,6 +173,8 @@ func main() {
 			})
 		}()
 	}
+
+	go vehicleStateW.RunStaleLoop(ctx, 30*time.Second)
 
 	<-ctx.Done()
 	log.Info("worker shutdown")

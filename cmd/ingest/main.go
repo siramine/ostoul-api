@@ -57,7 +57,7 @@ func main() {
 	defer writer.Close()
 
 	log.Info("ostoul-ingest relay starting", "brokers", cfg.EventBus.Brokers, "topic", cfg.EventBus.Topic)
-	ticker := time.NewTicker(2 * time.Second)
+	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
 
 	for {
@@ -68,8 +68,11 @@ func main() {
 		case <-ticker.C:
 			if n, err := store.PendingCount(ctx); err == nil {
 				metrics.Set("ostoul_ingest_outbox_pending", float64(n), nil)
+				if n > 500 {
+					log.Warn("outbox backlog", "pending", n)
+				}
 			}
-			rows, err := store.ClaimBatch(ctx, 50)
+			rows, err := store.ClaimBatch(ctx, 200)
 			if err != nil {
 				metrics.Inc("ostoul_ingest_claim_errors_total", nil)
 				log.Error("claim outbox", "err", err)

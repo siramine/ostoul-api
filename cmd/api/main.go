@@ -130,6 +130,7 @@ func main() {
 			Membership:    users,
 			Fleets:        &fleetspg.FleetService{Repo: &fleetspg.FleetRepo{Pool: pool}},
 			Vehicles:      &vehiclespg.VehicleService{Repo: &vehiclespg.VehicleRepo{Pool: pool}},
+			VehicleStates: &vehiclespg.StateStore{Pool: pool},
 			Devices:       &devicespg.DeviceService{Repo: &devicespg.DeviceRepo{Pool: pool}, Commands: deviceCmds},
 			Alerts:        &alertspg.AlertService{Repo: &alertspg.AlertRepo{Pool: pool}},
 			Trips:         &tripspg.TripService{Repo: &tripspg.TripRepo{Pool: pool}},

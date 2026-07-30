@@ -170,5 +170,9 @@ func NewWriter(brokers []string, topic string) *kafkago.Writer {
 		Balancer:     &kafkago.Hash{},
 		RequiredAcks: kafkago.RequireOne,
 		Async:        false,
+		// Default BatchTimeout is 1s — publishing one outbox row at a time would
+		// stall the relay under load. Keep batches small and flush quickly.
+		BatchSize:    100,
+		BatchTimeout: 10 * time.Millisecond,
 	}
 }

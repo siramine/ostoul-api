@@ -27,15 +27,16 @@ All domain events use the `eventbus.Envelope` shape:
 
 | Type | Producer | Intended consumers | Payload (sketch) |
 |------|----------|--------------------|------------------|
-| `position.received` | `ingestion` | trips, geofences, alerts, analytics | `deviceId`, `vehicleId`, `lat`, `lng`, `speedKmh`, `heading` |
-| `device.online` | `ingestion` | devices presence worker | `deviceId`, `online: true` |
-| `device.offline` | `ingestion` | devices presence worker, alerts (`offline` rules) | `deviceId`, `online: false` |
+| `position.received` | `ingestion` | trips, geofences, alerts, analytics, **vehicle-state** | `deviceId`, `vehicleId`, `lat`, `lng`, `speedKmh`, `heading`, `ignition` |
+| `device.online` | `ingestion` | devices presence worker, **vehicle-state** | `deviceId`, `online: true` |
+| `device.offline` | `ingestion` | devices presence worker, alerts (`offline` rules), **vehicle-state** | `deviceId`, `online: false` |
 | `trip.started` | trips worker | notifications | `tripId`, `vehicleId`, `driverId`, `startedAt` |
 | `trip.ended` | trips worker | analytics | `tripId`, `vehicleId`, `distanceKm`, `endedAt` |
 | `overspeed.detected` | alerts engine | notifications, webhooks | `vehicleId`, `speedKmh`, `limitKmh`, `alertId` |
 | `alert.created` | alerts engine | notifications, webhooks | `alertId`, `type`, `vehicleId`, `ruleId` |
 | `geofence.entered` | geofences | alerts (+ webhook_deliveries), notifications | `geofenceId`, `vehicleId`, `at` |
 | `geofence.exited` | geofences | alerts (+ webhook_deliveries), notifications | `geofenceId`, `vehicleId`, `at` |
+| `vehicle.state.changed` | vehicle-state worker | (optional WS fan-out later) | `vehicleId`, `from`, `to` |
 
 ## Dead-letter handling
 
@@ -51,6 +52,7 @@ All domain events use the `eventbus.Envelope` shape:
 
 - Kafka keys prefer `vehicleId` so one vehicle is totally ordered per partition
 - Trip and geofence workers skip mutations when a newer `positions.recorded_at` already exists for the vehicle
+- Vehicle-state worker ignores older fixes for `vehicle_current_state` (`last_position_at` / `eventbus.IsStale`)
 - History rows are still inserted at ingest time (`ON CONFLICT (id) DO NOTHING`); duplicate ids do not re-emit outbox events
 
 ## Transport

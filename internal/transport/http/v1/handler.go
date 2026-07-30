@@ -31,6 +31,10 @@ type PositionLister interface {
 	ListLatest(ctx context.Context, tenantID string, limit int) ([]telemetry.Position, error)
 }
 
+type VehicleStateLister interface {
+	ListByTenant(ctx context.Context, tenantID string) ([]vehicles.CurrentState, error)
+}
+
 type TripPlayback interface {
 	Route(ctx context.Context, tenantID string, t trips.Trip) (trips.Route, error)
 	Series(ctx context.Context, tenantID string, t trips.Trip) (trips.Series, error)
@@ -51,6 +55,7 @@ type Dependencies struct {
 	Geofences     geofences.Service
 	Analytics     analytics.Service
 	Positions     PositionLister
+	VehicleStates VehicleStateLister
 	TripPlay      TripPlayback
 	Catalog       catalog.Service
 	Webhooks      webhooks.Store
@@ -637,7 +642,27 @@ func (h *Handler) getVehicle(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) enrichVehicles(r *http.Request, tid string, items []vehicles.Vehicle) {
-	if h.deps.Positions == nil || len(items) == 0 {
+	if len(items) == 0 {
+		return
+	}
+	now := time.Now().UTC()
+	hasState := map[string]struct{}{}
+	if h.deps.VehicleStates != nil {
+		states, err := h.deps.VehicleStates.ListByTenant(r.Context(), tid)
+		if err == nil {
+			byID := make(map[string]vehicles.CurrentState, len(states))
+			for _, st := range states {
+				byID[st.VehicleID] = st
+				hasState[st.VehicleID] = struct{}{}
+			}
+			for i := range items {
+				if st, ok := byID[items[i].ID]; ok {
+					items[i].Status = vehicles.EffectiveStatusAt(st, now)
+				}
+			}
+		}
+	}
+	if h.deps.Positions == nil {
 		return
 	}
 	positions, err := h.deps.Positions.ListLatest(r.Context(), tid, 500)
@@ -660,6 +685,12 @@ func (h *Handler) enrichVehicles(r *http.Request, tid string, items []vehicles.V
 		items[i].City = city
 		items[i].Odo = odo
 		items[i].Fuel = fuel
+		// Fallback when no current-state row: age the last fix.
+		if _, ok := hasState[items[i].ID]; !ok && !vehicles.IsOverrideStatus(items[i].Status) {
+			if p.RecordedAt.IsZero() || !p.RecordedAt.Add(vehicles.DefaultStaleAfter).After(now) {
+				items[i].Status = vehicles.StatusOffline
+			}
+		}
 	}
 }
 
