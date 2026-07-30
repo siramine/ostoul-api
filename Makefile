@@ -1,4 +1,4 @@
-.PHONY: run run-api run-ingest run-worker test tidy lint compose-up compose-down compose-logs compose-sim fmt vet migrate seed test-integration check-boundaries smoke-traccar simulate dlq reset-telemetry
+.PHONY: run run-api run-ingest run-worker test tidy lint compose-up compose-down compose-logs compose-sim fmt vet migrate seed seed-light simulate simulate-heavy dlq reset-telemetry prune-telemetry test-integration check-boundaries smoke-traccar
 
 run: run-api
 
@@ -15,9 +15,16 @@ run-worker:
 dlq:
 	go run ./cmd/dlq $(ARGS)
 
-# Clear trips/alerts/positions and pipeline state; keep fleets/vehicles/devices.
+# Clear trips/alerts/positions, outbox/DLQ tables, and Kafka topics/consumer lag.
+# Keep fleets/vehicles/devices/geofences/rules. Stop ingest/worker first if running:
+#   docker compose -f deploy/docker/docker-compose.yml stop ingest worker
 reset-telemetry:
 	go run ./cmd/reset-telemetry
+
+# Delete aged positions / processed_events / webhook audit / published outbox in batches.
+# Override retention with OSTOUL_RETAIN_POSITIONS (days or Go duration), etc.
+prune-telemetry:
+	go run ./cmd/prune-telemetry
 
 # Live GPS simulator for seed_* vehicles (default: OsmAnd → Traccar, like real OBDs).
 # Requires Postgres + Traccar on :5055 + API webhook from Traccar.
@@ -25,13 +32,30 @@ reset-telemetry:
 simulate:
 	go run ./cmd/simulate
 
+# Fire all seeded devices every 5s with a concurrent worker pool (pilot load).
+# Pair with `make seed` (500 vehicles). Tune with OSTOUL_SIM_WORKERS (default 64).
+simulate-heavy:
+ifeq ($(OS),Windows_NT)
+	powershell -Command "$$env:OSTOUL_SIM_HEAVY='1'; $$env:OSTOUL_SIM_INTERVAL='5s'; go run ./cmd/simulate"
+else
+	OSTOUL_SIM_HEAVY=1 OSTOUL_SIM_INTERVAL=5s go run ./cmd/simulate
+endif
+
 migrate:
 	go run ./cmd/migrate
 
-# Insert demo fleets/vehicles/devices/positions/alerts/trips/geofences for UI testing.
+# Insert demo fleets/vehicles/devices/positions (default OSTOUL_SEED_COUNT=500).
 # Requires Postgres (compose or local) and migrations applied. Idempotent for seed_* rows.
 seed:
 	go run ./cmd/seed
+
+# Small curated fleet (8 vehicles) for quick UI demos.
+seed-light:
+ifeq ($(OS),Windows_NT)
+	powershell -Command "$$env:OSTOUL_SEED_COUNT='8'; go run ./cmd/seed"
+else
+	OSTOUL_SEED_COUNT=8 go run ./cmd/seed
+endif
 
 test:
 	go test ./...
@@ -68,7 +92,7 @@ else
 endif
 
 compose-up:
-	docker compose -f deploy/docker/docker-compose.yml up -d --build
+	docker compose -f deploy/docker/docker-compose.yml up -d --build --scale worker=3
 
 # Start / rebuild the device simulator profile (does not tear down the rest of the stack).
 compose-sim:

@@ -5,7 +5,7 @@
 | **Status** | implemented |
 | **Owner** | platform |
 | **Created** | 2026-07-30 |
-| **Updated** | 2026-07-30 (P3) |
+| **Updated** | 2026-07-30 (live reads from current-state) |
 | **Related ADRs** | ADR-0002, ADR-0005, ADR-0007 |
 
 ## Goal / problem statement
@@ -17,12 +17,13 @@ One authoritative `vehicle_current_state` row per vehicle drives presence, motio
 
 ### In scope
 
-- `vehicle_current_state` table + migration `000015`
+- `vehicle_current_state` table + migration `000015` (+ `000018` device_id/attributes)
 - Consumer group `ostoul-vehicle-state` on `position.received`, `device.online`, `device.offline`
 - Derive presence (`online`/`offline`/`stale`) and motion (`moving`/`idling`/`parked`)
 - Mirror `EffectiveStatus` onto `vehicles.status` for list/overview/analytics
 - PATCH status limited to `maintenance` / `critical` / `auto` (clear override)
 - Latest positions prefer current-state; history stays on `positions`
+- Position ingest dual-writes current-state in the same TX (map freshness); Kafka worker still handles presence + state.changed
 - Optional `vehicle.state.changed` outbox event
 - Stale sweeper (online → stale after `stale_after`, default 3m)
 

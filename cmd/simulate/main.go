@@ -16,10 +16,13 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	devicespg "github.com/ostoul/ostoul-api/internal/devices/postgres"
 	"github.com/ostoul/ostoul-api/internal/platform/config"
 	"github.com/ostoul/ostoul-api/internal/platform/db"
 	"github.com/ostoul/ostoul-api/internal/platform/logx"
@@ -61,9 +64,18 @@ func main() {
 	osmandURL := getenv("OSTOUL_SIM_OSMAND_URL", "http://localhost:5055")
 	webhookURL := getenv("OSTOUL_SIM_WEBHOOK_URL", "http://localhost:8080/internal/traccar/webhook")
 	mode := strings.ToLower(getenv("OSTOUL_SIM_MODE", "osmand")) // osmand|webhook|both
+	heavy := envBool("OSTOUL_SIM_HEAVY", false)
+	workers := intEnv("OSTOUL_SIM_WORKERS", 64)
 	secret := cfg.Traccar.WebhookSecret
 	if secret == "" {
 		secret = getenv("OSTOUL_TRACCAR_WEBHOOK_SECRET", "dev-webhook-secret")
+	}
+	if heavy {
+		// Pilot envelope: all seeded devices fire every 5s.
+		interval = 5 * time.Second
+		if workers < 16 {
+			workers = 16
+		}
 	}
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -87,7 +99,7 @@ func main() {
 	}
 
 	if cfg.Traccar.APIToken != "" {
-		if n, err := syncMappings(ctx, pool, cfg, devices); err != nil {
+		if n, err := syncMappings(ctx, pool, cfg); err != nil {
 			log.Warn("traccar sync", "err", err)
 		} else if n > 0 {
 			log.Info("synced traccar device ids", "count", n)
@@ -95,11 +107,19 @@ func main() {
 		}
 	}
 
-	client := &http.Client{Timeout: 10 * time.Second}
+	transport := &http.Transport{
+		MaxIdleConns:        256,
+		MaxIdleConnsPerHost: 128,
+		MaxConnsPerHost:     128,
+		IdleConnTimeout:     90 * time.Second,
+	}
+	client := &http.Client{Timeout: 15 * time.Second, Transport: transport}
 	log.Info("device simulator started",
 		"devices", len(devices),
 		"interval", interval.String(),
 		"mode", mode,
+		"heavy", heavy,
+		"workers", workers,
 		"osmand", osmandURL,
 		"webhook", webhookURL,
 	)
@@ -108,14 +128,14 @@ func main() {
 	defer ticker.Stop()
 
 	// Immediate first tick.
-	tick(ctx, log, client, devices, interval, mode, osmandURL, webhookURL, secret)
+	tick(ctx, log, client, devices, interval, mode, osmandURL, webhookURL, secret, heavy, workers)
 	for {
 		select {
 		case <-ctx.Done():
 			log.Info("simulator stopped")
 			return
 		case <-ticker.C:
-			tick(ctx, log, client, devices, interval, mode, osmandURL, webhookURL, secret)
+			tick(ctx, log, client, devices, interval, mode, osmandURL, webhookURL, secret, heavy, workers)
 		}
 	}
 }
@@ -127,42 +147,90 @@ func tick(
 	devices []*simDevice,
 	interval time.Duration,
 	mode, osmandURL, webhookURL, secret string,
+	heavy bool,
+	workers int,
 ) {
 	now := time.Now().UTC()
-	okOsm, okWH, fail := 0, 0, 0
+	started := time.Now()
+	// Advance all devices before IO so motion stays deterministic under concurrency.
 	for _, d := range devices {
 		advance(d, interval, now)
+	}
+
+	var okOsm, okWH, fail atomic.Int64
+	sendOne := func(d *simDevice) {
 		if mode == "osmand" || mode == "both" {
 			if err := sendOsmAnd(ctx, client, osmandURL, d, now); err != nil {
 				log.Debug("osmand", "imei", d.IMEI, "err", err)
-				fail++
+				fail.Add(1)
 			} else {
-				okOsm++
+				okOsm.Add(1)
 			}
 		}
 		if mode == "webhook" || mode == "both" {
 			if err := sendWebhook(ctx, client, webhookURL, secret, d, now); err != nil {
 				log.Debug("webhook", "device", d.OstoulDeviceID, "err", err)
-				fail++
+				fail.Add(1)
 			} else {
-				okWH++
+				okWH.Add(1)
 			}
 		}
 	}
-	log.Info("tick", "osmand_ok", okOsm, "webhook_ok", okWH, "failures", fail, "at", now.Format(time.RFC3339))
+
+	if !heavy || workers <= 1 || len(devices) <= 8 {
+		for _, d := range devices {
+			sendOne(d)
+		}
+	} else {
+		jobs := make(chan *simDevice, workers*2)
+		var wg sync.WaitGroup
+		nWorkers := workers
+		if nWorkers > len(devices) {
+			nWorkers = len(devices)
+		}
+		for i := 0; i < nWorkers; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for d := range jobs {
+					sendOne(d)
+				}
+			}()
+		}
+		for _, d := range devices {
+			jobs <- d
+		}
+		close(jobs)
+		wg.Wait()
+	}
+
+	elapsed := time.Since(started)
+	log.Info("tick",
+		"devices", len(devices),
+		"osmand_ok", okOsm.Load(),
+		"webhook_ok", okWH.Load(),
+		"failures", fail.Load(),
+		"elapsed", elapsed.Round(time.Millisecond).String(),
+		"at", now.Format(time.RFC3339),
+	)
+	if heavy && elapsed > interval {
+		log.Warn("tick overran interval — raise OSTOUL_SIM_WORKERS or lower device count",
+			"elapsed", elapsed.String(), "interval", interval.String())
+	}
 }
 
 func loadDevices(ctx context.Context, pool *pgxpool.Pool) ([]*simDevice, error) {
 	rows, err := pool.Query(ctx, `
 		SELECT d.id, COALESCE(d.vehicle_id, ''), COALESCE(v.plate, ''),
-		       d.imei, d.serial, m.traccar_device_id,
+		       COALESCE(v.status, 'moving'),
+		       d.imei, d.serial, COALESCE(m.traccar_device_id, ''),
 		       COALESCE(p.lat, 33.57), COALESCE(p.lng, -7.59),
 		       COALESCE(p.speed_kmh, 0), COALESCE(p.heading, 90), COALESCE(p.altitude_m, 40),
 		       COALESCE(p.ignition, false),
 		       COALESCE((p.attributes->>'fuel')::float8, 50),
 		       COALESCE((p.attributes->>'odometer')::float8, 50000)
 		FROM devices d
-		JOIN device_mappings m ON m.ostoul_device_id = d.id
+		LEFT JOIN device_mappings m ON m.ostoul_device_id = d.id
 		LEFT JOIN vehicles v ON v.id = d.vehicle_id
 		LEFT JOIN LATERAL (
 			SELECT lat, lng, speed_kmh, heading, altitude_m, ignition, attributes
@@ -183,15 +251,16 @@ func loadDevices(ctx context.Context, pool *pgxpool.Pool) ([]*simDevice, error) 
 	i := int64(0)
 	for rows.Next() {
 		var d simDevice
+		var status string
 		if err := rows.Scan(
-			&d.OstoulDeviceID, &d.VehicleID, &d.Plate,
+			&d.OstoulDeviceID, &d.VehicleID, &d.Plate, &status,
 			&d.IMEI, &d.Serial, &d.TraccarDeviceID,
 			&d.Lat, &d.Lng, &d.SpeedKmh, &d.Heading, &d.AltitudeM,
 			&d.Ignition, &d.FuelPct, &d.OdometerKm,
 		); err != nil {
 			return nil, err
 		}
-		d.Profile = seedSimProfile(d.VehicleID, d.OstoulDeviceID)
+		d.Profile = seedSimProfile(d.VehicleID, d.OstoulDeviceID, status)
 		d.BatteryPct = 55 + float64(i%40)
 		d.Sat = 8 + int(i%5)
 		d.PosSeq = baseSeq + i*1000
@@ -205,9 +274,16 @@ func loadDevices(ctx context.Context, pool *pgxpool.Pool) ([]*simDevice, error) 
 	return out, rows.Err()
 }
 
-// seedSimProfile matches cmd/seed vehicle behaviors. Live vehicles.status is
-// telemetry-derived and must not drive the simulator (feedback loop).
-func seedSimProfile(vehicleID, deviceID string) string {
+// seedSimProfile picks fixed simulator behavior.
+// Live vehicles.status is telemetry-derived (and reset to offline), so only
+// manual overrides (maintenance/critical) are read from status; everything else
+// uses curated IDs or a deterministic load mix.
+func seedSimProfile(vehicleID, deviceID, status string) string {
+	st := strings.ToLower(strings.TrimSpace(status))
+	switch st {
+	case "maintenance", "critical":
+		return st
+	}
 	profiles := map[string]string{
 		"seed_veh_1": "moving",
 		"seed_veh_2": "moving",
@@ -221,37 +297,98 @@ func seedSimProfile(vehicleID, deviceID string) string {
 	if p, ok := profiles[vehicleID]; ok {
 		return p
 	}
-	// device id seed_dev_N → same index as seed_veh_N
 	if strings.HasPrefix(deviceID, "seed_dev_") {
 		n := strings.TrimPrefix(deviceID, "seed_dev_")
 		if p, ok := profiles["seed_veh_"+n]; ok {
 			return p
 		}
 	}
-	return "moving"
+	return loadMixProfile(vehicleID)
 }
 
-func syncMappings(ctx context.Context, pool *pgxpool.Pool, cfg config.Config, devices []*simDevice) (int, error) {
-	client := traccar.NewHTTPDeviceClient(cfg.Traccar.BaseURL, cfg.Traccar.APIToken)
-	n := 0
-	for _, d := range devices {
-		uniqueID := d.IMEI
-		if uniqueID == "" {
-			uniqueID = d.Serial
-		}
-		id, err := client.EnsureDevice(ctx, uniqueID, d.Serial)
-		if err != nil {
-			return n, fmt.Errorf("%s: %w", d.OstoulDeviceID, err)
-		}
-		if _, err := pool.Exec(ctx, `
-			UPDATE device_mappings SET traccar_device_id=$2
-			WHERE ostoul_device_id=$1`, d.OstoulDeviceID, id); err != nil {
-			return n, err
-		}
-		d.TraccarDeviceID = id
-		n++
+// loadMixProfile mirrors seed applyLoadStatuses proportions (~mostly moving).
+func loadMixProfile(vehicleID string) string {
+	h := fnv32(vehicleID)
+	switch h % 100 {
+	case 0, 1, 2, 3, 4: // ~5% parked
+		return "parked"
+	case 5, 6: // ~2% idling
+		return "idling"
+	case 7: // ~1% offline (rare heartbeat)
+		return "offline"
+	default:
+		return "moving"
 	}
-	return n, nil
+}
+
+func fnv32(s string) uint32 {
+	var h uint32 = 2166136261
+	for i := 0; i < len(s); i++ {
+		h ^= uint32(s[i])
+		h *= 16777619
+	}
+	return h
+}
+
+func syncMappings(ctx context.Context, pool *pgxpool.Pool, cfg config.Config) (int, error) {
+	mapper := &devicespg.Mapper{Pool: pool}
+	httpClient := traccar.NewHTTPCommandClient(cfg.Traccar.BaseURL, cfg.Traccar.APIToken)
+	svc := &devicespg.DeviceService{
+		Repo:     &devicespg.DeviceRepo{Pool: pool},
+		Mapper:   mapper,
+		Commands: &traccar.DeviceCommands{Mapper: mapper, Client: httpClient, Devices: httpClient},
+	}
+	rows, err := pool.Query(ctx, `
+		SELECT d.id, d.tenant_id FROM devices d
+		WHERE d.id LIKE 'seed_%' ORDER BY d.id`)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	type item struct{ id, tenant string }
+	var list []item
+	for rows.Next() {
+		var it item
+		if err := rows.Scan(&it.id, &it.tenant); err != nil {
+			return 0, err
+		}
+		list = append(list, it)
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+
+	workers := intEnv("OSTOUL_SIM_SYNC_WORKERS", 8)
+	if workers > len(list) {
+		workers = len(list)
+	}
+	if workers < 1 {
+		return 0, nil
+	}
+	jobs := make(chan item, len(list))
+	var synced atomic.Int64
+	var once sync.Once
+	var firstErr error
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for it := range jobs {
+				if _, err := svc.EnsureMapping(ctx, it.tenant, it.id); err != nil {
+					once.Do(func() { firstErr = fmt.Errorf("%s: %w", it.id, err) })
+					continue
+				}
+				synced.Add(1)
+			}
+		}()
+	}
+	for _, it := range list {
+		jobs <- it
+	}
+	close(jobs)
+	wg.Wait()
+	return int(synced.Load()), firstErr
 }
 
 func advance(d *simDevice, dt time.Duration, now time.Time) {
@@ -350,6 +487,9 @@ func sendOsmAnd(ctx context.Context, client *http.Client, base string, d *simDev
 }
 
 func sendWebhook(ctx context.Context, client *http.Client, webhookURL, secret string, d *simDevice, now time.Time) error {
+	if d.TraccarDeviceID == "" {
+		return fmt.Errorf("no traccar mapping for %s — run EnsureMapping / set OSTOUL_TRACCAR_API_TOKEN", d.OstoulDeviceID)
+	}
 	traccarID, err := strconv.ParseInt(d.TraccarDeviceID, 10, 64)
 	if err != nil {
 		return fmt.Errorf("traccar id %q: %w", d.TraccarDeviceID, err)
@@ -460,4 +600,31 @@ func durationEnv(k string, def time.Duration) time.Duration {
 		return def
 	}
 	return d
+}
+
+func envBool(k string, def bool) bool {
+	v := strings.TrimSpace(strings.ToLower(os.Getenv(k)))
+	if v == "" {
+		return def
+	}
+	switch v {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return def
+	}
+}
+
+func intEnv(k string, def int) int {
+	v := strings.TrimSpace(os.Getenv(k))
+	if v == "" {
+		return def
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n <= 0 {
+		return def
+	}
+	return n
 }

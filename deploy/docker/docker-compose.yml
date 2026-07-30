@@ -5,6 +5,12 @@ services:
       POSTGRES_USER: ostoul
       POSTGRES_PASSWORD: ostoul
       POSTGRES_DB: ostoul
+    command:
+      - postgres
+      - -c
+      - autovacuum_vacuum_scale_factor=0.05
+      - -c
+      - autovacuum_analyze_scale_factor=0.02
     ports:
       - "5432:5432"
     volumes:
@@ -32,6 +38,7 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 24
       CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list || exit 1"]
@@ -39,6 +46,27 @@ services:
       timeout: 10s
       retries: 12
       start_period: 20s
+
+  kafka-init:
+    image: apache/kafka:3.8.0
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: "no"
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -e
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists \
+          --topic ostoul.events --partitions 24 --replication-factor 1
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists \
+          --topic ostoul.events.dlq --partitions 6 --replication-factor 1
+        # Existing auto-created topics keep 1 partition; increase in place.
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --alter \
+          --topic ostoul.events --partitions 24 || true
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --alter \
+          --topic ostoul.events.dlq --partitions 6 || true
+        echo "kafka topics ready"
 
   kafka-ui:
     image: provectuslabs/kafka-ui:latest
@@ -120,6 +148,8 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
       api:
         condition: service_started
 
@@ -128,11 +158,14 @@ services:
       context: ../..
       dockerfile: deploy/docker/Dockerfile.api
     command: ["ostoul-worker"]
+    deploy:
+      replicas: 3
     environment:
       OSTOUL_ENV: development
       OSTOUL_LOG_LEVEL: debug
       OSTOUL_STORE: postgres
       OSTOUL_DATABASE_URL: postgres://ostoul:ostoul@postgres:5432/ostoul?sslmode=disable
+      OSTOUL_DB_MAX_CONNS: "2"
       OSTOUL_EVENTBUS_DRIVER: kafka
       OSTOUL_KAFKA_BROKERS: kafka:29092
       OSTOUL_KAFKA_TOPIC: ostoul.events
@@ -142,6 +175,8 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
       api:
         condition: service_started
 

@@ -41,6 +41,7 @@ func (w *Worker) handlePosition(ctx context.Context, evt eventbus.Envelope) erro
 	if vehicleID == "" {
 		return nil
 	}
+	deviceID, _ := evt.Payload["deviceId"].(string)
 	lat, _ := asFloat(evt.Payload["lat"])
 	lng, _ := asFloat(evt.Payload["lng"])
 	speed, _ := asFloat(evt.Payload["speedKmh"])
@@ -54,11 +55,13 @@ func (w *Worker) handlePosition(ctx context.Context, evt eventbus.Envelope) erro
 	prev, next, err := w.State.UpsertFromPosition(ctx, vehiclespg.PositionUpdate{
 		VehicleID:  vehicleID,
 		TenantID:   evt.TenantID,
+		DeviceID:   deviceID,
 		Lat:        lat,
 		Lng:        lng,
 		SpeedKmh:   speed,
 		Heading:    heading,
 		Ignition:   ign,
+		Attributes: asAttrs(evt.Payload["attributes"]),
 		OccurredAt: evt.OccurredAt,
 	})
 	if err != nil {
@@ -140,4 +143,14 @@ func asFloat(v any) (float64, bool) {
 	default:
 		return 0, false
 	}
+}
+
+func asAttrs(v any) map[string]any {
+	if v == nil {
+		return nil
+	}
+	if m, ok := v.(map[string]any); ok {
+		return m
+	}
+	return nil
 }

@@ -6,16 +6,26 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	devicespg "github.com/ostoul/ostoul-api/internal/devices/postgres"
 	"github.com/ostoul/ostoul-api/internal/platform/config"
 	"github.com/ostoul/ostoul-api/internal/platform/db"
 	"github.com/ostoul/ostoul-api/internal/platform/logx"
 	"github.com/ostoul/ostoul-api/internal/traccar"
 	"github.com/ostoul/ostoul-api/pkg/geo"
 )
+
+type seedVeh struct {
+	id, plate, model, status, deviceID, serial, imei, driverID, fleetID string
+	lat, lng, speed                                                     float64
+}
 
 func main() {
 	cfg, err := config.Load()
@@ -56,11 +66,12 @@ func main() {
 		// Seed rows are already committed; warn but don't fail the seed.
 		fmt.Printf("warning: traccar device sync failed: %v\n", err)
 	} else if synced > 0 {
-		fmt.Printf("  traccar: synced %d device mappings via API\n", synced)
+		fmt.Printf("  traccar: synced %d device mappings via DeviceService.EnsureMapping\n", synced)
 	}
 
 	fmt.Println("seed complete:")
 	fmt.Println("  tenant: org_atlas")
+	fmt.Printf("  vehicles/devices: %d (OSTOUL_SEED_COUNT)\n", seedCount())
 	fmt.Println("  fleet/vehicles/devices/positions/trips/alerts/geofences linked")
 	fmt.Println("  catalog domains seeded with matching plates, drivers, sites, models")
 	fmt.Println("  login: dispatcher@atlas-transport.ma / password")
@@ -77,6 +88,8 @@ func clearSeedData(ctx context.Context, tx pgx.Tx) error {
 		`DELETE FROM geofence_events WHERE id LIKE 'seed_%'`,
 		`DELETE FROM vehicle_geofence_state WHERE geofence_id LIKE 'seed_%' OR vehicle_id LIKE 'seed_%'`,
 		`DELETE FROM geofences WHERE id LIKE 'seed_%'`,
+		`DELETE FROM device_assignments WHERE device_id LIKE 'seed_%' OR vehicle_id LIKE 'seed_%' OR id LIKE 'asg_backfill_seed_%' OR id LIKE 'asg_seed_%'`,
+		`DELETE FROM vehicle_current_state WHERE vehicle_id LIKE 'seed_%'`,
 		`DELETE FROM device_mappings WHERE ostoul_device_id LIKE 'seed_%'`,
 		`DELETE FROM devices WHERE id LIKE 'seed_%'`,
 		`DELETE FROM vehicles WHERE id LIKE 'seed_%'`,
@@ -239,7 +252,12 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		return err
 	}
 
-	// --- drivers (plates match vehicles below) ---
+	// --- drivers (curated + generated for scale) ---
+	vehicleCount := seedCount()
+	driverCount := vehicleCount / 2
+	if driverCount < 6 {
+		driverCount = 6
+	}
 	if err := mustExec(`
 		INSERT INTO drivers (id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip) VALUES
 		($2,$1,'Youssef El Amrani','on-duty',$8,'+212661204418','valid',92,'2h ago'),
@@ -252,6 +270,21 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		plate[veh1], plate[veh2], plate[veh3], plate[veh8]); err != nil {
 		return err
 	}
+	for i := 7; i <= driverCount; i++ {
+		status := []string{"on-duty", "on-duty", "off-duty", "rest"}[(i-1)%4]
+		license := "valid"
+		if i%17 == 0 {
+			license = "expiring"
+		}
+		name := fmt.Sprintf("Driver %03d", i)
+		phone := fmt.Sprintf("+2126%08d", 10000000+i)
+		if err := mustExec(`
+			INSERT INTO drivers (id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip)
+			VALUES ($1,$2,$3,$4,'',$5,$6,$7,'—')`,
+			fmt.Sprintf("seed_drv_%d", i), tenant, name, status, phone, license, 60+(i%40)); err != nil {
+			return err
+		}
+	}
 
 	if err := mustExec(`
 		INSERT INTO fleets (id, tenant_id, name, region) VALUES
@@ -262,21 +295,62 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		return err
 	}
 
-	type veh struct {
-		id, plate, model, status, deviceID, serial, imei, traccarID, driverID, fleetID string
-		lat, lng, speed                                                               float64
-	}
+	type veh = seedVeh
 	vehicles := []veh{
-		{veh1, plate[veh1], "Renault Master", "moving", dev1, "OST-8821", "356938035643801", "1001", drvYoussef, fleetID, 33.5731, -7.5898, 68},
-		{veh2, plate[veh2], "Iveco Daily", "moving", dev2, "OST-7710", "356938035643802", "1002", drvSalma, fleetID, 33.9716, -6.8498, 82},
-		{veh3, plate[veh3], "Mercedes Actros", "idling", dev3, "OST-9002", "356938035643803", "1003", drvKarim, fleetNorthID, 35.7595, -5.8340, 0},
-		{veh4, plate[veh4], "Ford Transit", "parked", dev4, "OST-4412", "356938035643804", "1004", "", fleetID, 34.0209, -6.8416, 0},
-		{veh5, plate[veh5], "Scania R450", "offline", dev5, "OST-5501", "356938035643805", "1005", "", fleetNorthID, 31.6295, -7.9811, 0},
-		{veh6, plate[veh6], "Volvo FH", "maintenance", dev6, "OST-6608", "356938035643806", "1006", "", fleetID, 33.5950, -7.6180, 0},
-		{veh7, plate[veh7], "Peugeot Partner", "critical", dev7, "OST-7703", "356938035643807", "1007", "", fleetID, 33.5880, -7.6110, 12},
-		{veh8, plate[veh8], "MAN TGX", "moving", dev8, "OST-8809", "356938035643808", "1008", drvOmar, fleetNorthID, 30.4278, -9.5981, 74},
+		{veh1, plate[veh1], "Renault Master", "moving", dev1, "OST-8821", "356938035643801", drvYoussef, fleetID, 33.5731, -7.5898, 68},
+		{veh2, plate[veh2], "Iveco Daily", "moving", dev2, "OST-7710", "356938035643802", drvSalma, fleetID, 33.9716, -6.8498, 82},
+		{veh3, plate[veh3], "Mercedes Actros", "idling", dev3, "OST-9002", "356938035643803", drvKarim, fleetNorthID, 35.7595, -5.8340, 0},
+		{veh4, plate[veh4], "Ford Transit", "parked", dev4, "OST-4412", "356938035643804", "", fleetID, 34.0209, -6.8416, 0},
+		{veh5, plate[veh5], "Scania R450", "offline", dev5, "OST-5501", "356938035643805", "", fleetNorthID, 31.6295, -7.9811, 0},
+		{veh6, plate[veh6], "Volvo FH", "maintenance", dev6, "OST-6608", "356938035643806", "", fleetID, 33.5950, -7.6180, 0},
+		{veh7, plate[veh7], "Peugeot Partner", "critical", dev7, "OST-7703", "356938035643807", "", fleetID, 33.5880, -7.6110, 12},
+		{veh8, plate[veh8], "MAN TGX", "moving", dev8, "OST-8809", "356938035643808", drvOmar, fleetNorthID, 30.4278, -9.5981, 74},
 	}
 
+	models := []string{
+		"Renault Master", "Iveco Daily", "Mercedes Actros", "Ford Transit",
+		"Scania R450", "Volvo FH", "Peugeot Partner", "MAN TGX",
+		"Isuzu NPR", "DAF XF",
+	}
+	hubs := [][2]float64{
+		{33.5731, -7.5898}, {33.9716, -6.8498}, {35.7595, -5.8340},
+		{34.0209, -6.8416}, {31.6295, -7.9811}, {30.4278, -9.5981},
+		{33.5950, -7.6180}, {34.2610, -6.5802},
+	}
+	series := []string{"A-6", "B-1", "C-16", "D-6", "A-7", "B-6", "C-1", "A-16"}
+	for n := len(vehicles) + 1; n <= vehicleCount; n++ {
+		vid := fmt.Sprintf("seed_veh_%d", n)
+		did := fmt.Sprintf("seed_dev_%d", n)
+		hub := hubs[(n-1)%len(hubs)]
+		lat := hub[0] + float64((n%17)-8)*0.012
+		lng := hub[1] + float64((n%13)-6)*0.012
+		fleet := fleetID
+		if n%3 == 0 {
+			fleet = fleetNorthID
+		}
+		drv := ""
+		if n%2 == 0 {
+			drvIdx := 1 + ((n/2 - 1) % driverCount)
+			if drvIdx < 1 {
+				drvIdx = 1
+			}
+			drv = fmt.Sprintf("seed_drv_%d", drvIdx)
+		}
+		pl := fmt.Sprintf("%05d-%s", 20000+n, series[(n-1)%len(series)])
+		imei := fmt.Sprintf("%015d", 356938035643800+n)
+		vehicles = append(vehicles, veh{
+			id: vid, plate: pl, model: models[(n-1)%len(models)], status: "moving",
+			deviceID: did, serial: fmt.Sprintf("OST-%04d", 9000+n), imei: imei,
+			driverID: drv, fleetID: fleet, lat: lat, lng: lng, speed: 40 + float64(n%50),
+		})
+		if drv != "" {
+			_ = mustExec(`UPDATE drivers SET vehicle_plate=$3 WHERE id=$1 AND tenant_id=$2 AND vehicle_plate=''`,
+				drv, tenant, pl)
+		}
+	}
+	applyLoadStatuses(vehicles, 25, 10)
+
+	t400Count, t200Count := 0, 0
 	for i, v := range vehicles {
 		if err := mustExec(`
 			INSERT INTO vehicles (id, tenant_id, fleet_id, plate, model, status, device_id, driver_id, updated_at)
@@ -291,10 +365,13 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		case "maintenance":
 			state = "delayed"
 		}
-		// Critical vehicle uses older T200; others on T400 stable.
+		// Critical / every 50th vehicle uses older T200; others on T400 stable.
 		model, firmware := modelT400, fwT400Stable
-		if v.id == veh7 {
+		if v.id == veh7 || (i > 0 && (i+1)%50 == 7) {
 			model, firmware = modelT200, fwT200
+			t200Count++
+		} else {
+			t400Count++
 		}
 		if err := mustExec(`
 			INSERT INTO devices (id, tenant_id, imei, serial, model, vehicle_id, state, firmware, last_message_at)
@@ -302,15 +379,29 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 			v.deviceID, tenant, v.imei, v.serial, model, v.id, state, firmware, now); err != nil {
 			return err
 		}
+		// device_mappings are created via DeviceService.EnsureMapping (shared with Provision)
+		// when OSTOUL_TRACCAR_API_TOKEN is set — no placeholder Traccar IDs.
 		if err := mustExec(`
-			INSERT INTO device_mappings (ostoul_device_id, traccar_device_id, tenant_id)
-			VALUES ($1,$2,$3)`, v.deviceID, v.traccarID, tenant); err != nil {
+			INSERT INTO device_assignments (id, tenant_id, device_id, vehicle_id, assigned_at, actor_id, reason)
+			VALUES ($1,$2,$3,$4,$5,'system','seed')`,
+			"asg_"+v.deviceID, tenant, v.deviceID, v.id, now); err != nil {
+			return err
+		}
+		presence, motion, override := seedPresenceMotion(v.status)
+		if err := mustExec(`
+			INSERT INTO vehicle_current_state (
+				vehicle_id, tenant_id, presence, motion, lat, lng, speed_kmh, ignition, heading,
+				last_event_at, last_position_at, override_status, updated_at
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,90,$9,$9,$10,$11)`,
+			v.id, tenant, presence, motion, v.lat, v.lng, v.speed,
+			v.status == "moving" || v.status == "idling" || v.status == "critical" || v.status == "maintenance",
+			now, override, now); err != nil {
 			return err
 		}
 		ignition := v.status == "moving" || v.status == "idling" || v.status == "critical"
 		city := cityFromLatLng(v.lat, v.lng)
 		fuel := 35.0 + float64(i%6)*10 // 35–85
-		odo := 40000.0 + float64(i)*17500 // 40000–162500
+		odo := 40000.0 + float64(i)*175 // ~40k–127k across 500
 		attrs, err := json.Marshal(map[string]any{
 			"city":     city,
 			"fuel":     fuel,
@@ -333,6 +424,38 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		}
 	}
 
+	casaCount, northCount := 0, 0
+	for _, v := range vehicles {
+		if v.fleetID == fleetNorthID {
+			northCount++
+		} else {
+			casaCount++
+		}
+	}
+	if err := mustExec(`
+		UPDATE vehicle_classes SET vehicle_count=$2 WHERE id=$1`, clsVan, vehicleCount/3); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		UPDATE vehicle_classes SET vehicle_count=$2 WHERE id=$1`, clsReefer, vehicleCount/10); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		UPDATE vehicle_classes SET vehicle_count=$2 WHERE id=$1`, clsHeavy, vehicleCount-vehicleCount/3-vehicleCount/10); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		UPDATE vehicle_groups SET vehicle_count=$2 WHERE id=$1`, grpCasa, casaCount*2/3); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		UPDATE vehicle_groups SET vehicle_count=$2 WHERE id=$1`, grpCoastal, casaCount-casaCount*2/3); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		UPDATE vehicle_groups SET vehicle_count=$2 WHERE id=$1`, grpNorth, northCount); err != nil {
+		return err
+	}
 	// Geofences aligned with vehicle positions near Casa DC / Tangier port.
 	// Includes a polygon yard so map draw/edit has a non-circle fixture (I4).
 	if err := mustExec(`
@@ -493,12 +616,12 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		return err
 	}
 
-	// OTA targets match device model counts (7× T400, 1× T200).
+	// OTA targets match device model counts.
 	if err := mustExec(`
 		INSERT INTO ota_campaigns (id, tenant_id, name, model, firmware, targets, progress, success, failed, status, created_by) VALUES
-		('seed_ota_1',$1,'July T400 rollout',$2,$3,7,55,3,1,'running','Amine Kaabouch'),
-		('seed_ota_2',$1,'T200 baseline',$4,$5,1,100,1,0,'completed','System')
-	`, tenant, modelT400, fwT400Staged, modelT200, fwT200); err != nil {
+		('seed_ota_1',$1,'July T400 rollout',$2,$3,$4,55,3,1,'running','Amine Kaabouch'),
+		('seed_ota_2',$1,'T200 baseline',$5,$6,$7,100,1,0,'completed','System')
+	`, tenant, modelT400, fwT400Staged, t400Count, modelT200, fwT200, t200Count); err != nil {
 		return err
 	}
 
@@ -552,6 +675,76 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 	}
 
 	return nil
+}
+
+func seedCount() int {
+	n := 500
+	if v := strings.TrimSpace(os.Getenv("OSTOUL_SEED_COUNT")); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
+			n = parsed
+		}
+	}
+	if n < 8 {
+		n = 8 // curated demo vehicles are always included
+	}
+	return n
+}
+
+// applyLoadStatuses keeps curated demo variety on the first 8 vehicles, then
+// fills remaining slots so the fleet has ~parkedTarget parked and
+// ~maintTarget maintenance; everything else stays moving for load tests.
+func applyLoadStatuses(vehicles []seedVeh, parkedTarget, maintTarget int) {
+	if len(vehicles) == 0 {
+		return
+	}
+	parkedNeed, maintNeed := parkedTarget, maintTarget
+	for i := range vehicles {
+		switch vehicles[i].status {
+		case "parked":
+			parkedNeed--
+		case "maintenance":
+			maintNeed--
+		}
+	}
+	// Prefer converting generated (index >= 8) moving vehicles.
+	for i := len(vehicles) - 1; i >= 0 && (parkedNeed > 0 || maintNeed > 0); i-- {
+		if i < 8 {
+			continue // leave curated statuses alone
+		}
+		if vehicles[i].status != "moving" {
+			continue
+		}
+		if parkedNeed > 0 {
+			vehicles[i].status = "parked"
+			vehicles[i].speed = 0
+			parkedNeed--
+			continue
+		}
+		if maintNeed > 0 {
+			vehicles[i].status = "maintenance"
+			vehicles[i].speed = 0
+			maintNeed--
+		}
+	}
+}
+
+func seedPresenceMotion(status string) (presence, motion, override string) {
+	switch status {
+	case "moving":
+		return "online", "moving", ""
+	case "idling":
+		return "online", "idling", ""
+	case "parked":
+		return "online", "parked", ""
+	case "offline":
+		return "offline", "parked", ""
+	case "maintenance":
+		return "offline", "parked", "maintenance"
+	case "critical":
+		return "online", "moving", "critical"
+	default:
+		return "offline", "parked", ""
+	}
 }
 
 // cityFromLatLng maps seed coordinates to demo city labels.
@@ -674,15 +867,21 @@ func itoa(n int) string {
 	return string(b[i:])
 }
 
-// syncTraccarDevices registers seed devices in Traccar (by IMEI) and rewrites device_mappings
-// to the real numeric Traccar IDs. No-op when OSTOUL_TRACCAR_API_TOKEN is unset.
+// syncTraccarDevices registers seed devices in Traccar via the same DeviceService
+// EnsureMapping path used by POST /devices (Provision). No-op when the API token is unset.
 func syncTraccarDevices(ctx context.Context, pool *pgxpool.Pool, cfg config.Config) (int, error) {
 	if cfg.Traccar.APIToken == "" {
 		return 0, nil
 	}
-	client := traccar.NewHTTPDeviceClient(cfg.Traccar.BaseURL, cfg.Traccar.APIToken)
+	mapper := &devicespg.Mapper{Pool: pool}
+	httpClient := traccar.NewHTTPCommandClient(cfg.Traccar.BaseURL, cfg.Traccar.APIToken)
+	svc := &devicespg.DeviceService{
+		Repo:     &devicespg.DeviceRepo{Pool: pool},
+		Mapper:   mapper,
+		Commands: &traccar.DeviceCommands{Mapper: mapper, Client: httpClient, Devices: httpClient},
+	}
 	rows, err := pool.Query(ctx, `
-		SELECT d.id, d.imei, d.serial, d.tenant_id
+		SELECT d.id, d.tenant_id
 		FROM devices d
 		WHERE d.id LIKE 'seed_%'
 		ORDER BY d.id`)
@@ -691,41 +890,55 @@ func syncTraccarDevices(ctx context.Context, pool *pgxpool.Pool, cfg config.Conf
 	}
 	defer rows.Close()
 
-	type row struct {
-		id, imei, serial, tenant string
-	}
-	var list []row
+	type item struct{ id, tenant string }
+	var list []item
 	for rows.Next() {
-		var r row
-		if err := rows.Scan(&r.id, &r.imei, &r.serial, &r.tenant); err != nil {
+		var it item
+		if err := rows.Scan(&it.id, &it.tenant); err != nil {
 			return 0, err
 		}
-		list = append(list, r)
+		list = append(list, it)
 	}
 	if err := rows.Err(); err != nil {
 		return 0, err
 	}
 
-	synced := 0
-	for _, r := range list {
-		uniqueID := r.imei
-		if uniqueID == "" {
-			uniqueID = r.serial
+	workers := 8
+	if v := strings.TrimSpace(os.Getenv("OSTOUL_SEED_SYNC_WORKERS")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			workers = n
 		}
-		traccarID, err := client.EnsureDevice(ctx, uniqueID, r.serial)
-		if err != nil {
-			return synced, fmt.Errorf("ensure %s: %w", r.id, err)
-		}
-		if _, err := pool.Exec(ctx, `
-			INSERT INTO device_mappings (ostoul_device_id, traccar_device_id, tenant_id)
-			VALUES ($1,$2,$3)
-			ON CONFLICT (ostoul_device_id) DO UPDATE
-			SET traccar_device_id=EXCLUDED.traccar_device_id, tenant_id=EXCLUDED.tenant_id`,
-			r.id, traccarID, r.tenant); err != nil {
-			return synced, err
-		}
-		synced++
 	}
-	return synced, nil
+	if workers > len(list) {
+		workers = len(list)
+	}
+	if workers < 1 {
+		return 0, nil
+	}
+
+	jobs := make(chan item, len(list))
+	var synced atomic.Int64
+	var once sync.Once
+	var firstErr error
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for it := range jobs {
+				if _, err := svc.EnsureMapping(ctx, it.tenant, it.id); err != nil {
+					once.Do(func() { firstErr = fmt.Errorf("ensure %s: %w", it.id, err) })
+					continue
+				}
+				synced.Add(1)
+			}
+		}()
+	}
+	for _, it := range list {
+		jobs <- it
+	}
+	close(jobs)
+	wg.Wait()
+	return int(synced.Load()), firstErr
 }
 

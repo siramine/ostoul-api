@@ -98,6 +98,29 @@ func (s *Store) MarkPublished(ctx context.Context, id string) error {
 	return err
 }
 
+// MarkPublishedBatch marks many outbox rows published in one statement.
+func (s *Store) MarkPublishedBatch(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	_, err := s.Pool.Exec(ctx, `
+		UPDATE event_outbox
+		SET published_at = now(), claimed_at = NULL
+		WHERE id = ANY($1)`, ids)
+	return err
+}
+
+// ReleaseClaimBatch clears leases for many unpublished rows after a failed publish.
+func (s *Store) ReleaseClaimBatch(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	_, err := s.Pool.Exec(ctx, `
+		UPDATE event_outbox SET claimed_at = NULL
+		WHERE id = ANY($1) AND published_at IS NULL`, ids)
+	return err
+}
+
 // PendingCount returns unpublished outbox rows (including currently claimed).
 func (s *Store) PendingCount(ctx context.Context) (int64, error) {
 	var n int64

@@ -51,12 +51,19 @@ func main() {
 		}()
 	}
 
+	// Cap worker DB pressure; API keeps the shared default of 10.
+	if _, ok := os.LookupEnv("OSTOUL_DB_MAX_CONNS"); !ok {
+		_ = os.Setenv("OSTOUL_DB_MAX_CONNS", "6")
+	}
+
 	pool, err := db.Connect(ctx, cfg.DatabaseURL)
 	if err != nil {
 		log.Error("db", "err", err)
 		os.Exit(1)
 	}
 	defer pool.Close()
+
+	log.Info("ostoul-worker db pool", "maxConns", pool.Config().MaxConns)
 
 	dlq := &outbox.DLQStore{Pool: pool}
 	var publishBus eventbus.Bus = &outbox.BusPublisher{Pool: pool}

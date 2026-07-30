@@ -123,7 +123,9 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/devices/{id}", h.withAuth(h.getDevice))
 	h.mux.Handle("POST /api/v1/devices/{id}/configure", h.withWrite(h.configureDevice))
 	h.mux.Handle("POST /api/v1/devices/{id}/reboot", h.withWrite(h.rebootDevice))
+	h.mux.Handle("POST /api/v1/devices/{id}/assign", h.withWrite(h.assignDevice))
 	h.mux.Handle("POST /api/v1/devices/{id}/unassign", h.withWrite(h.unassignDevice))
+	h.mux.Handle("GET /api/v1/devices/{id}/assignments", h.withAuth(h.listDeviceAssignments))
 
 	h.mux.Handle("GET /api/v1/alerts", h.withAuth(h.listAlerts))
 	h.mux.Handle("POST /api/v1/alerts/bulk-acknowledge", h.withWrite(h.bulkAcknowledgeAlerts))
@@ -525,7 +527,7 @@ func (h *Handler) listPositions(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": []any{}})
 		return
 	}
-	items, err := h.deps.Positions.ListLatest(r.Context(), tid, 200)
+	items, err := h.deps.Positions.ListLatest(r.Context(), tid, 1000)
 	if err != nil {
 		httpx.WriteError(w, err)
 		return
@@ -646,51 +648,27 @@ func (h *Handler) enrichVehicles(r *http.Request, tid string, items []vehicles.V
 		return
 	}
 	now := time.Now().UTC()
-	hasState := map[string]struct{}{}
-	if h.deps.VehicleStates != nil {
-		states, err := h.deps.VehicleStates.ListByTenant(r.Context(), tid)
-		if err == nil {
-			byID := make(map[string]vehicles.CurrentState, len(states))
-			for _, st := range states {
-				byID[st.VehicleID] = st
-				hasState[st.VehicleID] = struct{}{}
-			}
-			for i := range items {
-				if st, ok := byID[items[i].ID]; ok {
-					items[i].Status = vehicles.EffectiveStatusAt(st, now)
-				}
-			}
-		}
-	}
-	if h.deps.Positions == nil {
+	if h.deps.VehicleStates == nil {
 		return
 	}
-	positions, err := h.deps.Positions.ListLatest(r.Context(), tid, 500)
+	states, err := h.deps.VehicleStates.ListByTenant(r.Context(), tid)
 	if err != nil {
 		return
 	}
-	byVehicle := make(map[string]telemetry.Position, len(positions))
-	for _, p := range positions {
-		if p.VehicleID == "" {
-			continue
-		}
-		byVehicle[p.VehicleID] = p
+	byID := make(map[string]vehicles.CurrentState, len(states))
+	for _, st := range states {
+		byID[st.VehicleID] = st
 	}
 	for i := range items {
-		p, ok := byVehicle[items[i].ID]
+		st, ok := byID[items[i].ID]
 		if !ok {
 			continue
 		}
-		city, odo, fuel := telemetry.EnrichFromAttributes(p.Attributes)
+		items[i].Status = vehicles.EffectiveStatusAt(st, now)
+		city, odo, fuel := telemetry.EnrichFromAttributes(st.Attributes)
 		items[i].City = city
 		items[i].Odo = odo
 		items[i].Fuel = fuel
-		// Fallback when no current-state row: age the last fix.
-		if _, ok := hasState[items[i].ID]; !ok && !vehicles.IsOverrideStatus(items[i].Status) {
-			if p.RecordedAt.IsZero() || !p.RecordedAt.Add(vehicles.DefaultStaleAfter).After(now) {
-				items[i].Status = vehicles.StatusOffline
-			}
-		}
 	}
 }
 
@@ -832,12 +810,57 @@ func (h *Handler) unassignDevice(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
-	d, err := h.deps.Devices.Unassign(r.Context(), tid, r.PathValue("id"))
+	var body struct {
+		Reason string `json:"reason"`
+	}
+	_ = httpx.DecodeJSON(r, &body)
+	d, err := h.deps.Devices.Unassign(r.Context(), tid, r.PathValue("id"), principalUserID(r), body.Reason)
 	if err != nil {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.recordAudit(r, tid, "device.unassign", d.ID)
 	httpx.WriteJSON(w, http.StatusOK, d)
+}
+
+func (h *Handler) assignDevice(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var body struct {
+		VehicleID string `json:"vehicleId"`
+		Reason    string `json:"reason"`
+	}
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	d, err := h.deps.Devices.Assign(r.Context(), tid, r.PathValue("id"), body.VehicleID, principalUserID(r), body.Reason)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.recordAudit(r, tid, "device.assign", d.ID)
+	httpx.WriteJSON(w, http.StatusOK, d)
+}
+
+func (h *Handler) listDeviceAssignments(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	items, err := h.deps.Devices.ListAssignments(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if items == nil {
+		items = []devices.Assignment{}
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 func (h *Handler) listAlerts(w http.ResponseWriter, r *http.Request) {

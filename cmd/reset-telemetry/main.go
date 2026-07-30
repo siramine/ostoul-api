@@ -1,16 +1,24 @@
 // Command reset-telemetry clears trips, alerts, positions, and related
 // pipeline state while keeping fleets/vehicles/devices/geofences/rules.
+// When Kafka brokers are reachable it also deletes/recreates event topics
+// and drops ostoul-* consumer groups so lag cannot refill the DB.
 package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/ostoul/ostoul-api/internal/platform/config"
 	"github.com/ostoul/ostoul-api/internal/platform/db"
 	"github.com/ostoul/ostoul-api/internal/platform/logx"
+	kafkago "github.com/segmentio/kafka-go"
 )
 
 func main() {
@@ -86,11 +94,13 @@ func main() {
 		ON CONFLICT (vehicle_id) DO UPDATE SET
 			presence = 'offline',
 			motion = 'parked',
+			device_id = '',
 			lat = NULL,
 			lng = NULL,
 			speed_kmh = 0,
 			ignition = NULL,
 			heading = 0,
+			attributes = '{}'::jsonb,
 			last_event_at = NULL,
 			last_position_at = NULL,
 			last_online_at = NULL,
@@ -126,8 +136,199 @@ func main() {
 		}
 	}
 
-	log.Info("telemetry reset complete")
+	log.Info("postgres telemetry reset complete")
 	for _, c := range counts {
 		fmt.Printf("%-24s %d\n", c.Name, c.Count)
 	}
+
+	if err := resetKafka(ctx, log, cfg.EventBus); err != nil {
+		log.Error("kafka reset", "err", err)
+		os.Exit(1)
+	}
+	log.Info("telemetry reset complete")
+}
+
+func resetKafka(ctx context.Context, log *slog.Logger, bus config.EventBusConfig) error {
+	if len(bus.Brokers) == 0 || bus.Brokers[0] == "" {
+		log.Info("kafka reset skipped (no brokers)")
+		return nil
+	}
+
+	addr := kafkago.TCP(bus.Brokers[0])
+	client := &kafkago.Client{Addr: addr, Timeout: 30 * time.Second}
+
+	topics := uniqueNonEmpty(bus.Topic, bus.DLQTopic)
+	if len(topics) == 0 {
+		log.Info("kafka reset skipped (no topics configured)")
+		return nil
+	}
+
+	// Probe connectivity; skip cleanly when Kafka is down (e.g. memory-bus local runs).
+	if _, err := client.Metadata(ctx, &kafkago.MetadataRequest{Addr: addr, Topics: topics}); err != nil {
+		log.Warn("kafka reset skipped (unreachable)", "brokers", bus.Brokers, "err", err)
+		return nil
+	}
+
+	log.Info("resetting kafka topics", "brokers", bus.Brokers, "topics", topics)
+
+	delRes, err := client.DeleteTopics(ctx, &kafkago.DeleteTopicsRequest{Addr: addr, Topics: topics})
+	if err != nil {
+		return fmt.Errorf("delete topics: %w", err)
+	}
+	for name, terr := range delRes.Errors {
+		if terr == nil || errors.Is(terr, kafkago.UnknownTopicOrPartition) {
+			continue
+		}
+		if errors.Is(terr, kafkago.GroupSubscribedToTopic) {
+			return fmt.Errorf("delete topic %s: %w — stop ingest/worker (active consumers), then re-run", name, terr)
+		}
+		return fmt.Errorf("delete topic %s: %w", name, terr)
+	}
+
+	if err := waitTopicsGone(ctx, client, addr, topics, 30*time.Second); err != nil {
+		return err
+	}
+
+	eventParts := intEnv("OSTOUL_KAFKA_PARTITIONS", 24)
+	dlqParts := intEnv("OSTOUL_KAFKA_DLQ_PARTITIONS", 6)
+	create := make([]kafkago.TopicConfig, 0, len(topics))
+	for _, name := range topics {
+		parts := eventParts
+		if name == bus.DLQTopic {
+			parts = dlqParts
+		}
+		create = append(create, kafkago.TopicConfig{
+			Topic:             name,
+			NumPartitions:     parts,
+			ReplicationFactor: 1,
+		})
+	}
+	creRes, err := client.CreateTopics(ctx, &kafkago.CreateTopicsRequest{Addr: addr, Topics: create})
+	if err != nil {
+		return fmt.Errorf("create topics: %w", err)
+	}
+	for name, terr := range creRes.Errors {
+		if terr == nil || errors.Is(terr, kafkago.TopicAlreadyExists) {
+			continue
+		}
+		return fmt.Errorf("create topic %s: %w", name, terr)
+	}
+
+	groups := consumerGroupsToDelete(ctx, client, addr)
+	if len(groups) == 0 {
+		log.Info("kafka topics recreated", "topics", topics, "groups_deleted", 0)
+		return nil
+	}
+	grpRes, err := client.DeleteGroups(ctx, &kafkago.DeleteGroupsRequest{Addr: addr, GroupIDs: groups})
+	if err != nil {
+		log.Warn("delete consumer groups", "err", err)
+	} else {
+		deleted := 0
+		for id, gerr := range grpRes.Errors {
+			if gerr == nil || errors.Is(gerr, kafkago.GroupIdNotFound) {
+				deleted++
+				continue
+			}
+			// NonEmptyGroup means a live consumer re-joined after topic recreate.
+			log.Warn("delete consumer group", "group", id, "err", gerr)
+		}
+		log.Info("kafka topics recreated", "topics", topics, "groups_deleted", deleted)
+	}
+	return nil
+}
+
+func consumerGroupsToDelete(ctx context.Context, client *kafkago.Client, addr net.Addr) []string {
+	known := []string{
+		"ostoul-alerts",
+		"ostoul-analytics",
+		"ostoul-vehicle-state",
+		"ostoul-trips",
+		"ostoul-geofences",
+		"ostoul-notifications",
+		"ostoul-devices",
+	}
+	seen := make(map[string]struct{}, len(known))
+	out := make([]string, 0, len(known))
+	add := func(id string) {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return
+		}
+		if _, ok := seen[id]; ok {
+			return
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	for _, id := range known {
+		add(id)
+	}
+	list, err := client.ListGroups(ctx, &kafkago.ListGroupsRequest{Addr: addr})
+	if err == nil {
+		for _, g := range list.Groups {
+			if strings.HasPrefix(g.GroupID, "ostoul-") {
+				add(g.GroupID)
+			}
+		}
+	}
+	return out
+}
+
+func waitTopicsGone(ctx context.Context, client *kafkago.Client, addr net.Addr, topics []string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		meta, err := client.Metadata(ctx, &kafkago.MetadataRequest{Addr: addr, Topics: topics})
+		if err != nil {
+			return fmt.Errorf("metadata while waiting for topic delete: %w", err)
+		}
+		stillThere := false
+		for _, t := range meta.Topics {
+			if t.Error != nil && errors.Is(t.Error, kafkago.UnknownTopicOrPartition) {
+				continue
+			}
+			if t.Name == "" {
+				continue
+			}
+			stillThere = true
+			break
+		}
+		if !stillThere {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+	return fmt.Errorf("timed out waiting for topic deletion: %v", topics)
+}
+
+func uniqueNonEmpty(vals ...string) []string {
+	seen := make(map[string]struct{}, len(vals))
+	out := make([]string, 0, len(vals))
+	for _, v := range vals {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			continue
+		}
+		if _, ok := seen[v]; ok {
+			continue
+		}
+		seen[v] = struct{}{}
+		out = append(out, v)
+	}
+	return out
+}
+
+func intEnv(key string, def int) int {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return def
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n <= 0 {
+		return def
+	}
+	return n
 }

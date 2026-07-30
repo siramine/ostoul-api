@@ -2,11 +2,13 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ostoul/ostoul-api/internal/eventbus"
+	"github.com/ostoul/ostoul-api/internal/telemetry"
 	"github.com/ostoul/ostoul-api/internal/vehicles"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 )
@@ -18,11 +20,13 @@ type StateStore struct{ Pool *pgxpool.Pool }
 type PositionUpdate struct {
 	VehicleID  string
 	TenantID   string
+	DeviceID   string
 	Lat        float64
 	Lng        float64
 	SpeedKmh   float64
 	Heading    float64
 	Ignition   *bool
+	Attributes map[string]any
 	OccurredAt time.Time
 }
 
@@ -32,17 +36,38 @@ func (s *StateStore) UpsertFromPosition(ctx context.Context, in PositionUpdate) 
 	if in.VehicleID == "" || in.TenantID == "" {
 		return "", "", nil
 	}
-	at := in.OccurredAt
-	if at.IsZero() {
-		at = time.Now().UTC()
-	}
-	motion := vehicles.DeriveMotion(in.SpeedKmh, in.Ignition)
-
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return "", "", err
 	}
 	defer tx.Rollback(ctx)
+
+	prev, next, err = s.ApplyPositionInTx(ctx, tx, in)
+	if err != nil {
+		return "", "", err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", "", err
+	}
+	return prev, next, nil
+}
+
+// ApplyPositionInTx applies a fix inside an open transaction (ingest dual-write or worker).
+func (s *StateStore) ApplyPositionInTx(ctx context.Context, tx pgx.Tx, in PositionUpdate) (prev, next vehicles.Status, err error) {
+	if in.VehicleID == "" || in.TenantID == "" {
+		return "", "", nil
+	}
+	at := in.OccurredAt
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	motion := vehicles.DeriveMotion(in.SpeedKmh, in.Ignition)
+	attrs := []byte("{}")
+	if in.Attributes != nil {
+		if b, err := json.Marshal(in.Attributes); err == nil && len(b) > 0 && string(b) != "null" {
+			attrs = b
+		}
+	}
 
 	cur, err := getStateTx(ctx, tx, in.TenantID, in.VehicleID)
 	if err != nil && !isNotFound(err) {
@@ -57,24 +82,26 @@ func (s *StateStore) UpsertFromPosition(ctx context.Context, in PositionUpdate) 
 
 	_, err = tx.Exec(ctx, `
 		INSERT INTO vehicle_current_state (
-			vehicle_id, tenant_id, presence, motion, lat, lng, speed_kmh, ignition, heading,
-			last_event_at, last_position_at, last_online_at, updated_at
-		) VALUES ($1,$2,'online',$3,$4,$5,$6,$7,$8,$9,$9,$9,now())
+			vehicle_id, tenant_id, presence, motion, device_id, lat, lng, speed_kmh, ignition, heading,
+			attributes, last_event_at, last_position_at, last_online_at, updated_at
+		) VALUES ($1,$2,'online',$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$11,now())
 		ON CONFLICT (vehicle_id) DO UPDATE SET
 			presence = 'online',
 			motion = EXCLUDED.motion,
+			device_id = EXCLUDED.device_id,
 			lat = EXCLUDED.lat,
 			lng = EXCLUDED.lng,
 			speed_kmh = EXCLUDED.speed_kmh,
 			ignition = EXCLUDED.ignition,
 			heading = EXCLUDED.heading,
+			attributes = EXCLUDED.attributes,
 			last_event_at = EXCLUDED.last_event_at,
 			last_position_at = EXCLUDED.last_position_at,
 			last_online_at = EXCLUDED.last_online_at,
 			updated_at = now()
 		WHERE vehicle_current_state.last_position_at IS NULL
 		   OR EXCLUDED.last_position_at > vehicle_current_state.last_position_at`,
-		in.VehicleID, in.TenantID, motion, in.Lat, in.Lng, in.SpeedKmh, in.Ignition, in.Heading, at)
+		in.VehicleID, in.TenantID, motion, in.DeviceID, in.Lat, in.Lng, in.SpeedKmh, in.Ignition, in.Heading, attrs, at)
 	if err != nil {
 		return "", "", err
 	}
@@ -85,9 +112,6 @@ func (s *StateStore) UpsertFromPosition(ctx context.Context, in PositionUpdate) 
 	}
 	next = vehicles.EffectiveStatus(cur.Presence, cur.Motion, cur.OverrideStatus)
 	if err := syncVehicleStatusTx(ctx, tx, in.TenantID, in.VehicleID, next); err != nil {
-		return "", "", err
-	}
-	if err := tx.Commit(ctx); err != nil {
 		return "", "", err
 	}
 	return prev, next, nil
@@ -251,8 +275,8 @@ func (s *StateStore) MarkStale(ctx context.Context) (int64, error) {
 // ListByTenant returns current-state rows for a tenant (for API enrichment).
 func (s *StateStore) ListByTenant(ctx context.Context, tenantID string) ([]vehicles.CurrentState, error) {
 	rows, err := s.Pool.Query(ctx, `
-		SELECT vehicle_id, tenant_id, presence, motion, lat, lng, speed_kmh, ignition, heading,
-		       last_event_at, last_position_at, last_online_at,
+		SELECT vehicle_id, tenant_id, presence, motion, device_id, lat, lng, speed_kmh, ignition, heading,
+		       attributes, last_event_at, last_position_at, last_online_at,
 		       EXTRACT(EPOCH FROM stale_after), override_status, updated_at
 		FROM vehicle_current_state WHERE tenant_id=$1`, tenantID)
 	if err != nil {
@@ -261,21 +285,51 @@ func (s *StateStore) ListByTenant(ctx context.Context, tenantID string) ([]vehic
 	defer rows.Close()
 	out := make([]vehicles.CurrentState, 0)
 	for rows.Next() {
-		var st vehicles.CurrentState
-		var staleSecs float64
-		var override string
-		var lat, lng *float64
-		var ign *bool
-		var lastEvent, lastPos, lastOnline *time.Time
-		if err := rows.Scan(&st.VehicleID, &st.TenantID, &st.Presence, &st.Motion, &lat, &lng, &st.SpeedKmh, &ign, &st.Heading,
-			&lastEvent, &lastPos, &lastOnline, &staleSecs, &override, &st.UpdatedAt); err != nil {
+		st, err := scanCurrentState(rows)
+		if err != nil {
 			return nil, err
 		}
-		st.Lat, st.Lng, st.Ignition = lat, lng, ign
-		st.LastEventAt, st.LastPositionAt, st.LastOnlineAt = lastEvent, lastPos, lastOnline
-		st.StaleAfter = time.Duration(staleSecs * float64(time.Second))
-		st.OverrideStatus = vehicles.Status(override)
 		out = append(out, st)
+	}
+	return out, rows.Err()
+}
+
+// ListLatest returns live fixes from vehicle_current_state (not positions DISTINCT ON).
+func (s *StateStore) ListLatest(ctx context.Context, tenantID string, limit int) ([]telemetry.Position, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	rows, err := s.Pool.Query(ctx, `
+		SELECT vehicle_id, tenant_id, device_id, lat, lng, speed_kmh, heading, ignition,
+		       attributes, last_position_at, updated_at
+		FROM vehicle_current_state
+		WHERE tenant_id=$1 AND lat IS NOT NULL AND lng IS NOT NULL
+		ORDER BY last_position_at DESC NULLS LAST
+		LIMIT $2`, tenantID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]telemetry.Position, 0)
+	for rows.Next() {
+		var p telemetry.Position
+		var attrs []byte
+		var ign *bool
+		var lastPos, updated *time.Time
+		if err := rows.Scan(&p.VehicleID, &p.TenantID, &p.DeviceID, &p.Lat, &p.Lng, &p.SpeedKmh, &p.Heading, &ign,
+			&attrs, &lastPos, &updated); err != nil {
+			return nil, err
+		}
+		p.Ignition = ign
+		_ = json.Unmarshal(attrs, &p.Attributes)
+		p.ID = "vcs:" + p.VehicleID
+		if lastPos != nil {
+			p.RecordedAt = *lastPos
+		}
+		if updated != nil {
+			p.ReceivedAt = *updated
+		}
+		out = append(out, p)
 	}
 	return out, rows.Err()
 }
@@ -312,26 +366,39 @@ func syncVehicleStatusTx(ctx context.Context, tx pgx.Tx, tenantID, vehicleID str
 func getState(ctx context.Context, q interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }, tenantID, vehicleID string) (vehicles.CurrentState, error) {
+	row := q.QueryRow(ctx, `
+		SELECT vehicle_id, tenant_id, presence, motion, device_id, lat, lng, speed_kmh, ignition, heading,
+		       attributes, last_event_at, last_position_at, last_online_at,
+		       EXTRACT(EPOCH FROM stale_after), override_status, updated_at
+		FROM vehicle_current_state WHERE vehicle_id=$1 AND tenant_id=$2`, vehicleID, tenantID)
+	st, err := scanCurrentState(row)
+	if err != nil {
+		return vehicles.CurrentState{}, apperr.NotFound("vehicle_current_state")
+	}
+	return st, nil
+}
+
+type stateScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanCurrentState(row stateScanner) (vehicles.CurrentState, error) {
 	var st vehicles.CurrentState
 	var staleSecs float64
 	var override string
+	var attrs []byte
 	var lat, lng *float64
 	var ign *bool
 	var lastEvent, lastPos, lastOnline *time.Time
-	err := q.QueryRow(ctx, `
-		SELECT vehicle_id, tenant_id, presence, motion, lat, lng, speed_kmh, ignition, heading,
-		       last_event_at, last_position_at, last_online_at,
-		       EXTRACT(EPOCH FROM stale_after), override_status, updated_at
-		FROM vehicle_current_state WHERE vehicle_id=$1 AND tenant_id=$2`, vehicleID, tenantID).
-		Scan(&st.VehicleID, &st.TenantID, &st.Presence, &st.Motion, &lat, &lng, &st.SpeedKmh, &ign, &st.Heading,
-			&lastEvent, &lastPos, &lastOnline, &staleSecs, &override, &st.UpdatedAt)
-	if err != nil {
-		return vehicles.CurrentState{}, apperr.NotFound("vehicle_current_state")
+	if err := row.Scan(&st.VehicleID, &st.TenantID, &st.Presence, &st.Motion, &st.DeviceID, &lat, &lng, &st.SpeedKmh, &ign, &st.Heading,
+		&attrs, &lastEvent, &lastPos, &lastOnline, &staleSecs, &override, &st.UpdatedAt); err != nil {
+		return vehicles.CurrentState{}, err
 	}
 	st.Lat, st.Lng, st.Ignition = lat, lng, ign
 	st.LastEventAt, st.LastPositionAt, st.LastOnlineAt = lastEvent, lastPos, lastOnline
 	st.StaleAfter = time.Duration(staleSecs * float64(time.Second))
 	st.OverrideStatus = vehicles.Status(override)
+	_ = json.Unmarshal(attrs, &st.Attributes)
 	return st, nil
 }
 

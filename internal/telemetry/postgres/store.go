@@ -17,6 +17,9 @@ import (
 // Store persists positions and can write outbox rows in the same transaction.
 type Store struct {
 	Pool *pgxpool.Pool
+	// AfterPositionTx runs inside the insert TX after a new position row is written
+	// (used to dual-write vehicle_current_state so live map does not wait on Kafka).
+	AfterPositionTx func(ctx context.Context, tx pgx.Tx, p telemetry.Position) error
 }
 
 func (s *Store) Insert(ctx context.Context, p telemetry.Position) error {
@@ -56,6 +59,12 @@ func (s *Store) InsertWithEvent(ctx context.Context, p telemetry.Position, evt *
 	// Duplicate position id: skip outbox so consumers are not re-notified.
 	if tag.RowsAffected() == 0 {
 		return tx.Commit(ctx)
+	}
+
+	if s.AfterPositionTx != nil {
+		if err := s.AfterPositionTx(ctx, tx, p); err != nil {
+			return err
+		}
 	}
 
 	if evt != nil {
@@ -109,23 +118,40 @@ func (s *Store) ListLatest(ctx context.Context, tenantID string, limit int) ([]t
 	if limit <= 0 {
 		limit = 100
 	}
-	return s.listLatestFromPositions(ctx, tenantID, limit)
-}
-
-func (s *Store) listLatestFromPositions(ctx context.Context, tenantID string, limit int) ([]telemetry.Position, error) {
+	// Live latest comes from vehicle_current_state (~1 row/vehicle). History stays on positions.
 	rows, err := s.Pool.Query(ctx, `
-		SELECT DISTINCT ON (device_id)
-			id, tenant_id, device_id, vehicle_id, lat, lng, speed_kmh, heading, altitude_m,
-			ignition, recorded_at, received_at, attributes
-		FROM positions
-		WHERE tenant_id=$1
-		ORDER BY device_id, recorded_at DESC
+		SELECT vehicle_id, tenant_id, device_id, lat, lng, speed_kmh, heading, ignition,
+		       attributes, last_position_at, updated_at
+		FROM vehicle_current_state
+		WHERE tenant_id=$1 AND lat IS NOT NULL AND lng IS NOT NULL
+		ORDER BY last_position_at DESC NULLS LAST
 		LIMIT $2`, tenantID, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	return scanPositions(rows)
+	out := make([]telemetry.Position, 0)
+	for rows.Next() {
+		var p telemetry.Position
+		var attrs []byte
+		var ign *bool
+		var lastPos, updated *time.Time
+		if err := rows.Scan(&p.VehicleID, &p.TenantID, &p.DeviceID, &p.Lat, &p.Lng, &p.SpeedKmh, &p.Heading, &ign,
+			&attrs, &lastPos, &updated); err != nil {
+			return nil, err
+		}
+		p.Ignition = ign
+		_ = json.Unmarshal(attrs, &p.Attributes)
+		p.ID = "vcs:" + p.VehicleID
+		if lastPos != nil {
+			p.RecordedAt = *lastPos
+		}
+		if updated != nil {
+			p.ReceivedAt = *updated
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }
 
 func scanPositions(rows pgx.Rows) ([]telemetry.Position, error) {

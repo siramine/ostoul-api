@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	alertspg "github.com/ostoul/ostoul-api/internal/alerts/postgres"
 	analyticspg "github.com/ostoul/ostoul-api/internal/analytics/postgres"
 	"github.com/ostoul/ostoul-api/internal/app/memory"
@@ -96,15 +97,34 @@ func main() {
 		}
 		defer pool.Close()
 
-		posStore := &telempg.Store{Pool: pool}
+		stateStore := &vehiclespg.StateStore{Pool: pool}
+		posStore := &telempg.Store{
+			Pool: pool,
+			AfterPositionTx: func(ctx context.Context, tx pgx.Tx, p telemetry.Position) error {
+				_, _, err := stateStore.ApplyPositionInTx(ctx, tx, vehiclespg.PositionUpdate{
+					VehicleID:  p.VehicleID,
+					TenantID:   p.TenantID,
+					DeviceID:   p.DeviceID,
+					Lat:        p.Lat,
+					Lng:        p.Lng,
+					SpeedKmh:   p.SpeedKmh,
+					Heading:    p.Heading,
+					Ignition:   p.Ignition,
+					Attributes: p.Attributes,
+					OccurredAt: p.RecordedAt,
+				})
+				return err
+			},
+		}
 		outBus := &outbox.BusPublisher{Pool: pool}
 		pipeline := &ingestion.Pipeline{Store: posStore, Bus: outBus}
 		mapper := &devicespg.Mapper{Pool: pool}
 		var cmds traccar.CommandClient = traccar.NoopCommandClient{}
 		var deviceCmds devices.CommandPort
 		if cfg.Traccar.APIToken != "" {
-			cmds = traccar.NewHTTPCommandClient(cfg.Traccar.BaseURL, cfg.Traccar.APIToken)
-			deviceCmds = &traccar.DeviceCommands{Mapper: mapper, Client: cmds}
+			httpClient := traccar.NewHTTPCommandClient(cfg.Traccar.BaseURL, cfg.Traccar.APIToken)
+			cmds = httpClient
+			deviceCmds = &traccar.DeviceCommands{Mapper: mapper, Client: httpClient, Devices: httpClient}
 		}
 		bridge = &traccar.Bridge{
 			Mapper: mapper, Normalizer: traccar.DefaultNormalizer{}, Pipeline: pipeline, Commands: cmds,
@@ -130,13 +150,13 @@ func main() {
 			Membership:    users,
 			Fleets:        &fleetspg.FleetService{Repo: &fleetspg.FleetRepo{Pool: pool}},
 			Vehicles:      &vehiclespg.VehicleService{Repo: &vehiclespg.VehicleRepo{Pool: pool}},
-			VehicleStates: &vehiclespg.StateStore{Pool: pool},
-			Devices:       &devicespg.DeviceService{Repo: &devicespg.DeviceRepo{Pool: pool}, Commands: deviceCmds},
+			VehicleStates: stateStore,
+			Devices:       &devicespg.DeviceService{Repo: &devicespg.DeviceRepo{Pool: pool}, Mapper: mapper, Commands: deviceCmds},
 			Alerts:        &alertspg.AlertService{Repo: &alertspg.AlertRepo{Pool: pool}},
 			Trips:         &tripspg.TripService{Repo: &tripspg.TripRepo{Pool: pool}},
 			Geofences:     &geopg.GeofenceService{Repo: &geopg.GeofenceRepo{Pool: pool}},
 			Analytics:     &analyticspg.AnalyticsService{Pool: pool},
-			Positions:     posStore,
+			Positions:     stateStore,
 			TripPlay:      &tripspg.Playback{Pool: pool, Positions: posStore},
 			Catalog:       &catalogpg.CatalogService{Repo: catalogRepo},
 			Webhooks:      deliveryRepo,

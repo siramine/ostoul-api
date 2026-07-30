@@ -156,16 +156,21 @@ func (s *VehicleService) AssignDriver(ctx context.Context, tenantID, vehicleID, 
 
 // DeviceService is an in-memory devices.Service.
 type DeviceService struct {
-	mu       sync.RWMutex
-	byID     map[string]devices.Device
-	Commands devices.CommandPort
+	mu          sync.RWMutex
+	byID        map[string]devices.Device
+	assignments map[string][]devices.Assignment
+	Commands    devices.CommandPort
+	Mapper      devices.Mapper
 }
 
 func NewDeviceService() *DeviceService {
-	return &DeviceService{byID: map[string]devices.Device{}}
+	return &DeviceService{
+		byID:        map[string]devices.Device{},
+		assignments: map[string][]devices.Assignment{},
+	}
 }
 
-func (s *DeviceService) Provision(_ context.Context, tenantID, imei, serial, model string) (devices.Device, error) {
+func (s *DeviceService) Provision(ctx context.Context, tenantID, imei, serial, model string) (devices.Device, error) {
 	if err := validate.RequireNonEmpty("imei", imei); err != nil {
 		return devices.Device{}, err
 	}
@@ -180,7 +185,67 @@ func (s *DeviceService) Provision(_ context.Context, tenantID, imei, serial, mod
 	s.mu.Lock()
 	s.byID[d.ID] = d
 	s.mu.Unlock()
+	if s.Commands == nil {
+		return d, nil
+	}
+	if err := s.linkTraccar(ctx, &d); err != nil {
+		d.State = devices.StateFailed
+		s.mu.Lock()
+		s.byID[d.ID] = d
+		s.mu.Unlock()
+		return d, err
+	}
+	d.Mapped = true
+	s.mu.Lock()
+	s.byID[d.ID] = d
+	s.mu.Unlock()
 	return d, nil
+}
+
+func (s *DeviceService) EnsureMapping(ctx context.Context, tenantID, id string) (devices.Device, error) {
+	d, err := s.Get(ctx, tenantID, id)
+	if err != nil {
+		return devices.Device{}, err
+	}
+	if s.Commands == nil {
+		return d, nil
+	}
+	if err := s.linkTraccar(ctx, &d); err != nil {
+		d.State = devices.StateFailed
+		s.mu.Lock()
+		s.byID[d.ID] = d
+		s.mu.Unlock()
+		return d, err
+	}
+	d.Mapped = true
+	if d.State == devices.StateFailed {
+		d.State = devices.StateUnassigned
+	}
+	s.mu.Lock()
+	s.byID[d.ID] = d
+	s.mu.Unlock()
+	return d, nil
+}
+
+func (s *DeviceService) linkTraccar(ctx context.Context, d *devices.Device) error {
+	uniqueID := d.IMEI
+	if uniqueID == "" {
+		uniqueID = d.Serial
+	}
+	traccarID, err := s.Commands.EnsureDevice(ctx, uniqueID, d.Serial)
+	if err != nil {
+		return err
+	}
+	if s.Mapper == nil {
+		d.TraccarDeviceID = traccarID
+		return nil
+	}
+	return s.Mapper.Upsert(ctx, devices.Mapping{
+		OstoulDeviceID:  d.ID,
+		TraccarDeviceID: traccarID,
+		TenantID:        d.TenantID,
+		VehicleID:       d.VehicleID,
+	})
 }
 
 func (s *DeviceService) Get(_ context.Context, tenantID, id string) (devices.Device, error) {
@@ -235,17 +300,80 @@ func (s *DeviceService) Reboot(ctx context.Context, tenantID, id string) (device
 	return d, nil
 }
 
-func (s *DeviceService) Unassign(ctx context.Context, tenantID, id string) (devices.Device, error) {
-	d, err := s.Get(ctx, tenantID, id)
+func (s *DeviceService) Assign(_ context.Context, tenantID, id, vehicleID, actorID, reason string) (devices.Device, error) {
+	if vehicleID == "" {
+		return devices.Device{}, apperr.Validation("vehicleId required")
+	}
+	d, err := s.Get(context.Background(), tenantID, id)
 	if err != nil {
 		return devices.Device{}, err
 	}
+	now := time.Now().UTC()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.assignments[id] {
+		if s.assignments[id][i].UnassignedAt == nil {
+			t := now
+			s.assignments[id][i].UnassignedAt = &t
+			if actorID != "" {
+				s.assignments[id][i].ActorID = actorID
+			}
+			if reason != "" {
+				s.assignments[id][i].Reason = reason
+			}
+		}
+	}
+	d.VehicleID = vehicleID
+	if d.State == devices.StateUnassigned || d.State == devices.StateFailed {
+		d.State = devices.StateOffline
+	}
+	s.byID[id] = d
+	s.assignments[id] = append(s.assignments[id], devices.Assignment{
+		ID:         ids.New("asg"),
+		TenantID:   tenantID,
+		DeviceID:   id,
+		VehicleID:  vehicleID,
+		AssignedAt: now,
+		ActorID:    actorID,
+		Reason:     reason,
+	})
+	return d, nil
+}
+
+func (s *DeviceService) Unassign(_ context.Context, tenantID, id, actorID, reason string) (devices.Device, error) {
+	d, err := s.Get(context.Background(), tenantID, id)
+	if err != nil {
+		return devices.Device{}, err
+	}
+	now := time.Now().UTC()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.assignments[id] {
+		if s.assignments[id][i].UnassignedAt == nil {
+			t := now
+			s.assignments[id][i].UnassignedAt = &t
+			if actorID != "" {
+				s.assignments[id][i].ActorID = actorID
+			}
+			if reason != "" {
+				s.assignments[id][i].Reason = reason
+			}
+		}
+	}
 	d.VehicleID = ""
 	d.State = devices.StateUnassigned
-	s.mu.Lock()
 	s.byID[id] = d
-	s.mu.Unlock()
 	return d, nil
+}
+
+func (s *DeviceService) ListAssignments(_ context.Context, tenantID, id string) ([]devices.Assignment, error) {
+	if _, err := s.Get(context.Background(), tenantID, id); err != nil {
+		return nil, err
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := append([]devices.Assignment(nil), s.assignments[id]...)
+	return out, nil
 }
 
 // AlertService is an in-memory alerts.Service.

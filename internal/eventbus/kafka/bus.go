@@ -125,6 +125,26 @@ func PublishRaw(ctx context.Context, writer *kafkago.Writer, key string, payload
 	})
 }
 
+// PublishRawBatch publishes many pre-encoded outbox payloads in one WriteMessages call.
+func PublishRawBatch(ctx context.Context, writer *kafkago.Writer, msgs []kafkago.Message) error {
+	if len(msgs) == 0 {
+		return nil
+	}
+	return writer.WriteMessages(ctx, msgs...)
+}
+
+// RawMessage builds a keyed Kafka message for outbox relay.
+func RawMessage(key string, payload []byte) kafkago.Message {
+	if key == "" {
+		key = "unknown"
+	}
+	return kafkago.Message{
+		Key:   []byte(key),
+		Value: payload,
+		Time:  time.Now().UTC(),
+	}
+}
+
 // DLQHeaders are metadata attached to Kafka DLQ messages.
 type DLQHeaders struct {
 	OriginalTopic string
@@ -170,9 +190,8 @@ func NewWriter(brokers []string, topic string) *kafkago.Writer {
 		Balancer:     &kafkago.Hash{},
 		RequiredAcks: kafkago.RequireOne,
 		Async:        false,
-		// Default BatchTimeout is 1s — publishing one outbox row at a time would
-		// stall the relay under load. Keep batches small and flush quickly.
-		BatchSize:    100,
-		BatchTimeout: 10 * time.Millisecond,
+		// Ingest publishes whole claim batches via WriteMessages; match claim size.
+		BatchSize:    500,
+		BatchTimeout: 5 * time.Millisecond,
 	}
 }

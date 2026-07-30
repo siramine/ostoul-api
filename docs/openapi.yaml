@@ -1785,6 +1785,29 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
+  /devices/{deviceId}/assign:
+    post:
+      operationId: assignDevice
+      tags: [Devices]
+      summary: Assign device to a vehicle (writes assignment history)
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceAssign'
+      responses:
+        '200':
+          description: Assigned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /devices/{deviceId}/unassign:
     post:
       operationId: unassignDevice
@@ -1792,6 +1815,15 @@ paths:
       summary: Unassign device from vehicle
       parameters:
         - $ref: '#/components/parameters/DeviceId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
       responses:
         '200':
           description: Unassigned
@@ -1799,6 +1831,28 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Device'
+
+  /devices/{deviceId}/assignments:
+    get:
+      operationId: listDeviceAssignments
+      tags: [Devices]
+      summary: List device↔vehicle assignment history
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+      responses:
+        '200':
+          description: Assignment history
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DeviceAssignment'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /device-models:
     get:
@@ -4197,8 +4251,13 @@ components:
 
     Device:
       type: object
-      required: [imei, serial, model, state, firmware, signal, battery, lastMessageAt]
+      required: [id, imei, serial, model, state, mapped]
       properties:
+        id:
+          type: string
+          description: Canonical Ostoul device id
+        tenantId:
+          type: string
         imei:
           type: string
         serial:
@@ -4212,6 +4271,9 @@ components:
           type: [string, 'null']
         state:
           $ref: '#/components/schemas/DeviceState'
+        mapped:
+          type: boolean
+          description: True when a Traccar mapping exists (Traccar ids are never exposed)
         firmware:
           type: string
         signal:
@@ -4223,6 +4285,38 @@ components:
         lastMessageAt:
           type: string
           format: date-time
+
+    DeviceAssign:
+      type: object
+      required: [vehicleId]
+      properties:
+        vehicleId:
+          type: string
+        reason:
+          type: string
+
+    DeviceAssignment:
+      type: object
+      required: [id, tenantId, deviceId, vehicleId, assignedAt]
+      properties:
+        id:
+          type: string
+        tenantId:
+          type: string
+        deviceId:
+          type: string
+        vehicleId:
+          type: string
+        assignedAt:
+          type: string
+          format: date-time
+        unassignedAt:
+          type: [string, 'null']
+          format: date-time
+        actorId:
+          type: string
+        reason:
+          type: string
 
     DeviceDetail:
       allOf:

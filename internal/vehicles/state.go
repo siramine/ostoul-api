@@ -32,11 +32,13 @@ type CurrentState struct {
 	TenantID       string
 	Presence       Presence
 	Motion         Motion
+	DeviceID       string
 	Lat            *float64
 	Lng            *float64
 	SpeedKmh       float64
 	Ignition       *bool
 	Heading        float64
+	Attributes     map[string]any
 	LastEventAt    *time.Time
 	LastPositionAt *time.Time
 	LastOnlineAt   *time.Time

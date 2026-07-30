@@ -3,7 +3,8 @@ package paging
 const (
 	DefaultPage     = 1
 	DefaultPageSize = 50
-	MaxPageSize     = 200
+	// MaxPageSize supports pilot fleets (~500 devices) in a single list fetch.
+	MaxPageSize = 1000
 )
 
 // Params are list query conventions shared by HTTP and services.

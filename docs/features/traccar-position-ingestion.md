@@ -71,9 +71,9 @@ Reference XML (non-env deploys): `deploy/docker/traccar.xml`.
 
 ## Device mappings
 
-Seed inserts placeholder Traccar IDs `1001`–`1008` so webhook smoke works without a token.
+`POST /devices` (Provision) creates the Ostoul device, calls Traccar `EnsureDevice` via `CommandPort`, and upserts `device_mappings`. On Traccar failure the device is marked `failed` (no silent mapping gap). Traccar IDs stay off the public API; clients see `mapped: true|false`.
 
-When `OSTOUL_TRACCAR_API_TOKEN` is set, `make seed` calls Traccar `EnsureDevice` (by IMEI) and rewrites `device_mappings` to real numeric IDs — required for OsmAnd/protocol → Traccar → Ostoul.
+Seed no longer inserts placeholder Traccar IDs. When `OSTOUL_TRACCAR_API_TOKEN` is set, `make seed` / simulate use the same `DeviceService.EnsureMapping` path as Provision — required for OsmAnd/protocol → Traccar → Ostoul.
 
 ## API changes
 

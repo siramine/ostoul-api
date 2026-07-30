@@ -27,8 +27,21 @@ type Device struct {
 	VehicleID       string    `json:"vehicleId,omitempty"`
 	State           State     `json:"state"`
 	Firmware        string    `json:"firmware,omitempty"`
+	Mapped          bool      `json:"mapped"`
 	TraccarDeviceID string    `json:"-"` // infrastructure mapping only — never on public API
 	LastMessageAt   time.Time `json:"lastMessageAt,omitempty"`
+}
+
+// Assignment is a historical link between a device and a vehicle.
+type Assignment struct {
+	ID           string     `json:"id"`
+	TenantID     string     `json:"tenantId"`
+	DeviceID     string     `json:"deviceId"`
+	VehicleID    string     `json:"vehicleId"`
+	AssignedAt   time.Time  `json:"assignedAt"`
+	UnassignedAt *time.Time `json:"unassignedAt,omitempty"`
+	ActorID      string     `json:"actorId,omitempty"`
+	Reason       string     `json:"reason,omitempty"`
 }
 
 // Mapping links Ostoul device IDs to Traccar device IDs.
@@ -46,10 +59,12 @@ type Mapper interface {
 	Upsert(ctx context.Context, m Mapping) error
 }
 
-// CommandPort sends outbound device commands (implemented by the Traccar adapter).
-// Domain code must not import the Traccar package; wire this at the composition root.
+// CommandPort sends outbound device commands and ensures Traccar device records
+// (implemented by the Traccar adapter). Domain code must not import the Traccar
+// package; wire this at the composition root.
 type CommandPort interface {
 	Send(ctx context.Context, ostoulDeviceID, commandType string, attrs map[string]any) error
+	EnsureDevice(ctx context.Context, uniqueID, name string) (traccarDeviceID string, err error)
 }
 
 // Repository persists devices.
@@ -67,5 +82,10 @@ type Service interface {
 	List(ctx context.Context, tenantID string) ([]Device, error)
 	Configure(ctx context.Context, tenantID, id string, config map[string]any) (Device, error)
 	Reboot(ctx context.Context, tenantID, id string) (Device, error)
-	Unassign(ctx context.Context, tenantID, id string) (Device, error)
+	Assign(ctx context.Context, tenantID, id, vehicleID, actorID, reason string) (Device, error)
+	Unassign(ctx context.Context, tenantID, id, actorID, reason string) (Device, error)
+	ListAssignments(ctx context.Context, tenantID, id string) ([]Assignment, error)
+	// EnsureMapping registers the device in Traccar and upserts device_mappings.
+	// Used by seed/simulate to share the same path as Provision.
+	EnsureMapping(ctx context.Context, tenantID, id string) (Device, error)
 }

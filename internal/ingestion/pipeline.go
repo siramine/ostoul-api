@@ -44,13 +44,14 @@ func (p *Pipeline) HandlePosition(ctx context.Context, pos telemetry.Position) e
 		Producer:       "ingestion",
 		TraceID:        observ.TraceIDFromContext(ctx),
 		Payload: map[string]any{
-			"deviceId":  pos.DeviceID,
-			"vehicleId": pos.VehicleID,
-			"lat":       pos.Lat,
-			"lng":       pos.Lng,
-			"speedKmh":  pos.SpeedKmh,
-			"heading":   pos.Heading,
-			"ignition":  pos.Ignition,
+			"deviceId":   pos.DeviceID,
+			"vehicleId":  pos.VehicleID,
+			"lat":        pos.Lat,
+			"lng":        pos.Lng,
+			"speedKmh":   pos.SpeedKmh,
+			"heading":    pos.Heading,
+			"ignition":   pos.Ignition,
+			"attributes": pos.Attributes,
 		},
 	}
 

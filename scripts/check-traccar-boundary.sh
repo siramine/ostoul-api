@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Fails if packages outside internal/traccar import the traccar package.
+# Composition roots (cmd/api, cmd/seed, cmd/simulate) may wire the adapter.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -12,8 +13,9 @@ find "$ROOT/internal" -type f -name '*.go' ! -path '*/traccar/*' \
   -exec grep -nH -F "$IMPORT" {} + 2>/dev/null \
   | grep -vE ':[0-9]+:[[:space:]]*//' >>"$tmp" || true
 
-# cmd/ except cmd/api (api may wire the webhook adapter)
-find "$ROOT/cmd" -type f -name '*.go' ! -path '*/cmd/api/*' \
+# cmd/ except composition roots that wire the Traccar adapter
+find "$ROOT/cmd" -type f -name '*.go' \
+  ! -path '*/cmd/api/*' ! -path '*/cmd/seed/*' ! -path '*/cmd/simulate/*' \
   -exec grep -nH -F "$IMPORT" {} + 2>/dev/null \
   | grep -vE ':[0-9]+:[[:space:]]*//' >>"$tmp" || true
 
