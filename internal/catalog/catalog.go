@@ -215,13 +215,27 @@ type GdprRequest struct {
 }
 
 type SsoConnection struct {
-	ID       string `json:"id"`
-	TenantID string `json:"tenantId"`
-	Name     string `json:"name"`
-	Protocol string `json:"protocol"`
-	Status   string `json:"status"`
-	Domain   string `json:"domain"`
-	LastSync string `json:"lastSync"`
+	ID          string `json:"id"`
+	TenantID    string `json:"tenantId"`
+	Name        string `json:"name"`
+	Protocol    string `json:"protocol"`
+	Status      string `json:"status"`
+	Domain      string `json:"domain"`
+	LastSync    string `json:"lastSync"`
+	MetadataURL string `json:"metadataUrl,omitempty"`
+	ScimBaseURL string `json:"scimBaseUrl,omitempty"`
+}
+
+// DriverMessage is a dispatcher → driver note (log) or SMS attempt.
+type DriverMessage struct {
+	ID        string `json:"id"`
+	TenantID  string `json:"tenantId"`
+	DriverID  string `json:"driverId"`
+	Body      string `json:"body"`
+	Channel   string `json:"channel"` // log | sms
+	Status    string `json:"status"`  // recorded | queued | sent | failed
+	CreatedBy string `json:"createdBy,omitempty"`
+	CreatedAt string `json:"createdAt,omitempty"`
 }
 
 type AlertRule struct {
@@ -295,6 +309,7 @@ type Service interface {
 	CreateOtaCampaign(ctx context.Context, tenantID string, c OtaCampaign) (OtaCampaign, error)
 	GetOtaCampaign(ctx context.Context, tenantID, id string) (OtaCampaign, error)
 	ListOtaCampaignDevices(ctx context.Context, tenantID, campaignID string) ([]OtaDeviceStatus, error)
+	SetOtaDeviceState(ctx context.Context, tenantID, campaignID, deviceID, state, message string) error
 	StartOtaCampaign(ctx context.Context, tenantID, id string) (OtaCampaign, error)
 	PauseOtaCampaign(ctx context.Context, tenantID, id string) (OtaCampaign, error)
 	ResumeOtaCampaign(ctx context.Context, tenantID, id string) (OtaCampaign, error)
@@ -327,7 +342,10 @@ type Service interface {
 	UpdateSsoConnection(ctx context.Context, tenantID string, s SsoConnection) (SsoConnection, error)
 	DeleteSsoConnection(ctx context.Context, tenantID, id string) error
 	TestSsoConnection(ctx context.Context, tenantID, id string) (map[string]any, error)
-	SyncSsoConnection(ctx context.Context, tenantID, id string) (SsoConnection, error)
+	SyncSsoConnection(ctx context.Context, tenantID, id string) (map[string]any, error)
+
+	ListDriverMessages(ctx context.Context, tenantID, driverID string) ([]DriverMessage, error)
+	CreateDriverMessage(ctx context.Context, tenantID string, m DriverMessage) (DriverMessage, error)
 
 	ListAlertRules(ctx context.Context, tenantID string) ([]AlertRule, error)
 	CreateAlertRule(ctx context.Context, tenantID string, r AlertRule) (AlertRule, error)

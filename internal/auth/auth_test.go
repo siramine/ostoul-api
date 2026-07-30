@@ -70,6 +70,14 @@ func (f fakeUsers) PrimaryMembership(_ context.Context, userID string) (string, 
 	return m.tenant, m.role, nil
 }
 
+func (f fakeUsers) ListOrgs(_ context.Context, userID string) ([]auth.Org, error) {
+	m, ok := f.primary[userID]
+	if !ok {
+		return []auth.Org{}, nil
+	}
+	return []auth.Org{{ID: m.tenant, Name: m.tenant, Role: m.role}}, nil
+}
+
 func TestLoginSuccess(t *testing.T) {
 	hash, err := bcrypt.GenerateFromPassword([]byte("password"), bcrypt.MinCost)
 	if err != nil {

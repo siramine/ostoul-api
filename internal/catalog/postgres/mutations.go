@@ -1,9 +1,14 @@
 package postgres
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
 	"strings"
 	"time"
 
@@ -491,7 +496,7 @@ func (r *CatalogRepo) seedOtaDevices(ctx context.Context, tx pgx.Tx, tenantID, c
 			INSERT INTO ota_campaign_devices (campaign_id, tenant_id, device_id, serial, state, message, updated_at)
 			VALUES ($1,$2,$3,$4,'pending',$5,$6)
 			ON CONFLICT (campaign_id, device_id) DO NOTHING`,
-			campaignID, tenantID, deviceID, serial, "awaiting device protocol", now)
+			campaignID, tenantID, deviceID, serial, "queued for push", now)
 		if err != nil {
 			return 0, err
 		}
@@ -556,9 +561,24 @@ func (r *CatalogRepo) EnsureOtaDevices(ctx context.Context, tenantID, campaignID
 func (r *CatalogRepo) ResetFailedOtaDevices(ctx context.Context, tenantID, campaignID string) error {
 	_, err := r.Pool.Exec(ctx, `
 		UPDATE ota_campaign_devices
-		SET state='pending', message='awaiting device protocol', updated_at=now()
+		SET state='pending', message='queued for push', updated_at=now()
 		WHERE tenant_id=$1 AND campaign_id=$2 AND state='failed'`, tenantID, campaignID)
 	return err
+}
+
+func (r *CatalogRepo) SetOtaDeviceState(ctx context.Context, tenantID, campaignID, deviceID, state, message string) error {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE ota_campaign_devices
+		SET state=$4, message=$5, updated_at=now()
+		WHERE tenant_id=$1 AND campaign_id=$2 AND device_id=$3`,
+		tenantID, campaignID, deviceID, state, message)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("ota campaign device")
+	}
+	return nil
 }
 
 func (r *CatalogRepo) GetOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
@@ -850,18 +870,19 @@ func (r *CatalogRepo) CreateSsoConnection(ctx context.Context, s catalog.SsoConn
 		s.Status = "active"
 	}
 	_, err := r.Pool.Exec(ctx, `
-		INSERT INTO sso_connections (id, tenant_id, name, protocol, status, domain, last_sync)
-		VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-		s.ID, s.TenantID, s.Name, s.Protocol, s.Status, s.Domain, s.LastSync)
+		INSERT INTO sso_connections (id, tenant_id, name, protocol, status, domain, last_sync, metadata_url, scim_base_url)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+		s.ID, s.TenantID, s.Name, s.Protocol, s.Status, s.Domain, s.LastSync, s.MetadataURL, s.ScimBaseURL)
 	return s, err
 }
 
 func (r *CatalogRepo) GetSsoConnection(ctx context.Context, tenantID, id string) (catalog.SsoConnection, error) {
 	var s catalog.SsoConnection
 	err := r.Pool.QueryRow(ctx, `
-		SELECT id, tenant_id, name, protocol, status, domain, last_sync
+		SELECT id, tenant_id, name, protocol, status, domain, last_sync,
+		       COALESCE(metadata_url,''), COALESCE(scim_base_url,'')
 		FROM sso_connections WHERE id=$1 AND tenant_id=$2`, id, tenantID).
-		Scan(&s.ID, &s.TenantID, &s.Name, &s.Protocol, &s.Status, &s.Domain, &s.LastSync)
+		Scan(&s.ID, &s.TenantID, &s.Name, &s.Protocol, &s.Status, &s.Domain, &s.LastSync, &s.MetadataURL, &s.ScimBaseURL)
 	if err != nil {
 		return catalog.SsoConnection{}, apperr.NotFound("sso connection")
 	}
@@ -870,9 +891,10 @@ func (r *CatalogRepo) GetSsoConnection(ctx context.Context, tenantID, id string)
 
 func (r *CatalogRepo) UpdateSsoConnection(ctx context.Context, s catalog.SsoConnection) (catalog.SsoConnection, error) {
 	tag, err := r.Pool.Exec(ctx, `
-		UPDATE sso_connections SET name=$3, protocol=$4, status=$5, domain=$6, last_sync=$7
+		UPDATE sso_connections SET name=$3, protocol=$4, status=$5, domain=$6, last_sync=$7,
+		    metadata_url=$8, scim_base_url=$9
 		WHERE id=$1 AND tenant_id=$2`,
-		s.ID, s.TenantID, s.Name, s.Protocol, s.Status, s.Domain, s.LastSync)
+		s.ID, s.TenantID, s.Name, s.Protocol, s.Status, s.Domain, s.LastSync, s.MetadataURL, s.ScimBaseURL)
 	if err != nil {
 		return catalog.SsoConnection{}, err
 	}
@@ -1273,22 +1295,202 @@ func (s *CatalogService) UpdateSsoConnection(ctx context.Context, tenantID strin
 func (s *CatalogService) DeleteSsoConnection(ctx context.Context, tenantID, id string) error {
 	return s.Repo.DeleteSsoConnection(ctx, tenantID, id)
 }
-// TestSsoConnection is a stub: returns success without calling the IdP (I8).
+// TestSsoConnection probes IdP metadata (OIDC discovery or SAML metadata URL).
 func (s *CatalogService) TestSsoConnection(ctx context.Context, tenantID, id string) (map[string]any, error) {
-	if _, err := s.Repo.GetSsoConnection(ctx, tenantID, id); err != nil {
-		return nil, err
-	}
-	return map[string]any{"success": true}, nil
-}
-
-// SyncSsoConnection is a stub: updates lastSync only; no SCIM/user sync (I8).
-func (s *CatalogService) SyncSsoConnection(ctx context.Context, tenantID, id string) (catalog.SsoConnection, error) {
 	conn, err := s.Repo.GetSsoConnection(ctx, tenantID, id)
 	if err != nil {
-		return catalog.SsoConnection{}, err
+		return nil, err
+	}
+	metaURL := strings.TrimSpace(conn.MetadataURL)
+	proto := strings.ToLower(strings.TrimSpace(conn.Protocol))
+	if metaURL == "" && conn.Domain != "" {
+		if proto == "saml" {
+			metaURL = "https://" + conn.Domain + "/saml/metadata"
+		} else {
+			metaURL = "https://" + conn.Domain + "/.well-known/openid-configuration"
+		}
+	}
+	if metaURL == "" {
+		return map[string]any{
+			"success": false,
+			"error":   "Set metadataUrl (or domain) so Ostoul can reach IdP discovery/metadata.",
+		}, nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, metaURL, nil)
+	if err != nil {
+		return map[string]any{"success": false, "error": err.Error(), "metadataUrl": metaURL}, nil
+	}
+	req.Header.Set("Accept", "application/json, application/samlmetadata+xml, application/xml, text/xml, */*")
+	client := &http.Client{Timeout: 8 * time.Second}
+	res, err := client.Do(req)
+	if err != nil {
+		return map[string]any{"success": false, "error": err.Error(), "metadataUrl": metaURL}, nil
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return map[string]any{
+			"success":     false,
+			"error":       fmt.Sprintf("IdP returned HTTP %d", res.StatusCode),
+			"metadataUrl": metaURL,
+		}, nil
+	}
+	out := map[string]any{
+		"success":     true,
+		"metadataUrl": metaURL,
+		"protocol":    proto,
+		"statusCode":  res.StatusCode,
+	}
+	if proto != "saml" {
+		var disc map[string]any
+		if json.Unmarshal(body, &disc) == nil {
+			if iss, ok := disc["issuer"].(string); ok {
+				out["issuer"] = iss
+			}
+			if ep, ok := disc["authorization_endpoint"].(string); ok {
+				out["authorizationEndpoint"] = ep
+			}
+		}
+	} else if bytes.Contains(body, []byte("EntityDescriptor")) || bytes.Contains(body, []byte("entityID")) {
+		out["samlMetadata"] = true
+	}
+	return out, nil
+}
+
+// SyncSsoConnection reconciles local users whose email matches the connection domain into org_users.
+func (s *CatalogService) SyncSsoConnection(ctx context.Context, tenantID, id string) (map[string]any, error) {
+	conn, err := s.Repo.GetSsoConnection(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	test, _ := s.TestSsoConnection(ctx, tenantID, id)
+	domain := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(conn.Domain)), "@")
+	imported := 0
+	if domain != "" {
+		n, err := s.Repo.SyncOrgUsersFromEmailDomain(ctx, tenantID, domain)
+		if err != nil {
+			return nil, err
+		}
+		imported = n
 	}
 	conn.LastSync = time.Now().UTC().Format(time.RFC3339)
-	return s.Repo.UpdateSsoConnection(ctx, conn)
+	if _, err := s.Repo.UpdateSsoConnection(ctx, conn); err != nil {
+		return nil, err
+	}
+	msg := fmt.Sprintf("Reconciled %d user(s) for @%s", imported, domain)
+	if domain == "" {
+		msg = "No domain configured — updated lastSync only"
+	}
+	if test != nil {
+		if ok, _ := test["success"].(bool); !ok {
+			msg += "; IdP metadata probe failed (see test)"
+		}
+	}
+	return map[string]any{
+		"connection": conn,
+		"imported":   imported,
+		"test":       test,
+		"message":    msg,
+		"scim":       conn.ScimBaseURL != "",
+	}, nil
+}
+
+func (r *CatalogRepo) SyncOrgUsersFromEmailDomain(ctx context.Context, tenantID, domain string) (int, error) {
+	rows, err := r.Pool.Query(ctx, `
+		SELECT id, name, email FROM users
+		WHERE status='active' AND lower(email) LIKE '%' || $1`, "@"+strings.ToLower(domain))
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	n := 0
+	now := time.Now().UTC().Format(time.RFC3339)
+	for rows.Next() {
+		var userID, name, email string
+		if err := rows.Scan(&userID, &name, &email); err != nil {
+			return n, err
+		}
+		role := "Viewer"
+		_ = r.Pool.QueryRow(ctx, `
+			SELECT role FROM tenant_memberships WHERE tenant_id=$1 AND user_id=$2`, tenantID, userID).Scan(&role)
+		_, err = r.Pool.Exec(ctx, `
+			INSERT INTO org_users (id, tenant_id, name, email, role, status, mfa, last_active)
+			VALUES ($1,$2,$3,$4,$5,'active',false,$6)
+			ON CONFLICT (tenant_id, email) DO UPDATE
+			SET name = EXCLUDED.name, role = EXCLUDED.role, last_active = EXCLUDED.last_active`,
+			ids.New("usr"), tenantID, name, email, role, now)
+		if err != nil {
+			continue
+		}
+		n++
+	}
+	return n, rows.Err()
+}
+
+func (r *CatalogRepo) ListDriverMessages(ctx context.Context, tenantID, driverID string) ([]catalog.DriverMessage, error) {
+	rows, err := r.Pool.Query(ctx, `
+		SELECT id, tenant_id, driver_id, body, channel, status, created_by, created_at
+		FROM driver_messages
+		WHERE tenant_id=$1 AND driver_id=$2
+		ORDER BY created_at DESC
+		LIMIT 100`, tenantID, driverID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.DriverMessage
+	for rows.Next() {
+		var m catalog.DriverMessage
+		var created time.Time
+		if err := rows.Scan(&m.ID, &m.TenantID, &m.DriverID, &m.Body, &m.Channel, &m.Status, &m.CreatedBy, &created); err != nil {
+			return nil, err
+		}
+		m.CreatedAt = created.UTC().Format(time.RFC3339)
+		out = append(out, m)
+	}
+	if out == nil {
+		out = []catalog.DriverMessage{}
+	}
+	return out, rows.Err()
+}
+
+func (r *CatalogRepo) CreateDriverMessage(ctx context.Context, m catalog.DriverMessage) (catalog.DriverMessage, error) {
+	if m.ID == "" {
+		m.ID = ids.New("dmsg")
+	}
+	if m.Channel == "" {
+		m.Channel = "log"
+	}
+	if m.Status == "" {
+		m.Status = "recorded"
+	}
+	now := time.Now().UTC()
+	_, err := r.Pool.Exec(ctx, `
+		INSERT INTO driver_messages (id, tenant_id, driver_id, body, channel, status, created_by, created_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		m.ID, m.TenantID, m.DriverID, m.Body, m.Channel, m.Status, m.CreatedBy, now)
+	if err != nil {
+		return catalog.DriverMessage{}, err
+	}
+	m.CreatedAt = now.Format(time.RFC3339)
+	return m, nil
+}
+
+func (s *CatalogService) SetOtaDeviceState(ctx context.Context, tenantID, campaignID, deviceID, state, message string) error {
+	return s.Repo.SetOtaDeviceState(ctx, tenantID, campaignID, deviceID, state, message)
+}
+
+func (s *CatalogService) ListDriverMessages(ctx context.Context, tenantID, driverID string) ([]catalog.DriverMessage, error) {
+	return s.Repo.ListDriverMessages(ctx, tenantID, driverID)
+}
+
+func (s *CatalogService) CreateDriverMessage(ctx context.Context, tenantID string, m catalog.DriverMessage) (catalog.DriverMessage, error) {
+	m.TenantID = tenantID
+	if m.Channel == "sms" {
+		m.Status = "recorded"
+		// SMS provider deferred — persist as recorded log with honest status.
+	}
+	return s.Repo.CreateDriverMessage(ctx, m)
 }
 
 func (s *CatalogService) ListAlertRules(ctx context.Context, tenantID string) ([]catalog.AlertRule, error) {

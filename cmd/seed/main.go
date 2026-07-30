@@ -544,9 +544,9 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 	}
 
 	if err := mustExec(`
-		INSERT INTO sso_connections (id, tenant_id, name, protocol, status, domain, last_sync) VALUES
-		('seed_sso_1',$1,'Atlas Entra ID','oidc','active','atlas-transport.ma','1h ago'),
-		('seed_sso_2',$1,'Partner SAML','saml','disabled','partners.ma','—')
+		INSERT INTO sso_connections (id, tenant_id, name, protocol, status, domain, last_sync, metadata_url) VALUES
+		('seed_sso_1',$1,'Atlas Entra ID','oidc','active','atlas-transport.ma','1h ago','https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration'),
+		('seed_sso_2',$1,'Partner SAML','saml','disabled','partners.ma','—','')
 	`, tenant); err != nil {
 		return err
 	}

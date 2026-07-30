@@ -89,6 +89,7 @@ func (h *Handler) routes() {
 	h.mux.HandleFunc("POST /api/v1/auth/login", h.login)
 	h.mux.Handle("GET /api/v1/auth/me", h.withAuth(h.me))
 	h.mux.Handle("POST /api/v1/auth/logout", h.withAuth(h.logout))
+	h.mux.Handle("GET /api/v1/orgs", h.withAuth(h.listOrgs))
 
 	h.mux.Handle("GET /api/v1/overview/stats", h.withAuth(h.overviewStats))
 	h.mux.Handle("GET /api/v1/overview/status-distribution", h.withAuth(h.overviewStatusDistribution))
@@ -97,6 +98,8 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/overview/recent-alerts", h.withAuth(h.overviewRecentAlerts))
 	h.mux.Handle("GET /api/v1/vehicles/positions", h.withAuth(h.listPositions))
 	h.mux.Handle("GET /api/v1/stream/positions", h.withAuth(h.streamPositions))
+	h.mux.Handle("GET /api/v1/stream/alerts", h.withAuth(h.streamAlerts))
+	h.mux.Handle("GET /api/v1/ws/fleet", h.withAuth(h.fleetWebSocket))
 	h.mux.Handle("GET /api/v1/map/cities", h.withAuth(h.listMapCities))
 
 	h.mux.Handle("GET /api/v1/fleets", h.withAuth(h.listFleets))
@@ -147,6 +150,8 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/drivers/{id}", h.withAuth(h.getDriver))
 	h.mux.Handle("PATCH /api/v1/drivers/{id}", h.withWrite(h.updateDriver))
 	h.mux.Handle("POST /api/v1/drivers/{id}/assign-vehicle", h.withWrite(h.assignDriverVehicle))
+	h.mux.Handle("GET /api/v1/drivers/{id}/messages", h.withAuth(h.listDriverMessages))
+	h.mux.Handle("POST /api/v1/drivers/{id}/messages", h.withWrite(h.createDriverMessage))
 
 	h.mux.Handle("GET /api/v1/assets", h.withAuth(h.listAssets))
 	h.mux.Handle("POST /api/v1/assets", h.withWrite(h.createAsset))
@@ -289,6 +294,17 @@ func (h *Handler) require(perm auth.Permission, next http.HandlerFunc) http.Hand
 			if h.deps.Membership != nil && !strings.HasPrefix(p.UserID, "apikey:") {
 				if role, ok, _ := h.deps.Membership.HasMembership(r.Context(), p.UserID, hint); ok {
 					p.TenantID = hint
+					if role != "" {
+						p.Roles = []string{auth.NormalizeRole(role)}
+					}
+				}
+			}
+		}
+		// EventSource / WebSocket cannot set X-Org-Id; allow ?org= as override.
+		if org := strings.TrimSpace(r.URL.Query().Get("org")); org != "" && org != p.TenantID {
+			if h.deps.Membership != nil && !strings.HasPrefix(p.UserID, "apikey:") {
+				if role, ok, _ := h.deps.Membership.HasMembership(r.Context(), p.UserID, org); ok {
+					p.TenantID = org
 					if role != "" {
 						p.Roles = []string{auth.NormalizeRole(role)}
 					}

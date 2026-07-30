@@ -42,3 +42,28 @@ func (r *UserRepo) PrimaryMembership(ctx context.Context, userID string) (string
 	}
 	return tenantID, role, nil
 }
+
+func (r *UserRepo) ListOrgs(ctx context.Context, userID string) ([]auth.Org, error) {
+	rows, err := r.Pool.Query(ctx, `
+		SELECT t.id, t.name, COALESCE(t.plan, ''), m.role
+		FROM tenant_memberships m
+		JOIN tenants t ON t.id = m.tenant_id
+		WHERE m.user_id = $1
+		ORDER BY t.name`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []auth.Org
+	for rows.Next() {
+		var o auth.Org
+		if err := rows.Scan(&o.ID, &o.Name, &o.Plan, &o.Role); err != nil {
+			return nil, err
+		}
+		out = append(out, o)
+	}
+	if out == nil {
+		out = []auth.Org{}
+	}
+	return out, rows.Err()
+}

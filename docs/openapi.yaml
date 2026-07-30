@@ -199,7 +199,7 @@ paths:
   /orgs:
     get:
       operationId: listOrgs
-      x-ostoul-status: planned
+      x-ostoul-status: implemented
       tags: [Auth]
       summary: Organizations the user can access
       responses:
@@ -2958,7 +2958,7 @@ paths:
   /stream/alerts:
     get:
       operationId: streamAlerts
-      x-ostoul-status: planned
+      x-ostoul-status: implemented
       tags: [Realtime]
       summary: SSE stream of new/updated alerts
       responses:
@@ -2972,13 +2972,14 @@ paths:
   /ws/fleet:
     get:
       operationId: fleetWebSocket
-      x-ostoul-status: planned
+      x-ostoul-status: implemented
       tags: [Realtime]
       summary: WebSocket fleet channel (positions, alerts, OTA, devices)
       description: |
         Upgrade to WebSocket. Client may subscribe to channels:
         `positions`, `alerts`, `devices`, `ota`.
         Message envelope: `{ "type": "...", "payload": { ... } }`.
+        Auth via Bearer or `access_token` (+ optional `org` for X-Org-Id override).
       responses:
         '101':
           description: Switching Protocols

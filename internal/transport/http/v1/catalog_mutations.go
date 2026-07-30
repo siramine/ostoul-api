@@ -400,9 +400,23 @@ func (h *Handler) getOtaCampaign(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) startOtaCampaign(w http.ResponseWriter, r *http.Request) {
-	h.catalogWrite(w, r, "ota.start", func(tid string) (any, error) {
-		return h.deps.Catalog.StartOtaCampaign(r.Context(), tid, r.PathValue("id"))
-	})
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.Catalog == nil {
+		httpx.WriteError(w, apperr.Internal("catalog unavailable", nil))
+		return
+	}
+	out, err := h.deps.Catalog.StartOtaCampaign(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.pushOtaFirmware(r.Context(), tid, out)
+	h.recordAudit(r, tid, "ota.start", out.ID)
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 func (h *Handler) pauseOtaCampaign(w http.ResponseWriter, r *http.Request) {
@@ -412,9 +426,23 @@ func (h *Handler) pauseOtaCampaign(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) resumeOtaCampaign(w http.ResponseWriter, r *http.Request) {
-	h.catalogWrite(w, r, "ota.resume", func(tid string) (any, error) {
-		return h.deps.Catalog.ResumeOtaCampaign(r.Context(), tid, r.PathValue("id"))
-	})
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.Catalog == nil {
+		httpx.WriteError(w, apperr.Internal("catalog unavailable", nil))
+		return
+	}
+	out, err := h.deps.Catalog.ResumeOtaCampaign(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.pushOtaFirmware(r.Context(), tid, out)
+	h.recordAudit(r, tid, "ota.resume", out.ID)
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 func (h *Handler) cancelOtaCampaign(w http.ResponseWriter, r *http.Request) {
@@ -438,7 +466,9 @@ func (h *Handler) retryFailedOtaCampaign(w http.ResponseWriter, r *http.Request)
 		httpx.WriteError(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusAccepted, out)
+	h.pushOtaFirmware(r.Context(), tid, out)
+	h.recordAudit(r, tid, "ota.retry", out.ID)
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 func (h *Handler) duplicateOtaCampaign(w http.ResponseWriter, r *http.Request) {

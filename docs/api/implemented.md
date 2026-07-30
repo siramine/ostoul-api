@@ -119,11 +119,10 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 
 | Method | Path | Target iteration |
 |--------|------|------------------|
-| GET | `/orgs` | I1 |
 | POST | `/vehicles/{id}/schedule-service` | I5/K |
-| GET/POST | `/scim/v2/Users` | I8 |
-| GET | `/stream/alerts` | later (I2 shipped SSE positions only) |
-| GET | `/ws/fleet` | later (I2 shipped SSE positions only) |
+| GET/POST | `/scim/v2/Users` | I8 (SSO sync uses local email-domain reconcile for now) |
+
+Phase 4 shipped: `GET /orgs`, `GET /stream/alerts`, `GET /ws/fleet`, `GET|POST /drivers/{id}/messages`, OTA Traccar command push on start/resume/retry, SSO IdP metadata test + domain user sync.
 
 ## Auth notes
 

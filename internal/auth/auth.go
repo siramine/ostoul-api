@@ -40,6 +40,16 @@ type UserLookup interface {
 	FindByEmail(ctx context.Context, email string) (UserRecord, error)
 	HasMembership(ctx context.Context, userID, tenantID string) (role string, ok bool, err error)
 	PrimaryMembership(ctx context.Context, userID string) (tenantID, role string, err error)
+	ListOrgs(ctx context.Context, userID string) ([]Org, error)
+}
+
+// Org is a tenant the authenticated user can access.
+type Org struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Plan string `json:"plan,omitempty"`
+	Role string `json:"role,omitempty"`
+	HQ   string `json:"hq,omitempty"`
 }
 
 type UserRecord struct {

@@ -371,7 +371,8 @@ func (r *CatalogRepo) ListGdprRequests(ctx context.Context, tenantID string) ([]
 
 func (r *CatalogRepo) ListSsoConnections(ctx context.Context, tenantID string) ([]catalog.SsoConnection, error) {
 	rows, err := r.Pool.Query(ctx, `
-		SELECT id, tenant_id, name, protocol, status, domain, last_sync
+		SELECT id, tenant_id, name, protocol, status, domain, last_sync,
+		       COALESCE(metadata_url,''), COALESCE(scim_base_url,'')
 		FROM sso_connections WHERE tenant_id=$1 ORDER BY name`, tenantID)
 	if err != nil {
 		return nil, err
@@ -380,7 +381,7 @@ func (r *CatalogRepo) ListSsoConnections(ctx context.Context, tenantID string) (
 	var out []catalog.SsoConnection
 	for rows.Next() {
 		var s catalog.SsoConnection
-		if err := rows.Scan(&s.ID, &s.TenantID, &s.Name, &s.Protocol, &s.Status, &s.Domain, &s.LastSync); err != nil {
+		if err := rows.Scan(&s.ID, &s.TenantID, &s.Name, &s.Protocol, &s.Status, &s.Domain, &s.LastSync, &s.MetadataURL, &s.ScimBaseURL); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
