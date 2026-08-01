@@ -37,6 +37,16 @@ All domain events use the `eventbus.Envelope` shape:
 | `geofence.entered` | geofences | alerts (+ webhook_deliveries), notifications | `geofenceId`, `vehicleId`, `at` |
 | `geofence.exited` | geofences | alerts (+ webhook_deliveries), notifications | `geofenceId`, `vehicleId`, `at` |
 | `vehicle.state.changed` | vehicle-state worker | (optional WS fan-out later) | `vehicleId`, `from`, `to` |
+| `job.created` | dispatch API | notifications | `jobId`, `reference` |
+| `job.assigned` | dispatch API | notifications | `jobId`, `vehicleId`, `driverId` |
+| `job.status_changed` | dispatch API | notifications | `jobId`, `from`, `to` |
+| `stop.arrived` | dispatch API / ETA assist | notifications | `jobId`, `stopId`, `vehicleId` |
+| `stop.completed` | dispatch API | notifications | `jobId`, `stopId` |
+| `pod.submitted` | dispatch API | notifications | `jobId`, `stopId`, `podId` |
+| `job.late` | ETA worker | notifications, alerts | `jobId`, `stopId`, `windowEnd` |
+| `dvir.submitted` | dispatch API | notifications | `submissionId`, `vehicleId`, `status` |
+| `dvir.failed` | dispatch API | notifications, gates | `submissionId`, `vehicleId` |
+| `fuel.logged` | dispatch API | (analytics later) | `fuelLogId`, `vehicleId`, `liters` |
 
 ## Dead-letter handling
 

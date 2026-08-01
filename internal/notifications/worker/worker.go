@@ -21,7 +21,9 @@ type NotificationWorker struct {
 func (w *NotificationWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
 	switch evt.Type {
 	case eventbus.TypeOverspeed, eventbus.TypeAlertCreated,
-		eventbus.TypeGeofenceEntered, eventbus.TypeGeofenceExited, eventbus.TypeTripStarted:
+		eventbus.TypeGeofenceEntered, eventbus.TypeGeofenceExited, eventbus.TypeTripStarted,
+		eventbus.TypeJobAssigned, eventbus.TypeJobLate, eventbus.TypeJobStatusChanged,
+		eventbus.TypeDVIRFailed:
 	default:
 		return nil
 	}
@@ -77,6 +79,28 @@ func describe(evt eventbus.Envelope) (title, body, sourceID string) {
 		title = "Trip started"
 		body = fmt.Sprintf("Vehicle %s started trip %s", vehicleID, tripID)
 		sourceID = tripID
+	case eventbus.TypeJobAssigned:
+		jobID, _ := evt.Payload["jobId"].(string)
+		title = "Job assigned"
+		body = fmt.Sprintf("Job %s assigned to vehicle %s", jobID, vehicleID)
+		sourceID = jobID
+	case eventbus.TypeJobLate:
+		jobID, _ := evt.Payload["jobId"].(string)
+		stopID, _ := evt.Payload["stopId"].(string)
+		title = "Job stop late"
+		body = fmt.Sprintf("Job %s stop %s is past window", jobID, stopID)
+		sourceID = jobID
+	case eventbus.TypeJobStatusChanged:
+		jobID, _ := evt.Payload["jobId"].(string)
+		to, _ := evt.Payload["to"].(string)
+		title = "Job status"
+		body = fmt.Sprintf("Job %s → %s", jobID, to)
+		sourceID = jobID
+	case eventbus.TypeDVIRFailed:
+		subID, _ := evt.Payload["submissionId"].(string)
+		title = "DVIR out of service"
+		body = fmt.Sprintf("Vehicle %s failed DVIR", vehicleID)
+		sourceID = subID
 	default:
 		title = string(evt.Type)
 		body = vehicleID

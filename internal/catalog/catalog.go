@@ -68,15 +68,18 @@ type CoPair struct {
 }
 
 type WorkOrder struct {
-	ID       string `json:"id"`
-	TenantID string `json:"tenantId"`
-	Vehicle  string `json:"vehicle"`
-	Type     string `json:"type"`
-	Priority string `json:"priority"`
-	Due      string `json:"due"`
-	Assignee string `json:"assignee"`
-	Status   string `json:"status"`
-	Cost     string `json:"cost"`
+	ID               string  `json:"id"`
+	TenantID         string  `json:"tenantId"`
+	Vehicle          string  `json:"vehicle"`
+	Type             string  `json:"type"`
+	Priority         string  `json:"priority"`
+	Due              string  `json:"due"`
+	Assignee         string  `json:"assignee"`
+	Status           string  `json:"status"`
+	Cost             string  `json:"cost"`
+	OdometerDue      float64 `json:"odometerDue,omitempty"`
+	MeterIntervalKm  float64 `json:"meterIntervalKm,omitempty"`
+	BlocksDispatch   bool    `json:"blocksDispatch,omitempty"`
 }
 
 type Site struct {
@@ -248,11 +251,14 @@ type DriverMessage struct {
 	ID        string `json:"id"`
 	TenantID  string `json:"tenantId"`
 	DriverID  string `json:"driverId"`
+	JobID     string `json:"jobId,omitempty"`
 	Body      string `json:"body"`
 	Channel   string `json:"channel"` // log | sms
-	Status    string `json:"status"`  // recorded | queued | sent | failed
+	Direction string `json:"direction,omitempty"` // to_driver | from_driver
+	Status    string `json:"status"`           // recorded | queued | sent | failed
 	CreatedBy string `json:"createdBy,omitempty"`
 	CreatedAt string `json:"createdAt,omitempty"`
+	ReadAt    string `json:"readAt,omitempty"`
 }
 
 type AlertRule struct {

@@ -8,6 +8,7 @@ const (
 	RoleDispatcher = "Dispatcher"
 	RoleManager    = "Manager"
 	RoleViewer     = "Viewer"
+	RoleDriver     = "Driver"
 )
 
 // API-key synthetic roles (scopesToRoles).
@@ -37,6 +38,8 @@ func NormalizeRole(role string) string {
 		return RoleDispatcher
 	case "viewer":
 		return RoleViewer
+	case "driver":
+		return RoleDriver
 	default:
 		return strings.TrimSpace(role)
 	}
@@ -50,7 +53,7 @@ func HasPermission(roles []string, p Permission) bool {
 	case PermWrite:
 		for _, r := range roles {
 			switch NormalizeRole(r) {
-			case RoleAdmin, RoleDispatcher, RoleManager, RoleAPIKeyWrite, RoleAPIKeyAdmin:
+			case RoleAdmin, RoleDispatcher, RoleManager, RoleDriver, RoleAPIKeyWrite, RoleAPIKeyAdmin:
 				return true
 			}
 		}

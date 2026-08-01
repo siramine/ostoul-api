@@ -117,7 +117,8 @@ func (r *CatalogRepo) ListCoPairs(ctx context.Context, tenantID string) ([]catal
 
 func (r *CatalogRepo) ListWorkOrders(ctx context.Context, tenantID string) ([]catalog.WorkOrder, error) {
 	rows, err := r.Pool.Query(ctx, `
-		SELECT id, tenant_id, vehicle, type, priority, due, assignee, status, cost
+		SELECT id, tenant_id, vehicle, type, priority, due, assignee, status, cost,
+			COALESCE(odometer_due,0), COALESCE(meter_interval_km,0), COALESCE(blocks_dispatch,false)
 		FROM work_orders WHERE tenant_id=$1 ORDER BY due`, tenantID)
 	if err != nil {
 		return nil, err
@@ -126,7 +127,8 @@ func (r *CatalogRepo) ListWorkOrders(ctx context.Context, tenantID string) ([]ca
 	var out []catalog.WorkOrder
 	for rows.Next() {
 		var w catalog.WorkOrder
-		if err := rows.Scan(&w.ID, &w.TenantID, &w.Vehicle, &w.Type, &w.Priority, &w.Due, &w.Assignee, &w.Status, &w.Cost); err != nil {
+		if err := rows.Scan(&w.ID, &w.TenantID, &w.Vehicle, &w.Type, &w.Priority, &w.Due, &w.Assignee, &w.Status, &w.Cost,
+			&w.OdometerDue, &w.MeterIntervalKm, &w.BlocksDispatch); err != nil {
 			return nil, err
 		}
 		out = append(out, w)

@@ -162,12 +162,45 @@ Feature notes: [scale-hard](features/scale-hard.md).
 **Goal:** SaaS commercial and enterprise identity edges.
 
 - **L** Billing/subscriptions skeleton (plans, tenant entitlement checks)
-- **L** Dispatch jobs domain (beyond driver assign field)
+- **L** Dispatch jobs domain — see **O1–O6** below (jobs shipped as ops stream)
 - **B** OIDC production-ready **or** Keycloak in compose (ADR)
 - **B/K** SSO connection flows that affect login (not CRUD-only)
 - **K** GDPR export/erase worker behind requests table
 
 **Exit:** Tenant can be gated by plan flag; GDPR request reaches a terminal state via worker.
+
+### O0 — Ops contracts `done`
+
+**Goal:** Specs, events, migration skeleton for daily logistics.
+
+- Feature docs: dispatch-jobs, job-stops-eta, proof-of-delivery, ops-exception-board, dvir-checklists, dispatch-gates, fuel-logs
+- Events catalog + `000020_dispatch_jobs.sql`
+
+**Exit:** Migration applies; OpenAPI Dispatch tag present.
+
+### O1 — Dispatch jobs MVP `done`
+
+**Goal:** Create/assign/progress jobs; Driver My Jobs.
+
+### O2 — Stops & ETA `done`
+
+**Goal:** Multi-stop plans; ETA worker; late notifications.
+
+### O3 — Proof of delivery `done`
+
+**Goal:** Multipart POD; delivery stops require evidence.
+
+### O4 — Exceptions & messaging `done`
+
+**Goal:** `/ops/exceptions` work queue; job-linked driver messages.
+
+### O5 — Gates & DVIR `done`
+
+**Goal:** schedule-service, DVIR, CanAssign blockers on assign.
+
+### O6 — Fuel / hitch / shifts `done`
+
+**Goal:** Fuel logs, trailer hitch, soft shift warnings.
 
 ## Deferred
 

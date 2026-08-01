@@ -19,6 +19,17 @@ const (
 	TypeGeofenceEntered      Type = "geofence.entered"
 	TypeGeofenceExited       Type = "geofence.exited"
 	TypeVehicleStateChanged  Type = "vehicle.state.changed"
+
+	TypeJobCreated       Type = "job.created"
+	TypeJobAssigned      Type = "job.assigned"
+	TypeJobStatusChanged Type = "job.status_changed"
+	TypeStopArrived      Type = "stop.arrived"
+	TypeStopCompleted    Type = "stop.completed"
+	TypePODSubmitted     Type = "pod.submitted"
+	TypeJobLate          Type = "job.late"
+	TypeDVIRSubmitted    Type = "dvir.submitted"
+	TypeDVIRFailed       Type = "dvir.failed"
+	TypeFuelLogged       Type = "fuel.logged"
 )
 
 // Envelope is the transport-independent event contract.

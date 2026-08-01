@@ -279,18 +279,22 @@ func (r *CatalogRepo) CreateWorkOrder(ctx context.Context, w catalog.WorkOrder) 
 		w.Status = "open"
 	}
 	_, err := r.Pool.Exec(ctx, `
-		INSERT INTO work_orders (id, tenant_id, vehicle, type, priority, due, assignee, status, cost)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-		w.ID, w.TenantID, w.Vehicle, w.Type, w.Priority, w.Due, w.Assignee, w.Status, w.Cost)
+		INSERT INTO work_orders (id, tenant_id, vehicle, type, priority, due, assignee, status, cost,
+			odometer_due, meter_interval_km, blocks_dispatch)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+		w.ID, w.TenantID, w.Vehicle, w.Type, w.Priority, w.Due, w.Assignee, w.Status, w.Cost,
+		w.OdometerDue, w.MeterIntervalKm, w.BlocksDispatch)
 	return w, err
 }
 
 func (r *CatalogRepo) GetWorkOrder(ctx context.Context, tenantID, id string) (catalog.WorkOrder, error) {
 	var w catalog.WorkOrder
 	err := r.Pool.QueryRow(ctx, `
-		SELECT id, tenant_id, vehicle, type, priority, due, assignee, status, cost
+		SELECT id, tenant_id, vehicle, type, priority, due, assignee, status, cost,
+			COALESCE(odometer_due,0), COALESCE(meter_interval_km,0), COALESCE(blocks_dispatch,false)
 		FROM work_orders WHERE id=$1 AND tenant_id=$2`, id, tenantID).
-		Scan(&w.ID, &w.TenantID, &w.Vehicle, &w.Type, &w.Priority, &w.Due, &w.Assignee, &w.Status, &w.Cost)
+		Scan(&w.ID, &w.TenantID, &w.Vehicle, &w.Type, &w.Priority, &w.Due, &w.Assignee, &w.Status, &w.Cost,
+			&w.OdometerDue, &w.MeterIntervalKm, &w.BlocksDispatch)
 	if err != nil {
 		return catalog.WorkOrder{}, apperr.NotFound("work order")
 	}
@@ -299,9 +303,11 @@ func (r *CatalogRepo) GetWorkOrder(ctx context.Context, tenantID, id string) (ca
 
 func (r *CatalogRepo) UpdateWorkOrder(ctx context.Context, w catalog.WorkOrder) (catalog.WorkOrder, error) {
 	tag, err := r.Pool.Exec(ctx, `
-		UPDATE work_orders SET vehicle=$3, type=$4, priority=$5, due=$6, assignee=$7, status=$8, cost=$9
+		UPDATE work_orders SET vehicle=$3, type=$4, priority=$5, due=$6, assignee=$7, status=$8, cost=$9,
+			odometer_due=$10, meter_interval_km=$11, blocks_dispatch=$12
 		WHERE id=$1 AND tenant_id=$2`,
-		w.ID, w.TenantID, w.Vehicle, w.Type, w.Priority, w.Due, w.Assignee, w.Status, w.Cost)
+		w.ID, w.TenantID, w.Vehicle, w.Type, w.Priority, w.Due, w.Assignee, w.Status, w.Cost,
+		w.OdometerDue, w.MeterIntervalKm, w.BlocksDispatch)
 	if err != nil {
 		return catalog.WorkOrder{}, err
 	}
@@ -1523,7 +1529,8 @@ func (r *CatalogRepo) SyncOrgUsersFromEmailDomain(ctx context.Context, tenantID,
 
 func (r *CatalogRepo) ListDriverMessages(ctx context.Context, tenantID, driverID string) ([]catalog.DriverMessage, error) {
 	rows, err := r.Pool.Query(ctx, `
-		SELECT id, tenant_id, driver_id, body, channel, status, created_by, created_at
+		SELECT id, tenant_id, driver_id, body, channel, status, created_by, created_at,
+			COALESCE(job_id,''), COALESCE(direction,'to_driver'), read_at
 		FROM driver_messages
 		WHERE tenant_id=$1 AND driver_id=$2
 		ORDER BY created_at DESC
@@ -1536,10 +1543,15 @@ func (r *CatalogRepo) ListDriverMessages(ctx context.Context, tenantID, driverID
 	for rows.Next() {
 		var m catalog.DriverMessage
 		var created time.Time
-		if err := rows.Scan(&m.ID, &m.TenantID, &m.DriverID, &m.Body, &m.Channel, &m.Status, &m.CreatedBy, &created); err != nil {
+		var readAt *time.Time
+		if err := rows.Scan(&m.ID, &m.TenantID, &m.DriverID, &m.Body, &m.Channel, &m.Status, &m.CreatedBy, &created,
+			&m.JobID, &m.Direction, &readAt); err != nil {
 			return nil, err
 		}
 		m.CreatedAt = created.UTC().Format(time.RFC3339)
+		if readAt != nil {
+			m.ReadAt = readAt.UTC().Format(time.RFC3339)
+		}
 		out = append(out, m)
 	}
 	if out == nil {
@@ -1558,11 +1570,14 @@ func (r *CatalogRepo) CreateDriverMessage(ctx context.Context, m catalog.DriverM
 	if m.Status == "" {
 		m.Status = "recorded"
 	}
+	if m.Direction == "" {
+		m.Direction = "to_driver"
+	}
 	now := time.Now().UTC()
 	_, err := r.Pool.Exec(ctx, `
-		INSERT INTO driver_messages (id, tenant_id, driver_id, body, channel, status, created_by, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-		m.ID, m.TenantID, m.DriverID, m.Body, m.Channel, m.Status, m.CreatedBy, now)
+		INSERT INTO driver_messages (id, tenant_id, driver_id, body, channel, status, created_by, created_at, job_id, direction)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+		m.ID, m.TenantID, m.DriverID, m.Body, m.Channel, m.Status, m.CreatedBy, now, m.JobID, m.Direction)
 	if err != nil {
 		return catalog.DriverMessage{}, err
 	}

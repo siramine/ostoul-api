@@ -238,8 +238,10 @@ func (h *Handler) createDriverMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	p, _ := auth.FromContext(r.Context())
 	var body struct {
-		Body    string `json:"body"`
-		Channel string `json:"channel"`
+		Body      string `json:"body"`
+		Channel   string `json:"channel"`
+		JobID     string `json:"jobId"`
+		Direction string `json:"direction"`
 	}
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		httpx.WriteError(w, err)
@@ -262,10 +264,16 @@ func (h *Handler) createDriverMessage(w http.ResponseWriter, r *http.Request) {
 	if ch == "" {
 		ch = "log"
 	}
+	dir := body.Direction
+	if dir == "" {
+		dir = "to_driver"
+	}
 	msg, err := h.deps.Catalog.CreateDriverMessage(r.Context(), tid, catalog.DriverMessage{
 		DriverID:  driverID,
+		JobID:     body.JobID,
 		Body:      body.Body,
 		Channel:   ch,
+		Direction: dir,
 		CreatedBy: p.UserID,
 	})
 	if err != nil {

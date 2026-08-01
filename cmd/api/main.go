@@ -18,6 +18,7 @@ import (
 	catalogpg "github.com/ostoul/ostoul-api/internal/catalog/postgres"
 	"github.com/ostoul/ostoul-api/internal/devices"
 	devicespg "github.com/ostoul/ostoul-api/internal/devices/postgres"
+	dispatchpg "github.com/ostoul/ostoul-api/internal/dispatch/postgres"
 	membus "github.com/ostoul/ostoul-api/internal/eventbus/memory"
 	exportspg "github.com/ostoul/ostoul-api/internal/exports/postgres"
 	exportworker "github.com/ostoul/ostoul-api/internal/exports/worker"
@@ -165,6 +166,7 @@ func main() {
 		exportRepo := &exportspg.JobRepo{Pool: pool}
 		notifyRepo := &notifypg.NotificationRepo{Pool: pool}
 		notifySvc := &notifypg.Service{Store: notifyRepo}
+		dispatchSvc := &dispatchpg.Service{Repo: &dispatchpg.JobRepo{Pool: pool}, Bus: outBus}
 		apiDeps = v1.Dependencies{
 			Auth:          composite,
 			AuthSvc:       authSvc,
@@ -180,6 +182,7 @@ func main() {
 			Positions:     stateStore,
 			TripPlay:      &tripspg.Playback{Pool: pool, Positions: posStore},
 			Catalog:       &catalogpg.CatalogService{Repo: catalogRepo},
+			Dispatch:      dispatchSvc,
 			Webhooks:      deliveryRepo,
 			Exports:       exportRepo,
 			Notifications: notifySvc,

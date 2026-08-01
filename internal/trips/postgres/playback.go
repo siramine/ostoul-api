@@ -2,6 +2,8 @@ package postgres
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -102,9 +104,58 @@ func (p *Playback) Events(ctx context.Context, tenantID string, t trips.Trip) ([
 				if err := arows.Scan(&typ, &at); err != nil {
 					return nil, err
 				}
-				events = append(events, trips.Event{Type: typ, At: at, Label: typ})
+				events = append(events, trips.Event{Type: typ, At: at, Label: humanizeEventLabel(typ)})
 			}
 			if err := arows.Err(); err != nil {
+				return nil, err
+			}
+		}
+
+		frows, err := p.Pool.Query(ctx, `
+			SELECT liters, cost_mad, COALESCE(notes,''), logged_at, COALESCE(job_id,'')
+			FROM fuel_logs
+			WHERE tenant_id=$1 AND vehicle_id=$2
+			  AND logged_at >= $3 AND logged_at <= $4
+			ORDER BY logged_at ASC`, tenantID, t.VehicleID, t.StartedAt, ended)
+		if err == nil {
+			defer frows.Close()
+			for frows.Next() {
+				var liters, cost float64
+				var notes, jobID string
+				var at time.Time
+				if err := frows.Scan(&liters, &cost, &notes, &at, &jobID); err != nil {
+					return nil, err
+				}
+				label := formatFuelLabel(liters, cost, notes)
+				events = append(events, trips.Event{Type: "fuel.logged", At: at, Label: label})
+			}
+			if err := frows.Err(); err != nil {
+				return nil, err
+			}
+		}
+
+		jrows, err := p.Pool.Query(ctx, `
+			SELECT e.type, e.at, COALESCE(j.reference, e.job_id), COALESCE(e.stop_id,'')
+			FROM job_events e
+			JOIN jobs j ON j.id = e.job_id AND j.tenant_id = e.tenant_id
+			WHERE e.tenant_id=$1 AND j.vehicle_id=$2
+			  AND e.at >= $3 AND e.at <= $4
+			ORDER BY e.at ASC`, tenantID, t.VehicleID, t.StartedAt, ended)
+		if err == nil {
+			defer jrows.Close()
+			for jrows.Next() {
+				var typ, ref, stopID string
+				var at time.Time
+				if err := jrows.Scan(&typ, &at, &ref, &stopID); err != nil {
+					return nil, err
+				}
+				events = append(events, trips.Event{
+					Type:  typ,
+					At:    at,
+					Label: humanizeJobEvent(typ, ref, stopID),
+				})
+			}
+			if err := jrows.Err(); err != nil {
 				return nil, err
 			}
 		}
@@ -254,4 +305,65 @@ func sortEvents(events []trips.Event) {
 			j--
 		}
 	}
+}
+
+func humanizeEventLabel(typ string) string {
+	t := strings.TrimSpace(typ)
+	if t == "" {
+		return "Alert"
+	}
+	switch strings.ToLower(t) {
+	case "overspeed":
+		return "Overspeed alert"
+	case "idle_timeout", "idle":
+		return "Idle timeout"
+	case "harsh_braking", "harsh":
+		return "Harsh braking"
+	case "offline":
+		return "Vehicle offline"
+	default:
+		return strings.ReplaceAll(t, "_", " ")
+	}
+}
+
+func formatFuelLabel(liters, cost float64, notes string) string {
+	label := fmt.Sprintf("Fuel refill · %.1f L", liters)
+	if cost > 0 {
+		label += fmt.Sprintf(" · %.0f MAD", cost)
+	}
+	if notes = strings.TrimSpace(notes); notes != "" {
+		label += " · " + notes
+	}
+	return label
+}
+
+func humanizeJobEvent(typ, ref, stopID string) string {
+	base := typ
+	switch typ {
+	case "job.created":
+		base = "Job created"
+	case "job.assigned":
+		base = "Job assigned"
+	case "job.status_changed":
+		base = "Job status changed"
+	case "job.late":
+		base = "Job stop late"
+	case "stop.arrived":
+		base = "Arrived at stop"
+	case "stop.completed":
+		base = "Stop completed"
+	case "stop.skipped":
+		base = "Stop skipped"
+	case "pod.submitted":
+		base = "Proof of delivery"
+	default:
+		base = strings.ReplaceAll(typ, ".", " · ")
+	}
+	if ref != "" {
+		base += " · " + ref
+	}
+	if stopID != "" && (strings.HasPrefix(typ, "stop.") || typ == "pod.submitted" || typ == "job.late") {
+		base += " (" + stopID + ")"
+	}
+	return base
 }

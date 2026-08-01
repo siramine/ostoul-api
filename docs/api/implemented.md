@@ -114,6 +114,32 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | POST | `/admin/dlq/{id}/discard` | implemented | Mark discarded |
 | GET | `/metrics` | implemented | Prometheus text (process-local) |
 
+## Dispatch / daily ops (`/api/v1`)
+
+| Method | Path | Status | Notes |
+|--------|------|--------|-------|
+| GET/POST | `/jobs` | implemented | List/create jobs |
+| GET/PATCH | `/jobs/{id}` | implemented | |
+| POST | `/jobs/{id}/assign` | implemented | Gates → 409 + blockers |
+| POST | `/jobs/{id}/status` | implemented | Status machine |
+| GET | `/jobs/{id}/timeline` | implemented | |
+| POST | `/jobs/{id}/stops` | implemented | |
+| PUT | `/jobs/{id}/stops/order` | implemented | |
+| PATCH/DELETE | `/jobs/{id}/stops/{stopId}` | implemented | |
+| POST | `/jobs/{id}/stops/{stopId}/arrive\|complete\|skip` | implemented | Delivery complete requires POD |
+| POST | `/jobs/{id}/stops/{stopId}/pod` | implemented | Multipart POD |
+| GET | `/jobs/pods/{podId}/{kind}` | implemented | photo\|signature stream |
+| GET | `/drivers/me/jobs` | implemented | Driver-linked via `users.driver_id` |
+| GET | `/ops/exceptions` | implemented | Exception board |
+| GET | `/ops/can-assign` | implemented | Gate preview |
+| GET | `/dvir/templates` | implemented | |
+| POST | `/dvir` | implemented | |
+| GET | `/vehicles/{id}/dvir` | implemented | |
+| POST | `/vehicles/{id}/schedule-service` | implemented | Creates work order |
+| POST | `/vehicles/{id}/hitch\|unhitch` | implemented | Trailer hitch |
+| GET/POST | `/fuel-logs` | implemented | |
+| GET/POST | `/driver-shifts` | implemented | Soft roster |
+
 ## Internal (not in public OpenAPI product surface)
 
 | Method | Path | Status |
@@ -124,10 +150,11 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 
 | Method | Path | Target iteration |
 |--------|------|------------------|
-| POST | `/vehicles/{id}/schedule-service` | I5/K |
 | GET/POST | `/scim/v2/Users` | I8 (SSO sync uses local email-domain reconcile for now) |
 
 Phase 4 shipped: `GET /orgs`, `GET /stream/alerts`, `GET /ws/fleet`, `GET|POST /drivers/{id}/messages`, OTA Traccar command push on start/resume/retry, SSO IdP metadata test + domain user sync.
+
+Daily ops (O1–O6): jobs, stops/ETA worker, POD, exceptions, DVIR, schedule-service, fuel/hitch/shifts.
 
 ## Auth notes
 

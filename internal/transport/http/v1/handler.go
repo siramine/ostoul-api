@@ -13,6 +13,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/auth"
 	"github.com/ostoul/ostoul-api/internal/catalog"
 	"github.com/ostoul/ostoul-api/internal/devices"
+	"github.com/ostoul/ostoul-api/internal/dispatch"
 	"github.com/ostoul/ostoul-api/internal/exports"
 	"github.com/ostoul/ostoul-api/internal/fleets"
 	"github.com/ostoul/ostoul-api/internal/geofences"
@@ -59,6 +60,7 @@ type Dependencies struct {
 	VehicleStates    VehicleStateLister
 	TripPlay         TripPlayback
 	Catalog          catalog.Service
+	Dispatch         dispatch.Service
 	Webhooks         webhooks.Store
 	Exports          exports.Store
 	Notifications    notifications.Service
@@ -121,10 +123,40 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/vehicles/{id}", h.withAuth(h.getVehicle))
 	h.mux.Handle("PATCH /api/v1/vehicles/{id}", h.withWrite(h.updateVehicle))
 	h.mux.Handle("POST /api/v1/vehicles/{id}/assign-driver", h.withWrite(h.assignVehicleDriver))
+	h.mux.Handle("POST /api/v1/vehicles/{id}/schedule-service", h.withWrite(h.scheduleVehicleService))
+	h.mux.Handle("POST /api/v1/vehicles/{id}/hitch", h.withWrite(h.hitchVehicle))
+	h.mux.Handle("POST /api/v1/vehicles/{id}/unhitch", h.withWrite(h.unhitchVehicle))
+	h.mux.Handle("GET /api/v1/vehicles/{id}/dvir", h.withAuth(h.listVehicleDVIR))
 	h.mux.Handle("PUT /api/v1/vehicles/{id}/photo", h.withWrite(h.putVehiclePhoto))
 	h.mux.Handle("DELETE /api/v1/vehicles/{id}/photo", h.withWrite(h.deleteVehiclePhoto))
 
 	h.mux.Handle("GET /api/v1/files/{entityType}/{entityId}/photo", h.withAuth(h.getEntityPhoto))
+
+	h.mux.Handle("GET /api/v1/jobs", h.withAuth(h.listJobs))
+	h.mux.Handle("POST /api/v1/jobs", h.withWrite(h.createJob))
+	h.mux.Handle("GET /api/v1/jobs/{id}", h.withAuth(h.getJob))
+	h.mux.Handle("PATCH /api/v1/jobs/{id}", h.withWrite(h.updateJob))
+	h.mux.Handle("POST /api/v1/jobs/{id}/assign", h.withWrite(h.assignJob))
+	h.mux.Handle("POST /api/v1/jobs/{id}/status", h.withWrite(h.setJobStatus))
+	h.mux.Handle("GET /api/v1/jobs/{id}/timeline", h.withAuth(h.jobTimeline))
+	h.mux.Handle("POST /api/v1/jobs/{id}/stops", h.withWrite(h.addJobStop))
+	h.mux.Handle("PUT /api/v1/jobs/{id}/stops/order", h.withWrite(h.reorderJobStops))
+	h.mux.Handle("PATCH /api/v1/jobs/{id}/stops/{stopId}", h.withWrite(h.updateJobStop))
+	h.mux.Handle("DELETE /api/v1/jobs/{id}/stops/{stopId}", h.withWrite(h.deleteJobStop))
+	h.mux.Handle("POST /api/v1/jobs/{id}/stops/{stopId}/arrive", h.withWrite(h.arriveJobStop))
+	h.mux.Handle("POST /api/v1/jobs/{id}/stops/{stopId}/complete", h.withWrite(h.completeJobStop))
+	h.mux.Handle("POST /api/v1/jobs/{id}/stops/{stopId}/skip", h.withWrite(h.skipJobStop))
+	h.mux.Handle("POST /api/v1/jobs/{id}/stops/{stopId}/pod", h.withWrite(h.submitPOD))
+	h.mux.Handle("GET /api/v1/jobs/pods/{podId}/{kind}", h.withAuth(h.getPODFile))
+	h.mux.Handle("GET /api/v1/drivers/me/jobs", h.withAuth(h.listMyJobs))
+	h.mux.Handle("GET /api/v1/ops/exceptions", h.withAuth(h.listExceptions))
+	h.mux.Handle("GET /api/v1/ops/can-assign", h.withAuth(h.canAssignPreview))
+	h.mux.Handle("GET /api/v1/dvir/templates", h.withAuth(h.listDVIRTemplates))
+	h.mux.Handle("POST /api/v1/dvir", h.withWrite(h.submitDVIR))
+	h.mux.Handle("GET /api/v1/fuel-logs", h.withAuth(h.listFuelLogs))
+	h.mux.Handle("POST /api/v1/fuel-logs", h.withWrite(h.createFuelLog))
+	h.mux.Handle("GET /api/v1/driver-shifts", h.withAuth(h.listDriverShifts))
+	h.mux.Handle("POST /api/v1/driver-shifts", h.withWrite(h.createDriverShift))
 
 	h.mux.Handle("GET /api/v1/devices", h.withAuth(h.listDevices))
 	h.mux.Handle("POST /api/v1/devices", h.withWrite(h.createDevice))

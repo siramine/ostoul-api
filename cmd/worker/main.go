@@ -12,6 +12,8 @@ import (
 	alertworker "github.com/ostoul/ostoul-api/internal/alerts/worker"
 	analyticsworker "github.com/ostoul/ostoul-api/internal/analytics/worker"
 	devicesworker "github.com/ostoul/ostoul-api/internal/devices/worker"
+	dispatchpg "github.com/ostoul/ostoul-api/internal/dispatch/postgres"
+	dispatchworker "github.com/ostoul/ostoul-api/internal/dispatch/worker"
 	"github.com/ostoul/ostoul-api/internal/eventbus"
 	kafkabus "github.com/ostoul/ostoul-api/internal/eventbus/kafka"
 	geopg "github.com/ostoul/ostoul-api/internal/geofences/postgres"
@@ -81,6 +83,8 @@ func main() {
 		State: &vehiclespg.StateStore{Pool: pool},
 		Bus:   publishBus,
 	}
+	dispatchSvc := &dispatchpg.Service{Repo: &dispatchpg.JobRepo{Pool: pool}, Bus: publishBus}
+	etaW := &dispatchworker.ETAWorker{Pool: pool, Svc: dispatchSvc}
 
 	handlers := []struct {
 		name   string
@@ -122,11 +126,15 @@ func main() {
 		{
 			name: notifyworker.ConsumerNotifications,
 			accept: map[eventbus.Type]struct{}{
-				eventbus.TypeOverspeed:       {},
-				eventbus.TypeAlertCreated:    {},
-				eventbus.TypeGeofenceEntered: {},
-				eventbus.TypeGeofenceExited:  {},
-				eventbus.TypeTripStarted:     {},
+				eventbus.TypeOverspeed:         {},
+				eventbus.TypeAlertCreated:      {},
+				eventbus.TypeGeofenceEntered:   {},
+				eventbus.TypeGeofenceExited:    {},
+				eventbus.TypeTripStarted:       {},
+				eventbus.TypeJobAssigned:       {},
+				eventbus.TypeJobLate:           {},
+				eventbus.TypeJobStatusChanged:  {},
+				eventbus.TypeDVIRFailed:        {},
 			},
 			fn: notifyW.Handle,
 		},
@@ -146,6 +154,13 @@ func main() {
 				eventbus.TypeDeviceOffline:    {},
 			},
 			fn: vehicleStateW.Handle,
+		},
+		{
+			name: dispatchworker.ConsumerETA,
+			accept: map[eventbus.Type]struct{}{
+				eventbus.TypePositionReceived: {},
+			},
+			fn: etaW.Handle,
 		},
 	}
 
