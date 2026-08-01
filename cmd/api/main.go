@@ -15,6 +15,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/app/memory"
 	"github.com/ostoul/ostoul-api/internal/auth"
 	authpg "github.com/ostoul/ostoul-api/internal/auth/postgres"
+	billingpg "github.com/ostoul/ostoul-api/internal/billing/postgres"
 	catalogpg "github.com/ostoul/ostoul-api/internal/catalog/postgres"
 	"github.com/ostoul/ostoul-api/internal/devices"
 	devicespg "github.com/ostoul/ostoul-api/internal/devices/postgres"
@@ -23,6 +24,8 @@ import (
 	exportspg "github.com/ostoul/ostoul-api/internal/exports/postgres"
 	exportworker "github.com/ostoul/ostoul-api/internal/exports/worker"
 	fleetspg "github.com/ostoul/ostoul-api/internal/fleets/postgres"
+	gdprpg "github.com/ostoul/ostoul-api/internal/gdpr/postgres"
+	gdprworker "github.com/ostoul/ostoul-api/internal/gdpr/worker"
 	geopg "github.com/ostoul/ostoul-api/internal/geofences/postgres"
 	"github.com/ostoul/ostoul-api/internal/ingestion"
 	notifypg "github.com/ostoul/ostoul-api/internal/notifications/postgres"
@@ -162,11 +165,18 @@ func main() {
 
 		users := &authpg.UserRepo{Pool: pool}
 		authSvc := &auth.AppService{Users: users, JWT: jwtMgr, Authn: composite}
+		ssoLogin := &auth.SsoLoginService{
+			Connections: &catalogpg.SsoLoginAdapter{Repo: catalogRepo},
+			Users:       users,
+			JWT:         jwtMgr,
+		}
 		deliveryRepo := &webhookspg.DeliveryRepo{Pool: pool}
 		exportRepo := &exportspg.JobRepo{Pool: pool}
 		notifyRepo := &notifypg.NotificationRepo{Pool: pool}
 		notifySvc := &notifypg.Service{Store: notifyRepo}
 		dispatchSvc := &dispatchpg.Service{Repo: &dispatchpg.JobRepo{Pool: pool}, Bus: outBus}
+		billingSvc := &billingpg.Service{Pool: pool}
+		gdprStore := &gdprpg.Store{Pool: pool}
 		apiDeps = v1.Dependencies{
 			Auth:          composite,
 			AuthSvc:       authSvc,
@@ -186,6 +196,8 @@ func main() {
 			Webhooks:      deliveryRepo,
 			Exports:       exportRepo,
 			Notifications: notifySvc,
+			Billing:          billingSvc,
+			SsoLogin:         ssoLogin,
 			DLQ:              &outbox.DLQStore{Pool: pool},
 			Storage:          blobStore,
 			Idempotency:      &outbox.PoolIdempotency{Pool: pool},
@@ -199,6 +211,11 @@ func main() {
 			Store:    exportRepo,
 			Renderer: &exportspg.Renderer{Pool: pool},
 			Log:      log,
+		}).Run(ctx)
+		go (&gdprworker.Worker{
+			Store:     gdprStore,
+			Processor: &gdprpg.Processor{Pool: pool},
+			Log:       log,
 		}).Run(ctx)
 	}
 

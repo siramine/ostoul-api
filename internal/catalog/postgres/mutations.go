@@ -955,9 +955,9 @@ func (r *CatalogRepo) CreateSsoConnection(ctx context.Context, s catalog.SsoConn
 		s.Status = "active"
 	}
 	_, err := r.Pool.Exec(ctx, `
-		INSERT INTO sso_connections (id, tenant_id, name, protocol, status, domain, last_sync, metadata_url, scim_base_url)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-		s.ID, s.TenantID, s.Name, s.Protocol, s.Status, s.Domain, s.LastSync, s.MetadataURL, s.ScimBaseURL)
+		INSERT INTO sso_connections (id, tenant_id, name, protocol, status, domain, last_sync, metadata_url, scim_base_url, client_id, client_secret, redirect_uri)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+		s.ID, s.TenantID, s.Name, s.Protocol, s.Status, s.Domain, s.LastSync, s.MetadataURL, s.ScimBaseURL, s.ClientID, s.ClientSecret, s.RedirectURI)
 	return s, err
 }
 
@@ -965,9 +965,10 @@ func (r *CatalogRepo) GetSsoConnection(ctx context.Context, tenantID, id string)
 	var s catalog.SsoConnection
 	err := r.Pool.QueryRow(ctx, `
 		SELECT id, tenant_id, name, protocol, status, domain, last_sync,
-		       COALESCE(metadata_url,''), COALESCE(scim_base_url,'')
+		       COALESCE(metadata_url,''), COALESCE(scim_base_url,''),
+		       COALESCE(client_id,''), COALESCE(client_secret,''), COALESCE(redirect_uri,'')
 		FROM sso_connections WHERE id=$1 AND tenant_id=$2`, id, tenantID).
-		Scan(&s.ID, &s.TenantID, &s.Name, &s.Protocol, &s.Status, &s.Domain, &s.LastSync, &s.MetadataURL, &s.ScimBaseURL)
+		Scan(&s.ID, &s.TenantID, &s.Name, &s.Protocol, &s.Status, &s.Domain, &s.LastSync, &s.MetadataURL, &s.ScimBaseURL, &s.ClientID, &s.ClientSecret, &s.RedirectURI)
 	if err != nil {
 		return catalog.SsoConnection{}, apperr.NotFound("sso connection")
 	}
@@ -975,15 +976,57 @@ func (r *CatalogRepo) GetSsoConnection(ctx context.Context, tenantID, id string)
 }
 
 func (r *CatalogRepo) UpdateSsoConnection(ctx context.Context, s catalog.SsoConnection) (catalog.SsoConnection, error) {
+	// Preserve secret when client omits it on PATCH.
+	if s.ClientSecret == "" {
+		existing, err := r.GetSsoConnection(ctx, s.TenantID, s.ID)
+		if err == nil {
+			s.ClientSecret = existing.ClientSecret
+		}
+	}
 	tag, err := r.Pool.Exec(ctx, `
 		UPDATE sso_connections SET name=$3, protocol=$4, status=$5, domain=$6, last_sync=$7,
-		    metadata_url=$8, scim_base_url=$9
+		    metadata_url=$8, scim_base_url=$9, client_id=$10, client_secret=$11, redirect_uri=$12
 		WHERE id=$1 AND tenant_id=$2`,
-		s.ID, s.TenantID, s.Name, s.Protocol, s.Status, s.Domain, s.LastSync, s.MetadataURL, s.ScimBaseURL)
+		s.ID, s.TenantID, s.Name, s.Protocol, s.Status, s.Domain, s.LastSync, s.MetadataURL, s.ScimBaseURL, s.ClientID, s.ClientSecret, s.RedirectURI)
 	if err != nil {
 		return catalog.SsoConnection{}, err
 	}
 	if tag.RowsAffected() == 0 {
+		return catalog.SsoConnection{}, apperr.NotFound("sso connection")
+	}
+	s.ClientSecret = ""
+	return s, nil
+}
+
+// FindActiveSsoByDomain returns an active OIDC connection for login (cross-tenant by email domain).
+func (r *CatalogRepo) FindActiveSsoByDomain(ctx context.Context, domain string) (catalog.SsoConnection, error) {
+	domain = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(domain)), "@")
+	var s catalog.SsoConnection
+	err := r.Pool.QueryRow(ctx, `
+		SELECT id, tenant_id, name, protocol, status, domain, last_sync,
+		       COALESCE(metadata_url,''), COALESCE(scim_base_url,''),
+		       COALESCE(client_id,''), COALESCE(client_secret,''), COALESCE(redirect_uri,'')
+		FROM sso_connections
+		WHERE lower(domain)=$1 AND lower(status) IN ('active','connected')
+		ORDER BY id
+		LIMIT 1`, domain).
+		Scan(&s.ID, &s.TenantID, &s.Name, &s.Protocol, &s.Status, &s.Domain, &s.LastSync, &s.MetadataURL, &s.ScimBaseURL, &s.ClientID, &s.ClientSecret, &s.RedirectURI)
+	if err != nil {
+		return catalog.SsoConnection{}, apperr.NotFound("sso connection")
+	}
+	return s, nil
+}
+
+// GetSsoByID loads a connection without tenant scope (login callback).
+func (r *CatalogRepo) GetSsoByID(ctx context.Context, id string) (catalog.SsoConnection, error) {
+	var s catalog.SsoConnection
+	err := r.Pool.QueryRow(ctx, `
+		SELECT id, tenant_id, name, protocol, status, domain, last_sync,
+		       COALESCE(metadata_url,''), COALESCE(scim_base_url,''),
+		       COALESCE(client_id,''), COALESCE(client_secret,''), COALESCE(redirect_uri,'')
+		FROM sso_connections WHERE id=$1`, id).
+		Scan(&s.ID, &s.TenantID, &s.Name, &s.Protocol, &s.Status, &s.Domain, &s.LastSync, &s.MetadataURL, &s.ScimBaseURL, &s.ClientID, &s.ClientSecret, &s.RedirectURI)
+	if err != nil {
 		return catalog.SsoConnection{}, apperr.NotFound("sso connection")
 	}
 	return s, nil
@@ -1386,7 +1429,12 @@ func (s *CatalogService) CreateGdprRequest(ctx context.Context, tenantID string,
 func (s *CatalogService) CreateSsoConnection(ctx context.Context, tenantID string, conn catalog.SsoConnection) (catalog.SsoConnection, error) {
 	conn.ID = ""
 	conn.TenantID = tenantID
-	return s.Repo.CreateSsoConnection(ctx, conn)
+	out, err := s.Repo.CreateSsoConnection(ctx, conn)
+	if err != nil {
+		return out, err
+	}
+	out.ClientSecret = ""
+	return out, nil
 }
 func (s *CatalogService) UpdateSsoConnection(ctx context.Context, tenantID string, conn catalog.SsoConnection) (catalog.SsoConnection, error) {
 	conn.TenantID = tenantID

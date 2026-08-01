@@ -101,11 +101,15 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | POST | `/notifications/read-all` | implemented | |
 | GET/POST | `/feature-flags` | implemented | |
 | PATCH/DELETE | `/feature-flags/{id}` | implemented | |
-| GET/POST | `/gdpr/requests` | implemented | Request rows; worker deferred (I8) |
-| GET/POST | `/sso/connections` | implemented | CRUD |
+| GET/POST | `/gdpr/requests` | implemented | Worker completes/holds queued rows (I8) |
+| GET | `/billing/subscription` | implemented | Plan + entitlements; gates SSO/OTA/exports/API keys/GDPR create |
+| GET | `/auth/sso/discover` | implemented | Public email-domain SSO lookup |
+| POST | `/auth/sso/start` | implemented | OIDC authorize URL + signed state |
+| POST | `/auth/sso/callback` | implemented | Code/id_token → Ostoul JWT |
+| GET/POST | `/sso/connections` | implemented | CRUD (+ clientId/secret/redirectUri) |
 | PATCH/DELETE | `/sso/connections/{id}` | implemented | |
-| POST | `/sso/connections/{id}/test` | stub | Always success; no IdP call |
-| POST | `/sso/connections/{id}/sync` | stub | Updates `lastSync` only |
+| POST | `/sso/connections/{id}/test` | implemented | Probes IdP metadata URL |
+| POST | `/sso/connections/{id}/sync` | implemented | Email-domain reconcile into org_users |
 | POST | `/exports` | implemented | Queues `export_jobs` row |
 | GET | `/exports/{id}` | implemented | Status + downloadUrl when ready |
 | GET | `/exports/{id}/download` | implemented | Streams rendered CSV/JSON |
@@ -160,7 +164,9 @@ Daily ops (O1–O6): jobs, stops/ETA worker, POD, exceptions, DVIR, schedule-ser
 
 ## Auth notes
 
-- Local JWT login is real (`POST /auth/login`). OIDC JWKS verifier is **stub**/skeleton until `OSTOUL_OIDC_ISSUER` parsing is complete.
+- Local JWT login is real (`POST /auth/login`). OIDC JWKS verifier parses RSA keys when `OSTOUL_OIDC_ISSUER` is set. Keycloak: compose profile `oidc` (ADR-0009).
+- SSO login: `GET /auth/sso/discover`, `POST /auth/sso/start`, `POST /auth/sso/callback` issue Ostoul JWTs after IdP code exchange.
+- Billing: `GET /billing/subscription`; Starter tenants get **403** (`meta.reason=plan_required`) on SSO/OTA/exports/API-key/GDPR create.
 - Machine clients: create an API key, then call protected routes with `X-Api-Key: ost_…` (or `Authorization: Bearer ost_…`). Secret is returned once; hash is stored.
 - RBAC: `Viewer` / `apikey:read` → read; `Dispatcher`/`Manager`/`apikey:write` → fleet mutations; `Admin`/`apikey:admin` → administration + DLQ. Mutations by unauthorized roles return **403**.
 - Seed logins (password `password`): `dispatcher@atlas-transport.ma`, `driver@atlas-transport.ma` (Driver → My Jobs), `viewer@atlas-transport.ma`, `admin@atlas-transport.ma`.

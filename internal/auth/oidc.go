@@ -2,8 +2,11 @@ package auth
 
 import (
 	"context"
+	"crypto/rsa"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"math/big"
 	"net/http"
 	"strings"
 	"sync"
@@ -21,13 +24,12 @@ type OIDCConfig struct {
 
 // JWKSAuthenticator validates RS256 tokens via the issuer's JWKS.
 // Disabled (Authenticate returns unauthorized) when Issuer is empty.
-// Stub: refreshLocked does not parse JWKS keys yet (I8); use SetKeysForTest in unit tests.
 type JWKSAuthenticator struct {
 	Cfg    OIDCConfig
 	Client *http.Client
 
-	mu    sync.Mutex
-	keys  map[string]any
+	mu        sync.Mutex
+	keys      map[string]any
 	fetchedAt time.Time
 }
 
@@ -119,6 +121,9 @@ func (a *JWKSAuthenticator) refreshLocked(ctx context.Context) error {
 		return fmt.Errorf("oidc discovery: %w", err)
 	}
 	defer res.Body.Close()
+	if res.StatusCode >= 300 {
+		return fmt.Errorf("oidc discovery status %d", res.StatusCode)
+	}
 	var disc struct {
 		JWKSURI string `json:"jwks_uri"`
 	}
@@ -128,9 +133,12 @@ func (a *JWKSAuthenticator) refreshLocked(ctx context.Context) error {
 	if disc.JWKSURI == "" {
 		return fmt.Errorf("jwks_uri missing")
 	}
-	// Stub (I8): discovery succeeds but JWK parse is not implemented; tests inject keys.
+	keys, err := fetchJWKS(ctx, a.Client, disc.JWKSURI)
+	if err != nil {
+		return err
+	}
+	a.keys = keys
 	a.fetchedAt = time.Now()
-	_ = disc
 	return nil
 }
 
@@ -140,4 +148,113 @@ func (a *JWKSAuthenticator) SetKeysForTest(keys map[string]any) {
 	defer a.mu.Unlock()
 	a.keys = keys
 	a.fetchedAt = time.Now()
+}
+
+type jwkDoc struct {
+	Keys []jwkKey `json:"keys"`
+}
+
+type jwkKey struct {
+	Kid string `json:"kid"`
+	Kty string `json:"kty"`
+	Alg string `json:"alg"`
+	Use string `json:"use"`
+	N   string `json:"n"`
+	E   string `json:"e"`
+}
+
+func fetchJWKS(ctx context.Context, client *http.Client, jwksURI string) (map[string]any, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, jwksURI, nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("jwks fetch: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode >= 300 {
+		return nil, fmt.Errorf("jwks status %d", res.StatusCode)
+	}
+	var doc jwkDoc
+	if err := json.NewDecoder(res.Body).Decode(&doc); err != nil {
+		return nil, err
+	}
+	out := map[string]any{}
+	for _, k := range doc.Keys {
+		if !strings.EqualFold(k.Kty, "RSA") || k.N == "" || k.E == "" {
+			continue
+		}
+		pub, err := rsaPublicFromJWK(k.N, k.E)
+		if err != nil {
+			continue
+		}
+		kid := k.Kid
+		if kid == "" {
+			kid = "default"
+		}
+		out[kid] = pub
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("jwks contained no usable RSA keys")
+	}
+	return out, nil
+}
+
+func rsaPublicFromJWK(nB64, eB64 string) (*rsa.PublicKey, error) {
+	nb, err := base64.RawURLEncoding.DecodeString(nB64)
+	if err != nil {
+		nb, err = base64.URLEncoding.DecodeString(nB64)
+		if err != nil {
+			return nil, err
+		}
+	}
+	eb, err := base64.RawURLEncoding.DecodeString(eB64)
+	if err != nil {
+		eb, err = base64.URLEncoding.DecodeString(eB64)
+		if err != nil {
+			return nil, err
+		}
+	}
+	n := new(big.Int).SetBytes(nb)
+	e := 0
+	for _, b := range eb {
+		e = e<<8 + int(b)
+	}
+	if e == 0 {
+		return nil, fmt.Errorf("invalid rsa exponent")
+	}
+	return &rsa.PublicKey{N: n, E: e}, nil
+}
+
+// DiscoverOIDC fetches OpenID provider metadata.
+func DiscoverOIDC(ctx context.Context, client *http.Client, metadataURL string) (issuer, authURL, tokenURL, jwksURI string, err error) {
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Second}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, metadataURL, nil)
+	if err != nil {
+		return "", "", "", "", err
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return "", "", "", "", err
+	}
+	defer res.Body.Close()
+	if res.StatusCode >= 300 {
+		return "", "", "", "", fmt.Errorf("discovery status %d", res.StatusCode)
+	}
+	var disc struct {
+		Issuer      string `json:"issuer"`
+		AuthURL     string `json:"authorization_endpoint"`
+		TokenURL    string `json:"token_endpoint"`
+		JWKSURI     string `json:"jwks_uri"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&disc); err != nil {
+		return "", "", "", "", err
+	}
+	if disc.AuthURL == "" || disc.TokenURL == "" {
+		return "", "", "", "", fmt.Errorf("incomplete oidc discovery document")
+	}
+	return disc.Issuer, disc.AuthURL, disc.TokenURL, disc.JWKSURI, nil
 }

@@ -35,6 +35,8 @@ servers:
 tags:
   - name: Auth
     description: Session, login, and current user
+  - name: Billing
+    description: Plans and entitlements
   - name: Fleets
   - name: Overview
     description: Dashboard aggregates
@@ -138,6 +140,122 @@ paths:
                 $ref: '#/components/schemas/MeResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
+
+  /auth/sso/discover:
+    get:
+      operationId: discoverSso
+      x-ostoul-status: implemented
+      tags: [Auth]
+      security: []
+      summary: Find SSO provider for an email domain
+      parameters:
+        - name: email
+          in: query
+          required: true
+          schema:
+            type: string
+            format: email
+      responses:
+        '200':
+          description: Discovery result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  found:
+                    type: boolean
+                  domain:
+                    type: string
+                  connectionId:
+                    type: string
+                  name:
+                    type: string
+                  protocol:
+                    type: string
+                  tenantId:
+                    type: string
+
+  /auth/sso/start:
+    post:
+      operationId: startSso
+      x-ostoul-status: implemented
+      tags: [Auth]
+      security: []
+      summary: Start OIDC SSO authorization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                connectionId:
+                  type: string
+                redirectUri:
+                  type: string
+      responses:
+        '200':
+          description: Authorize URL + state
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [authorizeUrl, state]
+                properties:
+                  authorizeUrl:
+                    type: string
+                  state:
+                    type: string
+                  connectionId:
+                    type: string
+
+  /auth/sso/callback:
+    post:
+      operationId: callbackSso
+      x-ostoul-status: implemented
+      tags: [Auth]
+      security: []
+      summary: Complete SSO and issue Ostoul JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [state]
+              properties:
+                code:
+                  type: string
+                state:
+                  type: string
+                idToken:
+                  type: string
+      responses:
+        '200':
+          description: Authenticated session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokenResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /billing/subscription:
+    get:
+      operationId: getBillingSubscription
+      x-ostoul-status: implemented
+      tags: [Billing]
+      summary: Current tenant plan and entitlements
+      responses:
+        '200':
+          description: Subscription
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingSubscription'
 
   /fleets:
     get:
@@ -5222,12 +5340,36 @@ components:
           type: string
         status:
           type: string
+          enum: [queued, processing, completed, held]
         requestedAt:
           type: string
           format: date-time
         dueAt:
           type: string
           format: date-time
+        error:
+          type: string
+        resultSummary:
+          type: string
+        processedAt:
+          type: string
+          format: date-time
+
+    BillingSubscription:
+      type: object
+      required: [tenantId, plan, status, entitlements]
+      properties:
+        tenantId:
+          type: string
+        plan:
+          type: string
+          enum: [starter, professional, enterprise]
+        status:
+          type: string
+        entitlements:
+          type: array
+          items:
+            type: string
 
     GdprRequestCreate:
       type: object

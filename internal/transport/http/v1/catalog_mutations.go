@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/ostoul/ostoul-api/internal/billing"
 	"github.com/ostoul/ostoul-api/internal/catalog"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
 	"github.com/ostoul/ostoul-api/internal/platform/storage"
@@ -478,6 +479,9 @@ func (h *Handler) getOtaCampaign(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) startOtaCampaign(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementOTA) {
+		return
+	}
 	tid, err := tenant(r)
 	if err != nil {
 		httpx.WriteError(w, err)
@@ -579,6 +583,9 @@ func (h *Handler) updateOrgUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) createApiKey(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementAPIKeys) {
+		return
+	}
 	var body catalog.ApiKey
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		httpx.WriteError(w, err)
@@ -631,6 +638,9 @@ func (h *Handler) deleteFeatureFlag(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) createGdprRequest(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementGDPR) {
+		return
+	}
 	var body catalog.GdprRequest
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		httpx.WriteError(w, err)
@@ -642,6 +652,9 @@ func (h *Handler) createGdprRequest(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) createSsoConnection(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementSSO) {
+		return
+	}
 	var body catalog.SsoConnection
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		httpx.WriteError(w, err)

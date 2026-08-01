@@ -4,7 +4,12 @@
 Tenant
   id          string   # org_atlas
   name        string
-  plan        string   # enterprise | …
+  plan        string   # starter | professional | enterprise
+
+Subscription (status mirror)
+  tenant_id   string
+  plan        string
+  status      string   # active | suspended | canceled
 
 User (auth)
   id            string
@@ -26,6 +31,7 @@ OrgUser (catalog / Users UI)
 ```
 
 - Multi-tenant root for all fleet data.
+- `tenants.plan` drives entitlement checks (I8); see `GET /billing/subscription`.
 - Auth identity lives in `users` + `tenant_memberships`.
 - Catalog `org_users` rows link via `user_id` (same email as auth user for the seed dispatcher).
 - Creating an org user also upserts `users` + membership so catalog and JWT identity stay aligned.

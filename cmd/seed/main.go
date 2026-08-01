@@ -675,7 +675,7 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 
 	if err := mustExec(`
 		INSERT INTO gdpr_requests (id, tenant_id, type, subject, status, requested, due) VALUES
-		('seed_gdpr_1',$1,'export','driver:seed_drv_1','processing','2026-07-20','2026-07-27'),
+		('seed_gdpr_1',$1,'export','driver:seed_drv_1','queued','2026-07-20','2026-07-27'),
 		('seed_gdpr_2',$1,'deletion','user:finance@atlas-transport.ma','queued','2026-07-24','2026-08-01')
 	`, tenant); err != nil {
 		return err

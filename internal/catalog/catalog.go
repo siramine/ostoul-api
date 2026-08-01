@@ -225,25 +225,31 @@ type FeatureFlag struct {
 }
 
 type GdprRequest struct {
-	ID        string `json:"id"`
-	TenantID  string `json:"tenantId"`
-	Type      string `json:"type"`
-	Subject   string `json:"subject"`
-	Status    string `json:"status"`
-	Requested string `json:"requested"`
-	Due       string `json:"due"`
+	ID            string `json:"id"`
+	TenantID      string `json:"tenantId"`
+	Type          string `json:"type"`
+	Subject       string `json:"subject"`
+	Status        string `json:"status"`
+	Requested     string `json:"requested"`
+	Due           string `json:"due"`
+	Error         string `json:"error,omitempty"`
+	ResultSummary string `json:"resultSummary,omitempty"`
+	ProcessedAt   string `json:"processedAt,omitempty"`
 }
 
 type SsoConnection struct {
-	ID          string `json:"id"`
-	TenantID    string `json:"tenantId"`
-	Name        string `json:"name"`
-	Protocol    string `json:"protocol"`
-	Status      string `json:"status"`
-	Domain      string `json:"domain"`
-	LastSync    string `json:"lastSync"`
-	MetadataURL string `json:"metadataUrl,omitempty"`
-	ScimBaseURL string `json:"scimBaseUrl,omitempty"`
+	ID           string `json:"id"`
+	TenantID     string `json:"tenantId"`
+	Name         string `json:"name"`
+	Protocol     string `json:"protocol"`
+	Status       string `json:"status"`
+	Domain       string `json:"domain"`
+	LastSync     string `json:"lastSync"`
+	MetadataURL  string `json:"metadataUrl,omitempty"`
+	ScimBaseURL  string `json:"scimBaseUrl,omitempty"`
+	ClientID     string `json:"clientId,omitempty"`
+	ClientSecret string `json:"clientSecret,omitempty"`
+	RedirectURI  string `json:"redirectUri,omitempty"`
 }
 
 // DriverMessage is a dispatcher → driver note (log) or SMS attempt.

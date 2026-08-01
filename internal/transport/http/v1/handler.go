@@ -11,6 +11,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/alerts"
 	"github.com/ostoul/ostoul-api/internal/analytics"
 	"github.com/ostoul/ostoul-api/internal/auth"
+	"github.com/ostoul/ostoul-api/internal/billing"
 	"github.com/ostoul/ostoul-api/internal/catalog"
 	"github.com/ostoul/ostoul-api/internal/devices"
 	"github.com/ostoul/ostoul-api/internal/dispatch"
@@ -64,6 +65,8 @@ type Dependencies struct {
 	Webhooks         webhooks.Store
 	Exports          exports.Store
 	Notifications    notifications.Service
+	Billing          billing.Service
+	SsoLogin         SsoLoginAPI
 	DLQ              DLQOperator
 	Storage          storage.Store
 	Idempotency      IdempotencyClaimer
@@ -105,9 +108,13 @@ func (h *Handler) routes() {
 	h.mux.HandleFunc("GET /metrics", h.metrics)
 
 	h.mux.HandleFunc("POST /api/v1/auth/login", h.login)
+	h.mux.HandleFunc("GET /api/v1/auth/sso/discover", h.ssoDiscover)
+	h.mux.HandleFunc("POST /api/v1/auth/sso/start", h.ssoStart)
+	h.mux.HandleFunc("POST /api/v1/auth/sso/callback", h.ssoCallback)
 	h.mux.Handle("GET /api/v1/auth/me", h.withAuth(h.me))
 	h.mux.Handle("POST /api/v1/auth/logout", h.withAuth(h.logout))
 	h.mux.Handle("GET /api/v1/orgs", h.withAuth(h.listOrgs))
+	h.mux.Handle("GET /api/v1/billing/subscription", h.withAuth(h.getBillingSubscription))
 
 	h.mux.Handle("GET /api/v1/overview/stats", h.withAuth(h.overviewStats))
 	h.mux.Handle("GET /api/v1/overview/status-distribution", h.withAuth(h.overviewStatusDistribution))
@@ -1294,8 +1301,11 @@ func (h *Handler) deleteGeofence(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// createExport queues an async export job; a background worker renders the file.
+	// createExport queues an async export job; a background worker renders the file.
 func (h *Handler) createExport(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementExports) {
+		return
+	}
 	tid, err := tenant(r)
 	if err != nil {
 		httpx.WriteError(w, err)
