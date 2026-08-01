@@ -90,9 +90,10 @@ See [`events.md`](events.md).
 
 ## Non-goals of early scaffolding (now addressed or deferred)
 
-- ~~Full JWT/OIDC~~ → local JWT implemented; OIDC JWKS parse still stub (ADR-0006)
+- ~~Full JWT/OIDC~~ → local JWT + OIDC JWKS RSA verifier when `OSTOUL_OIDC_ISSUER` is set (ADR-0006); Keycloak compose profile `oidc` (ADR-0009)
 - ~~Production message broker~~ → Kafka (ADR-0005)
 - OpenAPI route coverage tracked in [`api/implemented.md`](api/implemented.md); stubs/planned tagged in OpenAPI
 - Running Traccar business rules inside Ostoul handlers
-- TimescaleDB (deferred)
-- Full Keycloak in compose (deferred)
+- TimescaleDB (deferred → I15)
+- True SSE/WS pub/sub (poll-based today → I15)
+- SCIM `/scim/v2/Users` (planned → I13)

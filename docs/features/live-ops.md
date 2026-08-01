@@ -5,7 +5,7 @@
 | **Status** | implemented |
 | **Owner** | platform |
 | **Created** | 2026-07-26 |
-| **Updated** | 2026-07-26 |
+| **Updated** | 2026-08-01 |
 | **Related ADRs** | ADR-0003 |
 
 ## Goal / problem statement
@@ -16,7 +16,9 @@ Operators need a shareable live map and vehicle list without prototype badges: r
 
 ### In scope
 
-- `GET /api/v1/stream/positions` — SSE of latest positions (2s poll, keepalive pings); auth via Bearer or `access_token` query (EventSource)
+- `GET /api/v1/stream/positions` — SSE of latest positions (poll Postgres, keepalive pings); auth via Bearer or `access_token` query (EventSource)
+- `GET /api/v1/stream/alerts` — SSE of alerts (poll-based)
+- `GET /api/v1/ws/fleet` — WebSocket positions/alerts/devices/ota (poll-based multiplex)
 - `GET /api/v1/map/cities` — unique city labels from sites, prototype XY mapped to Morocco lat/lng
 - Vehicle list/detail enrichment from latest position attributes (`city`, `odo`, `fuel`)
 - Seed position attributes + varied `recorded_at` for offline/time-filter testing
@@ -24,8 +26,7 @@ Operators need a shareable live map and vehicle list without prototype badges: r
 
 ### Out of scope
 
-- `GET /stream/alerts` and `GET /ws/fleet` (still planned)
-- Push-based pub/sub — current SSE polls Postgres (Redis removed in I7; revisit with ADR if needed)
+- Push-based pub/sub — current SSE/WS poll Postgres (Redis removed in I7; true fan-out → I15)
 
 ## Dependencies
 
@@ -34,7 +35,7 @@ Operators need a shareable live map and vehicle list without prototype badges: r
 
 ## API changes
 
-- OpenAPI: `/stream/positions`, `/map/cities` → `x-ostoul-status: implemented`
+- OpenAPI: `/stream/positions`, `/stream/alerts`, `/ws/fleet`, `/map/cities` → `x-ostoul-status: implemented`
 - See `docs/api/implemented.md`
 
 ## Database changes
@@ -61,4 +62,4 @@ Operators need a shareable live map and vehicle list without prototype badges: r
 
 ## Open questions
 
-- When to replace poll-SSE with Redis/Kafka fan-out
+- When to replace poll-SSE/WS with Redis/Kafka fan-out (I15)

@@ -18,7 +18,9 @@ X-Org-Id: <tenantId>   # optional override; 403 if caller is not a member
 ```
 
 - **Local JWT:** `POST /api/v1/auth/login` issues an HS256 token; `GET /auth/me` returns the principal.
-- **OIDC:** optional JWKS path when `OSTOUL_OIDC_ISSUER` is set — skeleton (`stub`); full Keycloak deferred.
+- **OIDC:** JWKS RSA verifier when `OSTOUL_OIDC_ISSUER` is set; Keycloak via compose profile `oidc` (ADR-0009).
+- **SSO login:** `GET/POST /auth/sso/discover|start|callback` → Ostoul JWT (I8).
+- **SSO admin:** connection CRUD + metadata `/test` + email-domain `/sync` (not SCIM).
 
 ### Pagination
 
@@ -67,8 +69,10 @@ Response envelope:
 
 ### Stub vs planned
 
-- **stub** — route exists; side effect is incomplete (exports, SSO test/sync, OTA push, OIDC JWKS parse).
-- **planned** — documented in OpenAPI for the UI contract; not registered in Go yet.
+- **stub** — route exists; side effect incomplete (OTA firmware ack protocol; see [implemented.md](implemented.md)).
+- **planned** — documented in OpenAPI for the UI contract; not registered in Go yet (SCIM Users → I13).
+
+Exports, SSO test/sync, and OIDC JWKS are **implemented** (not stubs).
 
 ## Internal (non-product)
 

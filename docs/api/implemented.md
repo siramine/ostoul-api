@@ -22,7 +22,9 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET | `/overview/active-trips` | implemented | Enriched active trip strip |
 | GET | `/overview/recent-alerts` | implemented | Enriched recent alerts |
 | GET | `/vehicles/positions` | implemented | Latest positions |
-| GET | `/stream/positions` | implemented | SSE; auth via Bearer or `access_token` query |
+| GET | `/stream/positions` | implemented | SSE; auth via Bearer or `access_token` query; polls Postgres |
+| GET | `/stream/alerts` | implemented | SSE; poll-based (not pub/sub) |
+| GET | `/ws/fleet` | implemented | WebSocket; poll-based multiplex (I15 for true push) |
 | GET | `/map/cities` | implemented | Unique cities from sites (Morocco XY→lat/lng) |
 | GET/POST | `/fleets` | implemented | |
 | GET | `/fleets/{id}` | implemented | |
@@ -82,12 +84,12 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET/POST | `/firmware` | implemented | |
 | GET/POST | `/ota/campaigns` | implemented | Campaign rows in Postgres; seeds device list |
 | GET | `/ota/campaigns/{id}` | implemented | |
-| GET | `/ota/campaigns/{id}/devices` | implemented | Per-device rows; push remains stub |
-| POST | `/ota/campaigns/{id}/start` | stub | Status + ensure devices; no firmware push |
+| GET | `/ota/campaigns/{id}/devices` | implemented | Per-device rows; ack protocol incomplete (I12) |
+| POST | `/ota/campaigns/{id}/start` | stub | Status + devices; best-effort Traccar command; no device ack |
 | POST | `/ota/campaigns/{id}/pause` | stub | Status flip only |
-| POST | `/ota/campaigns/{id}/resume` | stub | Status flip only |
+| POST | `/ota/campaigns/{id}/resume` | stub | Status + best-effort Traccar re-queue; no device ack |
 | POST | `/ota/campaigns/{id}/cancel` | stub | Status flip only |
-| POST | `/ota/campaigns/{id}/retry-failed` | stub | Resets failed rows; no device protocol |
+| POST | `/ota/campaigns/{id}/retry-failed` | stub | Reset failed rows + best-effort Traccar; no device ack |
 | POST | `/ota/campaigns/{id}/duplicate` | implemented | Clones campaign + device seed |
 | GET/POST | `/users` | implemented | Org users table |
 | PATCH | `/users/{id}` | implemented | |
@@ -108,8 +110,8 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | POST | `/auth/sso/callback` | implemented | Code/id_token → Ostoul JWT |
 | GET/POST | `/sso/connections` | implemented | CRUD (+ clientId/secret/redirectUri) |
 | PATCH/DELETE | `/sso/connections/{id}` | implemented | |
-| POST | `/sso/connections/{id}/test` | implemented | Probes IdP metadata URL |
-| POST | `/sso/connections/{id}/sync` | implemented | Email-domain reconcile into org_users |
+| POST | `/sso/connections/{id}/test` | implemented | Probes IdP metadata URL (not full login) |
+| POST | `/sso/connections/{id}/sync` | implemented | Email-domain reconcile into org_users (not SCIM) |
 | POST | `/exports` | implemented | Queues `export_jobs` row |
 | GET | `/exports/{id}` | implemented | Status + downloadUrl when ready |
 | GET | `/exports/{id}/download` | implemented | Streams rendered CSV/JSON |
@@ -156,11 +158,22 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 
 | Method | Path | Target iteration |
 |--------|------|------------------|
-| GET/POST | `/scim/v2/Users` | I8 (SSO sync uses local email-domain reconcile for now) |
+| GET/POST | `/scim/v2/Users` | I13 (today: SSO sync = local email-domain reconcile) |
 
-Phase 4 shipped: `GET /orgs`, `GET /stream/alerts`, `GET /ws/fleet`, `GET|POST /drivers/{id}/messages`, OTA Traccar command push on start/resume/retry, SSO IdP metadata test + domain user sync.
+## Remaining stubs (tagged in OpenAPI)
+
+| Area | Notes |
+|------|-------|
+| OTA lifecycle start/pause/resume/cancel/retry | Status flips real; start/resume/retry may queue Traccar `custom` firmware commands; **no device ack / completion protocol** (I12) |
+| SMS driver messages | `channel=sms` → `recorded` until I11 |
+| Feature flags runtime | Admin CRUD only; no handler gates until I13 |
+| True realtime fan-out | SSE/WS poll Postgres; I15 for push |
+
+Phase 4 shipped: `GET /orgs`, `GET /stream/alerts`, `GET /ws/fleet`, `GET|POST /drivers/{id}/messages`, OTA Traccar command attempt on start/resume/retry (ack still stub), SSO IdP metadata test + domain user sync.
 
 Daily ops (O1–O6): jobs, stops/ETA worker, POD, exceptions, DVIR, schedule-service, fuel/hitch/shifts.
+
+I8 commercial (skeleton): billing subscription + entitlements, SSO login, GDPR worker to terminal state — see [commercial](../features/commercial.md).
 
 ## Auth notes
 

@@ -2,7 +2,7 @@
 
 Living backlog for **ostoul-api** + **ostoul-web**. One source of truth; update statuses in place as work lands.
 
-Related: [architecture](architecture.md) · [events](events.md) · [features](features/) · [openapi](openapi.yaml) · web `src/lib/api/client.ts`
+Related: [architecture](architecture.md) · [events](events.md) · [features](features/) · [openapi](openapi.yaml) · [implementation-plan](implementation-plan.md) · web `src/lib/api/client.ts`
 
 ## How to use
 
@@ -14,7 +14,7 @@ Related: [architecture](architecture.md) · [events](events.md) · [features](fe
 
 ## Baseline (today)
 
-Core path runs: JWT login (+ SSO discover/start/callback), plan entitlements (`GET /billing/subscription`), Postgres fleets/vehicles/devices/positions, Traccar webhook → outbox → Kafka → trip/geofence/overspeed/presence/analytics/notifications workers, broad catalog CRUD, web ops screens on live API. Live map uses SSE positions with 8s poll fallback; History API deep links for vehicle/trip/alert/view. Device configure/reboot hit Traccar when token set. Geofence map draw/edit + enter/exit alerts. Outbound webhooks deliver HTTP + delivery log; API keys authenticate via `X-Api-Key`; exports render downloadable CSV/JSON; OTA campaign device lists are real (push still stub). In-app notification center + fan-out from overspeed/geofence/trip/alert events; audit log writes on mutating admin/fleet actions; typed alert rules (`overspeed`, `idle_timeout`, `harsh_braking`, `offline`); analytics daily distance rollups. RBAC on handlers (Viewer 403 on mutations); Redis removed from compose; DLQ list/replay/discard CLI + Admin API; `/metrics` + request trace ids; ADR-0008 keeps positions on Postgres; GDPR worker drives requests to completed/held; Keycloak optional via compose profile `oidc` (ADR-0009). Seed logins (password `password`): `dispatcher@…` / `viewer@…` / `admin@atlas-transport.ma`. Stubs: OTA push, webhook SSO SCIM protocol, no WS multiplex / alert stream.
+Core path runs: JWT login (+ SSO discover/start/callback), plan entitlements (`GET /billing/subscription`), Postgres fleets/vehicles/devices/positions, Traccar webhook → outbox → Kafka → trip/geofence/overspeed/presence/analytics/notifications workers, broad catalog CRUD, web ops screens on live API. Live map uses SSE positions with 8s poll fallback; History API deep links for vehicle/trip/alert/view. Device configure/reboot hit Traccar when token set. Geofence map draw/edit + enter/exit alerts. Outbound webhooks deliver HTTP + delivery log; API keys authenticate via `X-Api-Key`; exports render downloadable CSV/JSON; OTA campaign device lists are real (push still stub). In-app notification center + fan-out from overspeed/geofence/trip/alert events; audit log writes on mutating admin/fleet actions; typed alert rules (`overspeed`, `idle_timeout`, `harsh_braking`, `offline`); analytics daily distance rollups. RBAC on handlers (Viewer 403 on mutations); Redis removed from compose; DLQ list/replay/discard CLI + Admin API; `/metrics` + request trace ids; ADR-0008 keeps positions on Postgres; GDPR worker drives requests to completed/held; Keycloak optional via compose profile `oidc` (ADR-0009). Seed logins (password `password`): `dispatcher@…` / `viewer@…` / `admin@atlas-transport.ma`. Stubs: OTA firmware ack (Traccar command attempt exists), SCIM planned, SSE/WS poll-based (no true multiplex), SMS/email Sender noop. Next work: [implementation-plan.md](implementation-plan.md) (I10 → I15).
 
 ## Workstreams
 
@@ -48,8 +48,18 @@ flowchart LR
   I5 --> I6[I6 AnalyticsNotify]
   I6 --> I7[I7 ScaleHard]
   I7 --> I8[I8 Commercial]
+  I8 --> I9[I9 TruthFresh]
+  I9 --> I10[I10 OpsPolish]
+  I9 --> I11[I11 NotifyOut]
+  I10 --> I12[I12 OTAReal]
+  I11 --> I12
+  I9 --> I13[I13 IdentityEnt]
+  I13 --> I14[I14 CommercialFull]
+  I12 --> I15[I15 ScaleRealtime]
+  I14 --> I15
 ```
 
+Post-I8 step-by-step plan: [implementation-plan.md](implementation-plan.md) (P0 commit baseline → I9–I15).
 ### I0 — Truth `done`
 
 **Goal:** Docs and contracts match reality; stubs labeled; CI skeleton.
@@ -204,36 +214,101 @@ Feature notes: [commercial](features/commercial.md) · [jwt-oidc-auth](features/
 
 **Goal:** Fuel logs + variance tip; trailer hitch/unhitch (clears job asset); soft shift warnings.
 
+### P0 — Commit I8 baseline `done`
+
+**Goal:** Commit untracked commercial/SSO/GDPR work; migrate `000023`; smoke Exit of I8.
+
+Detail: [implementation-plan.md](implementation-plan.md#p0--commit--baseline-done).
+
+**Exit:** I8 code committed on both repos; GDPR worker reaches terminal state in smoke.
+
+### I9 — TruthFresh `done`
+
+**Goal:** OpenAPI / `implemented.md` / architecture docs match handlers; stubs retagged honestly.
+
+Detail: [implementation-plan.md](implementation-plan.md#i9--truthfresh-done).
+
+**Exit:** Contracts and prose agree with code; every remaining stub tagged.
+
+### I10 — OpsPolish `todo`
+
+**Goal:** Web holes on existing APIs — job deep links, webhook deliveries, DVIR templates, alert notes, `canAssign`, map fit.
+
+Detail: [implementation-plan.md](implementation-plan.md#i10--opspolish-todo).
+
+**Exit:** `/jobs/:id` works; deliveries + DVIR templates + persisted alert notes in UI.
+
+### I11 — NotifyOut `todo`
+
+**Goal:** Email (and SMS when configured) leave noop/`recorded`; wire `notifications.Sender`.
+
+Detail: [implementation-plan.md](implementation-plan.md#i11--notifyout-todo).
+
+**Exit:** Overspeed can email a subscribed user when SMTP set; SMS sends or fails explicitly.
+
+### I12 — OTAReal `todo`
+
+**Goal:** OTA device rows progress from real Traccar command feedback; remove push stub labels.
+
+Detail: [implementation-plan.md](implementation-plan.md#i12--otareal-todo).
+
+**Exit:** Campaign start updates device status from command ack path; OpenAPI OTA not stub.
+
+### I13 — IdentityEnt `todo`
+
+**Goal:** JIT SSO provision, SCIM Users, runtime feature flags, token denylist.
+
+Detail: [implementation-plan.md](implementation-plan.md#i13--identityent-todo).
+
+**Exit:** SCIM-created user appears in org; flag gates a handler; logout denylists JWT.
+
+### I14 — CommercialFull `todo`
+
+**Goal:** Billing provider (or admin plan path) + downloadable GDPR export artifacts.
+
+Detail: [implementation-plan.md](implementation-plan.md#i14--commercialfull-todo).
+
+**Exit:** Plan change path works; GDPR `completed` yields downloadable file.
+
+### I15 — ScaleRealtime `todo`
+
+**Goal:** Optional scale items from Deferred — true SSE/WS fan-out, Traccar backfill, Timescale, push.
+
+Detail: [implementation-plan.md](implementation-plan.md#i15--scalerealtime-todo-optional--later).
+
+**Exit:** Per chosen subset in the plan (do not claim full Deferred cleared).
+
 ## Deferred
 
 Until an iteration above pulls them in:
 
-- Full TimescaleDB migration
+- Full TimescaleDB migration → **I15**
 - Multi-cluster Kafka / schema registry
-- Admin cross-tenant break-glass
-- SMS/push provider matrix
-- Generated clients under `api/`
+- Admin cross-tenant break-glass → **I15** (subset)
+- SMS/push provider matrix → SMS in **I11**; push in **I15**
+- Generated clients under `api/` → **I15**
 - i18n / full a11y audit
 - Partner public API versioning policy beyond `/api/v1`
+- HOS/ELD, route optimization, dedicated reporting hub (new epics — not in I9–I15)
 
 ## Tracking
 
 | Workstream | Primary iterations |
 |------------|-------------------|
-| A | I0, I5 |
-| B | I1, I8 |
-| C | I1, I7 |
+| A | I0, I5, I9 |
+| B | I1, I8, I13 |
+| C | I1, I7, I13 |
 | D | I2, I4 |
-| E | I4 |
-| F | I2, I7 |
+| E | I4, I12 |
+| F | I2, I7, I15 |
 | G | I3 |
-| H | I3, I6 |
+| H | I3, I6, I10, I11 |
 | I | I4 |
-| J | I0, I5 |
-| K | I0, I5, I6, I8 |
-| L | I3, I6, I8 |
-| M | I7, I8 |
-| N | I0, I1, I7 |
-| O | I0, I2, I3 |
+| J | I0, I5, I10 |
+| K | I0, I5, I6, I8, I12, I13, I14 |
+| L | I3, I6, I8, I11, I14 |
+| M | I7, I8, I15 |
+| N | I0, I1, I7, I9 |
+| O | I0, I2, I3, I10 |
 
 Update the iteration header tag (`todo` → `doing` → `done`) when starting/finishing. Keep item-level `stub` until side effects are real.
