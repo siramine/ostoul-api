@@ -141,6 +141,35 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /auth/me/notification-prefs:
+    patch:
+      operationId: patchNotificationPrefs
+      x-ostoul-status: implemented
+      tags: [Auth]
+      summary: Update outbound notification preferences
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: boolean
+                sms:
+                  type: boolean
+      responses:
+        '200':
+          description: Updated prefs
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPrefs'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /auth/sso/discover:
     get:
       operationId: discoverSso
@@ -3915,6 +3944,32 @@ components:
           items:
             type: string
           example: [Dispatcher]
+        notificationPrefs:
+          $ref: '#/components/schemas/NotificationPrefs'
+        providers:
+          $ref: '#/components/schemas/NotifyProviders'
+
+    NotificationPrefs:
+      type: object
+      required: [email, sms]
+      properties:
+        email:
+          type: boolean
+          description: Send alert fan-out via email when SMTP is configured
+        sms:
+          type: boolean
+          description: Reserved for user SMS digests (driver SMS uses driver phone)
+
+    NotifyProviders:
+      type: object
+      required: [email, sms]
+      properties:
+        email:
+          type: boolean
+          description: True when OSTOUL_EMAIL_SMTP_HOST + FROM are set
+        sms:
+          type: boolean
+          description: True when Twilio SID/token/from are set
 
     Org:
       type: object

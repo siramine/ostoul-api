@@ -1443,6 +1443,7 @@ func (s *CatalogService) UpdateSsoConnection(ctx context.Context, tenantID strin
 func (s *CatalogService) DeleteSsoConnection(ctx context.Context, tenantID, id string) error {
 	return s.Repo.DeleteSsoConnection(ctx, tenantID, id)
 }
+
 // TestSsoConnection probes IdP metadata (OIDC discovery or SAML metadata URL).
 func (s *CatalogService) TestSsoConnection(ctx context.Context, tenantID, id string) (map[string]any, error) {
 	conn, err := s.Repo.GetSsoConnection(ctx, tenantID, id)
@@ -1644,8 +1645,21 @@ func (s *CatalogService) ListDriverMessages(ctx context.Context, tenantID, drive
 func (s *CatalogService) CreateDriverMessage(ctx context.Context, tenantID string, m catalog.DriverMessage) (catalog.DriverMessage, error) {
 	m.TenantID = tenantID
 	if m.Channel == "sms" {
-		m.Status = "recorded"
-		// SMS provider deferred — persist as recorded log with honest status.
+		m.Status = "failed"
+		driver, err := s.Repo.GetDriver(ctx, tenantID, m.DriverID)
+		if err != nil {
+			return catalog.DriverMessage{}, err
+		}
+		switch {
+		case s.SMS == nil:
+			// Persist failed — never silent "recorded" when SMS was requested.
+		case strings.TrimSpace(driver.Phone) == "":
+			// no phone
+		default:
+			if err := s.SMS.SendSMS(ctx, driver.Phone, m.Body); err == nil {
+				m.Status = "sent"
+			}
+		}
 	}
 	return s.Repo.CreateDriverMessage(ctx, m)
 }

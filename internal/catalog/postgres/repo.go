@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ostoul/ostoul-api/internal/catalog"
+	"github.com/ostoul/ostoul-api/internal/notifications"
 	"github.com/ostoul/ostoul-api/pkg/ids"
 )
 
@@ -431,7 +432,11 @@ func (r *CatalogRepo) ListAlertRules(ctx context.Context, tenantID string) ([]ca
 }
 
 // CatalogService implements catalog.Service.
-type CatalogService struct{ Repo *CatalogRepo }
+type CatalogService struct {
+	Repo *CatalogRepo
+	// SMS delivers driver messages when channel=sms (nil → failed status).
+	SMS notifications.SMSSender
+}
 
 func (s *CatalogService) ListDrivers(ctx context.Context, tenantID string) ([]catalog.Driver, error) {
 	return s.Repo.ListDrivers(ctx, tenantID)

@@ -113,32 +113,59 @@ func (r *NotificationRepo) MarkAllRead(ctx context.Context, tenantID, userID str
 	return int(tag.RowsAffected()), nil
 }
 
-func (r *NotificationRepo) ListTenantUserIDs(ctx context.Context, tenantID string) ([]string, error) {
+func (r *NotificationRepo) ListFanOutTargets(ctx context.Context, tenantID string) ([]notifications.FanOutTarget, error) {
 	rows, err := r.Pool.Query(ctx, `
-		SELECT COALESCE(NULLIF(user_id, ''), id)
-		FROM org_users
-		WHERE tenant_id=$1 AND status='active'`, tenantID)
+		SELECT COALESCE(NULLIF(ou.user_id, ''), ''),
+		       COALESCE(u.email, ''),
+		       COALESCE(u.notify_email, false)
+		FROM org_users ou
+		LEFT JOIN users u ON u.id = ou.user_id
+		WHERE ou.tenant_id=$1 AND ou.status='active'`, tenantID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []string
+	var out []notifications.FanOutTarget
 	seen := map[string]struct{}{}
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var t notifications.FanOutTarget
+		if err := rows.Scan(&t.UserID, &t.Email, &t.NotifyEmail); err != nil {
 			return nil, err
 		}
-		if id == "" {
+		if t.UserID == "" {
 			continue
 		}
-		if _, ok := seen[id]; ok {
+		if _, ok := seen[t.UserID]; ok {
 			continue
 		}
-		seen[id] = struct{}{}
-		out = append(out, id)
+		seen[t.UserID] = struct{}{}
+		out = append(out, t)
 	}
 	return out, rows.Err()
+}
+
+func (r *NotificationRepo) GetPrefs(ctx context.Context, userID string) (notifications.Prefs, error) {
+	var p notifications.Prefs
+	err := r.Pool.QueryRow(ctx, `
+		SELECT COALESCE(notify_email, false), COALESCE(notify_sms, false)
+		FROM users WHERE id=$1`, userID).Scan(&p.Email, &p.SMS)
+	if err != nil {
+		return notifications.Prefs{}, apperr.NotFound("user")
+	}
+	return p, nil
+}
+
+func (r *NotificationRepo) UpdatePrefs(ctx context.Context, userID string, p notifications.Prefs) error {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE users SET notify_email=$2, notify_sms=$3 WHERE id=$1`,
+		userID, p.Email, p.SMS)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("user")
+	}
+	return nil
 }
 
 // Service wraps Store + optional Sender.
@@ -161,6 +188,21 @@ func (s *Service) MarkRead(ctx context.Context, tenantID, userID, id string) (no
 
 func (s *Service) MarkAllRead(ctx context.Context, tenantID, userID string) (int, error) {
 	return s.Store.MarkAllRead(ctx, tenantID, userID)
+}
+
+func (s *Service) GetPrefs(ctx context.Context, userID string) (notifications.Prefs, error) {
+	return s.Store.GetPrefs(ctx, userID)
+}
+
+func (s *Service) UpdatePrefs(ctx context.Context, userID string, p notifications.Prefs) error {
+	return s.Store.UpdatePrefs(ctx, userID, p)
+}
+
+func (s *Service) Providers() notifications.Providers {
+	if ms, ok := s.Sender.(*notifications.MultiSender); ok {
+		return ms.Providers()
+	}
+	return notifications.Providers{}
 }
 
 func (s *Service) Notify(ctx context.Context, msg notifications.Message) error {
@@ -187,23 +229,36 @@ func (s *Service) Notify(ctx context.Context, msg notifications.Message) error {
 }
 
 func (s *Service) FanOut(ctx context.Context, tenantID, title, body, sourceType, sourceID string) error {
-	users, err := s.Store.ListTenantUserIDs(ctx, tenantID)
+	targets, err := s.Store.ListFanOutTargets(ctx, tenantID)
 	if err != nil {
 		return err
 	}
-	if len(users) == 0 {
+	if len(targets) == 0 {
 		return s.Notify(ctx, notifications.Message{
 			TenantID: tenantID, UserID: "", Channel: notifications.ChannelInApp,
 			Title: title, Body: body, SourceType: sourceType, SourceID: sourceID,
 		})
 	}
-	for _, uid := range users {
+	emailOn := false
+	if ms, ok := s.Sender.(*notifications.MultiSender); ok {
+		emailOn = ms.Providers().Email
+	}
+	for _, t := range targets {
 		if err := s.Notify(ctx, notifications.Message{
-			TenantID: tenantID, UserID: uid, Channel: notifications.ChannelInApp,
+			TenantID: tenantID, UserID: t.UserID, Channel: notifications.ChannelInApp,
 			Title: title, Body: body, SourceType: sourceType, SourceID: sourceID,
 		}); err != nil {
 			return err
 		}
+		if !emailOn || !t.NotifyEmail || t.Email == "" || s.Sender == nil {
+			continue
+		}
+		// Outbound email is best-effort; in-app already persisted.
+		_ = s.Sender.Send(ctx, notifications.Message{
+			TenantID: tenantID, UserID: t.UserID, Channel: notifications.ChannelEmail,
+			Title: title, Body: body, SourceType: sourceType, SourceID: sourceID,
+			ToEmail: t.Email,
+		})
 	}
 	return nil
 }

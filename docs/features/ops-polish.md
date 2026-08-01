@@ -27,7 +27,7 @@ Close web holes where the API already exists: shareable job URLs, exception→al
 
 ### Out of scope
 
-- Outbound email/SMS (I11)
+- Outbound email/SMS (I11) — done; see [notify-out](notify-out.md)
 - OTA ack lifecycle (I12)
 - SCIM protocol (I13)
 

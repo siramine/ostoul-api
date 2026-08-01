@@ -24,8 +24,36 @@ type Config struct {
 	EventBus      EventBusConfig
 	OIDC          OIDCConfig
 	Storage       StorageConfig
+	Email         EmailConfig
+	SMS           SMSConfig
 	OverspeedKmh  float64
 	ShutdownGrace time.Duration
+}
+
+// EmailConfig is SMTP outbound mail. Configured when Host and From are set.
+type EmailConfig struct {
+	SMTPHost     string
+	SMTPPort     int
+	SMTPUser     string
+	SMTPPassword string
+	From         string
+}
+
+func (c EmailConfig) Configured() bool {
+	return strings.TrimSpace(c.SMTPHost) != "" && strings.TrimSpace(c.From) != ""
+}
+
+// SMSConfig is Twilio outbound SMS. Configured when SID, token, and From are set.
+type SMSConfig struct {
+	TwilioAccountSID string
+	TwilioAuthToken  string
+	From             string
+}
+
+func (c SMSConfig) Configured() bool {
+	return strings.TrimSpace(c.TwilioAccountSID) != "" &&
+		strings.TrimSpace(c.TwilioAuthToken) != "" &&
+		strings.TrimSpace(c.From) != ""
 }
 
 // StorageConfig selects S3 when Bucket is set; otherwise local disk.
@@ -101,6 +129,18 @@ func Load() (Config, error) {
 			LocalDir:          getenv("OSTOUL_STORAGE_LOCAL_DIR", "./data/uploads"),
 			MaxImageBytes:     int64Env("OSTOUL_UPLOAD_MAX_IMAGE_BYTES", 5<<20),
 			MaxDocumentBytes:  int64Env("OSTOUL_UPLOAD_MAX_DOC_BYTES", 10<<20),
+		},
+		Email: EmailConfig{
+			SMTPHost:     os.Getenv("OSTOUL_EMAIL_SMTP_HOST"),
+			SMTPPort:     intEnv("OSTOUL_EMAIL_SMTP_PORT", 587),
+			SMTPUser:     os.Getenv("OSTOUL_EMAIL_SMTP_USER"),
+			SMTPPassword: os.Getenv("OSTOUL_EMAIL_SMTP_PASSWORD"),
+			From:         os.Getenv("OSTOUL_EMAIL_FROM"),
+		},
+		SMS: SMSConfig{
+			TwilioAccountSID: os.Getenv("OSTOUL_SMS_TWILIO_ACCOUNT_SID"),
+			TwilioAuthToken:  os.Getenv("OSTOUL_SMS_TWILIO_AUTH_TOKEN"),
+			From:             os.Getenv("OSTOUL_SMS_FROM"),
 		},
 	}
 
@@ -199,6 +239,18 @@ func int64Env(key string, fallback int64) int64 {
 		return fallback
 	}
 	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil {
+		return fallback
+	}
+	return n
+}
+
+func intEnv(key string, fallback int) int {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return fallback
+	}
+	n, err := strconv.Atoi(v)
 	if err != nil {
 		return fallback
 	}

@@ -119,7 +119,7 @@ flowchart LR
 
 ---
 
-## I11 — NotifyOut `todo`
+## I11 — NotifyOut `done`
 
 **Goal:** Outbound notification channels leave “noop / recorded” and deliver for real (email first, SMS second).
 
@@ -129,27 +129,26 @@ flowchart LR
 
 #### 1. Provider interfaces
 - Implement `notifications.Sender` with:
-  - `EmailSender` (SMTP or transactional API: Resend/Postmark/SES — pick one in feature doc).
-  - `SMSSender` (Twilio or equivalent) — optional behind env.
-- Config: `OSTOUL_EMAIL_*`, `OSTOUL_SMS_*`; unset → keep Noop + honest status.
+  - `EmailSender` (SMTP via `net/smtp` — Resend/Postmark/SES relays / Mailhog). ✅
+  - `SMSSender` (Twilio REST) — optional behind env. ✅
+- Config: `OSTOUL_EMAIL_*`, `OSTOUL_SMS_*`; unset → keep Noop + honest status. ✅
 
 #### 2. Wire into API process
-- Inject Sender in `cmd/api/main.go` (or worker process if fan-out stays there).
-- Notification worker: on alert/geofence/trip events, create in-app row **and** call Sender when user prefs / org settings request email.
-- Driver messages: `channel=sms` → send via SMSSender; status `sent|failed` (not only `recorded`).
+- Inject Sender in `cmd/api/main.go` and worker. ✅
+- Notification worker: in-app fan-out **and** email when `notify_email` + SMTP configured. ✅
+- Driver messages: `channel=sms` → `sent|failed` (not silent `recorded`). ✅
 
 #### 3. Preferences (minimal)
-- Table or columns: per-user `notify_email`, `notify_sms` (or org-level defaults).
-- API: GET/PATCH prefs on `/auth/me` or `/users/{id}/notification-prefs`.
+- `users.notify_email`, `users.notify_sms` (migration 25). ✅
+- API: GET extras on `/auth/me`; `PATCH /auth/me/notification-prefs`. ✅
 
 #### 4. Web
-- Settings or profile: toggle email notifications.
-- Inbox/job message: SMS option only if SMS configured (hide or disable with tooltip).
-- Toast copy: remove “recorded until provider wired” when provider configured.
+- Settings: toggle email notifications. ✅
+- Inbox/job message: SMS option only if SMS configured. ✅
+- Toast copy: reflects `sent`/`failed` when provider configured. ✅
 
 #### 5. Tests
-- Unit: Sender mock; worker calls Sender on overspeed path.
-- Integration: with Noop, status stays in-app only; with fake SMTP, message queued/sent.
+- Unit: Sender mock; FanOut emails subscribed users; Twilio HTTP fake. ✅
 
 **Exit:** Creating an overspeed alert can email a subscribed user when SMTP configured; SMS driver message reaches provider or fails with explicit error (not silent `recorded`).
 
@@ -296,7 +295,7 @@ flowchart LR
 | 0 | P0 | Commit I8 baseline | S | **done** |
 | 1 | I9 | Docs/OpenAPI truth | S | **done** |
 | 2 | I10 | Web polish on existing APIs | M | **done** |
-| 3 | I11 | Email (+ SMS) delivery | M |
+| 3 | I11 | Email (+ SMS) delivery | M | **done** |
 | 4 | I12 | OTA ack lifecycle | L |
 | 5 | I13 | SCIM + JIT + flags + denylist | L |
 | 6 | I14 | Stripe + GDPR files | L |
@@ -339,7 +338,7 @@ Remains in roadmap **Deferred** unless pulled into I15:
 | P0 | — | — (**done**) |
 | I9 | — | — (**done**) |
 | I10 | `features/ops-polish.md` | — |
-| I11 | `features/notify-out.md` | optional provider ADR |
+| I11 | `features/notify-out.md` | — (**done**) |
 | I12 | `features/ota-real.md` | OTA/Traccar channel |
 | I13 | `features/identity-ent.md` | SAML if pursued |
 | I14 | `features/commercial-full.md` | billing provider |

@@ -238,11 +238,11 @@ Detail: [implementation-plan.md](implementation-plan.md#i10--opspolish-done).
 
 **Exit:** `/jobs/:id` works; deliveries + DVIR templates + persisted alert notes in UI.
 
-### I11 — NotifyOut `todo`
+### I11 — NotifyOut `done`
 
 **Goal:** Email (and SMS when configured) leave noop/`recorded`; wire `notifications.Sender`.
 
-Detail: [implementation-plan.md](implementation-plan.md#i11--notifyout-todo).
+Detail: [implementation-plan.md](implementation-plan.md#i11--notifyout-done).
 
 **Exit:** Overspeed can email a subscribed user when SMTP set; SMS sends or fails explicitly.
 

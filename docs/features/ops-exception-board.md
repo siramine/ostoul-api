@@ -20,4 +20,4 @@ Dispatchers need one actionable queue of today’s problems (late stops, offline
 
 ## Out of scope
 
-- SMS provider (channel=sms remains queued/stub status)
+- SMS provider (channel=sms → sent|failed when Twilio configured; see I11)

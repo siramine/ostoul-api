@@ -28,6 +28,7 @@ import (
 	gdprworker "github.com/ostoul/ostoul-api/internal/gdpr/worker"
 	geopg "github.com/ostoul/ostoul-api/internal/geofences/postgres"
 	"github.com/ostoul/ostoul-api/internal/ingestion"
+	"github.com/ostoul/ostoul-api/internal/notifications"
 	notifypg "github.com/ostoul/ostoul-api/internal/notifications/postgres"
 	"github.com/ostoul/ostoul-api/internal/outbox"
 	"github.com/ostoul/ostoul-api/internal/platform/config"
@@ -172,30 +173,31 @@ func main() {
 		}
 		deliveryRepo := &webhookspg.DeliveryRepo{Pool: pool}
 		exportRepo := &exportspg.JobRepo{Pool: pool}
+		notifySender := notifications.NewSenderFromConfig(cfg)
 		notifyRepo := &notifypg.NotificationRepo{Pool: pool}
-		notifySvc := &notifypg.Service{Store: notifyRepo}
+		notifySvc := &notifypg.Service{Store: notifyRepo, Sender: notifySender}
 		dispatchSvc := &dispatchpg.Service{Repo: &dispatchpg.JobRepo{Pool: pool}, Bus: outBus}
 		billingSvc := &billingpg.Service{Pool: pool}
 		gdprStore := &gdprpg.Store{Pool: pool}
 		apiDeps = v1.Dependencies{
-			Auth:          composite,
-			AuthSvc:       authSvc,
-			Membership:    users,
-			Fleets:        &fleetspg.FleetService{Repo: &fleetspg.FleetRepo{Pool: pool}},
-			Vehicles:      &vehiclespg.VehicleService{Repo: &vehiclespg.VehicleRepo{Pool: pool}},
-			VehicleStates: stateStore,
-			Devices:       &devicespg.DeviceService{Repo: &devicespg.DeviceRepo{Pool: pool}, Mapper: mapper, Commands: deviceCmds},
-			Alerts:        &alertspg.AlertService{Repo: &alertspg.AlertRepo{Pool: pool}},
-			Trips:         &tripspg.TripService{Repo: &tripspg.TripRepo{Pool: pool}},
-			Geofences:     &geopg.GeofenceService{Repo: &geopg.GeofenceRepo{Pool: pool}},
-			Analytics:     &analyticspg.AnalyticsService{Pool: pool},
-			Positions:     stateStore,
-			TripPlay:      &tripspg.Playback{Pool: pool, Positions: posStore},
-			Catalog:       &catalogpg.CatalogService{Repo: catalogRepo},
-			Dispatch:      dispatchSvc,
-			Webhooks:      deliveryRepo,
-			Exports:       exportRepo,
-			Notifications: notifySvc,
+			Auth:             composite,
+			AuthSvc:          authSvc,
+			Membership:       users,
+			Fleets:           &fleetspg.FleetService{Repo: &fleetspg.FleetRepo{Pool: pool}},
+			Vehicles:         &vehiclespg.VehicleService{Repo: &vehiclespg.VehicleRepo{Pool: pool}},
+			VehicleStates:    stateStore,
+			Devices:          &devicespg.DeviceService{Repo: &devicespg.DeviceRepo{Pool: pool}, Mapper: mapper, Commands: deviceCmds},
+			Alerts:           &alertspg.AlertService{Repo: &alertspg.AlertRepo{Pool: pool}},
+			Trips:            &tripspg.TripService{Repo: &tripspg.TripRepo{Pool: pool}},
+			Geofences:        &geopg.GeofenceService{Repo: &geopg.GeofenceRepo{Pool: pool}},
+			Analytics:        &analyticspg.AnalyticsService{Pool: pool},
+			Positions:        stateStore,
+			TripPlay:         &tripspg.Playback{Pool: pool, Positions: posStore},
+			Catalog:          &catalogpg.CatalogService{Repo: catalogRepo, SMS: notifySender.SMS},
+			Dispatch:         dispatchSvc,
+			Webhooks:         deliveryRepo,
+			Exports:          exportRepo,
+			Notifications:    notifySvc,
 			Billing:          billingSvc,
 			SsoLogin:         ssoLogin,
 			DLQ:              &outbox.DLQStore{Pool: pool},

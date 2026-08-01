@@ -19,6 +19,7 @@ import (
 	kafkabus "github.com/ostoul/ostoul-api/internal/eventbus/kafka"
 	geopg "github.com/ostoul/ostoul-api/internal/geofences/postgres"
 	geoworker "github.com/ostoul/ostoul-api/internal/geofences/worker"
+	"github.com/ostoul/ostoul-api/internal/notifications"
 	notifypg "github.com/ostoul/ostoul-api/internal/notifications/postgres"
 	notifyworker "github.com/ostoul/ostoul-api/internal/notifications/worker"
 	"github.com/ostoul/ostoul-api/internal/outbox"
@@ -76,7 +77,7 @@ func main() {
 	alertW := &alertworker.AlertWorker{Pool: pool, Alerts: &alertspg.AlertRepo{Pool: pool}, Bus: publishBus, DefaultLimit: cfg.OverspeedKmh}
 	presenceW := &devicesworker.PresenceWorker{Pool: pool}
 	notifyRepo := &notifypg.NotificationRepo{Pool: pool}
-	notifySvc := &notifypg.Service{Store: notifyRepo}
+	notifySvc := &notifypg.Service{Store: notifyRepo, Sender: notifications.NewSenderFromConfig(cfg)}
 	notifyW := &notifyworker.NotificationWorker{Pool: pool, Notif: notifySvc}
 	analyticsW := &analyticsworker.AnalyticsWorker{Pool: pool}
 	vehicleStateW := &vehiclestateworker.Worker{
@@ -129,21 +130,21 @@ func main() {
 		{
 			name: notifyworker.ConsumerNotifications,
 			accept: map[eventbus.Type]struct{}{
-				eventbus.TypeOverspeed:              {},
-				eventbus.TypeAlertCreated:           {},
-				eventbus.TypeGeofenceEntered:        {},
-				eventbus.TypeGeofenceExited:         {},
-				eventbus.TypeTripStarted:            {},
-				eventbus.TypeJobCreated:             {},
-				eventbus.TypeJobAssigned:            {},
-				eventbus.TypeJobLate:                {},
-				eventbus.TypeJobStatusChanged:       {},
-				eventbus.TypeStopArrived:            {},
-				eventbus.TypeStopArriveSuggested:    {},
-				eventbus.TypeStopCompleted:          {},
-				eventbus.TypePODSubmitted:           {},
-				eventbus.TypeDVIRSubmitted:          {},
-				eventbus.TypeDVIRFailed:             {},
+				eventbus.TypeOverspeed:           {},
+				eventbus.TypeAlertCreated:        {},
+				eventbus.TypeGeofenceEntered:     {},
+				eventbus.TypeGeofenceExited:      {},
+				eventbus.TypeTripStarted:         {},
+				eventbus.TypeJobCreated:          {},
+				eventbus.TypeJobAssigned:         {},
+				eventbus.TypeJobLate:             {},
+				eventbus.TypeJobStatusChanged:    {},
+				eventbus.TypeStopArrived:         {},
+				eventbus.TypeStopArriveSuggested: {},
+				eventbus.TypeStopCompleted:       {},
+				eventbus.TypePODSubmitted:        {},
+				eventbus.TypeDVIRSubmitted:       {},
+				eventbus.TypeDVIRFailed:          {},
 			},
 			fn: notifyW.Handle,
 		},

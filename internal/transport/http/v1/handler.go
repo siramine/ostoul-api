@@ -112,6 +112,7 @@ func (h *Handler) routes() {
 	h.mux.HandleFunc("POST /api/v1/auth/sso/start", h.ssoStart)
 	h.mux.HandleFunc("POST /api/v1/auth/sso/callback", h.ssoCallback)
 	h.mux.Handle("GET /api/v1/auth/me", h.withAuth(h.me))
+	h.mux.Handle("PATCH /api/v1/auth/me/notification-prefs", h.withAuth(h.patchNotificationPrefs))
 	h.mux.Handle("POST /api/v1/auth/logout", h.withAuth(h.logout))
 	h.mux.Handle("GET /api/v1/orgs", h.withAuth(h.listOrgs))
 	h.mux.Handle("GET /api/v1/billing/subscription", h.withAuth(h.getBillingSubscription))
@@ -457,7 +458,56 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"user": p, "roles": p.Roles})
+	prefs := notifications.Prefs{}
+	providers := notifications.Providers{}
+	if h.deps.Notifications != nil {
+		providers = h.deps.Notifications.Providers()
+		if pr, err := h.deps.Notifications.GetPrefs(r.Context(), p.UserID); err == nil {
+			prefs = pr
+		}
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"user":              p,
+		"roles":             p.Roles,
+		"notificationPrefs": prefs,
+		"providers":         providers,
+	})
+}
+
+func (h *Handler) patchNotificationPrefs(w http.ResponseWriter, r *http.Request) {
+	p, ok := auth.FromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, apperr.Unauthorized(""))
+		return
+	}
+	if h.deps.Notifications == nil {
+		httpx.WriteError(w, apperr.Internal("notifications unavailable", nil))
+		return
+	}
+	var body struct {
+		Email *bool `json:"email"`
+		SMS   *bool `json:"sms"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		httpx.WriteError(w, apperr.Validation("invalid json"))
+		return
+	}
+	prefs, err := h.deps.Notifications.GetPrefs(r.Context(), p.UserID)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if body.Email != nil {
+		prefs.Email = *body.Email
+	}
+	if body.SMS != nil {
+		prefs.SMS = *body.SMS
+	}
+	if err := h.deps.Notifications.UpdatePrefs(r.Context(), p.UserID, prefs); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, prefs)
 }
 
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
@@ -1324,7 +1374,7 @@ func (h *Handler) deleteGeofence(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-	// createExport queues an async export job; a background worker renders the file.
+// createExport queues an async export job; a background worker renders the file.
 func (h *Handler) createExport(w http.ResponseWriter, r *http.Request) {
 	if !h.requireEntitlement(w, r, billing.EntitlementExports) {
 		return

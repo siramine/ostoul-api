@@ -102,6 +102,7 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET | `/notifications/unread-count` | implemented | Topbar badge |
 | POST | `/notifications/{id}/read` | implemented | |
 | POST | `/notifications/read-all` | implemented | |
+| PATCH | `/auth/me/notification-prefs` | implemented | Email/SMS prefs (I11) |
 | GET/POST | `/feature-flags` | implemented | |
 | PATCH/DELETE | `/feature-flags/{id}` | implemented | |
 | GET/POST | `/gdpr/requests` | implemented | Worker completes/holds queued rows (I8) |
@@ -166,7 +167,6 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | Area | Notes |
 |------|-------|
 | OTA lifecycle start/pause/resume/cancel/retry | Status flips real; start/resume/retry may queue Traccar `custom` firmware commands; **no device ack / completion protocol** (I12) |
-| SMS driver messages | `channel=sms` → `recorded` until I11 |
 | Feature flags runtime | Admin CRUD only; no handler gates until I13 |
 | True realtime fan-out | SSE/WS poll Postgres; I15 for push |
 
@@ -175,6 +175,8 @@ Phase 4 shipped: `GET /orgs`, `GET /stream/alerts`, `GET /ws/fleet`, `GET|POST /
 Daily ops (O1–O6): jobs, stops/ETA worker, POD, exceptions, DVIR, schedule-service, fuel/hitch/shifts.
 
 I8 commercial (skeleton): billing subscription + entitlements, SSO login, GDPR worker to terminal state — see [commercial](../features/commercial.md).
+
+I11 notify-out: SMTP email + Twilio SMS behind env; fan-out emails subscribed users; driver `channel=sms` → `sent|failed`; prefs on `/auth/me` — see [notify-out](../features/notify-out.md).
 
 ## Auth notes
 
