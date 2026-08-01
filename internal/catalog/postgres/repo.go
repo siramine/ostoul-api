@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -384,7 +385,8 @@ func (r *CatalogRepo) ListFeatureFlags(ctx context.Context, tenantID string) ([]
 func (r *CatalogRepo) ListGdprRequests(ctx context.Context, tenantID string) ([]catalog.GdprRequest, error) {
 	rows, err := r.Pool.Query(ctx, `
 		SELECT id, tenant_id, type, subject, status, requested, due,
-		       COALESCE(error,''), COALESCE(result_summary,''), processed_at
+		       COALESCE(error,''), COALESCE(result_summary,''), processed_at,
+		       COALESCE(artifact_key,''), COALESCE(artifact_file_name,'')
 		FROM gdpr_requests WHERE tenant_id=$1 ORDER BY due`, tenantID)
 	if err != nil {
 		return nil, err
@@ -394,11 +396,15 @@ func (r *CatalogRepo) ListGdprRequests(ctx context.Context, tenantID string) ([]
 	for rows.Next() {
 		var g catalog.GdprRequest
 		var processed *time.Time
-		if err := rows.Scan(&g.ID, &g.TenantID, &g.Type, &g.Subject, &g.Status, &g.Requested, &g.Due, &g.Error, &g.ResultSummary, &processed); err != nil {
+		var artifactKey string
+		if err := rows.Scan(&g.ID, &g.TenantID, &g.Type, &g.Subject, &g.Status, &g.Requested, &g.Due, &g.Error, &g.ResultSummary, &processed, &artifactKey, &g.ArtifactFileName); err != nil {
 			return nil, err
 		}
 		if processed != nil {
 			g.ProcessedAt = processed.UTC().Format(time.RFC3339)
+		}
+		if artifactKey != "" && strings.EqualFold(g.Status, "completed") {
+			g.DownloadURL = "/api/v1/gdpr/requests/" + g.ID + "/download"
 		}
 		out = append(out, g)
 	}

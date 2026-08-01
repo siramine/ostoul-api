@@ -1,13 +1,16 @@
 package postgres
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ostoul/ostoul-api/internal/gdpr"
+	"github.com/ostoul/ostoul-api/internal/platform/storage"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 )
 
@@ -28,7 +31,8 @@ func (s *Store) ClaimQueued(ctx context.Context, limit int) ([]gdpr.Request, err
 
 	rows, err := tx.Query(ctx, `
 		SELECT id, tenant_id, type, subject, status, requested, due,
-		       COALESCE(error,''), COALESCE(result_summary,''), processed_at
+		       COALESCE(error,''), COALESCE(result_summary,''), processed_at,
+		       COALESCE(artifact_key,''), COALESCE(artifact_content_type,''), COALESCE(artifact_file_name,'')
 		FROM gdpr_requests
 		WHERE status = 'queued'
 		ORDER BY requested
@@ -44,7 +48,11 @@ func (s *Store) ClaimQueued(ctx context.Context, limit int) ([]gdpr.Request, err
 	for rows.Next() {
 		var g gdpr.Request
 		var processed *time.Time
-		if err := rows.Scan(&g.ID, &g.TenantID, &g.Type, &g.Subject, &g.Status, &g.Requested, &g.Due, &g.Error, &g.ResultSummary, &processed); err != nil {
+		if err := rows.Scan(
+			&g.ID, &g.TenantID, &g.Type, &g.Subject, &g.Status, &g.Requested, &g.Due,
+			&g.Error, &g.ResultSummary, &processed,
+			&g.ArtifactKey, &g.ArtifactContentType, &g.ArtifactFileName,
+		); err != nil {
 			return nil, err
 		}
 		if processed != nil {
@@ -71,11 +79,17 @@ func (s *Store) ClaimQueued(ctx context.Context, limit int) ([]gdpr.Request, err
 	return out, nil
 }
 
-func (s *Store) MarkCompleted(ctx context.Context, id, summary string) error {
+func (s *Store) MarkCompleted(ctx context.Context, id string, result gdpr.ProcessResult) error {
 	tag, err := s.Pool.Exec(ctx, `
 		UPDATE gdpr_requests
-		SET status='completed', result_summary=$2, error='', processed_at=now()
-		WHERE id=$1`, id, summary)
+		SET status='completed',
+		    result_summary=$2,
+		    error='',
+		    processed_at=now(),
+		    artifact_key=COALESCE(NULLIF($3,''), artifact_key),
+		    artifact_content_type=COALESCE(NULLIF($4,''), artifact_content_type),
+		    artifact_file_name=COALESCE(NULLIF($5,''), artifact_file_name)
+		WHERE id=$1`, id, result.Summary, result.ArtifactKey, result.ArtifactContentType, result.ArtifactFileName)
 	if err != nil {
 		return err
 	}
@@ -99,73 +113,173 @@ func (s *Store) MarkHeld(ctx context.Context, id, errMsg string) error {
 	return nil
 }
 
-// Processor performs skeleton export/erase against Postgres.
-type Processor struct {
-	Pool *pgxpool.Pool
+func (s *Store) Get(ctx context.Context, tenantID, id string) (gdpr.Request, error) {
+	var g gdpr.Request
+	var processed *time.Time
+	err := s.Pool.QueryRow(ctx, `
+		SELECT id, tenant_id, type, subject, status, requested, due,
+		       COALESCE(error,''), COALESCE(result_summary,''), processed_at,
+		       COALESCE(artifact_key,''), COALESCE(artifact_content_type,''), COALESCE(artifact_file_name,'')
+		FROM gdpr_requests WHERE tenant_id=$1 AND id=$2`, tenantID, id).Scan(
+		&g.ID, &g.TenantID, &g.Type, &g.Subject, &g.Status, &g.Requested, &g.Due,
+		&g.Error, &g.ResultSummary, &processed,
+		&g.ArtifactKey, &g.ArtifactContentType, &g.ArtifactFileName,
+	)
+	if err != nil {
+		return gdpr.Request{}, apperr.NotFound("gdpr request")
+	}
+	if processed != nil {
+		g.ProcessedAt = processed.UTC().Format(time.RFC3339)
+	}
+	return g, nil
 }
 
-func (p *Processor) Process(ctx context.Context, req gdpr.Request) (string, error) {
+// Processor performs export/erase against Postgres and optional object storage.
+type Processor struct {
+	Pool    *pgxpool.Pool
+	Storage storage.Store
+}
+
+func (p *Processor) Process(ctx context.Context, req gdpr.Request) (gdpr.ProcessResult, error) {
 	switch strings.ToLower(strings.TrimSpace(req.Type)) {
 	case "export", "":
 		return p.exportSubject(ctx, req)
 	case "deletion", "erase", "erasure":
-		return p.eraseSubject(ctx, req)
+		summary, err := p.eraseSubject(ctx, req)
+		if err != nil {
+			return gdpr.ProcessResult{}, err
+		}
+		return gdpr.ProcessResult{Summary: summary}, nil
 	default:
-		return "", fmt.Errorf("unknown gdpr type %q", req.Type)
+		return gdpr.ProcessResult{}, fmt.Errorf("unknown gdpr type %q", req.Type)
 	}
 }
 
-func (p *Processor) exportSubject(ctx context.Context, req gdpr.Request) (string, error) {
+func (p *Processor) exportSubject(ctx context.Context, req gdpr.Request) (gdpr.ProcessResult, error) {
+	payload, summary, err := p.buildExport(ctx, req)
+	if err != nil {
+		return gdpr.ProcessResult{}, err
+	}
+	result := gdpr.ProcessResult{Summary: summary}
+	if p.Storage == nil {
+		return result, nil
+	}
+	raw, err := json.MarshalIndent(payload, "", "  ")
+	if err != nil {
+		return gdpr.ProcessResult{}, err
+	}
+	fileName := "gdpr-export.json"
+	key := storage.ObjectKey(req.TenantID, "gdpr", req.ID, "export", fileName)
+	if err := p.Storage.Put(ctx, key, bytes.NewReader(raw), int64(len(raw)), "application/json"); err != nil {
+		return gdpr.ProcessResult{}, fmt.Errorf("store export artifact: %w", err)
+	}
+	result.ArtifactKey = key
+	result.ArtifactContentType = "application/json"
+	result.ArtifactFileName = fileName
+	result.Summary = summary + "; artifact stored"
+	return result, nil
+}
+
+func (p *Processor) buildExport(ctx context.Context, req gdpr.Request) (map[string]any, string, error) {
 	kind, ref := splitSubject(req.Subject)
+	out := map[string]any{
+		"requestId": req.ID,
+		"tenantId":  req.TenantID,
+		"subject":   req.Subject,
+		"exportedAt": time.Now().UTC().Format(time.RFC3339),
+	}
 	switch kind {
 	case "user":
-		var email, name, status string
+		var id, email, name, status string
 		err := p.Pool.QueryRow(ctx, `
-			SELECT email, name, status FROM users WHERE email=$1 OR id=$1`, ref).
-			Scan(&email, &name, &status)
+			SELECT id, email, name, status FROM users WHERE email=$1 OR id=$1`, ref).
+			Scan(&id, &email, &name, &status)
 		if err != nil {
-			return "", fmt.Errorf("user subject not found: %s", ref)
+			return nil, "", fmt.Errorf("user subject not found: %s", ref)
 		}
-		return fmt.Sprintf("export user email=%s name=%s status=%s", email, name, status), nil
+		out["user"] = map[string]any{"id": id, "email": email, "name": name, "status": status}
+		var orgEmail, orgRole, orgStatus string
+		_ = p.Pool.QueryRow(ctx, `
+			SELECT email, role, status FROM org_users WHERE tenant_id=$1 AND (user_id=$2 OR email=$3) LIMIT 1`,
+			req.TenantID, id, email).Scan(&orgEmail, &orgRole, &orgStatus)
+		if orgEmail != "" {
+			out["orgUser"] = map[string]any{"email": orgEmail, "role": orgRole, "status": orgStatus}
+		}
+		return out, fmt.Sprintf("export user email=%s name=%s status=%s", email, name, status), nil
 	case "driver":
-		var name, phone, status string
+		var id, name, phone, status string
 		err := p.Pool.QueryRow(ctx, `
-			SELECT COALESCE(name,''), COALESCE(phone,''), COALESCE(status,'')
+			SELECT id, COALESCE(name,''), COALESCE(phone,''), COALESCE(status,'')
 			FROM drivers WHERE id=$1 AND tenant_id=$2`, ref, req.TenantID).
-			Scan(&name, &phone, &status)
+			Scan(&id, &name, &phone, &status)
 		if err != nil {
-			// Drivers table may use different columns; fall back to id-only existence.
-			var id string
-			err2 := p.Pool.QueryRow(ctx, `SELECT id FROM drivers WHERE id=$1 AND tenant_id=$2`, ref, req.TenantID).Scan(&id)
-			if err2 != nil {
-				return "", fmt.Errorf("driver subject not found: %s", ref)
-			}
-			return fmt.Sprintf("export driver id=%s", id), nil
+			return nil, "", fmt.Errorf("driver subject not found: %s", ref)
 		}
-		return fmt.Sprintf("export driver id=%s name=%s status=%s", ref, name, status), nil
+		out["driver"] = map[string]any{"id": id, "name": name, "phone": phone, "status": status}
+		msgs, _ := p.listDriverMessages(ctx, req.TenantID, id)
+		if len(msgs) > 0 {
+			out["messages"] = msgs
+		}
+		return out, fmt.Sprintf("export driver id=%s name=%s status=%s", id, name, status), nil
 	default:
-		return fmt.Sprintf("export subject=%s (no structured matcher; recorded)", req.Subject), nil
+		out["note"] = "no structured matcher; subject recorded only"
+		return out, fmt.Sprintf("export subject=%s (no structured matcher; recorded)", req.Subject), nil
 	}
+}
+
+func (p *Processor) listDriverMessages(ctx context.Context, tenantID, driverID string) ([]map[string]any, error) {
+	rows, err := p.Pool.Query(ctx, `
+		SELECT id, body, channel, status, created_at
+		FROM driver_messages WHERE tenant_id=$1 AND driver_id=$2
+		ORDER BY created_at DESC LIMIT 200`, tenantID, driverID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []map[string]any
+	for rows.Next() {
+		var id, body, channel, status string
+		var created time.Time
+		if err := rows.Scan(&id, &body, &channel, &status, &created); err != nil {
+			return nil, err
+		}
+		out = append(out, map[string]any{
+			"id": id, "body": body, "channel": channel, "status": status,
+			"createdAt": created.UTC().Format(time.RFC3339),
+		})
+	}
+	return out, rows.Err()
 }
 
 func (p *Processor) eraseSubject(ctx context.Context, req gdpr.Request) (string, error) {
 	kind, ref := splitSubject(req.Subject)
 	switch kind {
 	case "user":
+		var userID, email string
+		err := p.Pool.QueryRow(ctx, `SELECT id, email FROM users WHERE email=$1 OR id=$1`, ref).Scan(&userID, &email)
+		if err != nil {
+			return "", fmt.Errorf("user subject not found: %s", ref)
+		}
 		tag, err := p.Pool.Exec(ctx, `
 			UPDATE users
 			SET name = 'erased',
 			    email = 'erased_' || id || '@invalid.local',
 			    password_hash = '',
 			    status = 'erased'
-			WHERE email=$1 OR id=$1`, ref)
+			WHERE id=$1`, userID)
 		if err != nil {
 			return "", err
 		}
 		if tag.RowsAffected() == 0 {
 			return "", fmt.Errorf("user subject not found: %s", ref)
 		}
-		return fmt.Sprintf("erased user %s", ref), nil
+		_, _ = p.Pool.Exec(ctx, `
+			UPDATE org_users
+			SET name = 'erased',
+			    email = 'erased_' || id || '@invalid.local',
+			    status = 'erased'
+			WHERE tenant_id=$1 AND (user_id=$2 OR email=$3)`, req.TenantID, userID, email)
+		return fmt.Sprintf("erased user %s (+ org_users)", userID), nil
 	case "driver":
 		tag, err := p.Pool.Exec(ctx, `
 			UPDATE drivers
@@ -177,7 +291,19 @@ func (p *Processor) eraseSubject(ctx context.Context, req gdpr.Request) (string,
 		if tag.RowsAffected() == 0 {
 			return "", fmt.Errorf("driver subject not found: %s", ref)
 		}
-		return fmt.Sprintf("erased driver %s", ref), nil
+		// Anonymize message bodies for the driver.
+		_, _ = p.Pool.Exec(ctx, `
+			UPDATE driver_messages SET body = '[erased]'
+			WHERE tenant_id=$1 AND driver_id=$2`, req.TenantID, ref)
+		// Clear position attributes that may hold PII (driver name/phone in attrs).
+		_, _ = p.Pool.Exec(ctx, `
+			UPDATE positions
+			SET attributes = attributes - 'driverName' - 'driverPhone' - 'phone' - 'email' - 'driver'
+			WHERE tenant_id=$1
+			  AND vehicle_id IN (
+			    SELECT id FROM vehicles WHERE tenant_id=$1 AND driver_id=$2
+			  )`, req.TenantID, ref)
+		return fmt.Sprintf("erased driver %s (+ messages + position attrs)", ref), nil
 	default:
 		return "", fmt.Errorf("unsupported erase subject %q (use user:… or driver:…)", req.Subject)
 	}

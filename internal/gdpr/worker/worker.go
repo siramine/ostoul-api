@@ -50,12 +50,12 @@ func (w *Worker) tick(ctx context.Context) error {
 		return err
 	}
 	for _, j := range jobs {
-		summary, err := w.Processor.Process(ctx, j)
+		result, err := w.Processor.Process(ctx, j)
 		if err != nil {
 			_ = w.Store.MarkHeld(ctx, j.ID, err.Error())
 			continue
 		}
-		if err := w.Store.MarkCompleted(ctx, j.ID, summary); err != nil {
+		if err := w.Store.MarkCompleted(ctx, j.ID, result); err != nil {
 			return err
 		}
 	}

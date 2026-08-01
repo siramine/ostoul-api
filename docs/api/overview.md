@@ -72,7 +72,7 @@ Response envelope:
 - **stub** — route exists; side effect incomplete (see [implemented.md](implemented.md) remaining stubs).
 - **planned** — documented in OpenAPI for the UI contract; not registered in Go yet.
 
-Exports, SSO test/sync, OIDC JWKS, OTA lifecycle, SCIM Users, JIT SSO, and JWT denylist are **implemented** (not stubs).
+Exports, SSO test/sync, OIDC JWKS, OTA lifecycle, SCIM Users, JIT SSO, JWT denylist, Stripe billing (when configured), and GDPR export download are **implemented** (not stubs).
 
 ## Internal (non-product)
 

@@ -18,6 +18,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/exports"
 	"github.com/ostoul/ostoul-api/internal/flags"
 	"github.com/ostoul/ostoul-api/internal/fleets"
+	"github.com/ostoul/ostoul-api/internal/gdpr"
 	"github.com/ostoul/ostoul-api/internal/geofences"
 	"github.com/ostoul/ostoul-api/internal/notifications"
 	"github.com/ostoul/ostoul-api/internal/outbox"
@@ -68,6 +69,7 @@ type Dependencies struct {
 	Exports          exports.Store
 	Notifications    notifications.Service
 	Billing          billing.Service
+	Gdpr             GdprStore
 	SsoLogin         SsoLoginAPI
 	Scim             *scim.Service
 	Flags            *flags.Service
@@ -77,6 +79,11 @@ type Dependencies struct {
 	MaxImageBytes    int64
 	MaxDocumentBytes int64
 	Metrics          http.Handler
+}
+
+// GdprStore loads GDPR request rows for download.
+type GdprStore interface {
+	Get(ctx context.Context, tenantID, id string) (gdpr.Request, error)
 }
 
 // IdempotencyClaimer claims HTTP Idempotency-Key values (false = already seen).
@@ -121,6 +128,10 @@ func (h *Handler) routes() {
 	h.mux.Handle("POST /api/v1/auth/revoke-all", h.withAuth(h.revokeAllTokens))
 	h.mux.Handle("GET /api/v1/orgs", h.withAuth(h.listOrgs))
 	h.mux.Handle("GET /api/v1/billing/subscription", h.withAuth(h.getBillingSubscription))
+	h.mux.Handle("POST /api/v1/billing/checkout-session", h.withAdmin(h.createBillingCheckout))
+	h.mux.Handle("POST /api/v1/billing/portal-session", h.withAdmin(h.createBillingPortal))
+	h.mux.Handle("PATCH /api/v1/billing/plan", h.withAdmin(h.patchBillingPlan))
+	h.mux.HandleFunc("POST /api/v1/billing/stripe/webhook", h.stripeWebhook)
 
 	h.mux.Handle("GET /api/v1/overview/stats", h.withAuth(h.overviewStats))
 	h.mux.Handle("GET /api/v1/overview/status-distribution", h.withAuth(h.overviewStatusDistribution))
@@ -312,6 +323,7 @@ func (h *Handler) routes() {
 
 	h.mux.Handle("GET /api/v1/gdpr/requests", h.withAdmin(h.listGdprRequests))
 	h.mux.Handle("POST /api/v1/gdpr/requests", h.withAdmin(h.createGdprRequest))
+	h.mux.Handle("GET /api/v1/gdpr/requests/{id}/download", h.withAdmin(h.downloadGdprRequest))
 
 	h.mux.Handle("GET /api/v1/sso/connections", h.withAdmin(h.listSsoConnections))
 	h.mux.Handle("POST /api/v1/sso/connections", h.withAdmin(h.createSsoConnection))

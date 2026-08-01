@@ -23,16 +23,37 @@ const (
 
 // Subscription describes a tenant commercial plan.
 type Subscription struct {
-	TenantID     string   `json:"tenantId"`
-	Plan         string   `json:"plan"`
-	Status       string   `json:"status"`
-	Entitlements []string `json:"entitlements"`
+	TenantID            string   `json:"tenantId"`
+	Plan                string   `json:"plan"`
+	Status              string   `json:"status"`
+	Entitlements        []string `json:"entitlements"`
+	Provider            string   `json:"provider,omitempty"`
+	ProviderConfigured  bool     `json:"providerConfigured"`
+	CurrentPeriodEnd    string   `json:"currentPeriodEnd,omitempty"`
+	CancelAtPeriodEnd   bool     `json:"cancelAtPeriodEnd,omitempty"`
+	CheckoutAvailable   bool     `json:"checkoutAvailable"`
+	PortalAvailable     bool     `json:"portalAvailable"`
+}
+
+// CheckoutSession is a Stripe Checkout redirect.
+type CheckoutSession struct {
+	URL string `json:"url"`
+}
+
+// PortalSession is a Stripe Customer Portal redirect.
+type PortalSession struct {
+	URL string `json:"url"`
 }
 
 // Service is the billing application boundary.
 type Service interface {
 	GetSubscription(ctx context.Context, tenantID string) (Subscription, error)
 	Require(ctx context.Context, tenantID, entitlement string) error
+	CreateCheckoutSession(ctx context.Context, tenantID, plan, successURL, cancelURL string) (CheckoutSession, error)
+	CreatePortalSession(ctx context.Context, tenantID, returnURL string) (PortalSession, error)
+	HandleStripeWebhook(ctx context.Context, payload []byte, sigHeader string) error
+	SetPlan(ctx context.Context, tenantID, plan string) (Subscription, error)
+	ProviderConfigured() bool
 }
 
 // PlanEntitlements returns the entitlement set for a plan name.
@@ -67,6 +88,16 @@ func NormalizePlan(plan string) string {
 		return "starter"
 	default:
 		return p
+	}
+}
+
+// ValidPlan reports whether plan is a known commercial tier.
+func ValidPlan(plan string) bool {
+	switch NormalizePlan(plan) {
+	case "starter", "professional", "enterprise":
+		return true
+	default:
+		return false
 	}
 }
 

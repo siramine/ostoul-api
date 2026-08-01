@@ -106,11 +106,16 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | PATCH | `/auth/me/notification-prefs` | implemented | Email/SMS prefs (I11) |
 | GET/POST | `/feature-flags` | implemented | |
 | PATCH/DELETE | `/feature-flags/{id}` | implemented | |
-| GET/POST | `/gdpr/requests` | implemented | Worker completes/holds queued rows (I8) |
-| GET | `/billing/subscription` | implemented | Plan + entitlements; gates SSO/OTA/exports/API keys/GDPR create |
-| GET | `/auth/sso/discover` | implemented | Public email-domain SSO lookup |
-| POST | `/auth/sso/start` | implemented | OIDC authorize URL + signed state |
-| POST | `/auth/sso/callback` | implemented | Code/id_token → Ostoul JWT |
+| GET/POST | `/gdpr/requests` | implemented | Worker completes/holds; export stores artifact (I14) |
+| GET | `/gdpr/requests/{id}/download` | implemented | Completed export artifact stream (I14) |
+| GET | `/billing/subscription` | implemented | Plan + entitlements + period/checkout flags |
+| POST | `/billing/checkout-session` | implemented | Stripe Checkout when configured (I14) |
+| POST | `/billing/portal-session` | implemented | Stripe Customer Portal (I14) |
+| PATCH | `/billing/plan` | implemented | Admin manual plan (I14) |
+| POST | `/billing/stripe/webhook` | implemented | Signature-verified plan sync (I14) |
+| GET | `/auth/sso/discover` | implemented | Public email-domain SSO lookup; hard-gated on `sso` plan |
+| POST | `/auth/sso/start` | implemented | OIDC authorize URL + signed state; requires `sso` |
+| POST | `/auth/sso/callback` | implemented | Code/id_token → Ostoul JWT; requires `sso` |
 | GET/POST | `/sso/connections` | implemented | CRUD (+ clientId/secret/redirectUri) |
 | PATCH/DELETE | `/sso/connections/{id}` | implemented | |
 | POST | `/sso/connections/{id}/test` | implemented | Probes IdP metadata URL (not full login) |
@@ -184,13 +189,15 @@ I12 OTA real: Traccar `custom` firmware channel + ack (commandResult / firmware 
 
 I13 identity-ent: JIT SSO, SCIM Users + token rotate, runtime flags (`ota.enabled`, `experimental.ws_fleet`), JWT denylist / revoke-all — see [identity-ent](../features/identity-ent.md).
 
+I14 commercial-full: Stripe Checkout/Portal + webhook (or admin `PATCH /billing/plan`); GDPR export artifact download; SSO login hard-gated on `sso` — see [commercial-full](../features/commercial-full.md) · ADR-0011.
+
 ## Auth notes
 
 - Local JWT login is real (`POST /auth/login`). OIDC JWKS verifier parses RSA keys when `OSTOUL_OIDC_ISSUER` is set. Keycloak: compose profile `oidc` (ADR-0009).
-- SSO login: `GET /auth/sso/discover`, `POST /auth/sso/start`, `POST /auth/sso/callback` issue Ostoul JWTs after IdP code exchange. Missing local users are JIT-provisioned on Enterprise (`sso` entitlement).
+- SSO login: `GET /auth/sso/discover`, `POST /auth/sso/start`, `POST /auth/sso/callback` issue Ostoul JWTs after IdP code exchange. Discover/start/callback require Enterprise `sso` entitlement. Missing local users are JIT-provisioned on Enterprise.
 - Logout denylists JWT `jti`; `POST /auth/revoke-all` invalidates all tokens for the user.
 - SCIM: Bearer `scim_…` from `POST /sso/connections/{id}/scim-token` against `/scim/v2/Users`.
-- Billing: `GET /billing/subscription`; Starter tenants get **403** (`meta.reason=plan_required`) on SSO/OTA/exports/API-key/GDPR create.
+- Billing: `GET /billing/subscription`; Stripe checkout/portal when configured; admin `PATCH /billing/plan` otherwise. Starter tenants get **403** (`meta.reason=plan_required`) on SSO/OTA/exports/API-key/GDPR create and SSO login.
 - Machine clients: create an API key, then call protected routes with `X-Api-Key: ost_…` (or `Authorization: Bearer ost_…`). Secret is returned once; hash is stored.
 - RBAC: `Viewer` / `apikey:read` → read; `Dispatcher`/`Manager`/`apikey:write` → fleet mutations; `Admin`/`apikey:admin` → administration + DLQ. Mutations by unauthorized roles return **403**.
 - Seed logins (password `password`): `dispatcher@atlas-transport.ma`, `driver@atlas-transport.ma` (Driver → My Jobs), `viewer@atlas-transport.ma`, `admin@atlas-transport.ma`.

@@ -29,3 +29,12 @@ func TestNormalizePlan(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestValidPlan(t *testing.T) {
+	if !billing.ValidPlan("Enterprise") {
+		t.Fatal("enterprise valid")
+	}
+	if billing.ValidPlan("gold") {
+		t.Fatal("gold invalid")
+	}
+}

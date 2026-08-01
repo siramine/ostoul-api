@@ -233,7 +233,7 @@ flowchart LR
 
 ---
 
-## I14 — CommercialFull `todo`
+## I14 — CommercialFull `done`
 
 **Goal:** Billing and GDPR leave skeleton depth.
 
@@ -242,29 +242,29 @@ flowchart LR
 ### Steps
 
 #### 1. Billing provider
-- ADR: Stripe (Checkout + Customer Portal) vs manual plan admin only.
-- Tables: `subscriptions` already exists — add `provider_customer_id`, `provider_subscription_id`, period ends.
-- Webhooks: `POST /billing/stripe/webhook` (signature verify) → sync plan on tenant.
-- APIs: `POST /billing/checkout-session`, `POST /billing/portal-session` (or admin `PATCH /tenants/{id}/plan` for manual ops).
+- ADR: Stripe (Checkout + Customer Portal) vs manual plan admin only. ✅ ADR-0011
+- Tables: `subscriptions` already exists — add `provider_customer_id`, `provider_subscription_id`, period ends. ✅ migration 28
+- Webhooks: `POST /billing/stripe/webhook` (signature verify) → sync plan on tenant. ✅
+- APIs: `POST /billing/checkout-session`, `POST /billing/portal-session`, admin `PATCH /billing/plan`. ✅
 
 #### 2. Web billing
-- BillingView: Upgrade / Manage billing CTAs when Stripe configured.
-- Show period end, cancel-at-period-end, entitlement list (existing).
-- Hide CTAs when provider unset (ops sets plan in DB).
+- BillingView: Upgrade / Manage billing CTAs when Stripe configured. ✅
+- Show period end, cancel-at-period-end, entitlement list (existing). ✅
+- Hide CTAs when provider unset (ops sets plan in DB / `PATCH /billing/plan`). ✅
 
 #### 3. GDPR export artifact
-- Export: zip or JSON file in object storage (`internal/platform/storage`); store path on request.
-- `GET /gdpr/requests/{id}/download` (admin, once completed).
-- Erase: expand anonymization to drivers, positions PII fields, messages as listed in feature doc (legal review checklist).
-- Web: GDPR list row → download when `completed`.
+- Export: JSON file in object storage (`internal/platform/storage`); store path on request. ✅
+- `GET /gdpr/requests/{id}/download` (admin, once completed). ✅
+- Erase: expand anonymization to drivers, positions PII attribute keys, messages. ✅
+- Web: GDPR list row → download when `completed`. ✅
 
 #### 4. Entitlement consistency
-- Gate SSO **login** discover/start for orgs without `sso` plan (today only admin CRUD create is gated) — product decision: allow login if connection exists vs hard gate.
-- Document decision in commercial feature doc.
+- Gate SSO **login** discover/start/callback for orgs without `sso` plan. ✅ hard gate
+- Document decision in commercial-full feature doc. ✅
 
 **Exit:** Tenant can change plan via provider or documented admin path; GDPR completed request yields downloadable export; erase covers agreed tables.
 
-**Feature doc:** update [commercial](features/commercial.md) or add [commercial-full](features/commercial-full.md).
+**Feature doc:** [commercial-full](features/commercial-full.md) · ADR-0011.
 
 ---
 
@@ -299,7 +299,7 @@ flowchart LR
 | 3 | I11 | Email (+ SMS) delivery | M | **done** |
 | 4 | I12 | OTA ack lifecycle | L | **done** |
 | 5 | I13 | SCIM + JIT + flags + denylist | L | **done** |
-| 6 | I14 | Stripe + GDPR files | L |
+| 6 | I14 | Stripe + GDPR files | L | **done** |
 | 7 | I15 | Realtime / Timescale / push | XL |
 
 S ≈ days · M ≈ ~1 week · L ≈ multi-week · XL ≈ program.
@@ -342,5 +342,5 @@ Remains in roadmap **Deferred** unless pulled into I15:
 | I11 | `features/notify-out.md` | — (**done**) |
 | I12 | `features/ota-real.md` | ADR-0010 (**done**) |
 | I13 | `features/identity-ent.md` | — (**done**; SAML not pursued) |
-| I14 | `features/commercial-full.md` | billing provider |
+| I14 | `features/commercial-full.md` | ADR-0011 (**done**) |
 | I15 | per subset | Timescale if executing |

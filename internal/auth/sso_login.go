@@ -56,6 +56,8 @@ type ssoStateClaims struct {
 }
 
 // Discover returns the public SSO provider for an email domain, if any.
+// Connections on tenants without the `sso` entitlement are treated as not found
+// (hard gate — plan downgrade stops SSO login discover/start).
 func (s *SsoLoginService) Discover(ctx context.Context, email string) (map[string]any, error) {
 	domain := emailDomain(email)
 	if domain == "" {
@@ -64,6 +66,9 @@ func (s *SsoLoginService) Discover(ctx context.Context, email string) (map[strin
 	conn, err := s.Connections.FindActiveByDomain(ctx, domain)
 	if err != nil {
 		return map[string]any{"found": false, "domain": domain}, nil
+	}
+	if err := s.requireSSO(ctx, conn.TenantID); err != nil {
+		return map[string]any{"found": false, "domain": domain, "reason": "plan_required"}, nil
 	}
 	return map[string]any{
 		"found":        true,
@@ -82,6 +87,9 @@ func (s *SsoLoginService) Start(ctx context.Context, connectionID, redirectURI s
 	}
 	conn, err := s.Connections.GetSsoForLogin(ctx, connectionID)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.requireSSO(ctx, conn.TenantID); err != nil {
 		return nil, err
 	}
 	if !strings.EqualFold(conn.Protocol, "oidc") {
@@ -136,6 +144,9 @@ func (s *SsoLoginService) Callback(ctx context.Context, code, state, idToken str
 	}
 	conn, err := s.Connections.GetSsoForLogin(ctx, claims.ConnectionID)
 	if err != nil {
+		return TokenPair{}, Principal{}, err
+	}
+	if err := s.requireSSO(ctx, conn.TenantID); err != nil {
 		return TokenPair{}, Principal{}, err
 	}
 	metaURL := strings.TrimSpace(conn.MetadataURL)
@@ -212,18 +223,23 @@ func (s *SsoLoginService) Callback(ctx context.Context, code, state, idToken str
 	return tok, p, err
 }
 
-func (s *SsoLoginService) jitProvision(ctx context.Context, conn SsoConnectionView, email, name string) (UserRecord, error) {
-	if s.Provisioner == nil {
-		return UserRecord{}, apperr.Forbidden("no local user for SSO email; provision via SCIM/sync first")
+func (s *SsoLoginService) requireSSO(ctx context.Context, tenantID string) error {
+	if s.Entitlements == nil {
+		return nil
 	}
 	ent := s.EntitlementSSO
 	if ent == "" {
 		ent = "sso"
 	}
-	if s.Entitlements != nil {
-		if err := s.Entitlements.Require(ctx, conn.TenantID, ent); err != nil {
-			return UserRecord{}, err
-		}
+	return s.Entitlements.Require(ctx, tenantID, ent)
+}
+
+func (s *SsoLoginService) jitProvision(ctx context.Context, conn SsoConnectionView, email, name string) (UserRecord, error) {
+	if s.Provisioner == nil {
+		return UserRecord{}, apperr.Forbidden("no local user for SSO email; provision via SCIM/sync first")
+	}
+	if err := s.requireSSO(ctx, conn.TenantID); err != nil {
+		return UserRecord{}, err
 	}
 	role := strings.TrimSpace(conn.DefaultRole)
 	if role == "" {

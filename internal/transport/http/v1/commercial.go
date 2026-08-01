@@ -2,7 +2,9 @@ package v1
 
 import (
 	"context"
+	"io"
 	"net/http"
+	"strings"
 
 	"github.com/ostoul/ostoul-api/internal/auth"
 	"github.com/ostoul/ostoul-api/internal/billing"
@@ -41,10 +43,13 @@ func (h *Handler) getBillingSubscription(w http.ResponseWriter, r *http.Request)
 	}
 	if h.deps.Billing == nil {
 		httpx.WriteJSON(w, http.StatusOK, billing.Subscription{
-			TenantID:     tid,
-			Plan:         "enterprise",
-			Status:       "active",
-			Entitlements: billing.PlanEntitlements("enterprise"),
+			TenantID:           tid,
+			Plan:               "enterprise",
+			Status:             "active",
+			Entitlements:       billing.PlanEntitlements("enterprise"),
+			ProviderConfigured: false,
+			CheckoutAvailable:  false,
+			PortalAvailable:    false,
 		})
 		return
 	}
@@ -54,6 +59,98 @@ func (h *Handler) getBillingSubscription(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, sub)
+}
+
+func (h *Handler) createBillingCheckout(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.Billing == nil {
+		httpx.WriteError(w, apperr.Unavailable("billing unavailable"))
+		return
+	}
+	var body struct {
+		Plan       string `json:"plan"`
+		SuccessURL string `json:"successUrl"`
+		CancelURL  string `json:"cancelUrl"`
+	}
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	sess, err := h.deps.Billing.CreateCheckoutSession(r.Context(), tid, body.Plan, body.SuccessURL, body.CancelURL)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, sess)
+}
+
+func (h *Handler) createBillingPortal(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.Billing == nil {
+		httpx.WriteError(w, apperr.Unavailable("billing unavailable"))
+		return
+	}
+	var body struct {
+		ReturnURL string `json:"returnUrl"`
+	}
+	_ = httpx.DecodeJSON(r, &body)
+	sess, err := h.deps.Billing.CreatePortalSession(r.Context(), tid, body.ReturnURL)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, sess)
+}
+
+func (h *Handler) patchBillingPlan(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.Billing == nil {
+		httpx.WriteError(w, apperr.Unavailable("billing unavailable"))
+		return
+	}
+	var body struct {
+		Plan string `json:"plan"`
+	}
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	sub, err := h.deps.Billing.SetPlan(r.Context(), tid, body.Plan)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, sub)
+}
+
+func (h *Handler) stripeWebhook(w http.ResponseWriter, r *http.Request) {
+	if h.deps.Billing == nil {
+		httpx.WriteError(w, apperr.Unavailable("billing unavailable"))
+		return
+	}
+	payload, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		httpx.WriteError(w, apperr.Validation("invalid body"))
+		return
+	}
+	sig := r.Header.Get("Stripe-Signature")
+	if err := h.deps.Billing.HandleStripeWebhook(r.Context(), payload, sig); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]string{"received": "true"})
 }
 
 func (h *Handler) ssoDiscover(w http.ResponseWriter, r *http.Request) {
@@ -129,4 +226,47 @@ func (h *Handler) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		"expiresIn":   tok.ExpiresIn,
 		"user":        user,
 	})
+}
+
+func (h *Handler) downloadGdprRequest(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if !h.requireEntitlement(w, r, billing.EntitlementGDPR) {
+		return
+	}
+	if h.deps.Gdpr == nil || h.deps.Storage == nil {
+		httpx.WriteError(w, apperr.Unavailable("gdpr download unavailable"))
+		return
+	}
+	id := r.PathValue("id")
+	req, err := h.deps.Gdpr.Get(r.Context(), tid, id)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if !strings.EqualFold(req.Status, "completed") || strings.TrimSpace(req.ArtifactKey) == "" {
+		httpx.WriteError(w, apperr.NotFound("gdpr export artifact"))
+		return
+	}
+	obj, err := h.deps.Storage.Get(r.Context(), req.ArtifactKey)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	defer obj.Body.Close()
+	name := req.ArtifactFileName
+	if name == "" {
+		name = "gdpr-export.json"
+	}
+	ct := req.ArtifactContentType
+	if ct == "" {
+		ct = "application/json"
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.Copy(w, obj.Body)
 }

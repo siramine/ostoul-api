@@ -24,9 +24,9 @@ SaaS tenants need plan-based feature gates, enterprise SSO login (not admin CRUD
 
 ### Out of scope
 
-- Payment provider / Stripe
-- Full SCIM `/scim/v2/Users`
-- Token denylist
+- Payment provider / Stripe → **I14** ([commercial-full](commercial-full.md), ADR-0011)
+- Full SCIM `/scim/v2/Users` → **I13**
+- Token denylist → **I13**
 
 ## API changes
 

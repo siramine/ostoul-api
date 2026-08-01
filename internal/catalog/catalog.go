@@ -229,16 +229,18 @@ type FeatureFlag struct {
 }
 
 type GdprRequest struct {
-	ID            string `json:"id"`
-	TenantID      string `json:"tenantId"`
-	Type          string `json:"type"`
-	Subject       string `json:"subject"`
-	Status        string `json:"status"`
-	Requested     string `json:"requested"`
-	Due           string `json:"due"`
-	Error         string `json:"error,omitempty"`
-	ResultSummary string `json:"resultSummary,omitempty"`
-	ProcessedAt   string `json:"processedAt,omitempty"`
+	ID                  string `json:"id"`
+	TenantID            string `json:"tenantId"`
+	Type                string `json:"type"`
+	Subject             string `json:"subject"`
+	Status              string `json:"status"`
+	Requested           string `json:"requested"`
+	Due                 string `json:"due"`
+	Error               string `json:"error,omitempty"`
+	ResultSummary       string `json:"resultSummary,omitempty"`
+	ProcessedAt         string `json:"processedAt,omitempty"`
+	DownloadURL         string `json:"downloadUrl,omitempty"`
+	ArtifactFileName    string `json:"artifactFileName,omitempty"`
 }
 
 type SsoConnection struct {

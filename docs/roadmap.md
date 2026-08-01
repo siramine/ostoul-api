@@ -14,7 +14,7 @@ Related: [architecture](architecture.md) · [events](events.md) · [features](fe
 
 ## Baseline (today)
 
-Core path runs: JWT login (+ SSO discover/start/callback), plan entitlements (`GET /billing/subscription`), Postgres fleets/vehicles/devices/positions, Traccar webhook → outbox → Kafka → trip/geofence/overspeed/presence/analytics/notifications workers, broad catalog CRUD, web ops screens on live API. Live map uses SSE positions with 8s poll fallback; History API deep links for vehicle/trip/alert/view. Device configure/reboot hit Traccar when token set. Geofence map draw/edit + enter/exit alerts. Outbound webhooks deliver HTTP + delivery log; API keys authenticate via `X-Api-Key`; exports render downloadable CSV/JSON; OTA campaign device lists and firmware ack lifecycle are real (Traccar custom + commandResult / timeout). In-app notification center + fan-out from overspeed/geofence/trip/alert events; audit log writes on mutating admin/fleet actions; typed alert rules (`overspeed`, `idle_timeout`, `harsh_braking`, `offline`); analytics daily distance rollups. RBAC on handlers (Viewer 403 on mutations); Redis removed from compose; DLQ list/replay/discard CLI + Admin API; `/metrics` + request trace ids; ADR-0008 keeps positions on Postgres; GDPR worker drives requests to completed/held; Keycloak optional via compose profile `oidc` (ADR-0009). Seed logins (password `password`): `dispatcher@…` / `viewer@…` / `admin@atlas-transport.ma`. Stubs: OTA firmware ack (Traccar command attempt exists), SCIM planned, SSE/WS poll-based (no true multiplex), SMS/email Sender noop. Next work: [implementation-plan.md](implementation-plan.md) (I11 → I15).
+Core path runs: JWT login (+ SSO discover/start/callback, Enterprise `sso` gated), plan entitlements (`GET /billing/subscription`), Stripe Checkout/Portal when configured (or admin `PATCH /billing/plan`), GDPR export artifacts downloadable, Postgres fleets/vehicles/devices/positions, Traccar webhook → outbox → Kafka → trip/geofence/overspeed/presence/analytics/notifications workers, broad catalog CRUD, web ops screens on live API. Live map uses SSE positions with 8s poll fallback; History API deep links for vehicle/trip/alert/view. Device configure/reboot hit Traccar when token set. Geofence map draw/edit + enter/exit alerts. Outbound webhooks deliver HTTP + delivery log; API keys authenticate via `X-Api-Key`; exports render downloadable CSV/JSON; OTA campaign device lists and firmware ack lifecycle are real (Traccar custom + commandResult / timeout). In-app notification center + fan-out from overspeed/geofence/trip/alert events; audit log writes on mutating admin/fleet actions; typed alert rules (`overspeed`, `idle_timeout`, `harsh_braking`, `offline`); analytics daily distance rollups. RBAC on handlers (Viewer 403 on mutations); Redis removed from compose; DLQ list/replay/discard CLI + Admin API; `/metrics` + request trace ids; ADR-0008 keeps positions on Postgres; GDPR worker drives requests to completed/held with storage artifacts; Keycloak optional via compose profile `oidc` (ADR-0009); SCIM Users + JIT + JWT denylist (I13). Seed logins (password `password`): `dispatcher@…` / `viewer@…` / `admin@atlas-transport.ma`. Remaining scale stubs: SSE/WS poll-based (no true multiplex). Next work: [implementation-plan.md](implementation-plan.md) (I15 optional).
 
 ## Workstreams
 
@@ -262,11 +262,11 @@ Detail: [implementation-plan.md](implementation-plan.md#i13--identityent-done).
 
 **Exit:** SCIM-created user appears in org; flag gates a handler; logout denylists JWT.
 
-### I14 — CommercialFull `todo`
+### I14 — CommercialFull `done`
 
 **Goal:** Billing provider (or admin plan path) + downloadable GDPR export artifacts.
 
-Detail: [implementation-plan.md](implementation-plan.md#i14--commercialfull-todo).
+Detail: [implementation-plan.md](implementation-plan.md#i14--commercialfull-done).
 
 **Exit:** Plan change path works; GDPR `completed` yields downloadable file.
 

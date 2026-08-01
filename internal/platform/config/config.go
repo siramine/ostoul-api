@@ -27,8 +27,25 @@ type Config struct {
 	Email         EmailConfig
 	SMS           SMSConfig
 	OTA           OTAConfig
+	Stripe        StripeConfig
 	OverspeedKmh  float64
 	ShutdownGrace time.Duration
+}
+
+// StripeConfig enables Checkout + Customer Portal when SecretKey is set.
+type StripeConfig struct {
+	SecretKey          string
+	WebhookSecret      string
+	PriceStarter       string
+	PriceProfessional  string
+	PriceEnterprise    string
+	SuccessURL         string
+	CancelURL          string
+	PortalReturnURL    string
+}
+
+func (c StripeConfig) Configured() bool {
+	return strings.TrimSpace(c.SecretKey) != ""
 }
 
 // OTAConfig controls firmware campaign ack timeouts.
@@ -150,6 +167,16 @@ func Load() (Config, error) {
 		},
 		OTA: OTAConfig{
 			AckTimeout: durationEnv("OSTOUL_OTA_ACK_TIMEOUT", 24*time.Hour),
+		},
+		Stripe: StripeConfig{
+			SecretKey:         os.Getenv("OSTOUL_STRIPE_SECRET_KEY"),
+			WebhookSecret:     os.Getenv("OSTOUL_STRIPE_WEBHOOK_SECRET"),
+			PriceStarter:      os.Getenv("OSTOUL_STRIPE_PRICE_STARTER"),
+			PriceProfessional: os.Getenv("OSTOUL_STRIPE_PRICE_PROFESSIONAL"),
+			PriceEnterprise:   os.Getenv("OSTOUL_STRIPE_PRICE_ENTERPRISE"),
+			SuccessURL:        getenv("OSTOUL_STRIPE_SUCCESS_URL", "http://localhost:5173/billing?checkout=success"),
+			CancelURL:         getenv("OSTOUL_STRIPE_CANCEL_URL", "http://localhost:5173/billing?checkout=cancel"),
+			PortalReturnURL:   getenv("OSTOUL_STRIPE_PORTAL_RETURN_URL", "http://localhost:5173/billing"),
 		},
 	}
 

@@ -173,7 +173,7 @@ func main() {
 
 		users := &authpg.UserRepo{Pool: pool}
 		authSvc := &auth.AppService{Users: users, JWT: jwtMgr, Authn: composite, Denylist: denylist}
-		billingSvc := &billingpg.Service{Pool: pool}
+		billingSvc := &billingpg.Service{Pool: pool, Stripe: cfg.Stripe}
 		notifySender := notifications.NewSenderFromConfig(cfg)
 		notifyRepo := &notifypg.NotificationRepo{Pool: pool}
 		notifySvc := &notifypg.Service{Store: notifyRepo, Sender: notifySender}
@@ -214,6 +214,7 @@ func main() {
 			Exports:          exportRepo,
 			Notifications:    notifySvc,
 			Billing:          billingSvc,
+			Gdpr:             gdprStore,
 			SsoLogin:         ssoLogin,
 			Scim:             scimSvc,
 			Flags:            flagSvc,
@@ -232,8 +233,8 @@ func main() {
 			Log:      log,
 		}).Run(ctx)
 		go (&gdprworker.Worker{
-			Store:     gdprStore,
-			Processor: &gdprpg.Processor{Pool: pool},
+			Store: gdprStore,
+			Processor: &gdprpg.Processor{Pool: pool, Storage: blobStore},
 			Log:       log,
 		}).Run(ctx)
 		go (&otaworker.AckWorker{

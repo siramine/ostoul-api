@@ -2,35 +2,73 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ostoul/ostoul-api/internal/billing"
+	"github.com/ostoul/ostoul-api/internal/billing/stripeclient"
+	"github.com/ostoul/ostoul-api/internal/platform/config"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 )
 
-// Service reads tenant plan from Postgres (tenants.plan is source of truth).
+// Service reads/writes tenant plan + Stripe subscription metadata.
 type Service struct {
-	Pool *pgxpool.Pool
+	Pool   *pgxpool.Pool
+	Stripe config.StripeConfig
+	Client *stripeclient.Client
+}
+
+func (s *Service) ProviderConfigured() bool {
+	return s != nil && s.Stripe.Configured()
+}
+
+func (s *Service) stripeClient() *stripeclient.Client {
+	if s.Client != nil {
+		return s.Client
+	}
+	if !s.Stripe.Configured() {
+		return nil
+	}
+	return &stripeclient.Client{SecretKey: s.Stripe.SecretKey}
 }
 
 func (s *Service) GetSubscription(ctx context.Context, tenantID string) (billing.Subscription, error) {
-	var plan, status string
+	var plan, status, provider, customerID, subID string
+	var cancelAt bool
+	var periodEnd *time.Time
 	err := s.Pool.QueryRow(ctx, `
-		SELECT t.plan, COALESCE(sub.status, 'active')
+		SELECT t.plan,
+		       COALESCE(sub.status, 'active'),
+		       COALESCE(sub.provider, ''),
+		       COALESCE(sub.provider_customer_id, ''),
+		       COALESCE(sub.provider_subscription_id, ''),
+		       COALESCE(sub.cancel_at_period_end, false),
+		       sub.current_period_end
 		FROM tenants t
 		LEFT JOIN subscriptions sub ON sub.tenant_id = t.id
-		WHERE t.id = $1`, tenantID).Scan(&plan, &status)
+		WHERE t.id = $1`, tenantID).Scan(
+		&plan, &status, &provider, &customerID, &subID, &cancelAt, &periodEnd)
 	if err != nil {
 		return billing.Subscription{}, apperr.NotFound("subscription")
 	}
 	plan = billing.NormalizePlan(plan)
-	return billing.Subscription{
-		TenantID:     tenantID,
-		Plan:         plan,
-		Status:       status,
-		Entitlements: billing.PlanEntitlements(plan),
-	}, nil
+	out := billing.Subscription{
+		TenantID:           tenantID,
+		Plan:               plan,
+		Status:             status,
+		Entitlements:       billing.PlanEntitlements(plan),
+		Provider:           provider,
+		ProviderConfigured: s.ProviderConfigured(),
+		CancelAtPeriodEnd:  cancelAt,
+		CheckoutAvailable:  s.ProviderConfigured() && s.anyPriceConfigured(),
+		PortalAvailable:    s.ProviderConfigured() && customerID != "",
+	}
+	if periodEnd != nil {
+		out.CurrentPeriodEnd = periodEnd.UTC().Format(time.RFC3339)
+	}
+	return out, nil
 }
 
 func (s *Service) Require(ctx context.Context, tenantID, entitlement string) error {
@@ -47,4 +85,271 @@ func (s *Service) Require(ctx context.Context, tenantID, entitlement string) err
 		return billing.PlanRequired(sub.Plan, entitlement)
 	}
 	return nil
+}
+
+func (s *Service) SetPlan(ctx context.Context, tenantID, plan string) (billing.Subscription, error) {
+	plan = billing.NormalizePlan(plan)
+	if !billing.ValidPlan(plan) {
+		return billing.Subscription{}, apperr.Validation("invalid plan", apperr.FieldIssue{Field: "plan", Issue: "must be starter, professional, or enterprise"})
+	}
+	tag, err := s.Pool.Exec(ctx, `UPDATE tenants SET plan=$2 WHERE id=$1`, tenantID, plan)
+	if err != nil {
+		return billing.Subscription{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return billing.Subscription{}, apperr.NotFound("tenant")
+	}
+	_, err = s.Pool.Exec(ctx, `
+		INSERT INTO subscriptions (tenant_id, plan, status, updated_at)
+		VALUES ($1, $2, 'active', now())
+		ON CONFLICT (tenant_id) DO UPDATE
+		SET plan = EXCLUDED.plan, status = 'active', updated_at = now()`, tenantID, plan)
+	if err != nil {
+		return billing.Subscription{}, err
+	}
+	return s.GetSubscription(ctx, tenantID)
+}
+
+func (s *Service) CreateCheckoutSession(ctx context.Context, tenantID, plan, successURL, cancelURL string) (billing.CheckoutSession, error) {
+	client := s.stripeClient()
+	if client == nil {
+		return billing.CheckoutSession{}, apperr.Unavailable("stripe not configured")
+	}
+	plan = billing.NormalizePlan(plan)
+	if !billing.ValidPlan(plan) {
+		return billing.CheckoutSession{}, apperr.Validation("invalid plan", apperr.FieldIssue{Field: "plan", Issue: "must be starter, professional, or enterprise"})
+	}
+	priceID := s.priceForPlan(plan)
+	if priceID == "" {
+		return billing.CheckoutSession{}, apperr.Unavailable("stripe price not configured for plan " + plan)
+	}
+	success := strings.TrimSpace(successURL)
+	if success == "" {
+		success = s.Stripe.SuccessURL
+	}
+	cancel := strings.TrimSpace(cancelURL)
+	if cancel == "" {
+		cancel = s.Stripe.CancelURL
+	}
+	var customerID, email string
+	_ = s.Pool.QueryRow(ctx, `
+		SELECT COALESCE(sub.provider_customer_id, '')
+		FROM subscriptions sub WHERE sub.tenant_id=$1`, tenantID).Scan(&customerID)
+	_ = s.Pool.QueryRow(ctx, `
+		SELECT COALESCE(
+			(SELECT email FROM org_users WHERE tenant_id=$1 AND role ILIKE 'admin%' ORDER BY email LIMIT 1),
+			(SELECT email FROM users u
+			 JOIN org_users ou ON ou.user_id = u.id
+			 WHERE ou.tenant_id=$1 ORDER BY u.email LIMIT 1),
+			'')`, tenantID).Scan(&email)
+
+	_, url, err := client.CreateCheckoutSession(ctx, stripeclient.CheckoutParams{
+		TenantID:      tenantID,
+		Plan:          plan,
+		PriceID:       priceID,
+		SuccessURL:    success,
+		CancelURL:     cancel,
+		CustomerID:    customerID,
+		CustomerEmail: email,
+	})
+	if err != nil {
+		return billing.CheckoutSession{}, apperr.Unavailable("stripe checkout: " + err.Error())
+	}
+	return billing.CheckoutSession{URL: url}, nil
+}
+
+func (s *Service) CreatePortalSession(ctx context.Context, tenantID, returnURL string) (billing.PortalSession, error) {
+	client := s.stripeClient()
+	if client == nil {
+		return billing.PortalSession{}, apperr.Unavailable("stripe not configured")
+	}
+	var customerID string
+	err := s.Pool.QueryRow(ctx, `
+		SELECT COALESCE(provider_customer_id, '') FROM subscriptions WHERE tenant_id=$1`, tenantID).Scan(&customerID)
+	if err != nil || customerID == "" {
+		return billing.PortalSession{}, apperr.Validation("no stripe customer for tenant; complete checkout first")
+	}
+	ret := strings.TrimSpace(returnURL)
+	if ret == "" {
+		ret = s.Stripe.PortalReturnURL
+	}
+	url, err := client.CreatePortalSession(ctx, customerID, ret)
+	if err != nil {
+		return billing.PortalSession{}, apperr.Unavailable("stripe portal: " + err.Error())
+	}
+	return billing.PortalSession{URL: url}, nil
+}
+
+func (s *Service) HandleStripeWebhook(ctx context.Context, payload []byte, sigHeader string) error {
+	if !s.ProviderConfigured() {
+		return apperr.Unavailable("stripe not configured")
+	}
+	if err := stripeclient.VerifyWebhookSignature(payload, sigHeader, s.Stripe.WebhookSecret, 5*time.Minute); err != nil {
+		ae := apperr.Unauthorized("invalid stripe signature")
+		ae.Meta = map[string]string{"reason": "stripe_signature"}
+		return ae
+	}
+	ev, err := stripeclient.ParseEvent(payload)
+	if err != nil {
+		return apperr.Validation("invalid stripe event")
+	}
+	obj, err := stripeclient.UnwrapObject(ev)
+	if err != nil {
+		return apperr.Validation("invalid stripe event data")
+	}
+	switch ev.Type {
+	case "checkout.session.completed":
+		return s.applyCheckoutCompleted(ctx, obj)
+	case "customer.subscription.updated", "customer.subscription.created":
+		return s.applySubscription(ctx, obj, false)
+	case "customer.subscription.deleted":
+		return s.applySubscription(ctx, obj, true)
+	default:
+		return nil
+	}
+}
+
+func (s *Service) applyCheckoutCompleted(ctx context.Context, raw json.RawMessage) error {
+	var sess struct {
+		Customer          string `json:"customer"`
+		Subscription      string `json:"subscription"`
+		ClientReferenceID string `json:"client_reference_id"`
+		Metadata          struct {
+			TenantID string `json:"tenant_id"`
+			Plan     string `json:"plan"`
+		} `json:"metadata"`
+	}
+	if err := json.Unmarshal(raw, &sess); err != nil {
+		return err
+	}
+	tenantID := strings.TrimSpace(sess.Metadata.TenantID)
+	if tenantID == "" {
+		tenantID = strings.TrimSpace(sess.ClientReferenceID)
+	}
+	if tenantID == "" {
+		return nil
+	}
+	plan := billing.NormalizePlan(sess.Metadata.Plan)
+	if !billing.ValidPlan(plan) {
+		plan = ""
+	}
+	return s.upsertProvider(ctx, tenantID, sess.Customer, sess.Subscription, plan, "active", nil, false)
+}
+
+func (s *Service) applySubscription(ctx context.Context, raw json.RawMessage, deleted bool) error {
+	var sub struct {
+		ID                 string `json:"id"`
+		Customer           string `json:"customer"`
+		Status             string `json:"status"`
+		CancelAtPeriodEnd  bool   `json:"cancel_at_period_end"`
+		CurrentPeriodEnd   int64  `json:"current_period_end"`
+		Metadata           struct {
+			TenantID string `json:"tenant_id"`
+			Plan     string `json:"plan"`
+		} `json:"metadata"`
+		Items struct {
+			Data []struct {
+				Price struct {
+					ID string `json:"id"`
+				} `json:"price"`
+			} `json:"data"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &sub); err != nil {
+		return err
+	}
+	tenantID := strings.TrimSpace(sub.Metadata.TenantID)
+	if tenantID == "" {
+		_ = s.Pool.QueryRow(ctx, `
+			SELECT tenant_id FROM subscriptions
+			WHERE provider_subscription_id=$1 OR provider_customer_id=$2
+			LIMIT 1`, sub.ID, sub.Customer).Scan(&tenantID)
+	}
+	if tenantID == "" {
+		return nil
+	}
+	plan := billing.NormalizePlan(sub.Metadata.Plan)
+	if !billing.ValidPlan(plan) && len(sub.Items.Data) > 0 {
+		plan = s.planForPrice(sub.Items.Data[0].Price.ID)
+	}
+	status := strings.TrimSpace(sub.Status)
+	if status == "" {
+		status = "active"
+	}
+	if deleted {
+		status = "canceled"
+		if plan == "" {
+			plan = "starter"
+		}
+	}
+	var period *time.Time
+	if sub.CurrentPeriodEnd > 0 {
+		t := time.Unix(sub.CurrentPeriodEnd, 0).UTC()
+		period = &t
+	}
+	return s.upsertProvider(ctx, tenantID, sub.Customer, sub.ID, plan, status, period, sub.CancelAtPeriodEnd)
+}
+
+func (s *Service) upsertProvider(ctx context.Context, tenantID, customerID, subscriptionID, plan, status string, periodEnd *time.Time, cancelAt bool) error {
+	if plan != "" && billing.ValidPlan(plan) {
+		_, err := s.Pool.Exec(ctx, `UPDATE tenants SET plan=$2 WHERE id=$1`, tenantID, plan)
+		if err != nil {
+			return err
+		}
+	} else {
+		_ = s.Pool.QueryRow(ctx, `SELECT plan FROM tenants WHERE id=$1`, tenantID).Scan(&plan)
+		plan = billing.NormalizePlan(plan)
+	}
+	if status == "" {
+		status = "active"
+	}
+	_, err := s.Pool.Exec(ctx, `
+		INSERT INTO subscriptions (
+			tenant_id, plan, status, provider, provider_customer_id, provider_subscription_id,
+			current_period_end, cancel_at_period_end, updated_at
+		) VALUES ($1,$2,$3,'stripe',$4,$5,$6,$7,now())
+		ON CONFLICT (tenant_id) DO UPDATE SET
+			plan = CASE WHEN EXCLUDED.plan <> '' THEN EXCLUDED.plan ELSE subscriptions.plan END,
+			status = EXCLUDED.status,
+			provider = 'stripe',
+			provider_customer_id = CASE WHEN EXCLUDED.provider_customer_id <> '' THEN EXCLUDED.provider_customer_id ELSE subscriptions.provider_customer_id END,
+			provider_subscription_id = CASE WHEN EXCLUDED.provider_subscription_id <> '' THEN EXCLUDED.provider_subscription_id ELSE subscriptions.provider_subscription_id END,
+			current_period_end = COALESCE(EXCLUDED.current_period_end, subscriptions.current_period_end),
+			cancel_at_period_end = EXCLUDED.cancel_at_period_end,
+			updated_at = now()`,
+		tenantID, plan, status, customerID, subscriptionID, periodEnd, cancelAt)
+	return err
+}
+
+func (s *Service) priceForPlan(plan string) string {
+	switch billing.NormalizePlan(plan) {
+	case "starter":
+		return strings.TrimSpace(s.Stripe.PriceStarter)
+	case "professional":
+		return strings.TrimSpace(s.Stripe.PriceProfessional)
+	case "enterprise":
+		return strings.TrimSpace(s.Stripe.PriceEnterprise)
+	default:
+		return ""
+	}
+}
+
+func (s *Service) planForPrice(priceID string) string {
+	priceID = strings.TrimSpace(priceID)
+	switch priceID {
+	case strings.TrimSpace(s.Stripe.PriceStarter):
+		return "starter"
+	case strings.TrimSpace(s.Stripe.PriceProfessional):
+		return "professional"
+	case strings.TrimSpace(s.Stripe.PriceEnterprise):
+		return "enterprise"
+	default:
+		return ""
+	}
+}
+
+func (s *Service) anyPriceConfigured() bool {
+	return s.priceForPlan("starter") != "" ||
+		s.priceForPlan("professional") != "" ||
+		s.priceForPlan("enterprise") != ""
 }
