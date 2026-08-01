@@ -75,7 +75,7 @@ flowchart LR
 **Exit:** OpenAPI + `implemented.md` + architecture/overview/live-ops/admin-real agree with handlers; every remaining stub tagged.
 ---
 
-## I10 — OpsPolish `todo`
+## I10 — OpsPolish `done`
 
 **Goal:** Close web holes where the API already exists; no new product surface.
 
@@ -84,38 +84,38 @@ flowchart LR
 ### Steps
 
 #### 1. Job deep links & loading
-- **Web routing** (`src/app/routing.ts`): add `/jobs/:id` → view `job` + `selectedJobId`.
-- **App:** while `job` loading, show spinner/skeleton instead of blank `content`.
-- **Nav:** add `job → jobs` to `PARENT_VIEW_LOOKUP`.
-- **History:** shareable job URL updates on open/close.
+- **Web routing** (`src/app/routing.ts`): add `/jobs/:id` → view `job` + `selectedJobId`. ✅
+- **App:** while `job` loading, show spinner/skeleton instead of blank `content`. ✅
+- **Nav:** add `job → jobs` to `PARENT_VIEW_LOOKUP`. ✅
+- **History:** shareable job URL updates on open/close. ✅
 
 #### 2. Exceptions → alert
-- **Web:** `onOpenAlert(alertId)` navigates to alerts with `?alert=` (reuse existing alerts deep link).
+- **Web:** `onOpenAlert(alertId)` navigates to alerts with `?alert=` (reuse existing alerts deep link). ✅
 
 #### 3. Webhook delivery inspector
-- **Web:** wire `api.listWebhookDeliveries(id)` into webhook list expand or detail drawer (API already exists).
+- **Web:** wire `api.listWebhookDeliveries(id)` into webhook list expand or detail drawer (API already exists). ✅
 
 #### 4. DVIR template picker
-- **Web:** call `api.listDVIRTemplates()` in DVIR form; replace free-text `templateId` with select (keep manual override only if needed).
-- **API (only if missing):** ensure list templates returns id + name for org.
+- **Web:** call `api.listDVIRTemplates()` in DVIR form; replace free-text `templateId` with select (keep manual override only if needed). ✅
+- **API (only if missing):** ensure list templates returns id + name for org. ✅ already present
 
 #### 5. Alert rules & notes
-- **Web:** wire `api.deleteAlertRule`; edit rule form if PATCH exists, else delete + recreate.
-- **API + Web:** persist alert notes (new `alert_notes` table or `alerts.notes` jsonb) — replace `listPrefs` localStorage notes.
-- Migration: `000024_alert_notes.sql` (or column on alerts).
+- **Web:** wire `api.deleteAlertRule`; edit rule form if PATCH exists, else delete + recreate. ✅
+- **API + Web:** persist alert notes (new `alert_notes` table or `alerts.notes` jsonb) — replace `listPrefs` localStorage notes. ✅
+- Migration: `000024_alert_notes.sql` (or column on alerts). ✅
 
 #### 6. Assign preflight & map fit
-- **Web:** before assign, call `api.canAssign`; surface blockers in UI (reuse CanAssign payload).
-- **Web:** implement `MapView` `onFit` (fit bounds to filtered vehicles).
+- **Web:** before assign, call `api.canAssign`; surface blockers in UI (reuse CanAssign payload). ✅
+- **Web:** implement `MapView` `onFit` (fit bounds to filtered vehicles). ✅
 
 #### 7. Small consistency fixes
-- **SSO admin:** stop hardcoding “SCIM provisioning enabled”; show real `scim_base_url` / protocol fields.
-- **Geofences:** remove dead modal create path that throws, or redirect to map-draw CTA.
-- **Compliance:** remove or implement “Action is not available yet” fallbacks.
+- **SSO admin:** stop hardcoding “SCIM provisioning enabled”; show real `scim_base_url` / protocol fields. ✅
+- **Geofences:** remove dead modal create path that throws, or redirect to map-draw CTA. ✅
+- **Compliance:** remove or implement “Action is not available yet” fallbacks. ✅
 
 **Exit:** `/jobs/:id` opens detail; exception row opens alert; webhook deliveries visible; DVIR uses templates; alert notes survive refresh; `canAssign` blocks bad assigns in UI; map fit works.
 
-**Feature doc:** [ops-polish](features/ops-polish.md) (create when starting).
+**Feature doc:** [ops-polish](features/ops-polish.md)
 
 ---
 
@@ -295,7 +295,7 @@ flowchart LR
 |-------|-----|---------|-------------------|
 | 0 | P0 | Commit I8 baseline | S | **done** |
 | 1 | I9 | Docs/OpenAPI truth | S | **done** |
-| 2 | I10 | Web polish on existing APIs | M |
+| 2 | I10 | Web polish on existing APIs | M | **done** |
 | 3 | I11 | Email (+ SMS) delivery | M |
 | 4 | I12 | OTA ack lifecycle | L |
 | 5 | I13 | SCIM + JIT + flags + denylist | L |

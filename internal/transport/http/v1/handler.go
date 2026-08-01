@@ -187,6 +187,7 @@ func (h *Handler) routes() {
 	h.mux.Handle("POST /api/v1/alerts/{id}/acknowledge", h.withWrite(h.ackAlert))
 	h.mux.Handle("POST /api/v1/alerts/{id}/resolve", h.withWrite(h.resolveAlert))
 	h.mux.Handle("POST /api/v1/alerts/{id}/assign", h.withWrite(h.assignAlert))
+	h.mux.Handle("PATCH /api/v1/alerts/{id}/notes", h.withWrite(h.patchAlertNotes))
 
 	h.mux.Handle("GET /api/v1/trips", h.withAuth(h.listTrips))
 	h.mux.Handle("GET /api/v1/trips/{id}", h.withAuth(h.getTrip))
@@ -1019,6 +1020,28 @@ func (h *Handler) assignAlert(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	httpx.WriteJSON(w, http.StatusOK, a)
+}
+
+func (h *Handler) patchAlertNotes(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var body struct {
+		Notes string `json:"notes"`
+	}
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	a, err := h.deps.Alerts.SetNotes(r.Context(), tid, r.PathValue("id"), body.Notes)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.recordAudit(r, tid, "alert.notes", a.ID)
 	httpx.WriteJSON(w, http.StatusOK, a)
 }
 

@@ -17,6 +17,7 @@ type AlertRepo struct{ Pool *pgxpool.Pool }
 const alertSelect = `
 	SELECT a.id, a.tenant_id, a.severity, a.type, a.vehicle_id, a.status, a.assigned_to, a.created_at,
 	       a.acknowledged_at, a.resolved_at, a.acknowledged_by, a.resolved_by,
+	       COALESCE(a.notes, ''),
 	       COALESCE(v.plate, ''),
 	       COALESCE(d.name, ''),
 	       COALESCE((
@@ -34,7 +35,7 @@ func scanAlert(row pgx.Row) (alerts.Alert, error) {
 	var ackAt, resAt *time.Time
 	err := row.Scan(
 		&a.ID, &a.TenantID, &a.Severity, &a.Type, &a.VehicleID, &a.Status, &a.AssignedTo, &a.CreatedAt,
-		&ackAt, &resAt, &a.AcknowledgedBy, &a.ResolvedBy,
+		&ackAt, &resAt, &a.AcknowledgedBy, &a.ResolvedBy, &a.Notes,
 		&a.Plate, &a.DriverName, &a.City,
 	)
 	if err != nil {
@@ -63,10 +64,10 @@ func (r *AlertRepo) Create(ctx context.Context, a alerts.Alert) (alerts.Alert, e
 	a.Time = a.CreatedAt
 	_, err := r.Pool.Exec(ctx, `
 		INSERT INTO alerts (id, tenant_id, severity, type, vehicle_id, status, assigned_to, created_at,
-			acknowledged_at, resolved_at, acknowledged_by, resolved_by)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+			acknowledged_at, resolved_at, acknowledged_by, resolved_by, notes)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
 		a.ID, a.TenantID, a.Severity, a.Type, a.VehicleID, a.Status, a.AssignedTo, a.CreatedAt,
-		a.AcknowledgedAt, a.ResolvedAt, a.AcknowledgedBy, a.ResolvedBy)
+		a.AcknowledgedAt, a.ResolvedAt, a.AcknowledgedBy, a.ResolvedBy, a.Notes)
 	return a, err
 }
 
@@ -104,10 +105,10 @@ func (r *AlertRepo) List(ctx context.Context, tenantID string, p paging.Params) 
 func (r *AlertRepo) Update(ctx context.Context, a alerts.Alert) (alerts.Alert, error) {
 	tag, err := r.Pool.Exec(ctx, `
 		UPDATE alerts SET severity=$3, type=$4, vehicle_id=$5, status=$6, assigned_to=$7,
-			acknowledged_at=$8, resolved_at=$9, acknowledged_by=$10, resolved_by=$11
+			acknowledged_at=$8, resolved_at=$9, acknowledged_by=$10, resolved_by=$11, notes=$12
 		WHERE id=$1 AND tenant_id=$2`,
 		a.ID, a.TenantID, a.Severity, a.Type, a.VehicleID, a.Status, a.AssignedTo,
-		a.AcknowledgedAt, a.ResolvedAt, a.AcknowledgedBy, a.ResolvedBy)
+		a.AcknowledgedAt, a.ResolvedAt, a.AcknowledgedBy, a.ResolvedBy, a.Notes)
 	if err != nil {
 		return alerts.Alert{}, err
 	}
@@ -184,5 +185,14 @@ func (s *AlertService) Assign(ctx context.Context, tenantID, id, assignee string
 		return alerts.Alert{}, err
 	}
 	a.AssignedTo = assignee
+	return s.Repo.Update(ctx, a)
+}
+
+func (s *AlertService) SetNotes(ctx context.Context, tenantID, id, notes string) (alerts.Alert, error) {
+	a, err := s.Repo.Get(ctx, tenantID, id)
+	if err != nil {
+		return alerts.Alert{}, err
+	}
+	a.Notes = notes
 	return s.Repo.Update(ctx, a)
 }

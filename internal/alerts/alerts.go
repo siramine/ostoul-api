@@ -42,6 +42,9 @@ type Alert struct {
 	AcknowledgedBy string     `json:"acknowledgedBy,omitempty"`
 	ResolvedBy     string     `json:"resolvedBy,omitempty"`
 
+	// Notes is dispatcher-only free text (persisted; not shown to drivers).
+	Notes string `json:"notes,omitempty"`
+
 	// Enriched presentation fields.
 	Plate      string `json:"plate,omitempty"`
 	DriverName string `json:"driverName,omitempty"`
@@ -56,6 +59,7 @@ type Service interface {
 	Acknowledge(ctx context.Context, tenantID, id, actorID string) (Alert, error)
 	Resolve(ctx context.Context, tenantID, id, actorID string) (Alert, error)
 	Assign(ctx context.Context, tenantID, id, assignee string) (Alert, error)
+	SetNotes(ctx context.Context, tenantID, id, notes string) (Alert, error)
 }
 
 // Repository persists alerts.

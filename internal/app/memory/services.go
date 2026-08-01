@@ -512,3 +512,15 @@ func (s *AlertService) Assign(ctx context.Context, tenantID, id, assignee string
 	s.mu.Unlock()
 	return a, nil
 }
+
+func (s *AlertService) SetNotes(ctx context.Context, tenantID, id, notes string) (alerts.Alert, error) {
+	a, err := s.Get(ctx, tenantID, id)
+	if err != nil {
+		return alerts.Alert{}, err
+	}
+	a.Notes = notes
+	s.mu.Lock()
+	s.byID[id] = a
+	s.mu.Unlock()
+	return a, nil
+}

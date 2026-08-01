@@ -14,7 +14,7 @@ Related: [architecture](architecture.md) · [events](events.md) · [features](fe
 
 ## Baseline (today)
 
-Core path runs: JWT login (+ SSO discover/start/callback), plan entitlements (`GET /billing/subscription`), Postgres fleets/vehicles/devices/positions, Traccar webhook → outbox → Kafka → trip/geofence/overspeed/presence/analytics/notifications workers, broad catalog CRUD, web ops screens on live API. Live map uses SSE positions with 8s poll fallback; History API deep links for vehicle/trip/alert/view. Device configure/reboot hit Traccar when token set. Geofence map draw/edit + enter/exit alerts. Outbound webhooks deliver HTTP + delivery log; API keys authenticate via `X-Api-Key`; exports render downloadable CSV/JSON; OTA campaign device lists are real (push still stub). In-app notification center + fan-out from overspeed/geofence/trip/alert events; audit log writes on mutating admin/fleet actions; typed alert rules (`overspeed`, `idle_timeout`, `harsh_braking`, `offline`); analytics daily distance rollups. RBAC on handlers (Viewer 403 on mutations); Redis removed from compose; DLQ list/replay/discard CLI + Admin API; `/metrics` + request trace ids; ADR-0008 keeps positions on Postgres; GDPR worker drives requests to completed/held; Keycloak optional via compose profile `oidc` (ADR-0009). Seed logins (password `password`): `dispatcher@…` / `viewer@…` / `admin@atlas-transport.ma`. Stubs: OTA firmware ack (Traccar command attempt exists), SCIM planned, SSE/WS poll-based (no true multiplex), SMS/email Sender noop. Next work: [implementation-plan.md](implementation-plan.md) (I10 → I15).
+Core path runs: JWT login (+ SSO discover/start/callback), plan entitlements (`GET /billing/subscription`), Postgres fleets/vehicles/devices/positions, Traccar webhook → outbox → Kafka → trip/geofence/overspeed/presence/analytics/notifications workers, broad catalog CRUD, web ops screens on live API. Live map uses SSE positions with 8s poll fallback; History API deep links for vehicle/trip/alert/view. Device configure/reboot hit Traccar when token set. Geofence map draw/edit + enter/exit alerts. Outbound webhooks deliver HTTP + delivery log; API keys authenticate via `X-Api-Key`; exports render downloadable CSV/JSON; OTA campaign device lists are real (push still stub). In-app notification center + fan-out from overspeed/geofence/trip/alert events; audit log writes on mutating admin/fleet actions; typed alert rules (`overspeed`, `idle_timeout`, `harsh_braking`, `offline`); analytics daily distance rollups. RBAC on handlers (Viewer 403 on mutations); Redis removed from compose; DLQ list/replay/discard CLI + Admin API; `/metrics` + request trace ids; ADR-0008 keeps positions on Postgres; GDPR worker drives requests to completed/held; Keycloak optional via compose profile `oidc` (ADR-0009). Seed logins (password `password`): `dispatcher@…` / `viewer@…` / `admin@atlas-transport.ma`. Stubs: OTA firmware ack (Traccar command attempt exists), SCIM planned, SSE/WS poll-based (no true multiplex), SMS/email Sender noop. Next work: [implementation-plan.md](implementation-plan.md) (I11 → I15).
 
 ## Workstreams
 
@@ -230,11 +230,11 @@ Detail: [implementation-plan.md](implementation-plan.md#i9--truthfresh-done).
 
 **Exit:** Contracts and prose agree with code; every remaining stub tagged.
 
-### I10 — OpsPolish `todo`
+### I10 — OpsPolish `done`
 
 **Goal:** Web holes on existing APIs — job deep links, webhook deliveries, DVIR templates, alert notes, `canAssign`, map fit.
 
-Detail: [implementation-plan.md](implementation-plan.md#i10--opspolish-todo).
+Detail: [implementation-plan.md](implementation-plan.md#i10--opspolish-done).
 
 **Exit:** `/jobs/:id` works; deliveries + DVIR templates + persisted alert notes in UI.
 

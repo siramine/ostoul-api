@@ -1281,6 +1281,34 @@ paths:
               schema:
                 $ref: '#/components/schemas/Alert'
 
+  /alerts/{alertId}/notes:
+    patch:
+      operationId: patchAlertNotes
+      tags: [Alerts]
+      summary: Update dispatcher notes on an alert
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/AlertId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [notes]
+              properties:
+                notes:
+                  type: string
+      responses:
+        '200':
+          description: Updated alert
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alert'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /alert-rules:
     get:
       operationId: listAlertRules
@@ -4322,6 +4350,9 @@ components:
           $ref: '#/components/schemas/AlertStatus'
         assignedTo:
           type: [string, 'null']
+        notes:
+          type: string
+          description: Dispatcher-only free text persisted on the alert
 
     AlertIdsRequest:
       type: object

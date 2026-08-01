@@ -45,6 +45,7 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | POST | `/alerts/{id}/acknowledge` | implemented | Sets acknowledgedAt |
 | POST | `/alerts/{id}/resolve` | implemented | Sets resolvedAt |
 | POST | `/alerts/{id}/assign` | implemented | |
+| PATCH | `/alerts/{id}/notes` | implemented | Persist dispatcher notes (I10) |
 | GET | `/trips` | implemented | Enriched list (plate/driver/from/to) |
 | GET | `/trips/{id}` | implemented | Enriched trip detail |
 | GET | `/trips/{id}/route` | implemented | GPS breadcrumbs for playback |
