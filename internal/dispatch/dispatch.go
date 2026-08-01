@@ -72,6 +72,7 @@ type Stop struct {
 	CompletedAt  *time.Time `json:"completedAt,omitempty"`
 	GeofenceID   string     `json:"geofenceId,omitempty"`
 	LateNotified bool       `json:"lateNotified,omitempty"`
+	ArriveSuggested bool    `json:"arriveSuggested,omitempty"`
 	POD          *POD       `json:"pod,omitempty"`
 }
 
@@ -213,6 +214,9 @@ type FuelLog struct {
 	Notes        string    `json:"notes,omitempty"`
 	LoggedBy     string    `json:"loggedBy,omitempty"`
 	LoggedAt     time.Time `json:"loggedAt"`
+	// Variance vs recent trip fuelUsedL when known.
+	VarianceL  *float64 `json:"varianceL,omitempty"`
+	VarianceTip string  `json:"varianceTip,omitempty"`
 }
 
 // DriverShift is a light roster window.
@@ -250,6 +254,17 @@ func CanTransition(from, to string) bool {
 	}
 	for _, t := range allowed[from] {
 		if t == to {
+			return true
+		}
+	}
+	return false
+}
+
+// HasBlockingGate reports whether any gate blocker has severity "block".
+// Warn-level blockers (e.g. outside_shift) do not prevent assign.
+func HasBlockingGate(blockers []Blocker) bool {
+	for _, b := range blockers {
+		if b.Severity == "block" {
 			return true
 		}
 	}
@@ -297,7 +312,7 @@ type Service interface {
 	ActiveJobsByVehicle(ctx context.Context, tenantID, vehicleID string) ([]Job, error)
 	UpdateStopETA(ctx context.Context, tenantID, stopID string, eta time.Time) error
 	MarkStopLate(ctx context.Context, tenantID, jobID, stopID string) error
-
+	SuggestArrive(ctx context.Context, tenantID, jobID, stopID string) error
 	DriverIDForUser(ctx context.Context, userID string) (string, error)
 }
 

@@ -66,9 +66,15 @@ type Dependencies struct {
 	Notifications    notifications.Service
 	DLQ              DLQOperator
 	Storage          storage.Store
+	Idempotency      IdempotencyClaimer
 	MaxImageBytes    int64
 	MaxDocumentBytes int64
 	Metrics          http.Handler
+}
+
+// IdempotencyClaimer claims HTTP Idempotency-Key values (false = already seen).
+type IdempotencyClaimer interface {
+	Claim(ctx context.Context, consumer, key string) (bool, error)
 }
 
 // DLQOperator is the admin path for event_dlq list/replay/discard.
@@ -202,6 +208,7 @@ func (h *Handler) routes() {
 	h.mux.Handle("DELETE /api/v1/drivers/{id}/photo", h.withWrite(h.deleteDriverPhoto))
 	h.mux.Handle("GET /api/v1/drivers/{id}/messages", h.withAuth(h.listDriverMessages))
 	h.mux.Handle("POST /api/v1/drivers/{id}/messages", h.withWrite(h.createDriverMessage))
+	h.mux.Handle("POST /api/v1/driver-messages/{id}/read", h.withWrite(h.markDriverMessageRead))
 
 	h.mux.Handle("GET /api/v1/assets", h.withAuth(h.listAssets))
 	h.mux.Handle("POST /api/v1/assets", h.withWrite(h.createAsset))

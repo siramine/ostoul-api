@@ -22,8 +22,9 @@ func (w *NotificationWorker) Handle(ctx context.Context, evt eventbus.Envelope) 
 	switch evt.Type {
 	case eventbus.TypeOverspeed, eventbus.TypeAlertCreated,
 		eventbus.TypeGeofenceEntered, eventbus.TypeGeofenceExited, eventbus.TypeTripStarted,
-		eventbus.TypeJobAssigned, eventbus.TypeJobLate, eventbus.TypeJobStatusChanged,
-		eventbus.TypeDVIRFailed:
+		eventbus.TypeJobCreated, eventbus.TypeJobAssigned, eventbus.TypeJobLate, eventbus.TypeJobStatusChanged,
+		eventbus.TypeStopArrived, eventbus.TypeStopArriveSuggested, eventbus.TypeStopCompleted,
+		eventbus.TypePODSubmitted, eventbus.TypeDVIRSubmitted, eventbus.TypeDVIRFailed:
 	default:
 		return nil
 	}
@@ -47,6 +48,8 @@ func describe(evt eventbus.Envelope) (title, body, sourceID string) {
 		sourceID = evt.IdempotencyKey
 	}
 	vehicleID, _ := evt.Payload["vehicleId"].(string)
+	jobID, _ := evt.Payload["jobId"].(string)
+	stopID, _ := evt.Payload["stopId"].(string)
 	switch evt.Type {
 	case eventbus.TypeOverspeed:
 		speed, _ := evt.Payload["speedKmh"].(float64)
@@ -79,23 +82,45 @@ func describe(evt eventbus.Envelope) (title, body, sourceID string) {
 		title = "Trip started"
 		body = fmt.Sprintf("Vehicle %s started trip %s", vehicleID, tripID)
 		sourceID = tripID
+	case eventbus.TypeJobCreated:
+		title = "Job created"
+		body = fmt.Sprintf("Job %s created", jobID)
+		sourceID = jobID
 	case eventbus.TypeJobAssigned:
-		jobID, _ := evt.Payload["jobId"].(string)
 		title = "Job assigned"
 		body = fmt.Sprintf("Job %s assigned to vehicle %s", jobID, vehicleID)
 		sourceID = jobID
 	case eventbus.TypeJobLate:
-		jobID, _ := evt.Payload["jobId"].(string)
-		stopID, _ := evt.Payload["stopId"].(string)
 		title = "Job stop late"
 		body = fmt.Sprintf("Job %s stop %s is past window", jobID, stopID)
 		sourceID = jobID
 	case eventbus.TypeJobStatusChanged:
-		jobID, _ := evt.Payload["jobId"].(string)
 		to, _ := evt.Payload["to"].(string)
 		title = "Job status"
 		body = fmt.Sprintf("Job %s → %s", jobID, to)
 		sourceID = jobID
+	case eventbus.TypeStopArrived:
+		title = "Stop arrived"
+		body = fmt.Sprintf("Job %s arrived at stop %s", jobID, stopID)
+		sourceID = stopID
+	case eventbus.TypeStopArriveSuggested:
+		title = "Arrive suggested"
+		body = fmt.Sprintf("Job %s may have arrived at stop %s", jobID, stopID)
+		sourceID = stopID
+	case eventbus.TypeStopCompleted:
+		title = "Stop completed"
+		body = fmt.Sprintf("Job %s completed stop %s", jobID, stopID)
+		sourceID = stopID
+	case eventbus.TypePODSubmitted:
+		podID, _ := evt.Payload["podId"].(string)
+		title = "POD submitted"
+		body = fmt.Sprintf("Proof of delivery for job %s", jobID)
+		sourceID = podID
+	case eventbus.TypeDVIRSubmitted:
+		subID, _ := evt.Payload["submissionId"].(string)
+		title = "DVIR submitted"
+		body = fmt.Sprintf("Vehicle %s DVIR recorded", vehicleID)
+		sourceID = subID
 	case eventbus.TypeDVIRFailed:
 		subID, _ := evt.Payload["submissionId"].(string)
 		title = "DVIR out of service"

@@ -46,10 +46,15 @@ Dispatchers need a first-class job lifecycle (create → assign → progress →
 
 ## UI changes
 
-- Operations → Jobs; Driver workspace My Jobs
+- Operations → Jobs; Driver default landing is My Jobs with narrowed ops nav (Jobs/Inbox/Map/Exceptions)
+- Late-stop badge on Jobs; Overview active-jobs strip for dispatchers
+- Hitch/DVIR/schedule-service wired from vehicle + job actions
+- Driver entity: Jobs / Messages / Activity tabs load live jobs + messages (open job deep-link)
+- Vehicle entity: Jobs tab + hitch asset on overview
 
 ## Edge cases
 
 - Invalid status transition → 400
-- Assign blockers (gates) → 409 with checklist (see dispatch-gates)
+- Assign blockers (gates) → 409 with checklist (see dispatch-gates); warn-only (outside shift) still assigns
+- Status/POD accept `Idempotency-Key`
 - Driver may only mutate own jobs

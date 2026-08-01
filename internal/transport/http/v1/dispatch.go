@@ -32,6 +32,23 @@ func (h *Handler) actorDriverID(r *http.Request) string {
 	return id
 }
 
+func (h *Handler) claimHTTPIdempotency(w http.ResponseWriter, r *http.Request, consumer string) bool {
+	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	if key == "" || h.deps.Idempotency == nil {
+		return true
+	}
+	ok, err := h.deps.Idempotency.Claim(r.Context(), consumer, key)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return false
+	}
+	if !ok {
+		httpx.WriteError(w, apperr.New(apperr.CodeIdempotencyConflict, "duplicate Idempotency-Key", false))
+		return false
+	}
+	return true
+}
+
 func (h *Handler) assertJobAccess(r *http.Request, j dispatch.Job) error {
 	p, ok := auth.FromContext(r.Context())
 	if !ok {
@@ -311,6 +328,9 @@ func (h *Handler) setJobStatus(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	if !h.claimHTTPIdempotency(w, r, "http:job-status") {
+		return
+	}
 	j, err := h.deps.Dispatch.SetJobStatus(r.Context(), tid, r.PathValue("id"), body.Status, body.Reason, p.UserID)
 	if err != nil {
 		httpx.WriteError(w, err)
@@ -521,6 +541,9 @@ func (h *Handler) submitPOD(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := h.assertJobAccess(r, j0); err != nil {
 		httpx.WriteError(w, err)
+		return
+	}
+	if !h.claimHTTPIdempotency(w, r, "http:pod") {
 		return
 	}
 

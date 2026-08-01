@@ -188,6 +188,7 @@ func main() {
 			Notifications: notifySvc,
 			DLQ:              &outbox.DLQStore{Pool: pool},
 			Storage:          blobStore,
+			Idempotency:      &outbox.PoolIdempotency{Pool: pool},
 			MaxImageBytes:    cfg.Storage.MaxImageBytes,
 			MaxDocumentBytes: cfg.Storage.MaxDocumentBytes,
 			Metrics:          metrics.Handler(),

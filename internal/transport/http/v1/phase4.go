@@ -292,6 +292,23 @@ func (h *Handler) createDriverMessage(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusCreated, msg)
 }
 
+func (h *Handler) markDriverMessageRead(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.Catalog == nil {
+		httpx.WriteError(w, apperr.Internal("catalog unavailable", nil))
+		return
+	}
+	if err := h.deps.Catalog.MarkDriverMessageRead(r.Context(), tid, r.PathValue("id")); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
 // pushOtaFirmware sends Traccar custom commands for pending/failed campaign devices.
 func (h *Handler) pushOtaFirmware(ctx context.Context, tid string, c catalog.OtaCampaign) {
 	if h.deps.Catalog == nil || h.deps.Devices == nil {

@@ -1602,6 +1602,27 @@ func (s *CatalogService) CreateDriverMessage(ctx context.Context, tenantID strin
 	return s.Repo.CreateDriverMessage(ctx, m)
 }
 
+func (s *CatalogService) MarkDriverMessageRead(ctx context.Context, tenantID, messageID string) error {
+	return s.Repo.MarkDriverMessageRead(ctx, tenantID, messageID)
+}
+
+func (r *CatalogRepo) MarkDriverMessageRead(ctx context.Context, tenantID, messageID string) error {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE driver_messages SET read_at=now()
+		WHERE id=$1 AND tenant_id=$2 AND read_at IS NULL`, messageID, tenantID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		var n int
+		_ = r.Pool.QueryRow(ctx, `SELECT count(*) FROM driver_messages WHERE id=$1 AND tenant_id=$2`, messageID, tenantID).Scan(&n)
+		if n == 0 {
+			return apperr.NotFound("message")
+		}
+	}
+	return nil
+}
+
 func (s *CatalogService) ListAlertRules(ctx context.Context, tenantID string) ([]catalog.AlertRule, error) {
 	return s.Repo.ListAlertRules(ctx, tenantID)
 }

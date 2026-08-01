@@ -74,13 +74,25 @@ func main() {
 	fmt.Printf("  vehicles/devices: %d (OSTOUL_SEED_COUNT)\n", seedCount())
 	fmt.Println("  fleet/vehicles/devices/positions/trips/alerts/geofences linked")
 	fmt.Println("  catalog domains seeded with matching plates, drivers, sites, models")
+	fmt.Println("  daily ops: jobs, stops, messages, shifts, fuel, hitch, DVIR, gates")
 	fmt.Println("  login: dispatcher@atlas-transport.ma / password")
+	fmt.Println("  login: driver@atlas-transport.ma / password  (My Jobs)")
 }
 
 // clearSeedData removes prior demo rows (seed_* and traccar: positions) in
 // child→parent order so re-seeding is idempotent.
 func clearSeedData(ctx context.Context, tx pgx.Tx) error {
 	queries := []string{
+		`DELETE FROM job_pods WHERE id LIKE 'seed_%' OR job_id LIKE 'seed_%' OR job_id LIKE 'job_demo_%'`,
+		`DELETE FROM job_events WHERE id LIKE 'seed_%' OR job_id LIKE 'seed_%' OR job_id LIKE 'job_demo_%'`,
+		`DELETE FROM job_stops WHERE id LIKE 'seed_%' OR job_id LIKE 'seed_%' OR job_id LIKE 'job_demo_%'`,
+		`DELETE FROM jobs WHERE id LIKE 'seed_%' OR id LIKE 'job_demo_%'`,
+		`DELETE FROM fuel_logs WHERE id LIKE 'seed_%'`,
+		`DELETE FROM driver_shifts WHERE id LIKE 'seed_%'`,
+		`DELETE FROM dvir_defects WHERE submission_id LIKE 'seed_%'`,
+		`DELETE FROM dvir_submissions WHERE id LIKE 'seed_%'`,
+		`DELETE FROM driver_messages WHERE id LIKE 'seed_%'`,
+		`DELETE FROM notifications WHERE id LIKE 'seed_%' OR source_id LIKE 'seed_%'`,
 		`DELETE FROM positions WHERE id LIKE 'seed_%' OR id LIKE 'traccar:%'`,
 		`DELETE FROM webhook_deliveries WHERE id LIKE 'seed_%' OR webhook_id LIKE 'seed_%'`,
 		`DELETE FROM alerts WHERE id LIKE 'seed_%'`,
@@ -107,7 +119,10 @@ func clearSeedData(ctx context.Context, tx pgx.Tx) error {
 		`DELETE FROM ota_campaigns WHERE id LIKE 'seed_%'`,
 		`DELETE FROM firmware_releases WHERE id LIKE 'seed_%'`,
 		`DELETE FROM device_models WHERE id LIKE 'seed_%'`,
-		`DELETE FROM org_users WHERE id LIKE 'seed_%' OR id = 'user_dispatcher'`,
+		`DELETE FROM org_users WHERE id LIKE 'seed_%' OR id = 'user_dispatcher' OR id = 'user_driver'`,
+		`DELETE FROM tenant_memberships WHERE user_id = 'user_driver'`,
+		`DELETE FROM users WHERE id = 'user_driver'`,
+		`UPDATE users SET driver_id='' WHERE driver_id LIKE 'seed_%'`,
 		`DELETE FROM api_keys WHERE id LIKE 'seed_%'`,
 		`DELETE FROM audit_entries WHERE id LIKE 'seed_%'`,
 		`DELETE FROM feature_flags WHERE id LIKE 'seed_%'`,
@@ -671,6 +686,169 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		('seed_sso_1',$1,'Atlas Entra ID','oidc','active','atlas-transport.ma','1h ago','https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration'),
 		('seed_sso_2',$1,'Partner SAML','saml','disabled','partners.ma','—','')
 	`, tenant); err != nil {
+		return err
+	}
+
+	return seedDailyOps(mustExec, tenant, now, drvYoussef, drvSalma, drvKarim, veh1, veh2, veh6, veh8)
+}
+
+// seedDailyOps inserts dispatch demo rows tied to curated seed_* vehicles/drivers.
+func seedDailyOps(
+	mustExec func(string, ...any) error,
+	tenant string,
+	now time.Time,
+	drvYoussef, drvSalma, drvKarim, veh1, veh2, veh6, veh8 string,
+) error {
+	const (
+		jobAssigned   = "seed_job_1"
+		jobUnassigned = "seed_job_2"
+		jobActive     = "seed_job_3"
+		jobLate       = "seed_job_4"
+		astTrailer    = "seed_ast_1"
+		drvOmar       = "seed_drv_4"
+		passHash      = "$2a$10$TLTrwUuv7FeKDHFE8mQby.CU1I12jarBrpNS2pTfrDAnHfonPZhHu" // password
+	)
+
+	// Driver login linked to Youssef (My Jobs / Inbox).
+	if err := mustExec(`
+		INSERT INTO users (id, email, name, password_hash, status, driver_id) VALUES
+		('user_driver','driver@atlas-transport.ma','Youssef El Amrani',$1,'active',$2)
+		ON CONFLICT (id) DO UPDATE SET
+			email=EXCLUDED.email, name=EXCLUDED.name, password_hash=EXCLUDED.password_hash,
+			status=EXCLUDED.status, driver_id=EXCLUDED.driver_id`,
+		passHash, drvYoussef); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO tenant_memberships (tenant_id, user_id, role) VALUES
+		($1,'user_driver','Driver')
+		ON CONFLICT DO NOTHING`, tenant); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO org_users (id, tenant_id, user_id, name, email, role, status, mfa, last_active) VALUES
+		('user_driver',$1,'user_driver','Youssef El Amrani','driver@atlas-transport.ma','Driver','active',false,'now')
+		ON CONFLICT (id) DO UPDATE SET
+			user_id=EXCLUDED.user_id, name=EXCLUDED.name, email=EXCLUDED.email, role=EXCLUDED.role, status=EXCLUDED.status`,
+		tenant); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		UPDATE vehicles SET hitch_asset_id=$3, updated_at=$4
+		WHERE id=$1 AND tenant_id=$2`, veh1, tenant, astTrailer, now); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		INSERT INTO driver_shifts (id, tenant_id, driver_id, start_at, end_at, status, notes) VALUES
+		('seed_shift_1',$1,$2,$3,$4,'available','Day shift'),
+		('seed_shift_2',$1,$5,$6,$7,'available','Earlier window (ended)')`,
+		tenant, drvYoussef, now.Add(-2*time.Hour), now.Add(6*time.Hour),
+		drvSalma, now.Add(-10*time.Hour), now.Add(-2*time.Hour)); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		INSERT INTO jobs (id, tenant_id, reference, customer_name, priority, status, vehicle_id, driver_id, asset_id,
+			notes, created_by, scheduled_start, scheduled_end, created_at, updated_at) VALUES
+		($2,$1,'JOB-1001','Marjane Casa','High','assigned',$3,$4,$5,
+			'Demo assigned job with hitch','seed',$6,$7,$8,$8),
+		($9,$1,'JOB-1002','Carrefour Rabat','Medium','unassigned','','','',
+			'Demo unassigned job','seed',$10,$11,$8,$8),
+		($12,$1,'JOB-1003','Port Tanger','High','in_progress',$13,$14,'',
+			'Demo in-progress job','seed',$15,$16,$8,$8),
+		($17,$1,'JOB-1004','Late drop Casa','High','assigned',$18,$19,'',
+			'Demo late stop for exceptions board','seed',$20,$21,$8,$8)`,
+		tenant,
+		jobAssigned, veh1, drvYoussef, astTrailer, now.Add(1*time.Hour), now.Add(6*time.Hour), now,
+		jobUnassigned, now.Add(2*time.Hour), now.Add(8*time.Hour),
+		jobActive, veh8, drvOmar, now.Add(-1*time.Hour), now.Add(4*time.Hour),
+		jobLate, veh2, drvSalma, now.Add(-2*time.Hour), now.Add(1*time.Hour)); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		INSERT INTO job_stops (id, tenant_id, job_id, seq, kind, address, lat, lng, window_start, window_end, status) VALUES
+		('seed_jstop_1a',$1,$2,0,'pickup','Depot Casa',33.5731,-7.5898,$3,$4,'pending'),
+		('seed_jstop_1b',$1,$2,1,'delivery','Marjane Californie',33.5550,-7.6400,$5,$6,'pending'),
+		('seed_jstop_3a',$1,$7,0,'pickup','Yard Tanger',35.7595,-5.8340,$8,$9,'arrived'),
+		('seed_jstop_3b',$1,$7,1,'delivery','Port Tanger Med',35.8900,-5.5000,$10,$11,'pending'),
+		('seed_jstop_4a',$1,$12,0,'delivery','Sidi Maarouf Hub',33.5400,-7.6400,$13,$14,'pending')`,
+		tenant,
+		jobAssigned, now.Add(1*time.Hour), now.Add(2*time.Hour), now.Add(3*time.Hour), now.Add(5*time.Hour),
+		jobActive, now.Add(-30*time.Minute), now.Add(30*time.Minute), now.Add(1*time.Hour), now.Add(3*time.Hour),
+		jobLate, now.Add(-3*time.Hour), now.Add(-30*time.Minute)); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		UPDATE job_stops SET arrived_at=$3 WHERE id='seed_jstop_3a' AND tenant_id=$1 AND job_id=$2`,
+		tenant, jobActive, now.Add(-20*time.Minute)); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		INSERT INTO job_events (id, tenant_id, job_id, stop_id, type, actor_id, payload, at) VALUES
+		('seed_jevt_1',$1,$2,'','job.created','seed','{"reference":"JOB-1001"}'::jsonb,$3),
+		('seed_jevt_2',$1,$2,'','job.assigned','seed','{"vehicleId":"seed_veh_1","driverId":"seed_drv_1"}'::jsonb,$3),
+		('seed_jevt_3',$1,$4,'seed_jstop_3a','stop.arrived','seed','{}'::jsonb,$5),
+		('seed_jevt_4',$1,$6,'','job.assigned','seed','{"vehicleId":"seed_veh_2","driverId":"seed_drv_2"}'::jsonb,$3)`,
+		tenant, jobAssigned, now.Add(-10*time.Minute), jobActive, now.Add(-20*time.Minute), jobLate); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		INSERT INTO driver_messages (id, tenant_id, driver_id, body, channel, status, created_by, created_at, job_id, direction) VALUES
+		('seed_msg_1',$1,$2,'Please confirm ETA at Marjane.','log','recorded','user_dispatcher',$3,$4,'to_driver'),
+		('seed_msg_2',$1,$2,'On site in ~20 min.','log','recorded','user_driver',$5,$4,'from_driver'),
+		('seed_msg_3',$1,$6,'Gate code for Port Med is 4419.','log','recorded','user_dispatcher',$3,$7,'to_driver')`,
+		tenant, drvYoussef, now.Add(-25*time.Minute), jobAssigned, now.Add(-20*time.Minute),
+		drvOmar, jobActive); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		INSERT INTO fuel_logs (id, tenant_id, vehicle_id, job_id, liters, cost_mad, odometer, notes, logged_by, logged_at, variance_l, variance_tip) VALUES
+		('seed_fuel_1',$1,$2,$3,62.5,780,40120,'Seed refill near Casa DC','user_driver',$4,4.2,'4.2 L above last trip fuel used (58.3 L)'),
+		('seed_fuel_2',$1,$5,'',48.0,600,88250,'North corridor top-up','seed',$6,NULL,'')`,
+		tenant, veh1, jobAssigned, now.Add(-40*time.Minute), veh8, now.Add(-5*time.Hour)); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		INSERT INTO dvir_templates (id, tenant_id, name, items, active) VALUES
+		('dvir_tpl_demo',$1,'Pre-trip standard','["Lights","Tires","Brakes","Mirrors","Horn","Fluid levels"]'::jsonb,true)
+		ON CONFLICT (id) DO NOTHING`, tenant); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		INSERT INTO dvir_submissions (id, tenant_id, vehicle_id, driver_id, template_id, status, notes, blocks_dispatch, submitted_at) VALUES
+		('seed_dvir_ok',$1,$2,$3,'dvir_tpl_demo','passed','Pre-trip clear',false,$4),
+		('seed_dvir_oos',$1,$5,$6,'dvir_tpl_demo','failed','Brake issue — OOS',true,$7)`,
+		tenant, veh1, drvYoussef, now.Add(-90*time.Minute),
+		veh6, drvKarim, now.Add(-3*time.Hour)); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO dvir_defects (id, tenant_id, submission_id, item, severity, notes) VALUES
+		('seed_dvir_def_1',$1,'seed_dvir_oos','Brakes','out_of_service','Soft pedal')`,
+		tenant); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		UPDATE work_orders SET blocks_dispatch=true, odometer_due=45000, meter_interval_km=10000
+		WHERE id='seed_wo_1' AND tenant_id=$1`, tenant); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		INSERT INTO notifications (id, tenant_id, user_id, title, body, source_type, source_id, read_at, created_at) VALUES
+		('seed_ntf_1',$1,'user_dispatcher','Late stop','JOB-1004 delivery window passed','job.late','seed_jstop_4a',NULL,$2),
+		('seed_ntf_2',$1,'user_driver','New assignment','JOB-1001 assigned to you','job.assigned',$3,NULL,$2)`,
+		tenant, now.Add(-5*time.Minute), jobAssigned); err != nil {
 		return err
 	}
 

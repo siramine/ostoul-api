@@ -329,10 +329,8 @@ func (s *Service) AssignJob(ctx context.Context, tenantID, jobID, vehicleID, dri
 	if err != nil {
 		return dispatch.Job{}, nil, err
 	}
-	for _, b := range blockers {
-		if b.Severity == "block" {
-			return dispatch.Job{}, blockers, apperr.Conflict("assignment blocked")
-		}
+	if dispatch.HasBlockingGate(blockers) {
+		return dispatch.Job{}, blockers, apperr.Conflict("assignment blocked")
 	}
 	j, err := s.Repo.getJob(ctx, tenantID, jobID)
 	if err != nil {
@@ -384,7 +382,7 @@ func (s *Service) SetJobStatus(ctx context.Context, tenantID, jobID, status, rea
 	_ = s.appendEvent(ctx, tenantID, jobID, "", "job.status_changed", actorID, map[string]any{
 		"from": from, "to": status, "reason": reason,
 	})
-	s.publish(ctx, eventbus.TypeJobStatusChanged, tenantID, "job.status:"+jobID+":"+status+":"+j.UpdatedAt.Format(time.RFC3339Nano), map[string]any{
+	s.publish(ctx, eventbus.TypeJobStatusChanged, tenantID, "job.status:"+jobID+":"+status, map[string]any{
 		"jobId": jobID, "from": from, "to": status,
 	})
 	return s.GetJob(ctx, tenantID, jobID)
@@ -603,7 +601,7 @@ func (s *Service) SubmitPOD(ctx context.Context, tenantID string, pod dispatch.P
 		return pod, err
 	}
 	_ = s.appendEvent(ctx, tenantID, pod.JobID, pod.StopID, "pod.submitted", pod.CapturedBy, map[string]any{"podId": pod.ID})
-	s.publish(ctx, eventbus.TypePODSubmitted, tenantID, "pod:"+pod.ID, map[string]any{
+	s.publish(ctx, eventbus.TypePODSubmitted, tenantID, "pod.submitted:"+pod.StopID, map[string]any{
 		"jobId": pod.JobID, "stopId": pod.StopID, "podId": pod.ID,
 	})
 	if pod.PhotoKey != "" {
@@ -950,10 +948,44 @@ func (s *Service) CreateFuelLog(ctx context.Context, tenantID string, log dispat
 	if log.LoggedAt.IsZero() {
 		log.LoggedAt = time.Now().UTC()
 	}
+	// Soft tip: compare to fuel drop across the most recent completed trip (from positions).
+	var tripID string
+	var started, ended *time.Time
+	_ = s.Repo.Pool.QueryRow(ctx, `
+		SELECT id, started_at, ended_at FROM trips
+		WHERE tenant_id=$1 AND vehicle_id=$2 AND status='completed' AND ended_at IS NOT NULL
+		ORDER BY ended_at DESC LIMIT 1`, tenantID, log.VehicleID).Scan(&tripID, &started, &ended)
+	if tripID != "" && started != nil && ended != nil {
+		var fuelStart, fuelEnd float64
+		_ = s.Repo.Pool.QueryRow(ctx, `
+			SELECT COALESCE((attributes->>'fuel')::float8, (attributes->>'fuelLevel')::float8, 0)
+			FROM positions WHERE tenant_id=$1 AND vehicle_id=$2
+			  AND recorded_at >= $3 AND recorded_at <= $4
+			ORDER BY recorded_at ASC LIMIT 1`, tenantID, log.VehicleID, *started, *ended).Scan(&fuelStart)
+		_ = s.Repo.Pool.QueryRow(ctx, `
+			SELECT COALESCE((attributes->>'fuel')::float8, (attributes->>'fuelLevel')::float8, 0)
+			FROM positions WHERE tenant_id=$1 AND vehicle_id=$2
+			  AND recorded_at >= $3 AND recorded_at <= $4
+			ORDER BY recorded_at DESC LIMIT 1`, tenantID, log.VehicleID, *started, *ended).Scan(&fuelEnd)
+		tripFuel := fuelStart - fuelEnd
+		if tripFuel > 0 && log.Liters > 0 {
+			v := log.Liters - tripFuel
+			log.VarianceL = &v
+			switch {
+			case v > 5:
+				log.VarianceTip = fmt.Sprintf("%.1f L above last trip fuel used (%.1f L)", v, tripFuel)
+			case v < -5:
+				log.VarianceTip = fmt.Sprintf("%.1f L below last trip fuel used (%.1f L)", -v, tripFuel)
+			default:
+				log.VarianceTip = fmt.Sprintf("Within %.0f L of last trip fuel used (%.1f L)", 5.0, tripFuel)
+			}
+		}
+	}
 	_, err := s.Repo.Pool.Exec(ctx, `
-		INSERT INTO fuel_logs (id, tenant_id, vehicle_id, job_id, liters, cost_mad, odometer, receipt_key, notes, logged_by, logged_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-		log.ID, tenantID, log.VehicleID, log.JobID, log.Liters, log.CostMAD, log.Odometer, log.ReceiptKey, log.Notes, log.LoggedBy, log.LoggedAt)
+		INSERT INTO fuel_logs (id, tenant_id, vehicle_id, job_id, liters, cost_mad, odometer, receipt_key, notes, logged_by, logged_at, variance_l, variance_tip)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+		log.ID, tenantID, log.VehicleID, log.JobID, log.Liters, log.CostMAD, log.Odometer, log.ReceiptKey, log.Notes, log.LoggedBy, log.LoggedAt,
+		log.VarianceL, log.VarianceTip)
 	if err != nil {
 		return log, err
 	}
@@ -972,7 +1004,7 @@ func (s *Service) ListFuelLogs(ctx context.Context, tenantID, vehicleID string, 
 	}
 	rows, err := s.Repo.Pool.Query(ctx, `
 		SELECT f.id, f.tenant_id, f.vehicle_id, f.job_id, f.liters, f.cost_mad, f.odometer, f.receipt_key, f.notes, f.logged_by, f.logged_at,
-			COALESCE(v.plate, '')
+			f.variance_l, COALESCE(f.variance_tip, ''), COALESCE(v.plate, '')
 		FROM fuel_logs f
 		LEFT JOIN vehicles v ON v.id = f.vehicle_id AND v.tenant_id = f.tenant_id
 		WHERE f.tenant_id=$1 AND ($2='' OR f.vehicle_id=$2)
@@ -986,7 +1018,8 @@ func (s *Service) ListFuelLogs(ctx context.Context, tenantID, vehicleID string, 
 		var log dispatch.FuelLog
 		var plate string
 		if err := rows.Scan(&log.ID, &log.TenantID, &log.VehicleID, &log.JobID, &log.Liters, &log.CostMAD,
-			&log.Odometer, &log.ReceiptKey, &log.Notes, &log.LoggedBy, &log.LoggedAt, &plate); err != nil {
+			&log.Odometer, &log.ReceiptKey, &log.Notes, &log.LoggedBy, &log.LoggedAt,
+			&log.VarianceL, &log.VarianceTip, &plate); err != nil {
 			return nil, err
 		}
 		if log.ReceiptKey != "" {
@@ -1030,6 +1063,10 @@ func (s *Service) UnhitchAsset(ctx context.Context, tenantID, vehicleID string) 
 	if tag.RowsAffected() == 0 {
 		return apperr.NotFound("vehicle")
 	}
+	_, _ = s.Repo.Pool.Exec(ctx, `
+		UPDATE jobs SET asset_id='', updated_at=now()
+		WHERE tenant_id=$1 AND vehicle_id=$2 AND status IN ('assigned','in_progress')`,
+		tenantID, vehicleID)
 	return nil
 }
 
@@ -1109,6 +1146,24 @@ func (s *Service) MarkStopLate(ctx context.Context, tenantID, jobID, stopID stri
 	}
 	_ = s.appendEvent(ctx, tenantID, jobID, stopID, "job.late", "eta-worker", nil)
 	s.publish(ctx, eventbus.TypeJobLate, tenantID, "job.late:"+stopID, map[string]any{
+		"jobId": jobID, "stopId": stopID,
+	})
+	return nil
+}
+
+func (s *Service) SuggestArrive(ctx context.Context, tenantID, jobID, stopID string) error {
+	tag, err := s.Repo.Pool.Exec(ctx, `
+		UPDATE job_stops SET arrive_suggested=true
+		WHERE id=$1 AND tenant_id=$2 AND arrive_suggested=false
+		  AND status IN ('pending','en_route')`, stopID, tenantID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return nil
+	}
+	_ = s.appendEvent(ctx, tenantID, jobID, stopID, "stop.arrive_suggested", "eta-worker", nil)
+	s.publish(ctx, eventbus.TypeStopArriveSuggested, tenantID, "stop.arrive_suggested:"+stopID, map[string]any{
 		"jobId": jobID, "stopId": stopID,
 	})
 	return nil

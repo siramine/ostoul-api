@@ -40,7 +40,8 @@ All domain events use the `eventbus.Envelope` shape:
 | `job.created` | dispatch API | notifications | `jobId`, `reference` |
 | `job.assigned` | dispatch API | notifications | `jobId`, `vehicleId`, `driverId` |
 | `job.status_changed` | dispatch API | notifications | `jobId`, `from`, `to` |
-| `stop.arrived` | dispatch API / ETA assist | notifications | `jobId`, `stopId`, `vehicleId` |
+| `stop.arrived` | dispatch API / ETA assist (`OSTOUL_AUTO_ARRIVE=auto`) | notifications | `jobId`, `stopId`, `vehicleId` |
+| `stop.arrive_suggested` | ETA worker (`suggest`, default) | notifications | `jobId`, `stopId`, `vehicleId` |
 | `stop.completed` | dispatch API | notifications | `jobId`, `stopId` |
 | `pod.submitted` | dispatch API | notifications | `jobId`, `stopId`, `podId` |
 | `job.late` | ETA worker | notifications, alerts | `jobId`, `stopId`, `windowEnd` |

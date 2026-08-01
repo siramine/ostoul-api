@@ -14,13 +14,13 @@ import (
 type VehicleRepo struct{ Pool *pgxpool.Pool }
 
 const vehicleColumns = `id, tenant_id, fleet_id, plate, model, status, device_id, driver_id, updated_at,
-	vin, class_id, group_id, fuel_type, year, color, notes, photo_key`
+	vin, class_id, group_id, fuel_type, year, color, notes, photo_key, COALESCE(hitch_asset_id,'')`
 
 func scanVehicle(scan func(dest ...any) error) (vehicles.Vehicle, error) {
 	var v vehicles.Vehicle
 	err := scan(
 		&v.ID, &v.TenantID, &v.FleetID, &v.Plate, &v.Model, &v.Status, &v.DeviceID, &v.DriverID, &v.UpdatedAt,
-		&v.VIN, &v.ClassID, &v.GroupID, &v.FuelType, &v.Year, &v.Color, &v.Notes, &v.PhotoKey,
+		&v.VIN, &v.ClassID, &v.GroupID, &v.FuelType, &v.Year, &v.Color, &v.Notes, &v.PhotoKey, &v.HitchAssetID,
 	)
 	if err != nil {
 		return vehicles.Vehicle{}, err

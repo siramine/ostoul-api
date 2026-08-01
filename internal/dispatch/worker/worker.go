@@ -2,18 +2,33 @@ package worker
 
 import (
 	"context"
+	"encoding/json"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ostoul/ostoul-api/internal/dispatch"
 	dispatchpg "github.com/ostoul/ostoul-api/internal/dispatch/postgres"
 	"github.com/ostoul/ostoul-api/internal/eventbus"
+	"github.com/ostoul/ostoul-api/internal/geofences"
 	"github.com/ostoul/ostoul-api/internal/outbox"
+	"github.com/ostoul/ostoul-api/pkg/geo"
 )
 
 const ConsumerETA = "dispatch-eta"
 
-// ETAWorker updates stop ETAs from live positions and emits job.late.
+func autoArriveMode() string {
+	m := strings.ToLower(strings.TrimSpace(os.Getenv("OSTOUL_AUTO_ARRIVE")))
+	switch m {
+	case "auto", "off", "suggest":
+		return m
+	default:
+		return "suggest"
+	}
+}
+
+// ETAWorker updates stop ETAs from live positions and emits job.late / arrive suggest.
 type ETAWorker struct {
 	Pool *pgxpool.Pool
 	Svc  dispatch.Service
@@ -53,6 +68,7 @@ func (w *ETAWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
 		avgSpeed = 25
 	}
 
+	mode := autoArriveMode()
 	for _, j := range jobs {
 		var next *dispatch.Stop
 		for i := range j.Stops {
@@ -80,8 +96,52 @@ func (w *ETAWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
 		if next.WindowEnd != nil && time.Now().UTC().After(*next.WindowEnd) {
 			_ = w.Svc.MarkStopLate(ctx, evt.TenantID, j.ID, next.ID)
 		}
+		if mode == "off" {
+			continue
+		}
+		near := w.nearStop(ctx, evt.TenantID, next, lat, lng)
+		if !near {
+			continue
+		}
+		if mode == "auto" {
+			_, _ = w.Svc.ArriveStop(ctx, evt.TenantID, j.ID, next.ID, "eta-worker")
+		} else {
+			_ = w.Svc.SuggestArrive(ctx, evt.TenantID, j.ID, next.ID)
+		}
 	}
 	return nil
+}
+
+func (w *ETAWorker) nearStop(ctx context.Context, tenantID string, next *dispatch.Stop, lat, lng float64) bool {
+	if next.GeofenceID != "" {
+		var shape string
+		var centerLat, centerLng, radiusM *float64
+		var ringRaw []byte
+		err := w.Pool.QueryRow(ctx, `
+			SELECT shape, center_lat, center_lng, radius_m, ring
+			FROM geofences WHERE id=$1 AND tenant_id=$2`, next.GeofenceID, tenantID).
+			Scan(&shape, &centerLat, &centerLng, &radiusM, &ringRaw)
+		if err == nil {
+			g := geofences.Geofence{
+				Shape:     geofences.Shape(shape),
+				CenterLat: centerLat,
+				CenterLng: centerLng,
+				RadiusM:   radiusM,
+			}
+			var ring []geofences.Point
+			if len(ringRaw) > 0 {
+				_ = json.Unmarshal(ringRaw, &ring)
+			}
+			g.Ring = ring
+			if geofences.Contains(g, lat, lng) {
+				return true
+			}
+		}
+	}
+	if next.Lat != 0 || next.Lng != 0 {
+		return geo.HaversineM(lat, lng, next.Lat, next.Lng) <= 150
+	}
+	return false
 }
 
 func asFloat(v any) (float64, bool) {

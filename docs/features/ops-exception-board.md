@@ -14,8 +14,9 @@ Dispatchers need one actionable queue of today’s problems (late stops, offline
 ## Scope
 
 - `GET /ops/exceptions?date=`
-- Web Exceptions view with deep links
+- Web Exceptions view with deep links; late-stop nav badge on Jobs
 - Job-linked `driver_messages` (job_id, direction, read_at)
+- Operations → Inbox lists messages; `POST /driver-messages/{id}/read`
 
 ## Out of scope
 

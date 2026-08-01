@@ -17,6 +17,7 @@ type Principal struct {
 	Email    string   `json:"email"`
 	Name     string   `json:"name,omitempty"`
 	Roles    []string `json:"roles"`
+	DriverID string   `json:"driverId,omitempty"`
 }
 
 type ctxKey struct{}
@@ -58,6 +59,7 @@ type UserRecord struct {
 	Name         string
 	PasswordHash string
 	Status       string
+	DriverID     string
 }
 
 type TokenPair struct {
@@ -77,6 +79,7 @@ type Claims struct {
 	Email    string   `json:"email"`
 	Name     string   `json:"name,omitempty"`
 	Roles    []string `json:"roles"`
+	DriverID string   `json:"driver_id,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -99,6 +102,7 @@ func (m *JWTManager) Sign(p Principal) (TokenPair, error) {
 		Email:    p.Email,
 		Name:     p.Name,
 		Roles:    p.Roles,
+		DriverID: p.DriverID,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   p.UserID,
 			IssuedAt:  jwt.NewNumericDate(now),
@@ -137,6 +141,7 @@ func (m *JWTManager) Authenticate(_ context.Context, token string) (Principal, e
 		Email:    claims.Email,
 		Name:     claims.Name,
 		Roles:    claims.Roles,
+		DriverID: claims.DriverID,
 	}, nil
 }
 
@@ -167,6 +172,7 @@ func (s *AppService) Login(ctx context.Context, email, password string) (TokenPa
 		Email:    u.Email,
 		Name:     u.Name,
 		Roles:    []string{NormalizeRole(role)},
+		DriverID: u.DriverID,
 	}
 	tok, err := s.JWT.Sign(p)
 	return tok, p, err

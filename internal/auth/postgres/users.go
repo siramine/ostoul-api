@@ -13,8 +13,9 @@ type UserRepo struct{ Pool *pgxpool.Pool }
 func (r *UserRepo) FindByEmail(ctx context.Context, email string) (auth.UserRecord, error) {
 	var u auth.UserRecord
 	err := r.Pool.QueryRow(ctx, `
-		SELECT id, email, name, password_hash, status FROM users WHERE email=$1`, email).
-		Scan(&u.ID, &u.Email, &u.Name, &u.PasswordHash, &u.Status)
+		SELECT id, email, name, password_hash, status, COALESCE(driver_id,'')
+		FROM users WHERE email=$1`, email).
+		Scan(&u.ID, &u.Email, &u.Name, &u.PasswordHash, &u.Status, &u.DriverID)
 	if err != nil {
 		return auth.UserRecord{}, apperr.NotFound("user")
 	}

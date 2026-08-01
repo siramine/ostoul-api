@@ -180,27 +180,27 @@ Feature notes: [scale-hard](features/scale-hard.md).
 
 ### O1 — Dispatch jobs MVP `done`
 
-**Goal:** Create/assign/progress jobs; Driver My Jobs.
+**Goal:** Create/assign/progress jobs; Driver My Jobs (default landing + narrowed nav).
 
 ### O2 — Stops & ETA `done`
 
-**Goal:** Multi-stop plans; ETA worker; late notifications.
+**Goal:** Multi-stop plans; ETA worker; late notifications; auto-arrive **suggest** (default).
 
 ### O3 — Proof of delivery `done`
 
-**Goal:** Multipart POD; delivery stops require evidence.
+**Goal:** Multipart POD (photo/signature/geo); delivery stops require evidence; web pad + gallery.
 
 ### O4 — Exceptions & messaging `done`
 
-**Goal:** `/ops/exceptions` work queue; job-linked driver messages.
+**Goal:** `/ops/exceptions` work queue; Inbox + job-linked driver messages (`read_at`).
 
 ### O5 — Gates & DVIR `done`
 
-**Goal:** schedule-service, DVIR, CanAssign blockers on assign.
+**Goal:** schedule-service (gate fields), DVIR, CanAssign blockers; odometer→blocking WO worker.
 
 ### O6 — Fuel / hitch / shifts `done`
 
-**Goal:** Fuel logs, trailer hitch, soft shift warnings.
+**Goal:** Fuel logs + variance tip; trailer hitch/unhitch (clears job asset); soft shift warnings.
 
 ## Deferred
 

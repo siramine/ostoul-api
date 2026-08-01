@@ -11,6 +11,7 @@ import (
 	alertspg "github.com/ostoul/ostoul-api/internal/alerts/postgres"
 	alertworker "github.com/ostoul/ostoul-api/internal/alerts/worker"
 	analyticsworker "github.com/ostoul/ostoul-api/internal/analytics/worker"
+	catalogpg "github.com/ostoul/ostoul-api/internal/catalog/postgres"
 	devicesworker "github.com/ostoul/ostoul-api/internal/devices/worker"
 	dispatchpg "github.com/ostoul/ostoul-api/internal/dispatch/postgres"
 	dispatchworker "github.com/ostoul/ostoul-api/internal/dispatch/worker"
@@ -85,6 +86,8 @@ func main() {
 	}
 	dispatchSvc := &dispatchpg.Service{Repo: &dispatchpg.JobRepo{Pool: pool}, Bus: publishBus}
 	etaW := &dispatchworker.ETAWorker{Pool: pool, Svc: dispatchSvc}
+	catalogSvc := &catalogpg.CatalogService{Repo: &catalogpg.CatalogRepo{Pool: pool}}
+	odoW := &dispatchworker.OdoWOWorker{Pool: pool, Catalog: catalogSvc}
 
 	handlers := []struct {
 		name   string
@@ -126,15 +129,21 @@ func main() {
 		{
 			name: notifyworker.ConsumerNotifications,
 			accept: map[eventbus.Type]struct{}{
-				eventbus.TypeOverspeed:         {},
-				eventbus.TypeAlertCreated:      {},
-				eventbus.TypeGeofenceEntered:   {},
-				eventbus.TypeGeofenceExited:    {},
-				eventbus.TypeTripStarted:       {},
-				eventbus.TypeJobAssigned:       {},
-				eventbus.TypeJobLate:           {},
-				eventbus.TypeJobStatusChanged:  {},
-				eventbus.TypeDVIRFailed:        {},
+				eventbus.TypeOverspeed:              {},
+				eventbus.TypeAlertCreated:           {},
+				eventbus.TypeGeofenceEntered:        {},
+				eventbus.TypeGeofenceExited:         {},
+				eventbus.TypeTripStarted:            {},
+				eventbus.TypeJobCreated:             {},
+				eventbus.TypeJobAssigned:            {},
+				eventbus.TypeJobLate:                {},
+				eventbus.TypeJobStatusChanged:       {},
+				eventbus.TypeStopArrived:            {},
+				eventbus.TypeStopArriveSuggested:    {},
+				eventbus.TypeStopCompleted:          {},
+				eventbus.TypePODSubmitted:           {},
+				eventbus.TypeDVIRSubmitted:          {},
+				eventbus.TypeDVIRFailed:             {},
 			},
 			fn: notifyW.Handle,
 		},
@@ -161,6 +170,13 @@ func main() {
 				eventbus.TypePositionReceived: {},
 			},
 			fn: etaW.Handle,
+		},
+		{
+			name: dispatchworker.ConsumerOdoWO,
+			accept: map[eventbus.Type]struct{}{
+				eventbus.TypePositionReceived: {},
+			},
+			fn: odoW.Handle,
 		},
 	}
 

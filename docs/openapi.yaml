@@ -550,6 +550,308 @@ paths:
         '409':
           description: Blocked by dispatch gates
 
+  /jobs/{jobId}/status:
+    parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: Idempotency-Key
+        in: header
+        schema: { type: string }
+    post:
+      operationId: setJobStatus
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      summary: Transition job status
+      responses:
+        '200':
+          description: Updated
+        '409':
+          description: Idempotency conflict
+
+  /jobs/{jobId}/timeline:
+    parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getJobTimeline
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      summary: Job event timeline
+      responses:
+        '200':
+          description: Events
+
+  /jobs/{jobId}/stops:
+    parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      operationId: addJobStop
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      summary: Add a stop
+      responses:
+        '201':
+          description: Created
+
+  /jobs/{jobId}/stops/order:
+    parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema: { type: string }
+    put:
+      operationId: reorderJobStops
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      summary: Reorder stops
+      responses:
+        '200':
+          description: Reordered
+
+  /jobs/{jobId}/stops/{stopId}:
+    parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: stopId
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      operationId: updateJobStop
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      responses:
+        '200':
+          description: Updated
+    delete:
+      operationId: deleteJobStop
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      responses:
+        '204':
+          description: Deleted
+
+  /jobs/{jobId}/stops/{stopId}/arrive:
+    post:
+      operationId: arriveJobStop
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: stopId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Arrived
+
+  /jobs/{jobId}/stops/{stopId}/complete:
+    post:
+      operationId: completeJobStop
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: stopId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Completed
+        '400':
+          description: POD required for delivery
+
+  /jobs/{jobId}/stops/{stopId}/skip:
+    post:
+      operationId: skipJobStop
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: stopId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Skipped
+
+  /jobs/{jobId}/stops/{stopId}/pod:
+    post:
+      operationId: submitPOD
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      summary: Submit proof of delivery (multipart)
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: stopId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: Idempotency-Key
+          in: header
+          schema: { type: string }
+      responses:
+        '201':
+          description: POD created
+        '409':
+          description: Idempotency conflict
+
+  /jobs/pods/{podId}/{kind}:
+    get:
+      operationId: getPODFile
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      summary: Download POD photo or signature
+      parameters:
+        - name: podId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: kind
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [photo, signature]
+      responses:
+        '200':
+          description: Binary file
+
+  /drivers/me/jobs:
+    get:
+      operationId: listMyJobs
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      summary: Jobs for the authenticated driver
+      responses:
+        '200':
+          description: Job list
+
+  /ops/can-assign:
+    get:
+      operationId: canAssignPreview
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      summary: Preview dispatch gate blockers
+      parameters:
+        - name: vehicleId
+          in: query
+          schema: { type: string }
+        - name: driverId
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Blocker checklist
+
+  /vehicles/{vehicleId}/hitch:
+    parameters:
+      - name: vehicleId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      operationId: hitchVehicle
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      summary: Hitch trailer/asset to vehicle
+      responses:
+        '200':
+          description: Hitched
+
+  /vehicles/{vehicleId}/unhitch:
+    parameters:
+      - name: vehicleId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      operationId: unhitchVehicle
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      summary: Clear hitch; clears asset on live jobs
+      responses:
+        '200':
+          description: Unhitched
+
+  /dvir/templates:
+    get:
+      operationId: listDVIRTemplates
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      responses:
+        '200':
+          description: Templates
+
+  /vehicles/{vehicleId}/dvir:
+    parameters:
+      - name: vehicleId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: listVehicleDVIR
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      responses:
+        '200':
+          description: Recent DVIR submissions
+
+  /driver-shifts:
+    get:
+      operationId: listDriverShifts
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      responses:
+        '200':
+          description: Shifts
+    post:
+      operationId: createDriverShift
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      responses:
+        '201':
+          description: Created
+
+  /driver-messages/{messageId}/read:
+    parameters:
+      - name: messageId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      operationId: markDriverMessageRead
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      summary: Mark a driver inbox message as read
+      responses:
+        '200':
+          description: Marked
+
   /ops/exceptions:
     get:
       operationId: listOpsExceptions
@@ -577,14 +879,15 @@ paths:
       tags: [Dispatch]
       responses:
         '200':
-          description: Fuel logs
+          description: Fuel logs (may include varianceTip)
     post:
       operationId: createFuelLog
       x-ostoul-status: implemented
       tags: [Dispatch]
+      summary: Log a refill; soft variance tip vs last trip fuel when known
       responses:
         '201':
-          description: Created
+          description: Created (varianceL / varianceTip when comparable)
 
   /map/cities:
     get:
@@ -4247,6 +4550,15 @@ components:
           type: string
         costMad:
           type: number
+        odometerDue:
+          type: number
+          description: Odometer threshold that opens/blocks this WO
+        meterIntervalKm:
+          type: number
+          description: Recurring meter interval in km
+        blocksDispatch:
+          type: boolean
+          description: When true, assign gates refuse the vehicle
 
     WorkOrderUpdate:
       type: object

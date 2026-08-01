@@ -150,7 +150,8 @@ CREATE TABLE IF NOT EXISTS driver_shifts (
 CREATE INDEX IF NOT EXISTS driver_shifts_driver_idx
     ON driver_shifts (tenant_id, driver_id, start_at);
 
--- Seed demo jobs for atlas org (idempotent).
+-- Seed demo jobs for atlas org (idempotent). Prefer `go run ./cmd/seed` which
+-- replaces these with richer seed_job_* fixtures linked to seed_veh/seed_drv.
 INSERT INTO jobs (id, tenant_id, reference, customer_name, priority, status, vehicle_id, driver_id, notes, created_by, scheduled_start, scheduled_end)
 SELECT 'job_demo_1', 'org_atlas', 'JOB-1001', 'Marjane Casa', 'High', 'assigned',
        COALESCE((SELECT id FROM vehicles WHERE tenant_id='org_atlas' ORDER BY plate LIMIT 1), ''),

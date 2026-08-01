@@ -18,7 +18,8 @@ Jobs need ordered stops with time windows and live ETAs so dispatchers see at-ri
 - `job_stops` CRUD, reorder, arrive/complete/skip
 - ETA worker: haversine distance / max(avg speed 1h, 25 km/h)
 - `job.late` when past `window_end` and stop incomplete
-- Map overlay straight-line segments (web)
+- Auto-arrive modes via `OSTOUL_AUTO_ARRIVE=suggest|auto|off` (default **suggest**): proximity (geofence or 150 m) emits `stop.arrive_suggested` once; `auto` mutates arrive
+- Map overlay straight-line segments when a job is selected (web)
 
 ### Out of scope
 
@@ -31,5 +32,5 @@ Jobs need ordered stops with time windows and live ETAs so dispatchers see at-ri
 ## API / DB / Events
 
 - Stops nested under `/jobs/{id}/stops…`
-- Table `job_stops`
-- Events: `stop.arrived`, `stop.completed`, `job.late`
+- Table `job_stops` (`arrive_suggested`, `late_notified`, `eta_at`)
+- Events: `stop.arrived`, `stop.arrive_suggested`, `stop.completed`, `job.late`

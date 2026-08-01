@@ -373,6 +373,7 @@ type Service interface {
 
 	ListDriverMessages(ctx context.Context, tenantID, driverID string) ([]DriverMessage, error)
 	CreateDriverMessage(ctx context.Context, tenantID string, m DriverMessage) (DriverMessage, error)
+	MarkDriverMessageRead(ctx context.Context, tenantID, messageID string) error
 
 	ListAlertRules(ctx context.Context, tenantID string) ([]AlertRule, error)
 	CreateAlertRule(ctx context.Context, tenantID string, r AlertRule) (AlertRule, error)

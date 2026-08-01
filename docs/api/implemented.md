@@ -137,8 +137,10 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET | `/vehicles/{id}/dvir` | implemented | |
 | POST | `/vehicles/{id}/schedule-service` | implemented | Creates work order |
 | POST | `/vehicles/{id}/hitch\|unhitch` | implemented | Trailer hitch |
-| GET/POST | `/fuel-logs` | implemented | |
+| GET/POST | `/fuel-logs` | implemented | Create may include `varianceL` / `varianceTip` |
 | GET/POST | `/driver-shifts` | implemented | Soft roster |
+| POST | `/driver-messages/{id}/read` | implemented | Sets `read_at` for Inbox |
+| GET/POST | `/drivers/{id}/messages` | implemented | Driver inbox list/create |
 
 ## Internal (not in public OpenAPI product surface)
 
@@ -161,6 +163,7 @@ Daily ops (O1–O6): jobs, stops/ETA worker, POD, exceptions, DVIR, schedule-ser
 - Local JWT login is real (`POST /auth/login`). OIDC JWKS verifier is **stub**/skeleton until `OSTOUL_OIDC_ISSUER` parsing is complete.
 - Machine clients: create an API key, then call protected routes with `X-Api-Key: ost_…` (or `Authorization: Bearer ost_…`). Secret is returned once; hash is stored.
 - RBAC: `Viewer` / `apikey:read` → read; `Dispatcher`/`Manager`/`apikey:write` → fleet mutations; `Admin`/`apikey:admin` → administration + DLQ. Mutations by unauthorized roles return **403**.
-- Seed logins (password `password`): `dispatcher@atlas-transport.ma`, `viewer@atlas-transport.ma`, `admin@atlas-transport.ma`.
+- Seed logins (password `password`): `dispatcher@atlas-transport.ma`, `driver@atlas-transport.ma` (Driver → My Jobs), `viewer@atlas-transport.ma`, `admin@atlas-transport.ma`.
+- `make seed` also loads daily-ops fixtures: jobs/stops, Inbox messages, shifts, fuel variance tip, hitch on `seed_veh_1`, DVIR pass/OOS, blocking WO, late-stop exception.
 
 Conventions: [overview.md](overview.md).
