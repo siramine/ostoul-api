@@ -4082,6 +4082,12 @@ components:
           type: [string, 'null']
         driverName:
           type: [string, 'null']
+        hitchAssetId:
+          type: [string, 'null']
+          description: Currently hitched trailer/asset id
+        hitchAssetName:
+          type: [string, 'null']
+          description: Display name for hitchAssetId when enriched
         groupId:
           type: [string, 'null']
         groupName:

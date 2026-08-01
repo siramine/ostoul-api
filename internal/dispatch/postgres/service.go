@@ -1037,6 +1037,35 @@ func (s *Service) ListFuelLogs(ctx context.Context, tenantID, vehicleID string, 
 }
 
 func (s *Service) HitchAsset(ctx context.Context, tenantID, vehicleID, assetID string) error {
+	if assetID == "" {
+		return apperr.Validation("assetId is required")
+	}
+	var assetOK bool
+	if err := s.Repo.Pool.QueryRow(ctx, `
+		SELECT EXISTS(SELECT 1 FROM assets WHERE id=$1 AND tenant_id=$2)`,
+		assetID, tenantID).Scan(&assetOK); err != nil {
+		return err
+	}
+	if !assetOK {
+		return apperr.NotFound("asset")
+	}
+	var plate, prevHitch string
+	err := s.Repo.Pool.QueryRow(ctx, `
+		SELECT plate, COALESCE(hitch_asset_id,'') FROM vehicles WHERE id=$1 AND tenant_id=$2`,
+		vehicleID, tenantID).Scan(&plate, &prevHitch)
+	if err != nil {
+		return apperr.NotFound("vehicle")
+	}
+	if prevHitch != "" && prevHitch != assetID {
+		_, _ = s.Repo.Pool.Exec(ctx, `
+			UPDATE assets SET assigned_vehicle='' WHERE id=$1 AND tenant_id=$2 AND assigned_vehicle=$3`,
+			prevHitch, tenantID, plate)
+	}
+	_, _ = s.Repo.Pool.Exec(ctx, `
+		UPDATE assets SET assigned_vehicle=''
+		WHERE tenant_id=$1 AND assigned_vehicle=$2 AND id <> $3`,
+		tenantID, plate, assetID)
+
 	tag, err := s.Repo.Pool.Exec(ctx, `
 		UPDATE vehicles SET hitch_asset_id=$3, updated_at=now() WHERE id=$1 AND tenant_id=$2`,
 		vehicleID, tenantID, assetID)
@@ -1050,10 +1079,21 @@ func (s *Service) HitchAsset(ctx context.Context, tenantID, vehicleID, assetID s
 		UPDATE jobs SET asset_id=$3, updated_at=now()
 		WHERE tenant_id=$1 AND vehicle_id=$2 AND status IN ('assigned','in_progress')`,
 		tenantID, vehicleID, assetID)
+	_, _ = s.Repo.Pool.Exec(ctx, `
+		UPDATE assets SET assigned_vehicle=$3
+		WHERE id=$1 AND tenant_id=$2`,
+		assetID, tenantID, plate)
 	return nil
 }
 
 func (s *Service) UnhitchAsset(ctx context.Context, tenantID, vehicleID string) error {
+	var plate, prevAsset string
+	err := s.Repo.Pool.QueryRow(ctx, `
+		SELECT plate, COALESCE(hitch_asset_id,'') FROM vehicles WHERE id=$1 AND tenant_id=$2`,
+		vehicleID, tenantID).Scan(&plate, &prevAsset)
+	if err != nil {
+		return apperr.NotFound("vehicle")
+	}
 	tag, err := s.Repo.Pool.Exec(ctx, `
 		UPDATE vehicles SET hitch_asset_id='', updated_at=now() WHERE id=$1 AND tenant_id=$2`,
 		vehicleID, tenantID)
@@ -1067,6 +1107,12 @@ func (s *Service) UnhitchAsset(ctx context.Context, tenantID, vehicleID string) 
 		UPDATE jobs SET asset_id='', updated_at=now()
 		WHERE tenant_id=$1 AND vehicle_id=$2 AND status IN ('assigned','in_progress')`,
 		tenantID, vehicleID)
+	if prevAsset != "" {
+		_, _ = s.Repo.Pool.Exec(ctx, `
+			UPDATE assets SET assigned_vehicle=''
+			WHERE id=$1 AND tenant_id=$2 AND assigned_vehicle=$3`,
+			prevAsset, tenantID, plate)
+	}
 	return nil
 }
 
