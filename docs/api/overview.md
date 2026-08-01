@@ -69,10 +69,10 @@ Response envelope:
 
 ### Stub vs planned
 
-- **stub** — route exists; side effect incomplete (OTA firmware ack protocol; see [implemented.md](implemented.md)).
+- **stub** — route exists; side effect incomplete (see [implemented.md](implemented.md) remaining stubs).
 - **planned** — documented in OpenAPI for the UI contract; not registered in Go yet (SCIM Users → I13).
 
-Exports, SSO test/sync, and OIDC JWKS are **implemented** (not stubs).
+Exports, SSO test/sync, OIDC JWKS, and OTA lifecycle are **implemented** (not stubs).
 
 ## Internal (non-product)
 

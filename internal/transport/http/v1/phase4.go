@@ -308,32 +308,3 @@ func (h *Handler) markDriverMessageRead(w http.ResponseWriter, r *http.Request) 
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
-
-// pushOtaFirmware sends Traccar custom commands for pending/failed campaign devices.
-func (h *Handler) pushOtaFirmware(ctx context.Context, tid string, c catalog.OtaCampaign) {
-	if h.deps.Catalog == nil || h.deps.Devices == nil {
-		return
-	}
-	rows, err := h.deps.Catalog.ListOtaCampaignDevices(ctx, tid, c.ID)
-	if err != nil {
-		return
-	}
-	for _, row := range rows {
-		if row.State != "pending" && row.State != "failed" && row.State != "queued" {
-			continue
-		}
-		err := func() error {
-			_, err := h.deps.Devices.Configure(ctx, tid, row.DeviceID, map[string]any{
-				"action":     "firmwareUpdate",
-				"version":    c.Firmware,
-				"campaignId": c.ID,
-			})
-			return err
-		}()
-		if err != nil {
-			_ = h.deps.Catalog.SetOtaDeviceState(ctx, tid, c.ID, row.DeviceID, "failed", err.Error())
-			continue
-		}
-		_ = h.deps.Catalog.SetOtaDeviceState(ctx, tid, c.ID, row.DeviceID, "updating", "firmware command queued via Traccar")
-	}
-}

@@ -26,8 +26,14 @@ type Config struct {
 	Storage       StorageConfig
 	Email         EmailConfig
 	SMS           SMSConfig
+	OTA           OTAConfig
 	OverspeedKmh  float64
 	ShutdownGrace time.Duration
+}
+
+// OTAConfig controls firmware campaign ack timeouts.
+type OTAConfig struct {
+	AckTimeout time.Duration
 }
 
 // EmailConfig is SMTP outbound mail. Configured when Host and From are set.
@@ -141,6 +147,9 @@ func Load() (Config, error) {
 			TwilioAccountSID: os.Getenv("OSTOUL_SMS_TWILIO_ACCOUNT_SID"),
 			TwilioAuthToken:  os.Getenv("OSTOUL_SMS_TWILIO_AUTH_TOKEN"),
 			From:             os.Getenv("OSTOUL_SMS_FROM"),
+		},
+		OTA: OTAConfig{
+			AckTimeout: durationEnv("OSTOUL_OTA_ACK_TIMEOUT", 24*time.Hour),
 		},
 	}
 

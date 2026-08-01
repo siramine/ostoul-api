@@ -94,6 +94,6 @@ func (m *StubMapper) Upsert(_ context.Context, mapping devices.Mapping) error {
 // NoopCommandClient rejects outbound commands — used when no Traccar token is configured.
 type NoopCommandClient struct{}
 
-func (NoopCommandClient) SendCommand(context.Context, string, string, map[string]any) error {
-	return fmt.Errorf("traccar api token not configured")
+func (NoopCommandClient) SendCommand(context.Context, string, string, map[string]any) (string, error) {
+	return "", fmt.Errorf("traccar api token not configured")
 }

@@ -496,7 +496,6 @@ func (h *Handler) startOtaCampaign(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
-	h.pushOtaFirmware(r.Context(), tid, out)
 	h.recordAudit(r, tid, "ota.start", out.ID)
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
@@ -522,7 +521,6 @@ func (h *Handler) resumeOtaCampaign(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
-	h.pushOtaFirmware(r.Context(), tid, out)
 	h.recordAudit(r, tid, "ota.resume", out.ID)
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
@@ -548,7 +546,6 @@ func (h *Handler) retryFailedOtaCampaign(w http.ResponseWriter, r *http.Request)
 		httpx.WriteError(w, err)
 		return
 	}
-	h.pushOtaFirmware(r.Context(), tid, out)
 	h.recordAudit(r, tid, "ota.retry", out.ID)
 	httpx.WriteJSON(w, http.StatusOK, out)
 }

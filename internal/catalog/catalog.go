@@ -1,6 +1,9 @@
 package catalog
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 type Driver struct {
 	ID            string `json:"id"`
@@ -174,8 +177,9 @@ type OtaCampaign struct {
 type OtaDeviceStatus struct {
 	DeviceID  string `json:"deviceId"`
 	Serial    string `json:"serial"`
-	State     string `json:"state"` // success | updating | pending | failed
+	State     string `json:"state"` // pending | sent | succeeded | failed | cancelled (legacy: updating|success)
 	Message   string `json:"message,omitempty"`
+	CommandID string `json:"commandId,omitempty"`
 	UpdatedAt string `json:"updatedAt,omitempty"`
 }
 
@@ -349,6 +353,10 @@ type Service interface {
 	CancelOtaCampaign(ctx context.Context, tenantID, id string) (OtaCampaign, error)
 	RetryFailedOtaCampaign(ctx context.Context, tenantID, id string) (OtaCampaign, error)
 	DuplicateOtaCampaign(ctx context.Context, tenantID, id string) (OtaCampaign, error)
+	// Ack paths used by Traccar webhook + OTA timeout worker.
+	AckOtaCommandResult(ctx context.Context, tenantID, deviceID, result string) error
+	AckOtaReportedFirmware(ctx context.Context, tenantID, deviceID, version string) error
+	FailStaleOtaDevices(ctx context.Context, olderThan time.Duration) (int, error)
 
 	ListOrgUsers(ctx context.Context, tenantID string) ([]OrgUser, error)
 	CreateOrgUser(ctx context.Context, tenantID string, u OrgUser) (OrgUser, error)

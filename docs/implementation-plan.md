@@ -158,7 +158,7 @@ flowchart LR
 
 ---
 
-## I12 — OTAReal `todo`
+## I12 — OTAReal `done`
 
 **Goal:** OTA campaign lifecycle drives real device firmware commands and progress, or is honestly scoped to Traccar custom commands with ack tracking.
 
@@ -167,30 +167,31 @@ flowchart LR
 ### Steps
 
 #### 1. Protocol decision (ADR)
-- Write ADR: Traccar `custom` command as v1 firmware channel **vs** wait for native protocol.
-- Document success criteria: device row transitions `pending → sent → succeeded|failed`.
+- Write ADR: Traccar `custom` command as v1 firmware channel **vs** wait for native protocol. ✅ ADR-0010
+- Document success criteria: device row transitions `pending → sent → succeeded|failed`. ✅
 
 #### 2. Campaign device state machine
-- On start/resume/retry: enqueue per-device commands (existing `pushOtaFirmware` path).
-- Persist command id / Traccar response on `ota_campaign_devices`.
-- Pause/cancel: stop enqueueing; mark remaining `cancelled` (best-effort; cannot recall in-flight device flash).
+- On start/resume/retry: enqueue per-device commands (existing `pushOtaFirmware` path → catalog `PushOtaFirmware`). ✅
+- Persist command id / Traccar response on `ota_campaign_devices`. ✅ migration 26
+- Pause/cancel: stop enqueueing; mark remaining `cancelled` (best-effort; cannot recall in-flight device flash). ✅
 
 #### 3. Progress ingest
-- Consume Traccar webhook / command result events (or poll command status if webhook lacks it).
-- Update device rows + campaign aggregate progress %.
-- On all terminal: campaign `completed` / `failed`.
+- Consume Traccar webhook / command result events (or poll command status if webhook lacks it). ✅ commandResult + firmware hints
+- Update device rows + campaign aggregate progress %. ✅
+- On all terminal: campaign `completed` / `failed`. ✅
+- Stale timeout poller (`OSTOUL_OTA_ACK_TIMEOUT`). ✅
 
 #### 4. Catalog honesty
-- Remove “stub: no firmware push” from `mutations.go` once push + ack path is real.
-- OpenAPI: retag OTA lifecycle `implemented`.
+- Remove “stub: no firmware push” from `mutations.go` once push + ack path is real. ✅
+- OpenAPI: retag OTA lifecycle `implemented`. ✅
 
 #### 5. Web
-- OtaDetailView: remove stub empty-state copy; show per-device status from API.
-- Disable start when plan lacks `ota` (already gated server-side; mirror in UI via billing entitlements).
+- OtaDetailView: remove stub empty-state copy; show per-device status from API. ✅
+- Disable start when plan lacks `ota` (already gated server-side; mirror in UI via billing entitlements). ✅
 
 **Exit:** Start campaign with Traccar token set → device rows leave `pending`; at least one success/fail path updates from device/command feedback; OpenAPI no longer marks OTA as stub.
 
-**Feature doc:** [ota-real](features/ota-real.md) · ADR (new).
+**Feature doc:** [ota-real](features/ota-real.md) · ADR-0010.
 
 ---
 
@@ -296,7 +297,7 @@ flowchart LR
 | 1 | I9 | Docs/OpenAPI truth | S | **done** |
 | 2 | I10 | Web polish on existing APIs | M | **done** |
 | 3 | I11 | Email (+ SMS) delivery | M | **done** |
-| 4 | I12 | OTA ack lifecycle | L |
+| 4 | I12 | OTA ack lifecycle | L | **done** |
 | 5 | I13 | SCIM + JIT + flags + denylist | L |
 | 6 | I14 | Stripe + GDPR files | L |
 | 7 | I15 | Realtime / Timescale / push | XL |
@@ -339,7 +340,7 @@ Remains in roadmap **Deferred** unless pulled into I15:
 | I9 | — | — (**done**) |
 | I10 | `features/ops-polish.md` | — |
 | I11 | `features/notify-out.md` | — (**done**) |
-| I12 | `features/ota-real.md` | OTA/Traccar channel |
+| I12 | `features/ota-real.md` | ADR-0010 (**done**) |
 | I13 | `features/identity-ent.md` | SAML if pursued |
 | I14 | `features/commercial-full.md` | billing provider |
 | I15 | per subset | Timescale if executing |

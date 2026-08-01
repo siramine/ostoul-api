@@ -29,10 +29,10 @@ type captureClient struct {
 	calls    int
 }
 
-func (c *captureClient) SendCommand(_ context.Context, _ string, commandType string, _ map[string]any) error {
+func (c *captureClient) SendCommand(_ context.Context, _ string, commandType string, _ map[string]any) (string, error) {
 	c.calls++
 	c.lastType = commandType
-	return nil
+	return "cmd-1", nil
 }
 
 func TestDeviceCommands_NoopUnavailable(t *testing.T) {
@@ -40,7 +40,7 @@ func TestDeviceCommands_NoopUnavailable(t *testing.T) {
 		Mapper: stubMapper{},
 		Client: traccar.NoopCommandClient{},
 	}
-	err := port.Send(context.Background(), "dev_1", "deviceReboot", nil)
+	_, err := port.Send(context.Background(), "dev_1", "deviceReboot", nil)
 	if err == nil {
 		t.Fatal("expected unavailable error")
 	}
@@ -58,8 +58,12 @@ func TestDeviceCommands_SendsViaClient(t *testing.T) {
 		}},
 		Client: client,
 	}
-	if err := port.Send(context.Background(), "dev_1", "deviceReboot", nil); err != nil {
+	id, err := port.Send(context.Background(), "dev_1", "deviceReboot", nil)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if id != "cmd-1" {
+		t.Fatalf("want command id cmd-1, got %q", id)
 	}
 	if client.calls != 1 || client.lastType != "deviceReboot" {
 		t.Fatalf("unexpected send: %+v", client)

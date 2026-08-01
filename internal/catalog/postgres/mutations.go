@@ -590,30 +590,6 @@ func (r *CatalogRepo) seedOtaDevices(ctx context.Context, tx pgx.Tx, tenantID, c
 	return n, rows.Err()
 }
 
-func (r *CatalogRepo) ListOtaCampaignDevices(ctx context.Context, tenantID, campaignID string) ([]catalog.OtaDeviceStatus, error) {
-	rows, err := r.Pool.Query(ctx, `
-		SELECT d.device_id, COALESCE(NULLIF(d.serial,''), COALESCE(dev.serial,'')), d.state, d.message, d.updated_at
-		FROM ota_campaign_devices d
-		LEFT JOIN devices dev ON dev.id = d.device_id
-		WHERE d.tenant_id=$1 AND d.campaign_id=$2
-		ORDER BY d.device_id`, tenantID, campaignID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []catalog.OtaDeviceStatus
-	for rows.Next() {
-		var s catalog.OtaDeviceStatus
-		var updated time.Time
-		if err := rows.Scan(&s.DeviceID, &s.Serial, &s.State, &s.Message, &updated); err != nil {
-			return nil, err
-		}
-		s.UpdatedAt = updated.UTC().Format(time.RFC3339)
-		out = append(out, s)
-	}
-	return out, rows.Err()
-}
-
 func (r *CatalogRepo) EnsureOtaDevices(ctx context.Context, tenantID, campaignID, model string) (int, error) {
 	var count int
 	_ = r.Pool.QueryRow(ctx, `
@@ -646,24 +622,9 @@ func (r *CatalogRepo) EnsureOtaDevices(ctx context.Context, tenantID, campaignID
 func (r *CatalogRepo) ResetFailedOtaDevices(ctx context.Context, tenantID, campaignID string) error {
 	_, err := r.Pool.Exec(ctx, `
 		UPDATE ota_campaign_devices
-		SET state='pending', message='queued for push', updated_at=now()
+		SET state='pending', message='queued for push', command_id='', sent_at=NULL, terminal_at=NULL, updated_at=now()
 		WHERE tenant_id=$1 AND campaign_id=$2 AND state='failed'`, tenantID, campaignID)
 	return err
-}
-
-func (r *CatalogRepo) SetOtaDeviceState(ctx context.Context, tenantID, campaignID, deviceID, state, message string) error {
-	tag, err := r.Pool.Exec(ctx, `
-		UPDATE ota_campaign_devices
-		SET state=$4, message=$5, updated_at=now()
-		WHERE tenant_id=$1 AND campaign_id=$2 AND device_id=$3`,
-		tenantID, campaignID, deviceID, state, message)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return apperr.NotFound("ota campaign device")
-	}
-	return nil
 }
 
 func (r *CatalogRepo) GetOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
@@ -1316,45 +1277,6 @@ func (s *CatalogService) setOtaStatus(ctx context.Context, tenantID, id, status 
 	return s.Repo.UpdateOtaCampaign(ctx, c)
 }
 
-// StartOtaCampaign is a stub: flips status and ensures device rows; no firmware push.
-func (s *CatalogService) StartOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
-	c, err := s.Repo.GetOtaCampaign(ctx, tenantID, id)
-	if err != nil {
-		return catalog.OtaCampaign{}, err
-	}
-	if n, err := s.Repo.EnsureOtaDevices(ctx, tenantID, id, c.Model); err == nil && n > 0 {
-		c.Targets = n
-	}
-	c.Status = "running"
-	return s.Repo.UpdateOtaCampaign(ctx, c)
-}
-
-// PauseOtaCampaign is a stub: status flip only; no device protocol.
-func (s *CatalogService) PauseOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
-	return s.setOtaStatus(ctx, tenantID, id, "paused")
-}
-
-// ResumeOtaCampaign is a stub: status flip only; no device protocol.
-func (s *CatalogService) ResumeOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
-	return s.setOtaStatus(ctx, tenantID, id, "running")
-}
-
-// CancelOtaCampaign is a stub: status flip only; no device protocol.
-func (s *CatalogService) CancelOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
-	return s.setOtaStatus(ctx, tenantID, id, "cancelled")
-}
-
-// RetryFailedOtaCampaign is a stub: resets failed device rows / status; no device push.
-func (s *CatalogService) RetryFailedOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
-	c, err := s.Repo.GetOtaCampaign(ctx, tenantID, id)
-	if err != nil {
-		return catalog.OtaCampaign{}, err
-	}
-	_ = s.Repo.ResetFailedOtaDevices(ctx, tenantID, id)
-	c.Failed = 0
-	c.Status = "running"
-	return s.Repo.UpdateOtaCampaign(ctx, c)
-}
 func (s *CatalogService) DuplicateOtaCampaign(ctx context.Context, tenantID, id string) (catalog.OtaCampaign, error) {
 	c, err := s.Repo.GetOtaCampaign(ctx, tenantID, id)
 	if err != nil {

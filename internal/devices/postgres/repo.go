@@ -268,7 +268,7 @@ func (s *DeviceService) sendCommand(ctx context.Context, ostoulDeviceID, command
 	if s.Commands == nil {
 		return apperr.Unavailable("traccar api token not configured")
 	}
-	if err := s.Commands.Send(ctx, ostoulDeviceID, commandType, attrs); err != nil {
+	if _, err := s.Commands.Send(ctx, ostoulDeviceID, commandType, attrs); err != nil {
 		if ae, ok := err.(*apperr.Error); ok {
 			return ae
 		}

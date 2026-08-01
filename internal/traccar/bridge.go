@@ -4,7 +4,9 @@ package traccar
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/ostoul/ostoul-api/internal/devices"
@@ -44,8 +46,9 @@ type Normalizer interface {
 
 // CommandClient sends device commands back to Traccar when needed.
 // Domain code should call a devices.CommandPort that wraps this — not Traccar directly.
+// Returns the Traccar command id when the API includes one (may be empty).
 type CommandClient interface {
-	SendCommand(ctx context.Context, traccarDeviceID string, commandType string, attrs map[string]any) error
+	SendCommand(ctx context.Context, traccarDeviceID string, commandType string, attrs map[string]any) (commandID string, err error)
 }
 
 // DeviceClient manages Traccar device records (infra only).
@@ -59,6 +62,14 @@ type Bridge struct {
 	Normalizer Normalizer
 	Pipeline   *ingestion.Pipeline
 	Commands   CommandClient
+	// OTA is optional; when set, commandResult + firmware hints update campaigns.
+	OTA OTAProgress
+}
+
+// OTAProgress receives Traccar ack signals for OTA campaigns (wired at composition root).
+type OTAProgress interface {
+	OnCommandResult(ctx context.Context, tenantID, ostoulDeviceID, result string) error
+	OnReportedFirmware(ctx context.Context, tenantID, ostoulDeviceID, version string) error
 }
 
 // OnPosition handles an inbound Traccar position event.
@@ -71,7 +82,48 @@ func (b *Bridge) OnPosition(ctx context.Context, raw RawPosition) error {
 	if err != nil {
 		return err
 	}
-	return b.Pipeline.HandlePosition(ctx, pos)
+	if err := b.Pipeline.HandlePosition(ctx, pos); err != nil {
+		return err
+	}
+	if b.OTA != nil {
+		if ver := firmwareFromAttrs(raw.Attributes); ver != "" {
+			_ = b.OTA.OnReportedFirmware(ctx, m.TenantID, m.OstoulDeviceID, ver)
+		}
+	}
+	return nil
+}
+
+// OnCommandResult handles Traccar commandResult events for OTA ack.
+func (b *Bridge) OnCommandResult(ctx context.Context, traccarDeviceID, result string) error {
+	if b.OTA == nil {
+		return nil
+	}
+	m, err := b.Mapper.OstoulID(ctx, traccarDeviceID)
+	if err != nil {
+		return err
+	}
+	return b.OTA.OnCommandResult(ctx, m.TenantID, m.OstoulDeviceID, result)
+}
+
+func firmwareFromAttrs(attrs map[string]any) string {
+	if attrs == nil {
+		return ""
+	}
+	for _, key := range []string{"version", "firmware", "fw", "firmwareVersion"} {
+		if v, ok := attrs[key]; ok {
+			switch t := v.(type) {
+			case string:
+				if s := strings.TrimSpace(t); s != "" {
+					return s
+				}
+			case float64:
+				return fmt.Sprintf("%v", t)
+			case json.Number:
+				return t.String()
+			}
+		}
+	}
+	return ""
 }
 
 // OnDeviceEvent handles online/offline from Traccar.
@@ -89,13 +141,13 @@ func (b *Bridge) OnDeviceEvent(ctx context.Context, raw RawDeviceEvent) error {
 }
 
 // DispatchCommand is the outbound path: Ostoul → Traccar → device.
-func (b *Bridge) DispatchCommand(ctx context.Context, ostoulDeviceID, commandType string, attrs map[string]any) error {
+func (b *Bridge) DispatchCommand(ctx context.Context, ostoulDeviceID, commandType string, attrs map[string]any) (string, error) {
 	if b.Commands == nil {
-		return fmt.Errorf("traccar api token not configured")
+		return "", fmt.Errorf("traccar api token not configured")
 	}
 	m, err := b.Mapper.TraccarID(ctx, ostoulDeviceID)
 	if err != nil {
-		return err
+		return "", err
 	}
 	return b.Commands.SendCommand(ctx, m.TraccarDeviceID, commandType, attrs)
 }

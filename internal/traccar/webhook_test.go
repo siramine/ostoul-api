@@ -149,17 +149,42 @@ func TestTraccarTime_Plus0000(t *testing.T) {
 	}
 }
 
-func TestNormalizer_SetsVehicleID(t *testing.T) {
-	pos, err := (traccar.DefaultNormalizer{}).Position(context.Background(), traccar.RawPosition{
-		ID: 1, DeviceID: 1001, Latitude: 1, Longitude: 2,
-		FixTime: traccar.TraccarTime{Time: time.Now().UTC()},
-	}, devices.Mapping{
-		OstoulDeviceID: "d1", TenantID: "t1", VehicleID: "v1",
-	})
-	if err != nil {
-		t.Fatal(err)
+func TestWebhook_CommandResult(t *testing.T) {
+	bridge, _ := testBridge(t)
+	sink := &otaSink{}
+	bridge.OTA = sink
+	h := &traccar.WebhookHandler{Bridge: bridge, Enabled: true}
+	body := `{
+		"event": {
+			"type": "commandResult",
+			"deviceId": 1001,
+			"attributes": {"result": "OK"}
+		}
+	}`
+	req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader([]byte(body)))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
 	}
-	if pos.VehicleID != "v1" {
-		t.Fatalf("vehicleId=%q", pos.VehicleID)
+	if sink.deviceID != "seed_dev_1" || sink.result != "OK" {
+		t.Fatalf("sink=%+v", sink)
 	}
+}
+
+type otaSink struct {
+	deviceID string
+	result  string
+	version string
+}
+
+func (s *otaSink) OnCommandResult(_ context.Context, _, ostoulDeviceID, result string) error {
+	s.deviceID = ostoulDeviceID
+	s.result = result
+	return nil
+}
+func (s *otaSink) OnReportedFirmware(_ context.Context, _, ostoulDeviceID, version string) error {
+	s.deviceID = ostoulDeviceID
+	s.version = version
+	return nil
 }

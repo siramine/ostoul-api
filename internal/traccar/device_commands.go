@@ -15,21 +15,22 @@ type DeviceCommands struct {
 	Devices DeviceClient
 }
 
-func (c *DeviceCommands) Send(ctx context.Context, ostoulDeviceID, commandType string, attrs map[string]any) error {
+func (c *DeviceCommands) Send(ctx context.Context, ostoulDeviceID, commandType string, attrs map[string]any) (string, error) {
 	if c == nil || c.Client == nil {
-		return apperr.Unavailable("traccar api token not configured")
+		return "", apperr.Unavailable("traccar api token not configured")
 	}
 	if _, ok := c.Client.(NoopCommandClient); ok {
-		return apperr.Unavailable("traccar api token not configured")
+		return "", apperr.Unavailable("traccar api token not configured")
 	}
 	m, err := c.Mapper.TraccarID(ctx, ostoulDeviceID)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if err := c.Client.SendCommand(ctx, m.TraccarDeviceID, commandType, attrs); err != nil {
-		return fmt.Errorf("traccar command %s: %w", commandType, err)
+	id, err := c.Client.SendCommand(ctx, m.TraccarDeviceID, commandType, attrs)
+	if err != nil {
+		return "", fmt.Errorf("traccar command %s: %w", commandType, err)
 	}
-	return nil
+	return id, nil
 }
 
 func (c *DeviceCommands) EnsureDevice(ctx context.Context, uniqueID, name string) (string, error) {

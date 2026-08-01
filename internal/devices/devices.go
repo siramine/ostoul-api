@@ -62,8 +62,9 @@ type Mapper interface {
 // CommandPort sends outbound device commands and ensures Traccar device records
 // (implemented by the Traccar adapter). Domain code must not import the Traccar
 // package; wire this at the composition root.
+// Send returns the vendor command id when known (empty string if the vendor omits it).
 type CommandPort interface {
-	Send(ctx context.Context, ostoulDeviceID, commandType string, attrs map[string]any) error
+	Send(ctx context.Context, ostoulDeviceID, commandType string, attrs map[string]any) (commandID string, err error)
 	EnsureDevice(ctx context.Context, uniqueID, name string) (traccarDeviceID string, err error)
 }
 

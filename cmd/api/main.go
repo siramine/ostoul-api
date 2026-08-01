@@ -17,6 +17,7 @@ import (
 	authpg "github.com/ostoul/ostoul-api/internal/auth/postgres"
 	billingpg "github.com/ostoul/ostoul-api/internal/billing/postgres"
 	catalogpg "github.com/ostoul/ostoul-api/internal/catalog/postgres"
+	otaworker "github.com/ostoul/ostoul-api/internal/catalog/worker"
 	"github.com/ostoul/ostoul-api/internal/devices"
 	devicespg "github.com/ostoul/ostoul-api/internal/devices/postgres"
 	dispatchpg "github.com/ostoul/ostoul-api/internal/dispatch/postgres"
@@ -179,6 +180,8 @@ func main() {
 		dispatchSvc := &dispatchpg.Service{Repo: &dispatchpg.JobRepo{Pool: pool}, Bus: outBus}
 		billingSvc := &billingpg.Service{Pool: pool}
 		gdprStore := &gdprpg.Store{Pool: pool}
+		catalogSvc := &catalogpg.CatalogService{Repo: catalogRepo, SMS: notifySender.SMS, Commands: deviceCmds}
+		bridge.OTA = catalogpg.OTAProgressAdapter{Catalog: catalogSvc}
 		apiDeps = v1.Dependencies{
 			Auth:             composite,
 			AuthSvc:          authSvc,
@@ -193,7 +196,7 @@ func main() {
 			Analytics:        &analyticspg.AnalyticsService{Pool: pool},
 			Positions:        stateStore,
 			TripPlay:         &tripspg.Playback{Pool: pool, Positions: posStore},
-			Catalog:          &catalogpg.CatalogService{Repo: catalogRepo, SMS: notifySender.SMS},
+			Catalog:          catalogSvc,
 			Dispatch:         dispatchSvc,
 			Webhooks:         deliveryRepo,
 			Exports:          exportRepo,
@@ -218,6 +221,11 @@ func main() {
 			Store:     gdprStore,
 			Processor: &gdprpg.Processor{Pool: pool},
 			Log:       log,
+		}).Run(ctx)
+		go (&otaworker.AckWorker{
+			Catalog: catalogSvc,
+			Timeout: cfg.OTA.AckTimeout,
+			Log:     log,
 		}).Run(ctx)
 	}
 

@@ -326,7 +326,7 @@ func (s *DeviceService) Configure(ctx context.Context, tenantID, id string, conf
 	if s.Commands == nil {
 		return devices.Device{}, apperr.Unavailable("traccar api token not configured")
 	}
-	if err := s.Commands.Send(ctx, id, "custom", config); err != nil {
+	if _, err := s.Commands.Send(ctx, id, "custom", config); err != nil {
 		return devices.Device{}, err
 	}
 	return d, nil
@@ -341,7 +341,7 @@ func (s *DeviceService) Reboot(ctx context.Context, tenantID, id string) (device
 	if s.Commands == nil {
 		return devices.Device{}, apperr.Unavailable("traccar api token not configured")
 	}
-	if err := s.Commands.Send(ctx, id, "deviceReboot", nil); err != nil {
+	if _, err := s.Commands.Send(ctx, id, "deviceReboot", nil); err != nil {
 		return devices.Device{}, err
 	}
 	return d, nil

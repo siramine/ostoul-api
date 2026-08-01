@@ -85,12 +85,12 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET/POST | `/firmware` | implemented | |
 | GET/POST | `/ota/campaigns` | implemented | Campaign rows in Postgres; seeds device list |
 | GET | `/ota/campaigns/{id}` | implemented | |
-| GET | `/ota/campaigns/{id}/devices` | implemented | Per-device rows; ack protocol incomplete (I12) |
-| POST | `/ota/campaigns/{id}/start` | stub | Status + devices; best-effort Traccar command; no device ack |
-| POST | `/ota/campaigns/{id}/pause` | stub | Status flip only |
-| POST | `/ota/campaigns/{id}/resume` | stub | Status + best-effort Traccar re-queue; no device ack |
-| POST | `/ota/campaigns/{id}/cancel` | stub | Status flip only |
-| POST | `/ota/campaigns/{id}/retry-failed` | stub | Reset failed rows + best-effort Traccar; no device ack |
+| GET | `/ota/campaigns/{id}/devices` | implemented | Per-device rows; ack via commandResult / firmware hint / timeout |
+| POST | `/ota/campaigns/{id}/start` | implemented | Entitlement `ota`; Traccar push → `sent`/`failed`; progress from ack |
+| POST | `/ota/campaigns/{id}/pause` | implemented | Stops enqueue; does not recall in-flight |
+| POST | `/ota/campaigns/{id}/resume` | implemented | Re-queues pending/failed via Traccar |
+| POST | `/ota/campaigns/{id}/cancel` | implemented | Cancels remaining non-terminal device rows |
+| POST | `/ota/campaigns/{id}/retry-failed` | implemented | Reset failed → pending + Traccar re-queue |
 | POST | `/ota/campaigns/{id}/duplicate` | implemented | Clones campaign + device seed |
 | GET/POST | `/users` | implemented | Org users table |
 | PATCH | `/users/{id}` | implemented | |
@@ -166,17 +166,18 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 
 | Area | Notes |
 |------|-------|
-| OTA lifecycle start/pause/resume/cancel/retry | Status flips real; start/resume/retry may queue Traccar `custom` firmware commands; **no device ack / completion protocol** (I12) |
 | Feature flags runtime | Admin CRUD only; no handler gates until I13 |
 | True realtime fan-out | SSE/WS poll Postgres; I15 for push |
 
-Phase 4 shipped: `GET /orgs`, `GET /stream/alerts`, `GET /ws/fleet`, `GET|POST /drivers/{id}/messages`, OTA Traccar command attempt on start/resume/retry (ack still stub), SSO IdP metadata test + domain user sync.
+Phase 4 shipped: `GET /orgs`, `GET /stream/alerts`, `GET /ws/fleet`, `GET|POST /drivers/{id}/messages`, OTA Traccar command + ack lifecycle (I12), SSO IdP metadata test + domain user sync.
 
 Daily ops (O1–O6): jobs, stops/ETA worker, POD, exceptions, DVIR, schedule-service, fuel/hitch/shifts.
 
 I8 commercial (skeleton): billing subscription + entitlements, SSO login, GDPR worker to terminal state — see [commercial](../features/commercial.md).
 
 I11 notify-out: SMTP email + Twilio SMS behind env; fan-out emails subscribed users; driver `channel=sms` → `sent|failed`; prefs on `/auth/me` — see [notify-out](../features/notify-out.md).
+
+I12 OTA real: Traccar `custom` firmware channel + ack (commandResult / firmware hint / timeout) — see [ota-real](../features/ota-real.md) · ADR-0010.
 
 ## Auth notes
 

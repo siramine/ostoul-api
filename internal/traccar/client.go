@@ -31,30 +31,38 @@ func NewHTTPDeviceClient(baseURL, token string) *HTTPClient {
 	return NewHTTPCommandClient(baseURL, token)
 }
 
-func (c *HTTPClient) SendCommand(ctx context.Context, traccarDeviceID string, commandType string, attrs map[string]any) error {
+func (c *HTTPClient) SendCommand(ctx context.Context, traccarDeviceID string, commandType string, attrs map[string]any) (string, error) {
 	if c.Token == "" {
-		return fmt.Errorf("traccar api token not configured")
+		return "", fmt.Errorf("traccar api token not configured")
 	}
 	body := map[string]any{
-		"deviceId":    jsonNumber(traccarDeviceID),
-		"type":        commandType,
-		"attributes":  attrs,
+		"deviceId":   jsonNumber(traccarDeviceID),
+		"type":       commandType,
+		"attributes": attrs,
 	}
 	raw, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/api/commands/send", bytes.NewReader(raw))
 	if err != nil {
-		return err
+		return "", err
 	}
 	c.authorize(req)
 	res, err := c.Client.Do(req)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer res.Body.Close()
+	respBody, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if res.StatusCode >= 300 {
-		return fmt.Errorf("traccar command status %d", res.StatusCode)
+		return "", fmt.Errorf("traccar command status %d", res.StatusCode)
 	}
-	return nil
+	var parsed struct {
+		ID int64 `json:"id"`
+	}
+	_ = json.Unmarshal(respBody, &parsed)
+	if parsed.ID == 0 {
+		return "", nil
+	}
+	return strconv.FormatInt(parsed.ID, 10), nil
 }
 
 // EnsureDevice finds or creates a Traccar device by uniqueId; returns the numeric Traccar id.
