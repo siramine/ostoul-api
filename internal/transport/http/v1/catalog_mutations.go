@@ -2,9 +2,11 @@ package v1
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/ostoul/ostoul-api/internal/catalog"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
+	"github.com/ostoul/ostoul-api/internal/platform/storage"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 )
 
@@ -297,6 +299,18 @@ func (h *Handler) deleteSite(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) createComplianceDoc(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+
+	ct := r.Header.Get("Content-Type")
+	if strings.HasPrefix(ct, "multipart/form-data") {
+		h.createComplianceDocMultipart(w, r, tid)
+		return
+	}
+
 	var body catalog.ComplianceDoc
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		httpx.WriteError(w, err)
@@ -305,6 +319,70 @@ func (h *Handler) createComplianceDoc(w http.ResponseWriter, r *http.Request) {
 	h.catalogCreate(w, r, "compliance.create", func(tid string) (any, error) {
 		return h.deps.Catalog.CreateComplianceDoc(r.Context(), tid, body)
 	})
+}
+
+func (h *Handler) createComplianceDocMultipart(w http.ResponseWriter, r *http.Request, tid string) {
+	if h.deps.Storage == nil || h.deps.Catalog == nil {
+		httpx.WriteError(w, apperr.Unavailable("storage not configured"))
+		return
+	}
+	maxBytes := h.deps.MaxDocumentBytes
+	if maxBytes <= 0 {
+		maxBytes = 10 << 20
+	}
+	file, header, err := parseUpload(r, "file", maxBytes)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	defer file.Close()
+
+	entityType := r.FormValue("entityType")
+	entityID := r.FormValue("entityId")
+	entity := r.FormValue("entity")
+	docLabel := r.FormValue("doc")
+	expiry := r.FormValue("expiry")
+	if entityType == "" || docLabel == "" {
+		httpx.WriteError(w, apperr.Validation("entityType and doc are required"))
+		return
+	}
+	if entity == "" {
+		entity = entityID
+	}
+	if entity == "" {
+		httpx.WriteError(w, apperr.Validation("entity or entityId is required"))
+		return
+	}
+
+	mime := header.Header.Get("Content-Type")
+	if mime == "" {
+		mime = "application/octet-stream"
+	}
+	key := storage.ObjectKey(tid, "compliance", entityID+"-"+entityType, "doc", header.Filename)
+	if err := h.deps.Storage.Put(r.Context(), key, file, header.Size, mime); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+
+	created, err := h.deps.Catalog.CreateComplianceDoc(r.Context(), tid, catalog.ComplianceDoc{
+		Entity:       entity,
+		EntityID:     entityID,
+		EntityType:   entityType,
+		Doc:          docLabel,
+		Expiry:       expiry,
+		Status:       "valid",
+		StorageKey:   key,
+		MimeType:     mime,
+		SizeBytes:    header.Size,
+		OriginalName: header.Filename,
+	})
+	if err != nil {
+		_ = h.deps.Storage.Delete(r.Context(), key)
+		httpx.WriteError(w, err)
+		return
+	}
+	h.recordAudit(r, tid, "compliance.create", created.ID)
+	httpx.WriteJSON(w, http.StatusCreated, created)
 }
 
 func (h *Handler) createWebhook(w http.ResponseWriter, r *http.Request) {

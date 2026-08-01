@@ -31,6 +31,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/platform/logx"
 	"github.com/ostoul/ostoul-api/internal/platform/migrate"
 	"github.com/ostoul/ostoul-api/internal/platform/observ"
+	"github.com/ostoul/ostoul-api/internal/platform/storage"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
 	telempg "github.com/ostoul/ostoul-api/internal/telemetry/postgres"
 	"github.com/ostoul/ostoul-api/internal/traccar"
@@ -51,6 +52,25 @@ func main() {
 	slog.SetDefault(log)
 
 	metrics := observ.NewRegistry("ostoul-api")
+
+	blobStore, storeDriver, err := storage.NewFromConfig(storage.Config{
+		S3: storage.S3Config{
+			Bucket:          cfg.Storage.S3Bucket,
+			Region:          cfg.Storage.S3Region,
+			AccessKeyID:     cfg.Storage.S3AccessKeyID,
+			SecretAccessKey: cfg.Storage.S3SecretAccessKey,
+			Endpoint:        cfg.Storage.S3Endpoint,
+			ForcePathStyle:  cfg.Storage.S3ForcePathStyle,
+		},
+		LocalDir:         cfg.Storage.LocalDir,
+		MaxImageBytes:    cfg.Storage.MaxImageBytes,
+		MaxDocumentBytes: cfg.Storage.MaxDocumentBytes,
+	})
+	if err != nil {
+		log.Error("storage", "err", err)
+		os.Exit(1)
+	}
+	log.Info("storage ready", "driver", storeDriver)
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
@@ -81,6 +101,7 @@ func main() {
 			Auth: composite, AuthSvc: &auth.AppService{JWT: jwtMgr, Authn: composite},
 			Fleets: memory.NewFleetService(), Vehicles: memory.NewVehicleService(),
 			Devices: memory.NewDeviceService(), Alerts: memory.NewAlertService(),
+			Storage: blobStore, MaxImageBytes: cfg.Storage.MaxImageBytes, MaxDocumentBytes: cfg.Storage.MaxDocumentBytes,
 			Metrics: metrics.Handler(),
 		}
 	} else {
@@ -162,8 +183,11 @@ func main() {
 			Webhooks:      deliveryRepo,
 			Exports:       exportRepo,
 			Notifications: notifySvc,
-			DLQ:           &outbox.DLQStore{Pool: pool},
-			Metrics:       metrics.Handler(),
+			DLQ:              &outbox.DLQStore{Pool: pool},
+			Storage:          blobStore,
+			MaxImageBytes:    cfg.Storage.MaxImageBytes,
+			MaxDocumentBytes: cfg.Storage.MaxDocumentBytes,
+			Metrics:          metrics.Handler(),
 		}
 
 		go (&webhookworker.DeliveryWorker{Store: deliveryRepo, Log: log}).Run(ctx)

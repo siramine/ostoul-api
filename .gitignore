@@ -7,3 +7,6 @@ coverage.out
 .idea/
 .vscode/
 vendor/
+
+# Local object storage fallback
+data/uploads/

@@ -13,7 +13,8 @@ type CatalogRepo struct{ Pool *pgxpool.Pool }
 
 func (r *CatalogRepo) ListDrivers(ctx context.Context, tenantID string) ([]catalog.Driver, error) {
 	rows, err := r.Pool.Query(ctx, `
-		SELECT id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip
+		SELECT id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip,
+			license_class, license_number, license_expiry, hire_date, notes, photo_key
 		FROM drivers WHERE tenant_id=$1 ORDER BY name`, tenantID)
 	if err != nil {
 		return nil, err
@@ -22,8 +23,12 @@ func (r *CatalogRepo) ListDrivers(ctx context.Context, tenantID string) ([]catal
 	var out []catalog.Driver
 	for rows.Next() {
 		var d catalog.Driver
-		if err := rows.Scan(&d.ID, &d.TenantID, &d.Name, &d.Status, &d.VehiclePlate, &d.Phone, &d.License, &d.Safety, &d.LastTrip); err != nil {
+		if err := rows.Scan(&d.ID, &d.TenantID, &d.Name, &d.Status, &d.VehiclePlate, &d.Phone, &d.License, &d.Safety, &d.LastTrip,
+			&d.LicenseClass, &d.LicenseNumber, &d.LicenseExpiry, &d.HireDate, &d.Notes, &d.PhotoKey); err != nil {
 			return nil, err
+		}
+		if d.PhotoKey != "" {
+			d.PhotoURL = "/api/v1/files/driver/" + d.ID + "/photo"
 		}
 		out = append(out, d)
 	}
@@ -32,7 +37,7 @@ func (r *CatalogRepo) ListDrivers(ctx context.Context, tenantID string) ([]catal
 
 func (r *CatalogRepo) ListAssets(ctx context.Context, tenantID string) ([]catalog.Asset, error) {
 	rows, err := r.Pool.Query(ctx, `
-		SELECT id, tenant_id, name, type, plate, assigned_vehicle, site, status
+		SELECT id, tenant_id, name, type, plate, assigned_vehicle, site, status, serial, notes, photo_key
 		FROM assets WHERE tenant_id=$1 ORDER BY name`, tenantID)
 	if err != nil {
 		return nil, err
@@ -41,8 +46,12 @@ func (r *CatalogRepo) ListAssets(ctx context.Context, tenantID string) ([]catalo
 	var out []catalog.Asset
 	for rows.Next() {
 		var a catalog.Asset
-		if err := rows.Scan(&a.ID, &a.TenantID, &a.Name, &a.Type, &a.Plate, &a.AssignedVehicle, &a.Site, &a.Status); err != nil {
+		if err := rows.Scan(&a.ID, &a.TenantID, &a.Name, &a.Type, &a.Plate, &a.AssignedVehicle, &a.Site, &a.Status,
+			&a.Serial, &a.Notes, &a.PhotoKey); err != nil {
 			return nil, err
+		}
+		if a.PhotoKey != "" {
+			a.PhotoURL = "/api/v1/files/asset/" + a.ID + "/photo"
 		}
 		out = append(out, a)
 	}
@@ -146,7 +155,8 @@ func (r *CatalogRepo) ListSites(ctx context.Context, tenantID string) ([]catalog
 
 func (r *CatalogRepo) ListComplianceDocs(ctx context.Context, tenantID string) ([]catalog.ComplianceDoc, error) {
 	rows, err := r.Pool.Query(ctx, `
-		SELECT id, tenant_id, entity, entity_type, doc, expiry, status
+		SELECT id, tenant_id, entity, entity_type, doc, expiry, status,
+			entity_id, storage_key, mime_type, size_bytes, original_name
 		FROM compliance_docs WHERE tenant_id=$1 ORDER BY expiry`, tenantID)
 	if err != nil {
 		return nil, err
@@ -155,8 +165,12 @@ func (r *CatalogRepo) ListComplianceDocs(ctx context.Context, tenantID string) (
 	var out []catalog.ComplianceDoc
 	for rows.Next() {
 		var d catalog.ComplianceDoc
-		if err := rows.Scan(&d.ID, &d.TenantID, &d.Entity, &d.EntityType, &d.Doc, &d.Expiry, &d.Status); err != nil {
+		if err := rows.Scan(&d.ID, &d.TenantID, &d.Entity, &d.EntityType, &d.Doc, &d.Expiry, &d.Status,
+			&d.EntityID, &d.StorageKey, &d.MimeType, &d.SizeBytes, &d.OriginalName); err != nil {
 			return nil, err
+		}
+		if d.StorageKey != "" {
+			d.DownloadURL = "/api/v1/compliance/documents/" + d.ID + "/download"
 		}
 		out = append(out, d)
 	}

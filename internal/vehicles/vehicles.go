@@ -11,12 +11,12 @@ import (
 type Status string
 
 const (
-	StatusMoving       Status = "moving"
-	StatusIdling       Status = "idling"
-	StatusParked       Status = "parked"
-	StatusOffline      Status = "offline"
-	StatusMaintenance  Status = "maintenance"
-	StatusCritical     Status = "critical"
+	StatusMoving      Status = "moving"
+	StatusIdling      Status = "idling"
+	StatusParked      Status = "parked"
+	StatusOffline     Status = "offline"
+	StatusMaintenance Status = "maintenance"
+	StatusCritical    Status = "critical"
 )
 
 // Vehicle is an Ostoul-owned fleet asset.
@@ -26,6 +26,15 @@ type Vehicle struct {
 	FleetID   string    `json:"fleetId,omitempty"`
 	Plate     string    `json:"plate"`
 	Model     string    `json:"model"`
+	VIN       string    `json:"vin,omitempty"`
+	ClassID   string    `json:"classId,omitempty"`
+	GroupID   string    `json:"groupId,omitempty"`
+	FuelType  string    `json:"fuelType,omitempty"`
+	Year      int       `json:"year,omitempty"`
+	Color     string    `json:"color,omitempty"`
+	Notes     string    `json:"notes,omitempty"`
+	PhotoKey  string    `json:"-"`
+	PhotoURL  string    `json:"photoUrl,omitempty"`
 	Status    Status    `json:"status"`
 	DeviceID  string    `json:"deviceId,omitempty"`
 	DriverID  string    `json:"driverId,omitempty"`
@@ -37,18 +46,33 @@ type Vehicle struct {
 
 // CreateInput registers a vehicle.
 type CreateInput struct {
-	FleetID string
-	Plate   string
-	Model   string
+	FleetID  string
+	Plate    string
+	Model    string
+	VIN      string
+	ClassID  string
+	GroupID  string
+	DeviceID string
+	FuelType string
+	Year     int
+	Color    string
+	Notes    string
 }
 
 // UpdateInput patches vehicle fields.
 type UpdateInput struct {
-	FleetID string
-	Plate   string
-	Model   string
-	Status  Status
+	FleetID  string
+	Plate    string
+	Model    string
+	VIN      string
+	ClassID  string
+	GroupID  string
+	Status   Status
 	DeviceID string
+	FuelType string
+	Year     *int
+	Color    string
+	Notes    string
 }
 
 // Repository persists vehicles.
@@ -57,6 +81,7 @@ type Repository interface {
 	Get(ctx context.Context, tenantID, id string) (Vehicle, error)
 	List(ctx context.Context, tenantID string, p paging.Params) (paging.Result[Vehicle], error)
 	Update(ctx context.Context, v Vehicle) (Vehicle, error)
+	SetPhotoKey(ctx context.Context, tenantID, id, photoKey string) error
 }
 
 // Service is the vehicles application boundary.
@@ -66,4 +91,5 @@ type Service interface {
 	List(ctx context.Context, tenantID string, p paging.Params) (paging.Result[Vehicle], error)
 	Update(ctx context.Context, tenantID, id string, in UpdateInput) (Vehicle, error)
 	AssignDriver(ctx context.Context, tenantID, vehicleID, driverID string) (Vehicle, error)
+	SetPhotoKey(ctx context.Context, tenantID, id, photoKey string) (Vehicle, error)
 }

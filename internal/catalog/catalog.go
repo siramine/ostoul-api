@@ -3,15 +3,22 @@ package catalog
 import "context"
 
 type Driver struct {
-	ID           string `json:"id"`
-	TenantID     string `json:"tenantId"`
-	Name         string `json:"name"`
-	Status       string `json:"status"`
-	VehiclePlate string `json:"vehiclePlate"`
-	Phone        string `json:"phone"`
-	License      string `json:"license"`
-	Safety       int    `json:"safety"`
-	LastTrip     string `json:"lastTrip"`
+	ID            string `json:"id"`
+	TenantID      string `json:"tenantId"`
+	Name          string `json:"name"`
+	Status        string `json:"status"`
+	VehiclePlate  string `json:"vehiclePlate"`
+	Phone         string `json:"phone"`
+	License       string `json:"license"`
+	LicenseClass  string `json:"licenseClass,omitempty"`
+	LicenseNumber string `json:"licenseNumber,omitempty"`
+	LicenseExpiry string `json:"licenseExpiry,omitempty"`
+	HireDate      string `json:"hireDate,omitempty"`
+	Notes         string `json:"notes,omitempty"`
+	PhotoKey      string `json:"-"`
+	PhotoURL      string `json:"photoUrl,omitempty"`
+	Safety        int    `json:"safety"`
+	LastTrip      string `json:"lastTrip"`
 }
 
 type Asset struct {
@@ -22,6 +29,10 @@ type Asset struct {
 	Plate           string `json:"plate,omitempty"`
 	AssignedVehicle string `json:"assignedVehicle,omitempty"`
 	Site            string `json:"site"`
+	Serial          string `json:"serial,omitempty"`
+	Notes           string `json:"notes,omitempty"`
+	PhotoKey        string `json:"-"`
+	PhotoURL        string `json:"photoUrl,omitempty"`
 	Status          string `json:"status"`
 }
 
@@ -83,13 +94,19 @@ type Site struct {
 }
 
 type ComplianceDoc struct {
-	ID         string `json:"id"`
-	TenantID   string `json:"tenantId"`
-	Entity     string `json:"entity"`
-	EntityType string `json:"entityType"`
-	Doc        string `json:"doc"`
-	Expiry     string `json:"expiry"`
-	Status     string `json:"status"`
+	ID           string `json:"id"`
+	TenantID     string `json:"tenantId"`
+	Entity       string `json:"entity"`
+	EntityID     string `json:"entityId,omitempty"`
+	EntityType   string `json:"entityType"`
+	Doc          string `json:"doc"`
+	Expiry       string `json:"expiry"`
+	Status       string `json:"status"`
+	StorageKey   string `json:"-"`
+	MimeType     string `json:"mimeType,omitempty"`
+	SizeBytes    int64  `json:"sizeBytes,omitempty"`
+	OriginalName string `json:"originalName,omitempty"`
+	DownloadURL  string `json:"downloadUrl,omitempty"`
 }
 
 type IftaCrossing struct {
@@ -287,7 +304,11 @@ type Service interface {
 	DeleteSite(ctx context.Context, tenantID, id string) error
 
 	ListComplianceDocs(ctx context.Context, tenantID string) ([]ComplianceDoc, error)
+	GetComplianceDoc(ctx context.Context, tenantID, id string) (ComplianceDoc, error)
 	CreateComplianceDoc(ctx context.Context, tenantID string, d ComplianceDoc) (ComplianceDoc, error)
+
+	SetDriverPhotoKey(ctx context.Context, tenantID, id, photoKey string) (Driver, error)
+	SetAssetPhotoKey(ctx context.Context, tenantID, id, photoKey string) (Asset, error)
 
 	ListIftaCrossings(ctx context.Context, tenantID string) ([]IftaCrossing, error)
 

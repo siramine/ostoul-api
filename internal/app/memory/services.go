@@ -83,6 +83,14 @@ func (s *VehicleService) Create(_ context.Context, tenantID string, in vehicles.
 		FleetID:   in.FleetID,
 		Plate:     in.Plate,
 		Model:     in.Model,
+		VIN:       in.VIN,
+		ClassID:   in.ClassID,
+		GroupID:   in.GroupID,
+		DeviceID:  in.DeviceID,
+		FuelType:  in.FuelType,
+		Year:      in.Year,
+		Color:     in.Color,
+		Notes:     in.Notes,
 		Status:    vehicles.StatusOffline,
 		UpdatedAt: time.Now().UTC(),
 	}
@@ -128,11 +136,50 @@ func (s *VehicleService) Update(ctx context.Context, tenantID, id string, in veh
 	if in.Model != "" {
 		v.Model = in.Model
 	}
+	if in.VIN != "" {
+		v.VIN = in.VIN
+	}
+	if in.ClassID != "" {
+		v.ClassID = in.ClassID
+	}
+	if in.GroupID != "" {
+		v.GroupID = in.GroupID
+	}
 	if in.Status != "" {
 		v.Status = in.Status
 	}
 	if in.DeviceID != "" {
 		v.DeviceID = in.DeviceID
+	}
+	if in.FuelType != "" {
+		v.FuelType = in.FuelType
+	}
+	if in.Year != nil {
+		v.Year = *in.Year
+	}
+	if in.Color != "" {
+		v.Color = in.Color
+	}
+	if in.Notes != "" {
+		v.Notes = in.Notes
+	}
+	v.UpdatedAt = time.Now().UTC()
+	s.mu.Lock()
+	s.byID[id] = v
+	s.mu.Unlock()
+	return v, nil
+}
+
+func (s *VehicleService) SetPhotoKey(ctx context.Context, tenantID, id, photoKey string) (vehicles.Vehicle, error) {
+	v, err := s.Get(ctx, tenantID, id)
+	if err != nil {
+		return vehicles.Vehicle{}, err
+	}
+	v.PhotoKey = photoKey
+	if photoKey != "" {
+		v.PhotoURL = "/api/v1/files/vehicle/" + id + "/photo"
+	} else {
+		v.PhotoURL = ""
 	}
 	v.UpdatedAt = time.Now().UTC()
 	s.mu.Lock()

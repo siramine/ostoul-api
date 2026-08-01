@@ -23,8 +23,22 @@ type Config struct {
 	Traccar       TraccarConfig
 	EventBus      EventBusConfig
 	OIDC          OIDCConfig
+	Storage       StorageConfig
 	OverspeedKmh  float64
 	ShutdownGrace time.Duration
+}
+
+// StorageConfig selects S3 when Bucket is set; otherwise local disk.
+type StorageConfig struct {
+	S3Bucket          string
+	S3Region          string
+	S3AccessKeyID     string
+	S3SecretAccessKey string
+	S3Endpoint        string
+	S3ForcePathStyle  bool
+	LocalDir          string
+	MaxImageBytes     int64
+	MaxDocumentBytes  int64
 }
 
 type TraccarConfig struct {
@@ -76,6 +90,17 @@ func Load() (Config, error) {
 		OIDC: OIDCConfig{
 			Issuer:   os.Getenv("OSTOUL_OIDC_ISSUER"),
 			Audience: os.Getenv("OSTOUL_OIDC_AUDIENCE"),
+		},
+		Storage: StorageConfig{
+			S3Bucket:          os.Getenv("OSTOUL_S3_BUCKET"),
+			S3Region:          getenv("OSTOUL_S3_REGION", ""),
+			S3AccessKeyID:     os.Getenv("OSTOUL_S3_ACCESS_KEY_ID"),
+			S3SecretAccessKey: os.Getenv("OSTOUL_S3_SECRET_ACCESS_KEY"),
+			S3Endpoint:        os.Getenv("OSTOUL_S3_ENDPOINT"),
+			S3ForcePathStyle:  boolEnv("OSTOUL_S3_FORCE_PATH_STYLE", false),
+			LocalDir:          getenv("OSTOUL_STORAGE_LOCAL_DIR", "./data/uploads"),
+			MaxImageBytes:     int64Env("OSTOUL_UPLOAD_MAX_IMAGE_BYTES", 5<<20),
+			MaxDocumentBytes:  int64Env("OSTOUL_UPLOAD_MAX_DOC_BYTES", 10<<20),
 		},
 	}
 
@@ -166,6 +191,18 @@ func floatEnv(key string, fallback float64) float64 {
 		return fallback
 	}
 	return f
+}
+
+func int64Env(key string, fallback int64) int64 {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return fallback
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil {
+		return fallback
+	}
+	return n
 }
 
 func splitCSV(s string) []string {

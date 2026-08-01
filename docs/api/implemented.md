@@ -26,9 +26,11 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET | `/map/cities` | implemented | Unique cities from sites (Morocco XY→lat/lng) |
 | GET/POST | `/fleets` | implemented | |
 | GET | `/fleets/{id}` | implemented | |
-| GET/POST | `/vehicles` | implemented | |
-| GET/PATCH | `/vehicles/{id}` | implemented | |
+| GET/POST | `/vehicles` | implemented | Expanded create fields + photo |
+| GET/PATCH | `/vehicles/{id}` | implemented | Expanded update fields |
+| PUT/DELETE | `/vehicles/{id}/photo` | implemented | Profile photo multipart |
 | POST | `/vehicles/{id}/assign-driver` | implemented | |
+| GET | `/files/{entityType}/{entityId}/photo` | implemented | Auth photo stream |
 | GET/POST | `/devices` | implemented | |
 | GET | `/devices/{id}` | implemented | |
 | POST | `/devices/{id}/configure` | implemented | Traccar `custom` when token set; else 503 |
@@ -51,11 +53,13 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | PATCH | `/geofences/{id}/active` | implemented | |
 | GET/POST | `/alert-rules` | implemented | |
 | PATCH/DELETE | `/alert-rules/{id}` | implemented | |
-| GET/POST | `/drivers` | implemented | |
+| GET/POST | `/drivers` | implemented | Expanded create fields + photo |
 | GET/PATCH | `/drivers/{id}` | implemented | |
+| PUT/DELETE | `/drivers/{id}/photo` | implemented | Profile photo multipart |
 | POST | `/drivers/{id}/assign-vehicle` | implemented | Sets vehicle.driver_id + driver.vehicle_plate |
-| GET/POST | `/assets` | implemented | |
+| GET/POST | `/assets` | implemented | Expanded create fields + photo |
 | GET/PATCH/DELETE | `/assets/{id}` | implemented | |
+| PUT/DELETE | `/assets/{id}/photo` | implemented | Profile photo multipart |
 | GET/POST | `/vehicle-classes` | implemented | |
 | PATCH/DELETE | `/vehicle-classes/{id}` | implemented | |
 | GET/POST | `/vehicle-groups` | implemented | |
@@ -67,7 +71,8 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET/PATCH | `/work-orders/{id}` | implemented | |
 | GET/POST | `/sites` | implemented | |
 | GET/PATCH/DELETE | `/sites/{id}` | implemented | |
-| GET/POST | `/compliance/documents` | implemented | |
+| GET/POST | `/compliance/documents` | implemented | Multipart file upload + JSON metadata fallback |
+| GET | `/compliance/documents/{id}/download` | implemented | Auth file stream |
 | GET | `/compliance/ifta/crossings` | implemented | |
 | GET/POST | `/webhooks` | implemented | |
 | GET/PATCH/DELETE | `/webhooks/{id}` | implemented | |

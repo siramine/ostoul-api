@@ -1059,7 +1059,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [driver, vehicle]
+            enum: [driver, vehicle, asset]
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/PageSize'
       responses:
@@ -1091,7 +1091,7 @@ paths:
               properties:
                 entityType:
                   type: string
-                  enum: [driver, vehicle]
+                  enum: [driver, vehicle, asset]
                 entityId:
                   type: string
                 doc:
@@ -3595,6 +3595,14 @@ components:
           type: string
         deviceId:
           type: string
+        fuelType:
+          type: string
+        year:
+          type: integer
+        color:
+          type: string
+        notes:
+          type: string
 
     VehicleUpdate:
       type: object
@@ -3603,9 +3611,21 @@ components:
           type: string
         model:
           type: string
+        vin:
+          type: string
         classId:
           type: string
         groupId:
+          type: string
+        deviceId:
+          type: string
+        fuelType:
+          type: string
+        year:
+          type: integer
+        color:
+          type: string
+        notes:
           type: string
         status:
           type: string
@@ -3868,7 +3888,19 @@ components:
           type: string
         phone:
           type: string
+        license:
+          $ref: '#/components/schemas/LicenseStatus'
         licenseClass:
+          type: string
+        licenseNumber:
+          type: string
+        licenseExpiry:
+          type: string
+          format: date
+        hireDate:
+          type: string
+          format: date
+        notes:
           type: string
 
     DriverUpdate:
@@ -3963,7 +3995,7 @@ components:
           type: string
         entityType:
           type: string
-          enum: [driver, vehicle]
+          enum: [driver, vehicle, asset]
         entityId:
           type: string
         entityLabel:

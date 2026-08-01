@@ -30,36 +30,66 @@ func (r *CatalogRepo) CreateDriver(ctx context.Context, d catalog.Driver) (catal
 		d.License = "valid"
 	}
 	_, err := r.Pool.Exec(ctx, `
-		INSERT INTO drivers (id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-		d.ID, d.TenantID, d.Name, d.Status, d.VehiclePlate, d.Phone, d.License, d.Safety, d.LastTrip)
-	return d, err
+		INSERT INTO drivers (id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip,
+			license_class, license_number, license_expiry, hire_date, notes, photo_key)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+		d.ID, d.TenantID, d.Name, d.Status, d.VehiclePlate, d.Phone, d.License, d.Safety, d.LastTrip,
+		d.LicenseClass, d.LicenseNumber, d.LicenseExpiry, d.HireDate, d.Notes, d.PhotoKey)
+	if err != nil {
+		return catalog.Driver{}, err
+	}
+	if d.PhotoKey != "" {
+		d.PhotoURL = "/api/v1/files/driver/" + d.ID + "/photo"
+	}
+	return d, nil
 }
 
 func (r *CatalogRepo) GetDriver(ctx context.Context, tenantID, id string) (catalog.Driver, error) {
 	var d catalog.Driver
 	err := r.Pool.QueryRow(ctx, `
-		SELECT id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip
+		SELECT id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip,
+			license_class, license_number, license_expiry, hire_date, notes, photo_key
 		FROM drivers WHERE id=$1 AND tenant_id=$2`, id, tenantID).
-		Scan(&d.ID, &d.TenantID, &d.Name, &d.Status, &d.VehiclePlate, &d.Phone, &d.License, &d.Safety, &d.LastTrip)
+		Scan(&d.ID, &d.TenantID, &d.Name, &d.Status, &d.VehiclePlate, &d.Phone, &d.License, &d.Safety, &d.LastTrip,
+			&d.LicenseClass, &d.LicenseNumber, &d.LicenseExpiry, &d.HireDate, &d.Notes, &d.PhotoKey)
 	if err != nil {
 		return catalog.Driver{}, apperr.NotFound("driver")
+	}
+	if d.PhotoKey != "" {
+		d.PhotoURL = "/api/v1/files/driver/" + d.ID + "/photo"
 	}
 	return d, nil
 }
 
 func (r *CatalogRepo) UpdateDriver(ctx context.Context, d catalog.Driver) (catalog.Driver, error) {
 	tag, err := r.Pool.Exec(ctx, `
-		UPDATE drivers SET name=$3, status=$4, vehicle_plate=$5, phone=$6, license=$7, safety=$8, last_trip=$9
+		UPDATE drivers SET name=$3, status=$4, vehicle_plate=$5, phone=$6, license=$7, safety=$8, last_trip=$9,
+			license_class=$10, license_number=$11, license_expiry=$12, hire_date=$13, notes=$14, photo_key=$15
 		WHERE id=$1 AND tenant_id=$2`,
-		d.ID, d.TenantID, d.Name, d.Status, d.VehiclePlate, d.Phone, d.License, d.Safety, d.LastTrip)
+		d.ID, d.TenantID, d.Name, d.Status, d.VehiclePlate, d.Phone, d.License, d.Safety, d.LastTrip,
+		d.LicenseClass, d.LicenseNumber, d.LicenseExpiry, d.HireDate, d.Notes, d.PhotoKey)
 	if err != nil {
 		return catalog.Driver{}, err
 	}
 	if tag.RowsAffected() == 0 {
 		return catalog.Driver{}, apperr.NotFound("driver")
 	}
+	if d.PhotoKey != "" {
+		d.PhotoURL = "/api/v1/files/driver/" + d.ID + "/photo"
+	}
 	return d, nil
+}
+
+func (r *CatalogRepo) SetDriverPhotoKey(ctx context.Context, tenantID, id, photoKey string) error {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE drivers SET photo_key=$3 WHERE id=$1 AND tenant_id=$2`, id, tenantID, photoKey)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("driver")
+	}
+	return nil
 }
 
 func (r *CatalogRepo) CreateAsset(ctx context.Context, a catalog.Asset) (catalog.Asset, error) {
@@ -70,36 +100,61 @@ func (r *CatalogRepo) CreateAsset(ctx context.Context, a catalog.Asset) (catalog
 		a.Status = "active"
 	}
 	_, err := r.Pool.Exec(ctx, `
-		INSERT INTO assets (id, tenant_id, name, type, plate, assigned_vehicle, site, status)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-		a.ID, a.TenantID, a.Name, a.Type, a.Plate, a.AssignedVehicle, a.Site, a.Status)
-	return a, err
+		INSERT INTO assets (id, tenant_id, name, type, plate, assigned_vehicle, site, status, serial, notes, photo_key)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+		a.ID, a.TenantID, a.Name, a.Type, a.Plate, a.AssignedVehicle, a.Site, a.Status, a.Serial, a.Notes, a.PhotoKey)
+	if err != nil {
+		return catalog.Asset{}, err
+	}
+	if a.PhotoKey != "" {
+		a.PhotoURL = "/api/v1/files/asset/" + a.ID + "/photo"
+	}
+	return a, nil
 }
 
 func (r *CatalogRepo) GetAsset(ctx context.Context, tenantID, id string) (catalog.Asset, error) {
 	var a catalog.Asset
 	err := r.Pool.QueryRow(ctx, `
-		SELECT id, tenant_id, name, type, plate, assigned_vehicle, site, status
+		SELECT id, tenant_id, name, type, plate, assigned_vehicle, site, status, serial, notes, photo_key
 		FROM assets WHERE id=$1 AND tenant_id=$2`, id, tenantID).
-		Scan(&a.ID, &a.TenantID, &a.Name, &a.Type, &a.Plate, &a.AssignedVehicle, &a.Site, &a.Status)
+		Scan(&a.ID, &a.TenantID, &a.Name, &a.Type, &a.Plate, &a.AssignedVehicle, &a.Site, &a.Status,
+			&a.Serial, &a.Notes, &a.PhotoKey)
 	if err != nil {
 		return catalog.Asset{}, apperr.NotFound("asset")
+	}
+	if a.PhotoKey != "" {
+		a.PhotoURL = "/api/v1/files/asset/" + a.ID + "/photo"
 	}
 	return a, nil
 }
 
 func (r *CatalogRepo) UpdateAsset(ctx context.Context, a catalog.Asset) (catalog.Asset, error) {
 	tag, err := r.Pool.Exec(ctx, `
-		UPDATE assets SET name=$3, type=$4, plate=$5, assigned_vehicle=$6, site=$7, status=$8
+		UPDATE assets SET name=$3, type=$4, plate=$5, assigned_vehicle=$6, site=$7, status=$8, serial=$9, notes=$10, photo_key=$11
 		WHERE id=$1 AND tenant_id=$2`,
-		a.ID, a.TenantID, a.Name, a.Type, a.Plate, a.AssignedVehicle, a.Site, a.Status)
+		a.ID, a.TenantID, a.Name, a.Type, a.Plate, a.AssignedVehicle, a.Site, a.Status, a.Serial, a.Notes, a.PhotoKey)
 	if err != nil {
 		return catalog.Asset{}, err
 	}
 	if tag.RowsAffected() == 0 {
 		return catalog.Asset{}, apperr.NotFound("asset")
 	}
+	if a.PhotoKey != "" {
+		a.PhotoURL = "/api/v1/files/asset/" + a.ID + "/photo"
+	}
 	return a, nil
+}
+
+func (r *CatalogRepo) SetAssetPhotoKey(ctx context.Context, tenantID, id, photoKey string) error {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE assets SET photo_key=$3 WHERE id=$1 AND tenant_id=$2`, id, tenantID, photoKey)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("asset")
+	}
+	return nil
 }
 
 func (r *CatalogRepo) DeleteAsset(ctx context.Context, tenantID, id string) error {
@@ -263,10 +318,9 @@ func (r *CatalogRepo) CreateSite(ctx context.Context, s catalog.Site) (catalog.S
 	if s.Type == "" {
 		s.Type = "depot"
 	}
-	if s.X == 0 {
+	// Default only when both unset (legacy clients that omit position).
+	if s.X == 0 && s.Y == 0 {
 		s.X = 50
-	}
-	if s.Y == 0 {
 		s.Y = 50
 	}
 	_, err := r.Pool.Exec(ctx, `
@@ -324,10 +378,35 @@ func (r *CatalogRepo) CreateComplianceDoc(ctx context.Context, d catalog.Complia
 		d.Status = "valid"
 	}
 	_, err := r.Pool.Exec(ctx, `
-		INSERT INTO compliance_docs (id, tenant_id, entity, entity_type, doc, expiry, status)
-		VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-		d.ID, d.TenantID, d.Entity, d.EntityType, d.Doc, d.Expiry, d.Status)
-	return d, err
+		INSERT INTO compliance_docs (id, tenant_id, entity, entity_type, doc, expiry, status,
+			entity_id, storage_key, mime_type, size_bytes, original_name)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+		d.ID, d.TenantID, d.Entity, d.EntityType, d.Doc, d.Expiry, d.Status,
+		d.EntityID, d.StorageKey, d.MimeType, d.SizeBytes, d.OriginalName)
+	if err != nil {
+		return catalog.ComplianceDoc{}, err
+	}
+	if d.StorageKey != "" {
+		d.DownloadURL = "/api/v1/compliance/documents/" + d.ID + "/download"
+	}
+	return d, nil
+}
+
+func (r *CatalogRepo) GetComplianceDoc(ctx context.Context, tenantID, id string) (catalog.ComplianceDoc, error) {
+	var d catalog.ComplianceDoc
+	err := r.Pool.QueryRow(ctx, `
+		SELECT id, tenant_id, entity, entity_type, doc, expiry, status,
+			entity_id, storage_key, mime_type, size_bytes, original_name
+		FROM compliance_docs WHERE id=$1 AND tenant_id=$2`, id, tenantID).
+		Scan(&d.ID, &d.TenantID, &d.Entity, &d.EntityType, &d.Doc, &d.Expiry, &d.Status,
+			&d.EntityID, &d.StorageKey, &d.MimeType, &d.SizeBytes, &d.OriginalName)
+	if err != nil {
+		return catalog.ComplianceDoc{}, apperr.NotFound("document")
+	}
+	if d.StorageKey != "" {
+		d.DownloadURL = "/api/v1/compliance/documents/" + d.ID + "/download"
+	}
+	return d, nil
 }
 
 func (r *CatalogRepo) CreateWebhook(ctx context.Context, w catalog.Webhook) (catalog.Webhook, error) {
@@ -971,6 +1050,12 @@ func (s *CatalogService) UpdateDriver(ctx context.Context, tenantID string, d ca
 	d.TenantID = tenantID
 	return s.Repo.UpdateDriver(ctx, d)
 }
+func (s *CatalogService) SetDriverPhotoKey(ctx context.Context, tenantID, id, photoKey string) (catalog.Driver, error) {
+	if err := s.Repo.SetDriverPhotoKey(ctx, tenantID, id, photoKey); err != nil {
+		return catalog.Driver{}, err
+	}
+	return s.Repo.GetDriver(ctx, tenantID, id)
+}
 
 // AssignVehicle links a driver to a vehicle: sets vehicles.driver_id and drivers.vehicle_plate.
 func (s *CatalogService) AssignVehicle(ctx context.Context, tenantID, driverID, vehicleID string) (catalog.Driver, error) {
@@ -1040,6 +1125,12 @@ func (s *CatalogService) UpdateAsset(ctx context.Context, tenantID string, a cat
 }
 func (s *CatalogService) DeleteAsset(ctx context.Context, tenantID, id string) error {
 	return s.Repo.DeleteAsset(ctx, tenantID, id)
+}
+func (s *CatalogService) SetAssetPhotoKey(ctx context.Context, tenantID, id, photoKey string) (catalog.Asset, error) {
+	if err := s.Repo.SetAssetPhotoKey(ctx, tenantID, id, photoKey); err != nil {
+		return catalog.Asset{}, err
+	}
+	return s.Repo.GetAsset(ctx, tenantID, id)
 }
 
 func (s *CatalogService) CreateVehicleClass(ctx context.Context, tenantID string, c catalog.VehicleClass) (catalog.VehicleClass, error) {
@@ -1111,6 +1202,9 @@ func (s *CatalogService) CreateComplianceDoc(ctx context.Context, tenantID strin
 	d.ID = ""
 	d.TenantID = tenantID
 	return s.Repo.CreateComplianceDoc(ctx, d)
+}
+func (s *CatalogService) GetComplianceDoc(ctx context.Context, tenantID, id string) (catalog.ComplianceDoc, error) {
+	return s.Repo.GetComplianceDoc(ctx, tenantID, id)
 }
 
 func (s *CatalogService) CreateWebhook(ctx context.Context, tenantID string, w catalog.Webhook) (catalog.Webhook, error) {

@@ -19,6 +19,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/notifications"
 	"github.com/ostoul/ostoul-api/internal/outbox"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
+	"github.com/ostoul/ostoul-api/internal/platform/storage"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
 	"github.com/ostoul/ostoul-api/internal/tenants"
 	"github.com/ostoul/ostoul-api/internal/trips"
@@ -44,25 +45,28 @@ type TripPlayback interface {
 }
 
 type Dependencies struct {
-	Auth          auth.Authenticator
-	AuthSvc       auth.Service
-	Membership    auth.UserLookup
-	Fleets        fleets.Service
-	Vehicles      vehicles.Service
-	Devices       devices.Service
-	Alerts        alerts.Service
-	Trips         trips.Service
-	Geofences     geofences.Service
-	Analytics     analytics.Service
-	Positions     PositionLister
-	VehicleStates VehicleStateLister
-	TripPlay      TripPlayback
-	Catalog       catalog.Service
-	Webhooks      webhooks.Store
-	Exports       exports.Store
-	Notifications notifications.Service
-	DLQ           DLQOperator
-	Metrics       http.Handler
+	Auth             auth.Authenticator
+	AuthSvc          auth.Service
+	Membership       auth.UserLookup
+	Fleets           fleets.Service
+	Vehicles         vehicles.Service
+	Devices          devices.Service
+	Alerts           alerts.Service
+	Trips            trips.Service
+	Geofences        geofences.Service
+	Analytics        analytics.Service
+	Positions        PositionLister
+	VehicleStates    VehicleStateLister
+	TripPlay         TripPlayback
+	Catalog          catalog.Service
+	Webhooks         webhooks.Store
+	Exports          exports.Store
+	Notifications    notifications.Service
+	DLQ              DLQOperator
+	Storage          storage.Store
+	MaxImageBytes    int64
+	MaxDocumentBytes int64
+	Metrics          http.Handler
 }
 
 // DLQOperator is the admin path for event_dlq list/replay/discard.
@@ -117,6 +121,10 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/vehicles/{id}", h.withAuth(h.getVehicle))
 	h.mux.Handle("PATCH /api/v1/vehicles/{id}", h.withWrite(h.updateVehicle))
 	h.mux.Handle("POST /api/v1/vehicles/{id}/assign-driver", h.withWrite(h.assignVehicleDriver))
+	h.mux.Handle("PUT /api/v1/vehicles/{id}/photo", h.withWrite(h.putVehiclePhoto))
+	h.mux.Handle("DELETE /api/v1/vehicles/{id}/photo", h.withWrite(h.deleteVehiclePhoto))
+
+	h.mux.Handle("GET /api/v1/files/{entityType}/{entityId}/photo", h.withAuth(h.getEntityPhoto))
 
 	h.mux.Handle("GET /api/v1/devices", h.withAuth(h.listDevices))
 	h.mux.Handle("POST /api/v1/devices", h.withWrite(h.createDevice))
@@ -158,6 +166,8 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/drivers/{id}", h.withAuth(h.getDriver))
 	h.mux.Handle("PATCH /api/v1/drivers/{id}", h.withWrite(h.updateDriver))
 	h.mux.Handle("POST /api/v1/drivers/{id}/assign-vehicle", h.withWrite(h.assignDriverVehicle))
+	h.mux.Handle("PUT /api/v1/drivers/{id}/photo", h.withWrite(h.putDriverPhoto))
+	h.mux.Handle("DELETE /api/v1/drivers/{id}/photo", h.withWrite(h.deleteDriverPhoto))
 	h.mux.Handle("GET /api/v1/drivers/{id}/messages", h.withAuth(h.listDriverMessages))
 	h.mux.Handle("POST /api/v1/drivers/{id}/messages", h.withWrite(h.createDriverMessage))
 
@@ -166,6 +176,8 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/assets/{id}", h.withAuth(h.getAsset))
 	h.mux.Handle("PATCH /api/v1/assets/{id}", h.withWrite(h.updateAsset))
 	h.mux.Handle("DELETE /api/v1/assets/{id}", h.withWrite(h.deleteAsset))
+	h.mux.Handle("PUT /api/v1/assets/{id}/photo", h.withWrite(h.putAssetPhoto))
+	h.mux.Handle("DELETE /api/v1/assets/{id}/photo", h.withWrite(h.deleteAssetPhoto))
 
 	h.mux.Handle("GET /api/v1/vehicle-classes", h.withAuth(h.listVehicleClasses))
 	h.mux.Handle("POST /api/v1/vehicle-classes", h.withWrite(h.createVehicleClass))
@@ -195,6 +207,7 @@ func (h *Handler) routes() {
 
 	h.mux.Handle("GET /api/v1/compliance/documents", h.withAuth(h.listComplianceDocs))
 	h.mux.Handle("POST /api/v1/compliance/documents", h.withWrite(h.createComplianceDoc))
+	h.mux.Handle("GET /api/v1/compliance/documents/{id}/download", h.withAuth(h.downloadComplianceDoc))
 	h.mux.Handle("GET /api/v1/compliance/ifta/crossings", h.withAuth(h.listIftaCrossings))
 
 	h.mux.Handle("GET /api/v1/webhooks", h.withAuth(h.listWebhooks))
@@ -608,9 +621,17 @@ func (h *Handler) createVehicle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		FleetID string `json:"fleetId"`
-		Plate   string `json:"plate"`
-		Model   string `json:"model"`
+		FleetID  string `json:"fleetId"`
+		Plate    string `json:"plate"`
+		Model    string `json:"model"`
+		VIN      string `json:"vin"`
+		ClassID  string `json:"classId"`
+		GroupID  string `json:"groupId"`
+		DeviceID string `json:"deviceId"`
+		FuelType string `json:"fuelType"`
+		Year     int    `json:"year"`
+		Color    string `json:"color"`
+		Notes    string `json:"notes"`
 	}
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		httpx.WriteError(w, err)
@@ -618,6 +639,8 @@ func (h *Handler) createVehicle(w http.ResponseWriter, r *http.Request) {
 	}
 	v, err := h.deps.Vehicles.Create(r.Context(), tid, vehicles.CreateInput{
 		FleetID: body.FleetID, Plate: body.Plate, Model: body.Model,
+		VIN: body.VIN, ClassID: body.ClassID, GroupID: body.GroupID, DeviceID: body.DeviceID,
+		FuelType: body.FuelType, Year: body.Year, Color: body.Color, Notes: body.Notes,
 	})
 	if err != nil {
 		httpx.WriteError(w, err)
@@ -682,15 +705,24 @@ func (h *Handler) updateVehicle(w http.ResponseWriter, r *http.Request) {
 		FleetID  string          `json:"fleetId"`
 		Plate    string          `json:"plate"`
 		Model    string          `json:"model"`
+		VIN      string          `json:"vin"`
+		ClassID  string          `json:"classId"`
+		GroupID  string          `json:"groupId"`
 		Status   vehicles.Status `json:"status"`
 		DeviceID string          `json:"deviceId"`
+		FuelType string          `json:"fuelType"`
+		Year     *int            `json:"year"`
+		Color    string          `json:"color"`
+		Notes    string          `json:"notes"`
 	}
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		httpx.WriteError(w, err)
 		return
 	}
 	v, err := h.deps.Vehicles.Update(r.Context(), tid, r.PathValue("id"), vehicles.UpdateInput{
-		FleetID: body.FleetID, Plate: body.Plate, Model: body.Model, Status: body.Status, DeviceID: body.DeviceID,
+		FleetID: body.FleetID, Plate: body.Plate, Model: body.Model, VIN: body.VIN,
+		ClassID: body.ClassID, GroupID: body.GroupID, Status: body.Status, DeviceID: body.DeviceID,
+		FuelType: body.FuelType, Year: body.Year, Color: body.Color, Notes: body.Notes,
 	})
 	if err != nil {
 		httpx.WriteError(w, err)
