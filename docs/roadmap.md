@@ -254,11 +254,11 @@ Detail: [implementation-plan.md](implementation-plan.md#i12--otareal-done).
 
 **Exit:** Campaign start updates device status from command ack path; OpenAPI OTA not stub.
 
-### I13 — IdentityEnt `todo`
+### I13 — IdentityEnt `done`
 
 **Goal:** JIT SSO provision, SCIM Users, runtime feature flags, token denylist.
 
-Detail: [implementation-plan.md](implementation-plan.md#i13--identityent-todo).
+Detail: [implementation-plan.md](implementation-plan.md#i13--identityent-done).
 
 **Exit:** SCIM-created user appears in org; flag gates a handler; logout denylists JWT.
 

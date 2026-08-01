@@ -2,7 +2,10 @@ package auth
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -44,6 +47,28 @@ type UserLookup interface {
 	ListOrgs(ctx context.Context, userID string) ([]Org, error)
 }
 
+// SSOUserProvisioner creates a local user + membership on first SSO login (JIT).
+type SSOUserProvisioner interface {
+	ProvisionSSOUser(ctx context.Context, tenantID, email, name, role string) (UserRecord, error)
+}
+
+// EntitlementGate checks commercial entitlements (e.g. SSO / Enterprise).
+type EntitlementGate interface {
+	Require(ctx context.Context, tenantID, entitlement string) error
+}
+
+// Auditor records security/admin events.
+type Auditor interface {
+	Audit(ctx context.Context, tenantID, actor, action, entity string) error
+}
+
+// TokenDenylist invalidates JWTs before expiry (logout / revoke-all).
+type TokenDenylist interface {
+	IsRevoked(ctx context.Context, jti, userID string, issuedAt time.Time) (bool, error)
+	Revoke(ctx context.Context, jti, userID string, expiresAt time.Time) error
+	RevokeAllForUser(ctx context.Context, userID string, before time.Time) error
+}
+
 // Org is a tenant the authenticated user can access.
 type Org struct {
 	ID   string `json:"id"`
@@ -71,7 +96,8 @@ type TokenPair struct {
 type Service interface {
 	Login(ctx context.Context, email, password string) (TokenPair, Principal, error)
 	Me(ctx context.Context) (Principal, error)
-	Logout(ctx context.Context) error
+	Logout(ctx context.Context, accessToken string) error
+	RevokeAll(ctx context.Context) error
 }
 
 type Claims struct {
@@ -84,8 +110,9 @@ type Claims struct {
 }
 
 type JWTManager struct {
-	Secret []byte
-	TTL    time.Duration
+	Secret   []byte
+	TTL      time.Duration
+	Denylist TokenDenylist
 }
 
 func NewJWTManager(secret string, ttl time.Duration) *JWTManager {
@@ -93,6 +120,12 @@ func NewJWTManager(secret string, ttl time.Duration) *JWTManager {
 		ttl = 24 * time.Hour
 	}
 	return &JWTManager{Secret: []byte(secret), TTL: ttl}
+}
+
+func newJTI() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
 }
 
 func (m *JWTManager) Sign(p Principal) (TokenPair, error) {
@@ -104,6 +137,7 @@ func (m *JWTManager) Sign(p Principal) (TokenPair, error) {
 		Roles:    p.Roles,
 		DriverID: p.DriverID,
 		RegisteredClaims: jwt.RegisteredClaims{
+			ID:        newJTI(),
 			Subject:   p.UserID,
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(now.Add(m.TTL)),
@@ -118,7 +152,7 @@ func (m *JWTManager) Sign(p Principal) (TokenPair, error) {
 	return TokenPair{AccessToken: signed, TokenType: "Bearer", ExpiresIn: int(m.TTL.Seconds())}, nil
 }
 
-func (m *JWTManager) Authenticate(_ context.Context, token string) (Principal, error) {
+func (m *JWTManager) Authenticate(ctx context.Context, token string) (Principal, error) {
 	if token == "" {
 		return Principal{}, apperr.Unauthorized("")
 	}
@@ -135,6 +169,19 @@ func (m *JWTManager) Authenticate(_ context.Context, token string) (Principal, e
 	if !ok {
 		return Principal{}, apperr.Unauthorized("invalid claims")
 	}
+	var iat time.Time
+	if claims.IssuedAt != nil {
+		iat = claims.IssuedAt.Time
+	}
+	if m.Denylist != nil {
+		revoked, err := m.Denylist.IsRevoked(ctx, claims.ID, claims.Subject, iat)
+		if err != nil {
+			return Principal{}, apperr.Internal("token denylist check failed", err)
+		}
+		if revoked {
+			return Principal{}, apperr.Unauthorized("token revoked")
+		}
+	}
 	return Principal{
 		UserID:   claims.Subject,
 		TenantID: claims.TenantID,
@@ -145,10 +192,32 @@ func (m *JWTManager) Authenticate(_ context.Context, token string) (Principal, e
 	}, nil
 }
 
+// ParseClaims returns claims for a valid local JWT without denylist checks (logout helpers).
+func (m *JWTManager) ParseClaims(token string) (*Claims, error) {
+	if m == nil || token == "" {
+		return nil, apperr.Unauthorized("")
+	}
+	parsed, err := jwt.ParseWithClaims(token, &Claims{}, func(t *jwt.Token) (any, error) {
+		if t.Method != jwt.SigningMethodHS256 {
+			return nil, apperr.Unauthorized("unexpected signing method")
+		}
+		return m.Secret, nil
+	})
+	if err != nil || !parsed.Valid {
+		return nil, apperr.Unauthorized("invalid token")
+	}
+	claims, ok := parsed.Claims.(*Claims)
+	if !ok {
+		return nil, apperr.Unauthorized("invalid claims")
+	}
+	return claims, nil
+}
+
 type AppService struct {
-	Users  UserLookup
-	JWT    *JWTManager
-	Authn  Authenticator
+	Users    UserLookup
+	JWT      *JWTManager
+	Authn    Authenticator
+	Denylist TokenDenylist
 }
 
 func (s *AppService) Login(ctx context.Context, email, password string) (TokenPair, Principal, error) {
@@ -186,7 +255,51 @@ func (s *AppService) Me(ctx context.Context) (Principal, error) {
 	return p, nil
 }
 
-func (s *AppService) Logout(context.Context) error { return nil }
+func (s *AppService) Logout(ctx context.Context, accessToken string) error {
+	dl := s.denylist()
+	if dl == nil || s.JWT == nil {
+		return nil
+	}
+	token := strings.TrimSpace(accessToken)
+	if token == "" {
+		return nil
+	}
+	claims, err := s.JWT.ParseClaims(token)
+	if err != nil {
+		// Already invalid — treat logout as success.
+		return nil
+	}
+	if claims.ID == "" {
+		return nil
+	}
+	exp := time.Now().UTC().Add(s.JWT.TTL)
+	if claims.ExpiresAt != nil {
+		exp = claims.ExpiresAt.Time
+	}
+	return dl.Revoke(ctx, claims.ID, claims.Subject, exp)
+}
+
+func (s *AppService) RevokeAll(ctx context.Context) error {
+	dl := s.denylist()
+	if dl == nil {
+		return nil
+	}
+	p, ok := FromContext(ctx)
+	if !ok || p.UserID == "" {
+		return apperr.Unauthorized("")
+	}
+	return dl.RevokeAllForUser(ctx, p.UserID, time.Now().UTC())
+}
+
+func (s *AppService) denylist() TokenDenylist {
+	if s.Denylist != nil {
+		return s.Denylist
+	}
+	if s.JWT != nil {
+		return s.JWT.Denylist
+	}
+	return nil
+}
 
 // Composite tries authenticators in order.
 type Composite struct {

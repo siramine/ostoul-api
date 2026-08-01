@@ -6,6 +6,7 @@ import (
 
 	"github.com/ostoul/ostoul-api/internal/billing"
 	"github.com/ostoul/ostoul-api/internal/catalog"
+	"github.com/ostoul/ostoul-api/internal/flags"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
 	"github.com/ostoul/ostoul-api/internal/platform/storage"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
@@ -480,6 +481,9 @@ func (h *Handler) getOtaCampaign(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) startOtaCampaign(w http.ResponseWriter, r *http.Request) {
 	if !h.requireEntitlement(w, r, billing.EntitlementOTA) {
+		return
+	}
+	if !h.requireFeatureFlag(w, r, flags.KeyOTAEnabled, true) {
 		return
 	}
 	tid, err := tenant(r)

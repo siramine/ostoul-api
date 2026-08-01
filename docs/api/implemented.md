@@ -15,7 +15,8 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET | `/health`, `/api/v1/health` | implemented | Liveness |
 | POST | `/auth/login` | implemented | Local JWT |
 | GET | `/auth/me` | implemented | |
-| POST | `/auth/logout` | implemented | Client discard |
+| POST | `/auth/logout` | implemented | Denylists JWT `jti` (I13) |
+| POST | `/auth/revoke-all` | implemented | User-wide JWT revoke watermark |
 | GET | `/overview/stats` | implemented | |
 | GET | `/overview/status-distribution` | implemented | Vehicle status counts |
 | GET | `/overview/distance-trend` | implemented | Daily trip distance series |
@@ -114,6 +115,9 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | PATCH/DELETE | `/sso/connections/{id}` | implemented | |
 | POST | `/sso/connections/{id}/test` | implemented | Probes IdP metadata URL (not full login) |
 | POST | `/sso/connections/{id}/sync` | implemented | Email-domain reconcile into org_users (not SCIM) |
+| POST | `/sso/connections/{id}/scim-token` | implemented | Rotate SCIM bearer (secret once) |
+| GET/POST | `/scim/v2/Users` | implemented | SCIM Bearer `scim_…` |
+| GET/PUT/PATCH/DELETE | `/scim/v2/Users/{id}` | implemented | DELETE soft-deactivates |
 | POST | `/exports` | implemented | Queues `export_jobs` row |
 | GET | `/exports/{id}` | implemented | Status + downloadUrl when ready |
 | GET | `/exports/{id}/download` | implemented | Streams rendered CSV/JSON |
@@ -160,13 +164,12 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 
 | Method | Path | Target iteration |
 |--------|------|------------------|
-| GET/POST | `/scim/v2/Users` | I13 (today: SSO sync = local email-domain reconcile) |
+| — | — | (none for I13; SCIM Users implemented) |
 
 ## Remaining stubs (tagged in OpenAPI)
 
 | Area | Notes |
 |------|-------|
-| Feature flags runtime | Admin CRUD only; no handler gates until I13 |
 | True realtime fan-out | SSE/WS poll Postgres; I15 for push |
 
 Phase 4 shipped: `GET /orgs`, `GET /stream/alerts`, `GET /ws/fleet`, `GET|POST /drivers/{id}/messages`, OTA Traccar command + ack lifecycle (I12), SSO IdP metadata test + domain user sync.
@@ -179,10 +182,14 @@ I11 notify-out: SMTP email + Twilio SMS behind env; fan-out emails subscribed us
 
 I12 OTA real: Traccar `custom` firmware channel + ack (commandResult / firmware hint / timeout) — see [ota-real](../features/ota-real.md) · ADR-0010.
 
+I13 identity-ent: JIT SSO, SCIM Users + token rotate, runtime flags (`ota.enabled`, `experimental.ws_fleet`), JWT denylist / revoke-all — see [identity-ent](../features/identity-ent.md).
+
 ## Auth notes
 
 - Local JWT login is real (`POST /auth/login`). OIDC JWKS verifier parses RSA keys when `OSTOUL_OIDC_ISSUER` is set. Keycloak: compose profile `oidc` (ADR-0009).
-- SSO login: `GET /auth/sso/discover`, `POST /auth/sso/start`, `POST /auth/sso/callback` issue Ostoul JWTs after IdP code exchange.
+- SSO login: `GET /auth/sso/discover`, `POST /auth/sso/start`, `POST /auth/sso/callback` issue Ostoul JWTs after IdP code exchange. Missing local users are JIT-provisioned on Enterprise (`sso` entitlement).
+- Logout denylists JWT `jti`; `POST /auth/revoke-all` invalidates all tokens for the user.
+- SCIM: Bearer `scim_…` from `POST /sso/connections/{id}/scim-token` against `/scim/v2/Users`.
 - Billing: `GET /billing/subscription`; Starter tenants get **403** (`meta.reason=plan_required`) on SSO/OTA/exports/API-key/GDPR create.
 - Machine clients: create an API key, then call protected routes with `X-Api-Key: ost_…` (or `Authorization: Bearer ost_…`). Secret is returned once; hash is stored.
 - RBAC: `Viewer` / `apikey:read` → read; `Dispatcher`/`Manager`/`apikey:write` → fleet mutations; `Admin`/`apikey:admin` → administration + DLQ. Mutations by unauthorized roles return **403**.

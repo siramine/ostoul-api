@@ -668,7 +668,9 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 	if err := mustExec(`
 		INSERT INTO feature_flags (id, tenant_id, name, env, enabled, rollout_pct, owner, updated) VALUES
 		('seed_ff_1',$1,'live-map-heatmap','prod',true,100,'platform','2026-07-01'),
-		('seed_ff_2',$1,'ota-auto-retry','prod',false,25,'devices','2026-07-20')
+		('seed_ff_2',$1,'ota-auto-retry','prod',false,25,'devices','2026-07-20'),
+		('seed_ff_3',$1,'ota.enabled','prod',true,100,'platform','2026-08-01'),
+		('seed_ff_4',$1,'experimental.ws_fleet','prod',true,100,'platform','2026-08-01')
 	`, tenant); err != nil {
 		return err
 	}

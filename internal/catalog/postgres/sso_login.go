@@ -40,5 +40,6 @@ func toSsoView(c catalog.SsoConnection) auth.SsoConnectionView {
 		ClientID:     c.ClientID,
 		ClientSecret: c.ClientSecret,
 		RedirectURI:  c.RedirectURI,
+		DefaultRole:  c.DefaultRole,
 	}
 }

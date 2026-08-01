@@ -16,12 +16,14 @@ import (
 	"github.com/ostoul/ostoul-api/internal/devices"
 	"github.com/ostoul/ostoul-api/internal/dispatch"
 	"github.com/ostoul/ostoul-api/internal/exports"
+	"github.com/ostoul/ostoul-api/internal/flags"
 	"github.com/ostoul/ostoul-api/internal/fleets"
 	"github.com/ostoul/ostoul-api/internal/geofences"
 	"github.com/ostoul/ostoul-api/internal/notifications"
 	"github.com/ostoul/ostoul-api/internal/outbox"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
 	"github.com/ostoul/ostoul-api/internal/platform/storage"
+	"github.com/ostoul/ostoul-api/internal/scim"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
 	"github.com/ostoul/ostoul-api/internal/tenants"
 	"github.com/ostoul/ostoul-api/internal/trips"
@@ -67,6 +69,8 @@ type Dependencies struct {
 	Notifications    notifications.Service
 	Billing          billing.Service
 	SsoLogin         SsoLoginAPI
+	Scim             *scim.Service
+	Flags            *flags.Service
 	DLQ              DLQOperator
 	Storage          storage.Store
 	Idempotency      IdempotencyClaimer
@@ -114,6 +118,7 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/auth/me", h.withAuth(h.me))
 	h.mux.Handle("PATCH /api/v1/auth/me/notification-prefs", h.withAuth(h.patchNotificationPrefs))
 	h.mux.Handle("POST /api/v1/auth/logout", h.withAuth(h.logout))
+	h.mux.Handle("POST /api/v1/auth/revoke-all", h.withAuth(h.revokeAllTokens))
 	h.mux.Handle("GET /api/v1/orgs", h.withAuth(h.listOrgs))
 	h.mux.Handle("GET /api/v1/billing/subscription", h.withAuth(h.getBillingSubscription))
 
@@ -300,7 +305,7 @@ func (h *Handler) routes() {
 	h.mux.Handle("POST /api/v1/notifications/read-all", h.withAuth(h.markAllNotificationsRead))
 	h.mux.Handle("POST /api/v1/notifications/{id}/read", h.withAuth(h.markNotificationRead))
 
-	h.mux.Handle("GET /api/v1/feature-flags", h.withAdmin(h.listFeatureFlags))
+	h.mux.Handle("GET /api/v1/feature-flags", h.withAuth(h.listFeatureFlags))
 	h.mux.Handle("POST /api/v1/feature-flags", h.withAdmin(h.createFeatureFlag))
 	h.mux.Handle("PATCH /api/v1/feature-flags/{id}", h.withAdmin(h.updateFeatureFlag))
 	h.mux.Handle("DELETE /api/v1/feature-flags/{id}", h.withAdmin(h.deleteFeatureFlag))
@@ -314,6 +319,14 @@ func (h *Handler) routes() {
 	h.mux.Handle("DELETE /api/v1/sso/connections/{id}", h.withAdmin(h.deleteSsoConnection))
 	h.mux.Handle("POST /api/v1/sso/connections/{id}/test", h.withAdmin(h.testSsoConnection))
 	h.mux.Handle("POST /api/v1/sso/connections/{id}/sync", h.withAdmin(h.syncSsoConnection))
+	h.mux.Handle("POST /api/v1/sso/connections/{id}/scim-token", h.withAdmin(h.rotateScimToken))
+
+	h.mux.Handle("GET /api/v1/scim/v2/Users", h.withScimAuth(h.scimListUsers))
+	h.mux.Handle("POST /api/v1/scim/v2/Users", h.withScimAuth(h.scimCreateUser))
+	h.mux.Handle("GET /api/v1/scim/v2/Users/{id}", h.withScimAuth(h.scimGetUser))
+	h.mux.Handle("PUT /api/v1/scim/v2/Users/{id}", h.withScimAuth(h.scimReplaceUser))
+	h.mux.Handle("PATCH /api/v1/scim/v2/Users/{id}", h.withScimAuth(h.scimPatchUser))
+	h.mux.Handle("DELETE /api/v1/scim/v2/Users/{id}", h.withScimAuth(h.scimDeleteUser))
 
 	h.mux.Handle("POST /api/v1/exports", h.withWrite(h.createExport))
 	h.mux.Handle("GET /api/v1/exports/{id}", h.withAuth(h.getExport))
@@ -511,7 +524,13 @@ func (h *Handler) patchNotificationPrefs(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
-	_ = h.deps.AuthSvc.Logout(r.Context())
+	token := strings.TrimSpace(r.Header.Get("X-Api-Key"))
+	if token == "" {
+		token = bearer(r.Header.Get("Authorization"))
+	}
+	if h.deps.AuthSvc != nil {
+		_ = h.deps.AuthSvc.Logout(r.Context(), token)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

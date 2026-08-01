@@ -195,7 +195,7 @@ flowchart LR
 
 ---
 
-## I13 — IdentityEnt `todo`
+## I13 — IdentityEnt `done`
 
 **Goal:** Enterprise identity edges beyond OIDC browser login.
 
@@ -204,32 +204,32 @@ flowchart LR
 ### Steps
 
 #### 1. JIT provisioning on SSO callback
-- If IdP email maps to no `users` row: create user + `org_users` from connection defaults (role from claim or connection default).
-- Audit log entry on provision.
-- Feature flag / plan: Enterprise only.
+- If IdP email maps to no `users` row: create user + `org_users` from connection defaults (role from claim or connection default). ✅
+- Audit log entry on provision. ✅
+- Feature flag / plan: Enterprise only (`sso` entitlement). ✅
 
 #### 2. SCIM 2.0 (Users)
-- Implement `GET/POST/PUT/PATCH/DELETE /scim/v2/Users` (Bearer token = org SCIM token).
-- Map to `users` + `org_users`; deactivate on DELETE.
-- OpenAPI: `planned` → `implemented`.
-- Web: SSO admin — show SCIM base URL + generate/rotate token; drop false “enabled” copy (done in I10 if not already).
+- Implement `GET/POST/PUT/PATCH/DELETE /scim/v2/Users` (Bearer token = org SCIM token). ✅
+- Map to `users` + `org_users`; deactivate on DELETE. ✅
+- OpenAPI: `planned` → `implemented`. ✅
+- Web: SSO admin — show SCIM base URL + generate/rotate token; drop false “enabled” copy (done in I10 if not already). ✅
 
 #### 3. Feature flags runtime
-- Middleware or domain helper: `flags.Enabled(ctx, org, key)`.
-- Gate at least 2 surfaces (e.g. OTA UI + experimental WS) from `feature_flags` table.
-- Admin CRUD already exists; document key naming.
+- Middleware or domain helper: `flags.Enabled(ctx, org, key)`. ✅
+- Gate at least 2 surfaces (e.g. OTA UI + experimental WS) from `feature_flags` table. ✅
+- Admin CRUD already exists; document key naming. ✅
 
 #### 4. Optional: SAML browser login
-- Only if a tenant requires it; otherwise leave `protocol=saml` rejected with clear 400.
-- If in scope: ACS endpoint + assertion parse library; ADR.
+- Only if a tenant requires it; otherwise leave `protocol=saml` rejected with clear 400. ✅ (rejected; no ACS)
+- If in scope: ACS endpoint + assertion parse library; ADR. — skipped
 
 #### 5. Token denylist (lightweight)
-- Redis-or-Postgres denylist for logout / revoke-all; check in JWT middleware.
-- Prefer Postgres if Redis stays removed (I7 decision).
+- Redis-or-Postgres denylist for logout / revoke-all; check in JWT middleware. ✅
+- Prefer Postgres if Redis stays removed (I7 decision). ✅
 
 **Exit:** New SSO user can land without pre-seeded row; SCIM create user visible in Users list; at least one runtime feature flag gates a handler; logout invalidates token before expiry.
 
-**Feature doc:** [identity-ent](features/identity-ent.md) · ADR if SAML chosen.
+**Feature doc:** [identity-ent](features/identity-ent.md).
 
 ---
 
@@ -298,7 +298,7 @@ flowchart LR
 | 2 | I10 | Web polish on existing APIs | M | **done** |
 | 3 | I11 | Email (+ SMS) delivery | M | **done** |
 | 4 | I12 | OTA ack lifecycle | L | **done** |
-| 5 | I13 | SCIM + JIT + flags + denylist | L |
+| 5 | I13 | SCIM + JIT + flags + denylist | L | **done** |
 | 6 | I14 | Stripe + GDPR files | L |
 | 7 | I15 | Realtime / Timescale / push | XL |
 
@@ -341,6 +341,6 @@ Remains in roadmap **Deferred** unless pulled into I15:
 | I10 | `features/ops-polish.md` | — |
 | I11 | `features/notify-out.md` | — (**done**) |
 | I12 | `features/ota-real.md` | ADR-0010 (**done**) |
-| I13 | `features/identity-ent.md` | SAML if pursued |
+| I13 | `features/identity-ent.md` | — (**done**; SAML not pursued) |
 | I14 | `features/commercial-full.md` | billing provider |
 | I15 | per subset | Timescale if executing |

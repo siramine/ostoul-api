@@ -16,16 +16,17 @@ import (
 
 // SsoConnectionView is the IdP connection shape used during login (no secrets).
 type SsoConnectionView struct {
-	ID          string
-	TenantID    string
-	Name        string
-	Protocol    string
-	Status      string
-	Domain      string
-	MetadataURL string
-	ClientID    string
+	ID           string
+	TenantID     string
+	Name         string
+	Protocol     string
+	Status       string
+	Domain       string
+	MetadataURL  string
+	ClientID     string
 	ClientSecret string
-	RedirectURI string
+	RedirectURI  string
+	DefaultRole  string
 }
 
 // SsoConnectionLookup finds active SSO connections for login.
@@ -36,10 +37,15 @@ type SsoConnectionLookup interface {
 
 // SsoLoginService starts and completes OIDC SSO that issues Ostoul JWTs.
 type SsoLoginService struct {
-	Connections SsoConnectionLookup
-	Users       UserLookup
-	JWT         *JWTManager
-	Client      *http.Client
+	Connections  SsoConnectionLookup
+	Users        UserLookup
+	Provisioner  SSOUserProvisioner
+	Entitlements EntitlementGate
+	Auditor      Auditor
+	JWT          *JWTManager
+	Client       *http.Client
+	// EntitlementSSO is the billing flag required for JIT (default "sso").
+	EntitlementSSO string
 }
 
 type ssoStateClaims struct {
@@ -78,8 +84,8 @@ func (s *SsoLoginService) Start(ctx context.Context, connectionID, redirectURI s
 	if err != nil {
 		return nil, err
 	}
-	if !strings.EqualFold(conn.Protocol, "oidc") && !strings.EqualFold(conn.Protocol, "OIDC") {
-		return nil, apperr.Validation("only OIDC SSO login is supported", apperr.FieldIssue{Field: "protocol", Issue: "unsupported"})
+	if !strings.EqualFold(conn.Protocol, "oidc") {
+		return nil, apperr.Validation("only OIDC SSO login is supported; SAML is not enabled", apperr.FieldIssue{Field: "protocol", Issue: "unsupported"})
 	}
 	metaURL := strings.TrimSpace(conn.MetadataURL)
 	if metaURL == "" {
@@ -149,7 +155,7 @@ func (s *SsoLoginService) Callback(ctx context.Context, code, state, idToken str
 		}
 	}
 
-	email, sub, err := s.verifyIDToken(ctx, token, issuer, conn.ClientID, jwksURI)
+	email, name, sub, err := s.verifyIDToken(ctx, token, issuer, conn.ClientID, jwksURI)
 	if err != nil {
 		return TokenPair{}, Principal{}, err
 	}
@@ -163,15 +169,33 @@ func (s *SsoLoginService) Callback(ctx context.Context, code, state, idToken str
 	}
 
 	u, err := s.Users.FindByEmail(ctx, email)
+	provisioned := false
 	if err != nil {
-		return TokenPair{}, Principal{}, apperr.Forbidden("no local user for SSO email; provision via SCIM/sync first")
+		u, err = s.jitProvision(ctx, conn, email, name)
+		if err != nil {
+			return TokenPair{}, Principal{}, err
+		}
+		provisioned = true
 	}
 	role, ok, err := s.Users.HasMembership(ctx, u.ID, conn.TenantID)
 	if err != nil {
 		return TokenPair{}, Principal{}, apperr.Internal("membership check failed", err)
 	}
 	if !ok {
-		return TokenPair{}, Principal{}, apperr.Forbidden("user is not a member of the SSO organization")
+		// Existing local user without membership: attempt JIT membership when Enterprise.
+		u2, err2 := s.jitProvision(ctx, conn, email, name)
+		if err2 != nil {
+			return TokenPair{}, Principal{}, apperr.Forbidden("user is not a member of the SSO organization")
+		}
+		u = u2
+		role, ok, err = s.Users.HasMembership(ctx, u.ID, conn.TenantID)
+		if err != nil || !ok {
+			return TokenPair{}, Principal{}, apperr.Forbidden("user is not a member of the SSO organization")
+		}
+		provisioned = true
+	}
+	if provisioned && s.Auditor != nil {
+		_ = s.Auditor.Audit(ctx, conn.TenantID, email, "sso.jit_provision", u.ID)
 	}
 	p := Principal{
 		UserID:   u.ID,
@@ -186,6 +210,26 @@ func (s *SsoLoginService) Callback(ctx context.Context, code, state, idToken str
 	}
 	tok, err := s.JWT.Sign(p)
 	return tok, p, err
+}
+
+func (s *SsoLoginService) jitProvision(ctx context.Context, conn SsoConnectionView, email, name string) (UserRecord, error) {
+	if s.Provisioner == nil {
+		return UserRecord{}, apperr.Forbidden("no local user for SSO email; provision via SCIM/sync first")
+	}
+	ent := s.EntitlementSSO
+	if ent == "" {
+		ent = "sso"
+	}
+	if s.Entitlements != nil {
+		if err := s.Entitlements.Require(ctx, conn.TenantID, ent); err != nil {
+			return UserRecord{}, err
+		}
+	}
+	role := strings.TrimSpace(conn.DefaultRole)
+	if role == "" {
+		role = "Viewer"
+	}
+	return s.Provisioner.ProvisionSSOUser(ctx, conn.TenantID, email, name, role)
 }
 
 func (s *SsoLoginService) exchangeCode(ctx context.Context, tokenURL string, conn SsoConnectionView, code, redirectURI string) (string, error) {
@@ -225,10 +269,10 @@ func (s *SsoLoginService) exchangeCode(ctx context.Context, tokenURL string, con
 	return tok.IDToken, nil
 }
 
-func (s *SsoLoginService) verifyIDToken(ctx context.Context, raw, issuer, audience, jwksURI string) (email, sub string, err error) {
+func (s *SsoLoginService) verifyIDToken(ctx context.Context, raw, issuer, audience, jwksURI string) (email, name, sub string, err error) {
 	keys, err := fetchJWKS(ctx, s.httpClient(), jwksURI)
 	if err != nil {
-		return "", "", apperr.Unavailable("jwks fetch failed: " + err.Error())
+		return "", "", "", apperr.Unavailable("jwks fetch failed: " + err.Error())
 	}
 	opts := []jwt.ParserOption{jwt.WithIssuer(issuer)}
 	if audience != "" {
@@ -244,7 +288,6 @@ func (s *SsoLoginService) verifyIDToken(ctx context.Context, raw, issuer, audien
 		}
 		key, ok := keys[kid]
 		if !ok {
-			// try any key if kid missing/mismatch (single-key IdPs)
 			for _, k := range keys {
 				return k, nil
 			}
@@ -253,11 +296,11 @@ func (s *SsoLoginService) verifyIDToken(ctx context.Context, raw, issuer, audien
 		return key, nil
 	}, opts...)
 	if err != nil || !parsed.Valid {
-		return "", "", apperr.Unauthorized("invalid id_token")
+		return "", "", "", apperr.Unauthorized("invalid id_token")
 	}
 	claims, ok := parsed.Claims.(jwt.MapClaims)
 	if !ok {
-		return "", "", apperr.Unauthorized("invalid id_token claims")
+		return "", "", "", apperr.Unauthorized("invalid id_token claims")
 	}
 	email, _ = claims["email"].(string)
 	if email == "" {
@@ -265,8 +308,14 @@ func (s *SsoLoginService) verifyIDToken(ctx context.Context, raw, issuer, audien
 			email = pref
 		}
 	}
+	name, _ = claims["name"].(string)
+	if name == "" {
+		given, _ := claims["given_name"].(string)
+		family, _ := claims["family_name"].(string)
+		name = strings.TrimSpace(given + " " + family)
+	}
 	sub, _ = claims["sub"].(string)
-	return email, sub, nil
+	return email, name, sub, nil
 }
 
 func (s *SsoLoginService) signState(connectionID, nonce, redirectURI string) (string, error) {

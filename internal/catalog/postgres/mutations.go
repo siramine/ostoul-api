@@ -915,10 +915,13 @@ func (r *CatalogRepo) CreateSsoConnection(ctx context.Context, s catalog.SsoConn
 	if s.Status == "" {
 		s.Status = "active"
 	}
+	if s.DefaultRole == "" {
+		s.DefaultRole = "Viewer"
+	}
 	_, err := r.Pool.Exec(ctx, `
-		INSERT INTO sso_connections (id, tenant_id, name, protocol, status, domain, last_sync, metadata_url, scim_base_url, client_id, client_secret, redirect_uri)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-		s.ID, s.TenantID, s.Name, s.Protocol, s.Status, s.Domain, s.LastSync, s.MetadataURL, s.ScimBaseURL, s.ClientID, s.ClientSecret, s.RedirectURI)
+		INSERT INTO sso_connections (id, tenant_id, name, protocol, status, domain, last_sync, metadata_url, scim_base_url, client_id, client_secret, redirect_uri, default_role)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+		s.ID, s.TenantID, s.Name, s.Protocol, s.Status, s.Domain, s.LastSync, s.MetadataURL, s.ScimBaseURL, s.ClientID, s.ClientSecret, s.RedirectURI, s.DefaultRole)
 	return s, err
 }
 
@@ -927,9 +930,12 @@ func (r *CatalogRepo) GetSsoConnection(ctx context.Context, tenantID, id string)
 	err := r.Pool.QueryRow(ctx, `
 		SELECT id, tenant_id, name, protocol, status, domain, last_sync,
 		       COALESCE(metadata_url,''), COALESCE(scim_base_url,''),
-		       COALESCE(client_id,''), COALESCE(client_secret,''), COALESCE(redirect_uri,'')
+		       COALESCE(client_id,''), COALESCE(client_secret,''), COALESCE(redirect_uri,''),
+		       COALESCE(default_role,'Viewer'),
+		       (COALESCE(scim_token_hash,'') <> '')
 		FROM sso_connections WHERE id=$1 AND tenant_id=$2`, id, tenantID).
-		Scan(&s.ID, &s.TenantID, &s.Name, &s.Protocol, &s.Status, &s.Domain, &s.LastSync, &s.MetadataURL, &s.ScimBaseURL, &s.ClientID, &s.ClientSecret, &s.RedirectURI)
+		Scan(&s.ID, &s.TenantID, &s.Name, &s.Protocol, &s.Status, &s.Domain, &s.LastSync,
+			&s.MetadataURL, &s.ScimBaseURL, &s.ClientID, &s.ClientSecret, &s.RedirectURI, &s.DefaultRole, &s.ScimTokenConfigured)
 	if err != nil {
 		return catalog.SsoConnection{}, apperr.NotFound("sso connection")
 	}
@@ -942,13 +948,20 @@ func (r *CatalogRepo) UpdateSsoConnection(ctx context.Context, s catalog.SsoConn
 		existing, err := r.GetSsoConnection(ctx, s.TenantID, s.ID)
 		if err == nil {
 			s.ClientSecret = existing.ClientSecret
+			if s.DefaultRole == "" {
+				s.DefaultRole = existing.DefaultRole
+			}
+			s.ScimTokenConfigured = existing.ScimTokenConfigured
 		}
+	}
+	if s.DefaultRole == "" {
+		s.DefaultRole = "Viewer"
 	}
 	tag, err := r.Pool.Exec(ctx, `
 		UPDATE sso_connections SET name=$3, protocol=$4, status=$5, domain=$6, last_sync=$7,
-		    metadata_url=$8, scim_base_url=$9, client_id=$10, client_secret=$11, redirect_uri=$12
+		    metadata_url=$8, scim_base_url=$9, client_id=$10, client_secret=$11, redirect_uri=$12, default_role=$13
 		WHERE id=$1 AND tenant_id=$2`,
-		s.ID, s.TenantID, s.Name, s.Protocol, s.Status, s.Domain, s.LastSync, s.MetadataURL, s.ScimBaseURL, s.ClientID, s.ClientSecret, s.RedirectURI)
+		s.ID, s.TenantID, s.Name, s.Protocol, s.Status, s.Domain, s.LastSync, s.MetadataURL, s.ScimBaseURL, s.ClientID, s.ClientSecret, s.RedirectURI, s.DefaultRole)
 	if err != nil {
 		return catalog.SsoConnection{}, err
 	}
@@ -966,12 +979,14 @@ func (r *CatalogRepo) FindActiveSsoByDomain(ctx context.Context, domain string) 
 	err := r.Pool.QueryRow(ctx, `
 		SELECT id, tenant_id, name, protocol, status, domain, last_sync,
 		       COALESCE(metadata_url,''), COALESCE(scim_base_url,''),
-		       COALESCE(client_id,''), COALESCE(client_secret,''), COALESCE(redirect_uri,'')
+		       COALESCE(client_id,''), COALESCE(client_secret,''), COALESCE(redirect_uri,''),
+		       COALESCE(default_role,'Viewer')
 		FROM sso_connections
 		WHERE lower(domain)=$1 AND lower(status) IN ('active','connected')
 		ORDER BY id
 		LIMIT 1`, domain).
-		Scan(&s.ID, &s.TenantID, &s.Name, &s.Protocol, &s.Status, &s.Domain, &s.LastSync, &s.MetadataURL, &s.ScimBaseURL, &s.ClientID, &s.ClientSecret, &s.RedirectURI)
+		Scan(&s.ID, &s.TenantID, &s.Name, &s.Protocol, &s.Status, &s.Domain, &s.LastSync,
+			&s.MetadataURL, &s.ScimBaseURL, &s.ClientID, &s.ClientSecret, &s.RedirectURI, &s.DefaultRole)
 	if err != nil {
 		return catalog.SsoConnection{}, apperr.NotFound("sso connection")
 	}
@@ -984,13 +999,70 @@ func (r *CatalogRepo) GetSsoByID(ctx context.Context, id string) (catalog.SsoCon
 	err := r.Pool.QueryRow(ctx, `
 		SELECT id, tenant_id, name, protocol, status, domain, last_sync,
 		       COALESCE(metadata_url,''), COALESCE(scim_base_url,''),
-		       COALESCE(client_id,''), COALESCE(client_secret,''), COALESCE(redirect_uri,'')
+		       COALESCE(client_id,''), COALESCE(client_secret,''), COALESCE(redirect_uri,''),
+		       COALESCE(default_role,'Viewer')
 		FROM sso_connections WHERE id=$1`, id).
-		Scan(&s.ID, &s.TenantID, &s.Name, &s.Protocol, &s.Status, &s.Domain, &s.LastSync, &s.MetadataURL, &s.ScimBaseURL, &s.ClientID, &s.ClientSecret, &s.RedirectURI)
+		Scan(&s.ID, &s.TenantID, &s.Name, &s.Protocol, &s.Status, &s.Domain, &s.LastSync,
+			&s.MetadataURL, &s.ScimBaseURL, &s.ClientID, &s.ClientSecret, &s.RedirectURI, &s.DefaultRole)
 	if err != nil {
 		return catalog.SsoConnection{}, apperr.NotFound("sso connection")
 	}
 	return s, nil
+}
+
+func newScimTokenSecret() (prefix, secret, hash string) {
+	var b [24]byte
+	_, _ = rand.Read(b[:])
+	secret = "scim_" + hex.EncodeToString(b[:])
+	prefix = auth.APIKeyPrefix(secret)
+	hash = auth.HashAPIKey(secret)
+	return prefix, secret, hash
+}
+
+// RotateScimToken issues a new SCIM bearer secret (shown once).
+func (r *CatalogRepo) RotateScimToken(ctx context.Context, tenantID, id, scimBaseURL string) (catalog.SsoConnection, error) {
+	s, err := r.GetSsoConnection(ctx, tenantID, id)
+	if err != nil {
+		return catalog.SsoConnection{}, err
+	}
+	prefix, secret, hash := newScimTokenSecret()
+	now := time.Now().UTC()
+	base := strings.TrimSpace(scimBaseURL)
+	if base == "" {
+		base = s.ScimBaseURL
+	}
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE sso_connections
+		SET scim_token_hash=$3, scim_token_prefix=$4, scim_token_created_at=$5,
+		    scim_base_url=CASE WHEN $6='' THEN scim_base_url ELSE $6 END
+		WHERE id=$1 AND tenant_id=$2`,
+		id, tenantID, hash, prefix, now, base)
+	if err != nil {
+		return catalog.SsoConnection{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return catalog.SsoConnection{}, apperr.NotFound("sso connection")
+	}
+	if base != "" {
+		s.ScimBaseURL = base
+	}
+	s.ScimTokenConfigured = true
+	s.ScimToken = secret
+	s.ClientSecret = ""
+	return s, nil
+}
+
+// FindActiveByScimPrefix resolves a SCIM bearer token by prefix (auth.APIKeyLookup-style).
+func (r *CatalogRepo) FindActiveByScimPrefix(ctx context.Context, prefix string) (tenantID, connectionID, hash string, err error) {
+	err = r.Pool.QueryRow(ctx, `
+		SELECT tenant_id, id, scim_token_hash
+		FROM sso_connections
+		WHERE scim_token_prefix=$1 AND scim_token_hash <> '' AND lower(status) IN ('active','connected')
+		LIMIT 1`, prefix).Scan(&tenantID, &connectionID, &hash)
+	if err != nil {
+		return "", "", "", apperr.Unauthorized("invalid scim token")
+	}
+	return tenantID, connectionID, hash, nil
 }
 
 func (r *CatalogRepo) DeleteSsoConnection(ctx context.Context, tenantID, id string) error {
@@ -1296,6 +1368,9 @@ func (s *CatalogService) CreateOrgUser(ctx context.Context, tenantID string, u c
 	u.TenantID = tenantID
 	return s.Repo.CreateOrgUser(ctx, u)
 }
+func (s *CatalogService) GetOrgUser(ctx context.Context, tenantID, id string) (catalog.OrgUser, error) {
+	return s.Repo.GetOrgUser(ctx, tenantID, id)
+}
 func (s *CatalogService) UpdateOrgUser(ctx context.Context, tenantID string, u catalog.OrgUser) (catalog.OrgUser, error) {
 	u.TenantID = tenantID
 	return s.Repo.UpdateOrgUser(ctx, u)
@@ -1364,6 +1439,10 @@ func (s *CatalogService) UpdateSsoConnection(ctx context.Context, tenantID strin
 }
 func (s *CatalogService) DeleteSsoConnection(ctx context.Context, tenantID, id string) error {
 	return s.Repo.DeleteSsoConnection(ctx, tenantID, id)
+}
+
+func (s *CatalogService) RotateScimToken(ctx context.Context, tenantID, id, scimBaseURL string) (catalog.SsoConnection, error) {
+	return s.Repo.RotateScimToken(ctx, tenantID, id, scimBaseURL)
 }
 
 // TestSsoConnection probes IdP metadata (OIDC discovery or SAML metadata URL).

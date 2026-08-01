@@ -8,6 +8,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/catalog"
 	"github.com/ostoul/ostoul-api/internal/devices"
 	"github.com/ostoul/ostoul-api/internal/notifications"
+	"github.com/ostoul/ostoul-api/pkg/apperr"
 	"github.com/ostoul/ostoul-api/pkg/ids"
 )
 
@@ -295,6 +296,18 @@ func (r *CatalogRepo) ListOrgUsers(ctx context.Context, tenantID string) ([]cata
 	return out, rows.Err()
 }
 
+func (r *CatalogRepo) GetOrgUser(ctx context.Context, tenantID, id string) (catalog.OrgUser, error) {
+	var u catalog.OrgUser
+	err := r.Pool.QueryRow(ctx, `
+		SELECT id, tenant_id, COALESCE(user_id, ''), name, email, role, status, mfa, last_active
+		FROM org_users WHERE id=$1 AND tenant_id=$2`, id, tenantID).
+		Scan(&u.ID, &u.TenantID, &u.UserID, &u.Name, &u.Email, &u.Role, &u.Status, &u.MFA, &u.LastActive)
+	if err != nil {
+		return catalog.OrgUser{}, apperr.NotFound("user")
+	}
+	return u, nil
+}
+
 func (r *CatalogRepo) ListApiKeys(ctx context.Context, tenantID string) ([]catalog.ApiKey, error) {
 	rows, err := r.Pool.Query(ctx, `
 		SELECT id, tenant_id, name, prefix, scopes, created, last_used, status
@@ -396,7 +409,9 @@ func (r *CatalogRepo) ListSsoConnections(ctx context.Context, tenantID string) (
 	rows, err := r.Pool.Query(ctx, `
 		SELECT id, tenant_id, name, protocol, status, domain, last_sync,
 		       COALESCE(metadata_url,''), COALESCE(scim_base_url,''),
-		       COALESCE(client_id,''), COALESCE(redirect_uri,'')
+		       COALESCE(client_id,''), COALESCE(redirect_uri,''),
+		       COALESCE(default_role,'Viewer'),
+		       (COALESCE(scim_token_hash,'') <> '')
 		FROM sso_connections WHERE tenant_id=$1 ORDER BY name`, tenantID)
 	if err != nil {
 		return nil, err
@@ -405,7 +420,8 @@ func (r *CatalogRepo) ListSsoConnections(ctx context.Context, tenantID string) (
 	var out []catalog.SsoConnection
 	for rows.Next() {
 		var s catalog.SsoConnection
-		if err := rows.Scan(&s.ID, &s.TenantID, &s.Name, &s.Protocol, &s.Status, &s.Domain, &s.LastSync, &s.MetadataURL, &s.ScimBaseURL, &s.ClientID, &s.RedirectURI); err != nil {
+		if err := rows.Scan(&s.ID, &s.TenantID, &s.Name, &s.Protocol, &s.Status, &s.Domain, &s.LastSync,
+			&s.MetadataURL, &s.ScimBaseURL, &s.ClientID, &s.RedirectURI, &s.DefaultRole, &s.ScimTokenConfigured); err != nil {
 			return nil, err
 		}
 		out = append(out, s)

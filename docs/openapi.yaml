@@ -122,9 +122,26 @@ paths:
       operationId: logout
       tags: [Auth]
       summary: Invalidate current session
+      description: |
+        Denylists the current local JWT `jti` until expiry (I13). Clients should
+        discard the token; subsequent Bearer use returns 401.
       responses:
         '204':
           description: Logged out
+
+  /auth/revoke-all:
+    post:
+      operationId: revokeAllTokens
+      tags: [Auth]
+      summary: Revoke all JWTs for the current user
+      description: |
+        Sets a user-wide `revoked_before` watermark so all tokens issued at or
+        before now fail authentication (I13).
+      responses:
+        '204':
+          description: All sessions revoked
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
   /auth/me:
     get:
@@ -3020,7 +3037,7 @@ paths:
       summary: Test SSO connection
       description: |
         Probes IdP metadata (OIDC discovery or SAML metadata URL). Not a full
-        login round-trip. SCIM protocol remains planned (`/scim/v2/Users`).
+        login round-trip. SCIM Users is implemented at `/scim/v2/Users`.
       parameters:
         - name: connectionId
           in: path
@@ -3042,8 +3059,8 @@ paths:
       tags: [SSO]
       summary: Reconcile org users by email domain
       description: |
-        Email-domain reconcile into `org_users` (not SCIM). Also re-runs the
-        metadata probe from `/test`. Full SCIM sync is planned (`/scim/v2/Users`).
+        Email-domain reconcile into `org_users` (not SCIM push). Also re-runs the
+        metadata probe from `/test`. IdP-driven lifecycle uses `/scim/v2/Users`.
       parameters:
         - name: connectionId
           in: path
@@ -3058,15 +3075,47 @@ paths:
               schema:
                 $ref: '#/components/schemas/AsyncAccepted'
 
+  /sso/connections/{connectionId}/scim-token:
+    post:
+      operationId: rotateScimToken
+      tags: [SSO]
+      summary: Generate or rotate SCIM bearer token
+      description: |
+        Issues a new `scim_…` secret (shown once). Optional body `scimBaseUrl`
+        updates the connection's published SCIM base (typically
+        `{api}/scim/v2`).
+      parameters:
+        - name: connectionId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scimBaseUrl:
+                  type: string
+      responses:
+        '200':
+          description: Connection with one-shot scimToken
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SsoConnection'
+
   /scim/v2/Users:
     get:
       operationId: scimListUsers
-      x-ostoul-status: planned
+      x-ostoul-status: implemented
       tags: [SSO]
       summary: SCIM list users
+      description: Authenticate with Bearer SCIM token (`scim_…`), not user JWT.
       security:
         - bearerAuth: []
-        - apiKeyAuth: []
       parameters:
         - name: filter
           in: query
@@ -3089,18 +3138,21 @@ paths:
         '200':
           description: SCIM ListResponse
           content:
+            application/scim+json:
+              schema:
+                type: object
+                additionalProperties: true
             application/json:
               schema:
                 type: object
                 additionalProperties: true
     post:
       operationId: scimCreateUser
-      x-ostoul-status: planned
+      x-ostoul-status: implemented
       tags: [SSO]
       summary: SCIM create user
       security:
         - bearerAuth: []
-        - apiKeyAuth: []
       requestBody:
         required: true
         content:
@@ -3120,6 +3172,110 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+
+  /scim/v2/Users/{id}:
+    get:
+      operationId: scimGetUser
+      x-ostoul-status: implemented
+      tags: [SSO]
+      summary: SCIM get user
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: SCIM User
+          content:
+            application/scim+json:
+              schema:
+                type: object
+                additionalProperties: true
+    put:
+      operationId: scimReplaceUser
+      x-ostoul-status: implemented
+      tags: [SSO]
+      summary: SCIM replace user
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema:
+              type: object
+              additionalProperties: true
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/scim+json:
+              schema:
+                type: object
+                additionalProperties: true
+    patch:
+      operationId: scimPatchUser
+      x-ostoul-status: implemented
+      tags: [SSO]
+      summary: SCIM patch user
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema:
+              type: object
+              additionalProperties: true
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Patched
+          content:
+            application/scim+json:
+              schema:
+                type: object
+                additionalProperties: true
+    delete:
+      operationId: scimDeleteUser
+      x-ostoul-status: implemented
+      tags: [SSO]
+      summary: SCIM deactivate user
+      description: Soft-deletes by setting org user status to disabled.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Deactivated
 
   /api-keys:
     get:
@@ -3619,7 +3775,8 @@ paths:
       summary: WebSocket fleet channel (positions, alerts, OTA, devices)
       description: |
         Upgrade to WebSocket. Server polls Postgres and pushes envelopes on a timer
-        (not true multiplex pub/sub — see I15). Client may subscribe to channels:
+        (not true multiplex pub/sub — see I15). Requires feature flag
+        `experimental.ws_fleet` enabled (opt-in). Client may subscribe to channels:
         `positions`, `alerts`, `devices`, `ota`.
         Message envelope: `{ "type": "...", "payload": { ... } }`.
         Auth via Bearer or `access_token` (+ optional `org` for X-Org-Id override).
@@ -5277,6 +5434,17 @@ components:
           format: date-time
         usersProvisioned:
           type: integer
+        domain:
+          type: string
+        scimBaseUrl:
+          type: string
+        defaultRole:
+          type: string
+        scimTokenConfigured:
+          type: boolean
+        scimToken:
+          type: string
+          description: Returned once on rotate only
 
     SsoConnectionWrite:
       type: object
@@ -5294,9 +5462,15 @@ components:
           type: string
         clientSecret:
           type: string
-        scimEnabled:
-          type: boolean
-          default: true
+        scimBaseUrl:
+          type: string
+        defaultRole:
+          type: string
+          default: Viewer
+        domain:
+          type: string
+        redirectUri:
+          type: string
 
     SsoTestResult:
       type: object

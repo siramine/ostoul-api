@@ -242,18 +242,21 @@ type GdprRequest struct {
 }
 
 type SsoConnection struct {
-	ID           string `json:"id"`
-	TenantID     string `json:"tenantId"`
-	Name         string `json:"name"`
-	Protocol     string `json:"protocol"`
-	Status       string `json:"status"`
-	Domain       string `json:"domain"`
-	LastSync     string `json:"lastSync"`
-	MetadataURL  string `json:"metadataUrl,omitempty"`
-	ScimBaseURL  string `json:"scimBaseUrl,omitempty"`
-	ClientID     string `json:"clientId,omitempty"`
-	ClientSecret string `json:"clientSecret,omitempty"`
-	RedirectURI  string `json:"redirectUri,omitempty"`
+	ID                 string `json:"id"`
+	TenantID           string `json:"tenantId"`
+	Name               string `json:"name"`
+	Protocol           string `json:"protocol"`
+	Status             string `json:"status"`
+	Domain             string `json:"domain"`
+	LastSync           string `json:"lastSync"`
+	MetadataURL        string `json:"metadataUrl,omitempty"`
+	ScimBaseURL        string `json:"scimBaseUrl,omitempty"`
+	ClientID           string `json:"clientId,omitempty"`
+	ClientSecret       string `json:"clientSecret,omitempty"`
+	RedirectURI        string `json:"redirectUri,omitempty"`
+	DefaultRole        string `json:"defaultRole,omitempty"`
+	ScimTokenConfigured bool  `json:"scimTokenConfigured,omitempty"`
+	ScimToken          string `json:"scimToken,omitempty"` // returned once on rotate
 }
 
 // DriverMessage is a dispatcher → driver note (log) or SMS attempt.
@@ -359,6 +362,7 @@ type Service interface {
 	FailStaleOtaDevices(ctx context.Context, olderThan time.Duration) (int, error)
 
 	ListOrgUsers(ctx context.Context, tenantID string) ([]OrgUser, error)
+	GetOrgUser(ctx context.Context, tenantID, id string) (OrgUser, error)
 	CreateOrgUser(ctx context.Context, tenantID string, u OrgUser) (OrgUser, error)
 	UpdateOrgUser(ctx context.Context, tenantID string, u OrgUser) (OrgUser, error)
 
@@ -384,6 +388,7 @@ type Service interface {
 	DeleteSsoConnection(ctx context.Context, tenantID, id string) error
 	TestSsoConnection(ctx context.Context, tenantID, id string) (map[string]any, error)
 	SyncSsoConnection(ctx context.Context, tenantID, id string) (map[string]any, error)
+	RotateScimToken(ctx context.Context, tenantID, id, scimBaseURL string) (SsoConnection, error)
 
 	ListDriverMessages(ctx context.Context, tenantID, driverID string) ([]DriverMessage, error)
 	CreateDriverMessage(ctx context.Context, tenantID string, m DriverMessage) (DriverMessage, error)

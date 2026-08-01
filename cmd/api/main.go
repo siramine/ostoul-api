@@ -15,6 +15,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/app/memory"
 	"github.com/ostoul/ostoul-api/internal/auth"
 	authpg "github.com/ostoul/ostoul-api/internal/auth/postgres"
+	"github.com/ostoul/ostoul-api/internal/billing"
 	billingpg "github.com/ostoul/ostoul-api/internal/billing/postgres"
 	catalogpg "github.com/ostoul/ostoul-api/internal/catalog/postgres"
 	otaworker "github.com/ostoul/ostoul-api/internal/catalog/worker"
@@ -24,6 +25,8 @@ import (
 	membus "github.com/ostoul/ostoul-api/internal/eventbus/memory"
 	exportspg "github.com/ostoul/ostoul-api/internal/exports/postgres"
 	exportworker "github.com/ostoul/ostoul-api/internal/exports/worker"
+	"github.com/ostoul/ostoul-api/internal/flags"
+	flagspg "github.com/ostoul/ostoul-api/internal/flags/postgres"
 	fleetspg "github.com/ostoul/ostoul-api/internal/fleets/postgres"
 	gdprpg "github.com/ostoul/ostoul-api/internal/gdpr/postgres"
 	gdprworker "github.com/ostoul/ostoul-api/internal/gdpr/worker"
@@ -38,6 +41,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/platform/migrate"
 	"github.com/ostoul/ostoul-api/internal/platform/observ"
 	"github.com/ostoul/ostoul-api/internal/platform/storage"
+	"github.com/ostoul/ostoul-api/internal/scim"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
 	telempg "github.com/ostoul/ostoul-api/internal/telemetry/postgres"
 	"github.com/ostoul/ostoul-api/internal/traccar"
@@ -163,24 +167,32 @@ func main() {
 
 		catalogRepo := &catalogpg.CatalogRepo{Pool: pool}
 		composers = append(composers, &auth.APIKeyAuthenticator{Keys: catalogRepo})
+		denylist := &authpg.DenylistRepo{Pool: pool}
+		jwtMgr.Denylist = denylist
 		composite := auth.Composite{Authns: composers}
 
 		users := &authpg.UserRepo{Pool: pool}
-		authSvc := &auth.AppService{Users: users, JWT: jwtMgr, Authn: composite}
-		ssoLogin := &auth.SsoLoginService{
-			Connections: &catalogpg.SsoLoginAdapter{Repo: catalogRepo},
-			Users:       users,
-			JWT:         jwtMgr,
-		}
-		deliveryRepo := &webhookspg.DeliveryRepo{Pool: pool}
-		exportRepo := &exportspg.JobRepo{Pool: pool}
+		authSvc := &auth.AppService{Users: users, JWT: jwtMgr, Authn: composite, Denylist: denylist}
+		billingSvc := &billingpg.Service{Pool: pool}
 		notifySender := notifications.NewSenderFromConfig(cfg)
 		notifyRepo := &notifypg.NotificationRepo{Pool: pool}
 		notifySvc := &notifypg.Service{Store: notifyRepo, Sender: notifySender}
 		dispatchSvc := &dispatchpg.Service{Repo: &dispatchpg.JobRepo{Pool: pool}, Bus: outBus}
-		billingSvc := &billingpg.Service{Pool: pool}
 		gdprStore := &gdprpg.Store{Pool: pool}
 		catalogSvc := &catalogpg.CatalogService{Repo: catalogRepo, SMS: notifySender.SMS, Commands: deviceCmds}
+		ssoLogin := &auth.SsoLoginService{
+			Connections:  &catalogpg.SsoLoginAdapter{Repo: catalogRepo},
+			Users:        users,
+			Provisioner:  users,
+			Entitlements: billingSvc,
+			Auditor:      v1.CatalogAuditor{Catalog: catalogSvc},
+			JWT:          jwtMgr,
+			EntitlementSSO: billing.EntitlementSSO,
+		}
+		flagSvc := &flags.Service{Flags: &flagspg.FlagRepo{Pool: pool}}
+		scimSvc := &scim.Service{Tokens: catalogRepo, Users: catalogSvc}
+		deliveryRepo := &webhookspg.DeliveryRepo{Pool: pool}
+		exportRepo := &exportspg.JobRepo{Pool: pool}
 		bridge.OTA = catalogpg.OTAProgressAdapter{Catalog: catalogSvc}
 		apiDeps = v1.Dependencies{
 			Auth:             composite,
@@ -203,6 +215,8 @@ func main() {
 			Notifications:    notifySvc,
 			Billing:          billingSvc,
 			SsoLogin:         ssoLogin,
+			Scim:             scimSvc,
+			Flags:            flagSvc,
 			DLQ:              &outbox.DLQStore{Pool: pool},
 			Storage:          blobStore,
 			Idempotency:      &outbox.PoolIdempotency{Pool: pool},

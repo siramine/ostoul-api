@@ -12,6 +12,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/alerts"
 	"github.com/ostoul/ostoul-api/internal/auth"
 	"github.com/ostoul/ostoul-api/internal/catalog"
+	"github.com/ostoul/ostoul-api/internal/flags"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 	"github.com/ostoul/ostoul-api/pkg/paging"
@@ -132,6 +133,9 @@ func alertFingerprint(a alerts.Alert) string {
 }
 
 func (h *Handler) fleetWebSocket(w http.ResponseWriter, r *http.Request) {
+	if !h.requireFeatureFlag(w, r, flags.KeyExperimentalWSFleet, false) {
+		return
+	}
 	tid, err := tenant(r)
 	if err != nil {
 		httpx.WriteError(w, err)

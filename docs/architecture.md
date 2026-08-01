@@ -96,4 +96,4 @@ See [`events.md`](events.md).
 - Running Traccar business rules inside Ostoul handlers
 - TimescaleDB (deferred → I15)
 - True SSE/WS pub/sub (poll-based today → I15)
-- SCIM `/scim/v2/Users` (planned → I13)
+- SCIM `/scim/v2/Users` (implemented — I13)
