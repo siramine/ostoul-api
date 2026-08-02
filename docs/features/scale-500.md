@@ -52,19 +52,15 @@ Metrics ports: ingest-http `:2113`, outbox ingest `:2114`, worker `:2115`.
 
 Mark scale support **validated** only after `make load-acceptance` passes on a clean heavy seed run.
 
-### Validation snapshot (2026-08-02)
+### Validation snapshot (2026-08-02 / 08-03)
 
-Heavy sim (`seed-heavy` + `compose-sim-heavy`), after commit-amortized apply:
+| Scenario | Rate | Lag | commit | tx_total | Notes |
+|----------|------|-----|--------|----------|-------|
+| 500@5s, `synchronous_commit=off` | ~100–114/s | 0 | ~6ms | ~51ms | Bulk UNNEST + pgx.Batch |
+| 500@5s, `synchronous_commit=on` | **~100/s** | **0** | ~58ms | ~112ms | Prod-like fsync; gate still holds |
+| 500@1s stress (`compose-sim-stress`) | see ops run | — | — | — | Target ingress ~500/s; use to find ceiling |
 
-| Check | Result |
-|-------|--------|
-| Process rate | **~114/s** (120s window; earlier sample ~100/s matched ingress) |
-| Errors / DLQ / enqueue errors | **0** |
-| Raw lag | **0** |
-| Enqueue avg | **~47ms** |
-| Pipeline delay avg | **&lt; 5s** once steady (spike only while draining recreate backlog) |
-| `stage=commit` | **~6ms**/TX (was ~190ms of uninstrumented commit wait) |
-| Apply batch | fetch/apply batch size typically **2–8** positions per TX |
+Errors/DLQ remained **0** on the 500@5s gates. Position NOTIFY diet: mig `000031`.
 
 ## Hot-path hardening
 
@@ -85,7 +81,9 @@ Heavy sim (`seed-heavy` + `compose-sim-heavy`), after commit-amortized apply:
 - Migration `000030_positions_hypertable.sql` — hypertable, compress 7d, retain 90d
 - Service `ingest-http` + topics `ostoul.positions.raw` / `ostoul.positions.raw.dlq`
 - Traccar `FORWARD_URL` → ingest-http; retry limit sized for ~100/s × outage budget
-- Compose Postgres: `synchronous_commit=off` (**local/dev only** — production should keep `on` / HA-appropriate setting)
+- Compose Postgres: `synchronous_commit=on` (matches prod durability for load gates)
+- Position NOTIFY diet (mig `000031`): wake only on lat/lng/motion/presence change
+- Stress past 100/s: `make compose-sim-stress` (500 devices @ 1s)
 - Compose Kafka: heap **1g**, `mem_limit` **2g** (lag recovery headroom)
 
 ## Ops notes

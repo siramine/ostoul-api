@@ -18,9 +18,9 @@ services:
       - wal_buffers=16MB
       - -c
       - max_connections=200
-      # Local/dev only: skip fsync wait on commit (prod should keep synchronous_commit=on).
+      # Match production durability for load gates (set off only for local fsync experiments).
       - -c
-      - synchronous_commit=off
+      - synchronous_commit=on
       - -c
       - autovacuum_vacuum_scale_factor=0.05
       - -c
@@ -305,7 +305,7 @@ services:
       OSTOUL_TRACCAR_BASE_URL: http://traccar:8082
       OSTOUL_TRACCAR_API_TOKEN: ${OSTOUL_TRACCAR_API_TOKEN:-}
       OSTOUL_TRACCAR_WEBHOOK_SECRET: dev-webhook-secret
-      OSTOUL_SIM_INTERVAL: 5s
+      OSTOUL_SIM_INTERVAL: ${OSTOUL_SIM_INTERVAL:-5s}
       OSTOUL_SIM_OSMAND_URL: http://traccar:5055
       OSTOUL_SIM_HEAVY: ${OSTOUL_SIM_HEAVY:-}
       OSTOUL_SIM_WORKERS: ${OSTOUL_SIM_WORKERS:-64}

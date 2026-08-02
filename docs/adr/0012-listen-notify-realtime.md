@@ -17,6 +17,7 @@ I15 Exit example: SSE subscribers receive position events within ~1s of ingest w
 Use **Postgres `LISTEN` / `NOTIFY`** as the wake signal for live streams:
 
 1. Triggers on `vehicle_current_state` and `alerts` call `pg_notify` with a small `tenant_id|entity_id` payload.
+   Position wakes fire on INSERT, or on UPDATE only when `lat`/`lng`/`motion`/`presence` change (migration `000031`) so high-rate attribute-only upserts do not flood NOTIFY.
 2. Each API process holds one dedicated connection that `LISTEN`s and fans out to in-process SSE/WS subscribers for that tenant.
 3. On wake, handlers fetch the changed row (or a rare reconcile snapshot) and emit the existing SSE/WS event shapes — no client protocol change.
 4. Keep a long-interval reconcile poll (tens of seconds) so a missed notify cannot leave a stream stale forever.

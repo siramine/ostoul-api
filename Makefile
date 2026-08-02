@@ -1,4 +1,4 @@
-.PHONY: run run-api run-ingest run-ingest-http run-worker test tidy lint compose-up compose-down compose-logs compose-sim compose-sim-heavy fmt vet migrate seed seed-heavy simulate simulate-heavy dlq reset-telemetry prune-telemetry test-integration check-boundaries smoke-traccar load-acceptance
+.PHONY: run run-api run-ingest run-ingest-http run-worker test tidy lint compose-up compose-down compose-logs compose-sim compose-sim-heavy compose-sim-stress fmt vet migrate seed seed-heavy simulate simulate-heavy dlq reset-telemetry prune-telemetry test-integration check-boundaries smoke-traccar load-acceptance
 
 run: run-api
 
@@ -107,6 +107,14 @@ ifeq ($(OS),Windows_NT)
 	powershell -Command "$$env:OSTOUL_SIM_HEAVY='1'; $$env:OSTOUL_SIM_INTERVAL='5s'; $$env:OSTOUL_SIM_WORKERS='64'; docker compose --env-file .env -f deploy/docker/docker-compose.yml --profile sim up -d --build --force-recreate simulate"
 else
 	OSTOUL_SIM_HEAVY=1 OSTOUL_SIM_INTERVAL=5s OSTOUL_SIM_WORKERS=64 docker compose --env-file .env -f deploy/docker/docker-compose.yml --profile sim up -d --build --force-recreate simulate
+endif
+
+# Stress past ~100 pos/s: 500 devices @ 1s (~500/s target). Pair with seed-heavy.
+compose-sim-stress:
+ifeq ($(OS),Windows_NT)
+	powershell -Command "$$env:OSTOUL_SIM_HEAVY='1'; $$env:OSTOUL_SIM_INTERVAL='1s'; $$env:OSTOUL_SIM_WORKERS='128'; docker compose --env-file .env -f deploy/docker/docker-compose.yml --profile sim up -d --build --force-recreate simulate"
+else
+	OSTOUL_SIM_HEAVY=1 OSTOUL_SIM_INTERVAL=1s OSTOUL_SIM_WORKERS=128 docker compose --env-file .env -f deploy/docker/docker-compose.yml --profile sim up -d --build --force-recreate simulate
 endif
 
 # 15m steady-state gate after seed-heavy + compose-sim-heavy (override with OSTOUL_LOAD_WINDOW_SEC).

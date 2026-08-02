@@ -63,12 +63,8 @@ func main() {
 	osmandURL := getenv("OSTOUL_SIM_OSMAND_URL", "http://localhost:5055")
 	heavy := envBool("OSTOUL_SIM_HEAVY", false)
 	workers := intEnv("OSTOUL_SIM_WORKERS", 64)
-	if heavy {
-		// Pilot envelope: all seeded devices fire every 5s.
-		interval = 5 * time.Second
-		if workers < 16 {
-			workers = 16
-		}
+	if heavy && workers < 16 {
+		workers = 16
 	}
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
