@@ -23,9 +23,9 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET | `/overview/active-trips` | implemented | Enriched active trip strip |
 | GET | `/overview/recent-alerts` | implemented | Enriched recent alerts |
 | GET | `/vehicles/positions` | implemented | Latest positions |
-| GET | `/stream/positions` | implemented | SSE; auth via Bearer or `access_token` query; polls Postgres |
-| GET | `/stream/alerts` | implemented | SSE; poll-based (not pub/sub) |
-| GET | `/ws/fleet` | implemented | WebSocket; poll-based multiplex (I15 for true push) |
+| GET | `/stream/positions` | implemented | SSE; LISTEN/NOTIFY wake + 45s reconcile (I15); auth Bearer or `access_token` |
+| GET | `/stream/alerts` | implemented | SSE; LISTEN/NOTIFY wake + 45s reconcile (I15) |
+| GET | `/ws/fleet` | implemented | WebSocket; LISTEN/NOTIFY multiplex (I15); flag `experimental.ws_fleet` |
 | GET | `/map/cities` | implemented | Unique cities from sites (Morocco XY→lat/lng) |
 | GET/POST | `/fleets` | implemented | |
 | GET | `/fleets/{id}` | implemented | |
@@ -175,7 +175,7 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 
 | Area | Notes |
 |------|-------|
-| True realtime fan-out | SSE/WS poll Postgres; I15 for push |
+| — | (none for I15 fan-out; Timescale/FCM/generated clients/break-glass still Deferred) |
 
 Phase 4 shipped: `GET /orgs`, `GET /stream/alerts`, `GET /ws/fleet`, `GET|POST /drivers/{id}/messages`, OTA Traccar command + ack lifecycle (I12), SSO IdP metadata test + domain user sync.
 
@@ -190,6 +190,8 @@ I12 OTA real: Traccar `custom` firmware channel + ack (commandResult / firmware 
 I13 identity-ent: JIT SSO, SCIM Users + token rotate, runtime flags (`ota.enabled`, `experimental.ws_fleet`), JWT denylist / revoke-all — see [identity-ent](../features/identity-ent.md).
 
 I14 commercial-full: Stripe Checkout/Portal + webhook (or admin `PATCH /billing/plan`); GDPR export artifact download; SSO login hard-gated on `sso` — see [commercial-full](../features/commercial-full.md) · ADR-0011.
+
+I15 scale-realtime: Postgres LISTEN/NOTIFY → SSE/WS; optional Traccar position backfill — see [scale-realtime](../features/scale-realtime.md) · ADR-0012.
 
 ## Auth notes
 

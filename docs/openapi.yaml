@@ -3872,7 +3872,8 @@ paths:
       summary: SSE stream of live vehicle positions
       description: |
         Server-Sent Events. Each event `data` is a `VehiclePosition` JSON object.
-        Alternative to WebSocket for map updates.
+        Wakes via Postgres LISTEN/NOTIFY on `vehicle_current_state` (I15 / ADR-0012)
+        with a long-interval reconcile poll; auth via Bearer or `access_token` query.
       responses:
         '200':
           description: text/event-stream
@@ -3891,8 +3892,8 @@ paths:
       tags: [Realtime]
       summary: SSE stream of new/updated alerts
       description: |
-        Poll-based SSE (Postgres on a short interval), not Kafka/Redis pub/sub.
-        Auth via Bearer or `access_token` query (EventSource).
+        Wakes via Postgres LISTEN/NOTIFY on `alerts` (I15 / ADR-0012) with a
+        long-interval reconcile poll. Auth via Bearer or `access_token` query (EventSource).
       responses:
         '200':
           description: text/event-stream
@@ -3908,8 +3909,8 @@ paths:
       tags: [Realtime]
       summary: WebSocket fleet channel (positions, alerts, OTA, devices)
       description: |
-        Upgrade to WebSocket. Server polls Postgres and pushes envelopes on a timer
-        (not true multiplex pub/sub — see I15). Requires feature flag
+        Upgrade to WebSocket. Server wakes on Postgres LISTEN/NOTIFY for positions/alerts
+        (I15 / ADR-0012) with a long-interval reconcile poll. Requires feature flag
         `experimental.ws_fleet` enabled (opt-in). Client may subscribe to channels:
         `positions`, `alerts`, `devices`, `ota`.
         Message envelope: `{ "type": "...", "payload": { ... } }`.

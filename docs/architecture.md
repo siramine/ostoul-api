@@ -94,6 +94,6 @@ See [`events.md`](events.md).
 - ~~Production message broker~~ → Kafka (ADR-0005)
 - OpenAPI route coverage tracked in [`api/implemented.md`](api/implemented.md); stubs/planned tagged in OpenAPI
 - Running Traccar business rules inside Ostoul handlers
-- TimescaleDB (deferred → I15)
-- True SSE/WS pub/sub (poll-based today → I15)
+- TimescaleDB (deferred; ADR-0008 triggers unmet after I15)
+- ~~True SSE/WS pub/sub~~ → Postgres LISTEN/NOTIFY (I15 / ADR-0012)
 - SCIM `/scim/v2/Users` (implemented — I13)

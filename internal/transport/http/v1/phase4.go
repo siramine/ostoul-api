@@ -14,6 +14,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/catalog"
 	"github.com/ostoul/ostoul-api/internal/flags"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
+	"github.com/ostoul/ostoul-api/internal/realtime"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 	"github.com/ostoul/ostoul-api/pkg/paging"
 )
@@ -65,14 +66,27 @@ func (h *Handler) streamAlerts(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
-	poll := time.NewTicker(3 * time.Second)
 	keepalive := time.NewTicker(15 * time.Second)
-	defer poll.Stop()
 	defer keepalive.Stop()
 
 	last := map[string]string{}
-	first := true
-	emit := func() bool {
+	emitOne := func(a alerts.Alert) bool {
+		fp := alertFingerprint(a)
+		if prev, ok := last[a.ID]; ok && prev == fp {
+			return true
+		}
+		last[a.ID] = fp
+		b, err := json.Marshal(a)
+		if err != nil {
+			return true
+		}
+		if _, err := fmt.Fprintf(w, "event: alert\ndata: %s\n\n", b); err != nil {
+			return false
+		}
+		flusher.Flush()
+		return true
+	}
+	emitSnapshot := func() bool {
 		if h.deps.Alerts == nil {
 			return true
 		}
@@ -81,28 +95,41 @@ func (h *Handler) streamAlerts(w http.ResponseWriter, r *http.Request) {
 			return false
 		}
 		for _, a := range res.Items {
-			fp := alertFingerprint(a)
-			if !first {
-				if prev, ok := last[a.ID]; ok && prev == fp {
-					continue
-				}
-			}
-			last[a.ID] = fp
-			b, err := json.Marshal(a)
-			if err != nil {
-				continue
-			}
-			if _, err := fmt.Fprintf(w, "event: alert\ndata: %s\n\n", b); err != nil {
+			if !emitOne(a) {
 				return false
 			}
 		}
-		first = false
-		flusher.Flush()
 		return true
 	}
-	if !emit() {
+	emitAlert := func(id string) bool {
+		if h.deps.Alerts == nil || id == "" {
+			return true
+		}
+		a, err := h.deps.Alerts.Get(r.Context(), tid, id)
+		if err != nil {
+			return true
+		}
+		return emitOne(a)
+	}
+
+	if !emitSnapshot() {
 		return
 	}
+
+	var (
+		sigCh  <-chan realtime.Signal
+		cancel func()
+		poll   *time.Ticker
+	)
+	if h.deps.Realtime != nil {
+		sigCh, cancel = h.deps.Realtime.Subscribe(tid)
+		defer cancel()
+		poll = time.NewTicker(reconcilePoll)
+	} else {
+		poll = time.NewTicker(3 * time.Second)
+	}
+	defer poll.Stop()
+
 	for {
 		select {
 		case <-r.Context().Done():
@@ -113,7 +140,17 @@ func (h *Handler) streamAlerts(w http.ResponseWriter, r *http.Request) {
 			}
 			flusher.Flush()
 		case <-poll.C:
-			if !emit() {
+			if !emitSnapshot() {
+				return
+			}
+		case sig, ok := <-sigCh:
+			if !ok {
+				return
+			}
+			if sig.Kind != realtime.KindAlert {
+				continue
+			}
+			if !emitAlert(sig.EntityID) {
 				return
 			}
 		}
@@ -158,52 +195,112 @@ func (h *Handler) fleetWebSocket(w http.ResponseWriter, r *http.Request) {
 		},
 	})
 
-	poll := time.NewTicker(2 * time.Second)
-	defer poll.Stop()
 	posLast := map[string]string{}
 	alertLast := map[string]string{}
-	first := true
+
+	pushPosition := func(vehicleID string, snapshot bool) {
+		if h.deps.Positions == nil {
+			return
+		}
+		if !snapshot && vehicleID != "" {
+			p, err := h.deps.Positions.LatestForVehicle(ctx, tid, vehicleID)
+			if err != nil {
+				return
+			}
+			fp := positionFingerprint(p)
+			key := p.ID
+			if key == "" {
+				key = p.VehicleID
+			}
+			if prev, ok := posLast[key]; ok && prev == fp {
+				return
+			}
+			posLast[key] = fp
+			_ = writeWS(ctx, conn, map[string]any{"type": "position", "payload": p})
+			return
+		}
+		items, err := h.deps.Positions.ListLatest(ctx, tid, 200)
+		if err != nil {
+			return
+		}
+		for _, p := range items {
+			fp := positionFingerprint(p)
+			key := p.ID
+			if key == "" {
+				key = p.VehicleID
+			}
+			if prev, ok := posLast[key]; ok && prev == fp {
+				continue
+			}
+			posLast[key] = fp
+			_ = writeWS(ctx, conn, map[string]any{"type": "position", "payload": p})
+		}
+	}
+	pushAlert := func(alertID string, snapshot bool) {
+		if h.deps.Alerts == nil {
+			return
+		}
+		if !snapshot && alertID != "" {
+			a, err := h.deps.Alerts.Get(ctx, tid, alertID)
+			if err != nil {
+				return
+			}
+			fp := alertFingerprint(a)
+			if prev, ok := alertLast[a.ID]; ok && prev == fp {
+				return
+			}
+			alertLast[a.ID] = fp
+			_ = writeWS(ctx, conn, map[string]any{"type": "alert", "payload": a})
+			return
+		}
+		res, err := h.deps.Alerts.List(ctx, tid, paging.Params{Page: 1, PageSize: 50}.Normalize())
+		if err != nil {
+			return
+		}
+		for _, a := range res.Items {
+			fp := alertFingerprint(a)
+			if prev, ok := alertLast[a.ID]; ok && prev == fp {
+				continue
+			}
+			alertLast[a.ID] = fp
+			_ = writeWS(ctx, conn, map[string]any{"type": "alert", "payload": a})
+		}
+	}
+
+	pushPosition("", true)
+	pushAlert("", true)
+
+	var (
+		sigCh  <-chan realtime.Signal
+		cancel func()
+		poll   *time.Ticker
+	)
+	if h.deps.Realtime != nil {
+		sigCh, cancel = h.deps.Realtime.Subscribe(tid)
+		defer cancel()
+		poll = time.NewTicker(reconcilePoll)
+	} else {
+		poll = time.NewTicker(legacyPoll)
+	}
+	defer poll.Stop()
 
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-poll.C:
-			if h.deps.Positions != nil {
-				items, err := h.deps.Positions.ListLatest(ctx, tid, 200)
-				if err == nil {
-					for _, p := range items {
-						fp := positionFingerprint(p)
-						key := p.ID
-						if key == "" {
-							key = p.VehicleID
-						}
-						if !first {
-							if prev, ok := posLast[key]; ok && prev == fp {
-								continue
-							}
-						}
-						posLast[key] = fp
-						_ = writeWS(ctx, conn, map[string]any{"type": "position", "payload": p})
-					}
-				}
+			pushPosition("", true)
+			pushAlert("", true)
+		case sig, ok := <-sigCh:
+			if !ok {
+				return
 			}
-			if h.deps.Alerts != nil {
-				res, err := h.deps.Alerts.List(ctx, tid, paging.Params{Page: 1, PageSize: 50}.Normalize())
-				if err == nil {
-					for _, a := range res.Items {
-						fp := alertFingerprint(a)
-						if !first {
-							if prev, ok := alertLast[a.ID]; ok && prev == fp {
-								continue
-							}
-						}
-						alertLast[a.ID] = fp
-						_ = writeWS(ctx, conn, map[string]any{"type": "alert", "payload": a})
-					}
-				}
+			switch sig.Kind {
+			case realtime.KindPosition:
+				pushPosition(sig.EntityID, false)
+			case realtime.KindAlert:
+				pushAlert(sig.EntityID, false)
 			}
-			first = false
 		}
 	}
 }

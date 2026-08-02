@@ -312,26 +312,53 @@ func (s *StateStore) ListLatest(ctx context.Context, tenantID string, limit int)
 	defer rows.Close()
 	out := make([]telemetry.Position, 0)
 	for rows.Next() {
-		var p telemetry.Position
-		var attrs []byte
-		var ign *bool
-		var lastPos, updated *time.Time
-		if err := rows.Scan(&p.VehicleID, &p.TenantID, &p.DeviceID, &p.Lat, &p.Lng, &p.SpeedKmh, &p.Heading, &ign,
-			&attrs, &lastPos, &updated); err != nil {
+		p, err := scanLivePosition(rows)
+		if err != nil {
 			return nil, err
-		}
-		p.Ignition = ign
-		_ = json.Unmarshal(attrs, &p.Attributes)
-		p.ID = "vcs:" + p.VehicleID
-		if lastPos != nil {
-			p.RecordedAt = *lastPos
-		}
-		if updated != nil {
-			p.ReceivedAt = *updated
 		}
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+// LatestForVehicle returns the live fix for one vehicle from vehicle_current_state.
+func (s *StateStore) LatestForVehicle(ctx context.Context, tenantID, vehicleID string) (telemetry.Position, error) {
+	row := s.Pool.QueryRow(ctx, `
+		SELECT vehicle_id, tenant_id, device_id, lat, lng, speed_kmh, heading, ignition,
+		       attributes, last_position_at, updated_at
+		FROM vehicle_current_state
+		WHERE tenant_id=$1 AND vehicle_id=$2 AND lat IS NOT NULL AND lng IS NOT NULL`,
+		tenantID, vehicleID)
+	p, err := scanLivePosition(row)
+	if err != nil {
+		return telemetry.Position{}, apperr.NotFound("position")
+	}
+	return p, nil
+}
+
+type livePositionScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanLivePosition(row livePositionScanner) (telemetry.Position, error) {
+	var p telemetry.Position
+	var attrs []byte
+	var ign *bool
+	var lastPos, updated *time.Time
+	if err := row.Scan(&p.VehicleID, &p.TenantID, &p.DeviceID, &p.Lat, &p.Lng, &p.SpeedKmh, &p.Heading, &ign,
+		&attrs, &lastPos, &updated); err != nil {
+		return telemetry.Position{}, err
+	}
+	p.Ignition = ign
+	_ = json.Unmarshal(attrs, &p.Attributes)
+	p.ID = "vcs:" + p.VehicleID
+	if lastPos != nil {
+		p.RecordedAt = *lastPos
+	}
+	if updated != nil {
+		p.ReceivedAt = *updated
+	}
+	return p, nil
 }
 
 // ResolveVehicleID finds the vehicle linked to a device (devices.vehicle_id or vehicles.device_id).

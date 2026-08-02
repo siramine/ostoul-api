@@ -122,6 +122,9 @@ services:
       OSTOUL_TRACCAR_ENABLED: "true"
       OSTOUL_TRACCAR_BASE_URL: http://traccar:8082
       OSTOUL_TRACCAR_WEBHOOK_SECRET: dev-webhook-secret
+      # Optional gap-fill poll (requires OSTOUL_TRACCAR_API_TOKEN):
+      # OSTOUL_TRACCAR_API_TOKEN: ${OSTOUL_TRACCAR_API_TOKEN:-}
+      # OSTOUL_TRACCAR_BACKFILL_INTERVAL: "60s"
     depends_on:
       postgres:
         condition: service_healthy

@@ -21,3 +21,4 @@ Use ADRs for irreversible or hard-to-change choices (tenancy model, event bus, T
 | [0009](0009-keycloak-oidc-compose.md) | Keycloak in compose for local OIDC | accepted |
 | [0010](0010-ota-traccar-custom-channel.md) | Traccar custom command as OTA channel | accepted |
 | [0011](0011-stripe-billing.md) | Stripe Checkout + Customer Portal | accepted |
+| [0012](0012-listen-notify-realtime.md) | Postgres LISTEN/NOTIFY for live SSE/WS | accepted |

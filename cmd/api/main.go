@@ -41,6 +41,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/platform/migrate"
 	"github.com/ostoul/ostoul-api/internal/platform/observ"
 	"github.com/ostoul/ostoul-api/internal/platform/storage"
+	"github.com/ostoul/ostoul-api/internal/realtime"
 	"github.com/ostoul/ostoul-api/internal/scim"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
 	telempg "github.com/ostoul/ostoul-api/internal/telemetry/postgres"
@@ -194,6 +195,8 @@ func main() {
 		deliveryRepo := &webhookspg.DeliveryRepo{Pool: pool}
 		exportRepo := &exportspg.JobRepo{Pool: pool}
 		bridge.OTA = catalogpg.OTAProgressAdapter{Catalog: catalogSvc}
+		rtHub := realtime.NewHub()
+		rtHub.Log = log
 		apiDeps = v1.Dependencies{
 			Auth:             composite,
 			AuthSvc:          authSvc,
@@ -218,6 +221,7 @@ func main() {
 			SsoLogin:         ssoLogin,
 			Scim:             scimSvc,
 			Flags:            flagSvc,
+			Realtime:         rtHub,
 			DLQ:              &outbox.DLQStore{Pool: pool},
 			Storage:          blobStore,
 			Idempotency:      &outbox.PoolIdempotency{Pool: pool},
@@ -226,6 +230,7 @@ func main() {
 			Metrics:          metrics.Handler(),
 		}
 
+		go rtHub.RunListen(ctx, pool)
 		go (&webhookworker.DeliveryWorker{Store: deliveryRepo, Log: log}).Run(ctx)
 		go (&exportworker.ExportWorker{
 			Store:    exportRepo,
@@ -242,6 +247,15 @@ func main() {
 			Timeout: cfg.OTA.AckTimeout,
 			Log:     log,
 		}).Run(ctx)
+		if cfg.Traccar.APIToken != "" && cfg.Traccar.BackfillInterval > 0 {
+			httpClient := traccar.NewHTTPCommandClient(cfg.Traccar.BaseURL, cfg.Traccar.APIToken)
+			go (&traccar.BackfillWorker{
+				Client:   httpClient,
+				Bridge:   bridge,
+				Interval: cfg.Traccar.BackfillInterval,
+				Log:      log,
+			}).Run(ctx)
+		}
 	}
 
 	api := v1.NewHandler(apiDeps)

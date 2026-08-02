@@ -27,7 +27,7 @@ Devices speak many protocols. Ostoul needs reliable positions without owning pro
 
 - Traccar UI
 - Complex alert rule DSL (overspeed worker is separate)
-- Primary ingest via polling `GET /api/positions` (backfill only, not implemented)
+- Primary ingest via polling `GET /api/positions` (backfill only — see I15 `OSTOUL_TRACCAR_BACKFILL_INTERVAL`)
 
 ## Dependencies
 
@@ -121,6 +121,10 @@ make compose-sim       # docker profile "sim"
 
 Env: `OSTOUL_SIM_INTERVAL`, `OSTOUL_SIM_MODE=osmand|webhook|both` (default **osmand** → Traccar), `OSTOUL_SIM_OSMAND_URL`, `OSTOUL_SIM_WEBHOOK_URL`.
 With `OSTOUL_TRACCAR_API_TOKEN` set, the simulator syncs real Traccar device IDs before ticking.
+
+## Position backfill (I15)
+
+Optional gap fill when webhooks miss ticks: set `OSTOUL_TRACCAR_BACKFILL_INTERVAL` (e.g. `60s`) with `OSTOUL_TRACCAR_API_TOKEN`. The API polls Traccar `GET /api/positions` and feeds the Bridge (idempotent `traccar:{deviceId}:{positionId}`; unmapped devices skipped).
 
 ## Edge cases
 

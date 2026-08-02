@@ -24,6 +24,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/outbox"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
 	"github.com/ostoul/ostoul-api/internal/platform/storage"
+	"github.com/ostoul/ostoul-api/internal/realtime"
 	"github.com/ostoul/ostoul-api/internal/scim"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
 	"github.com/ostoul/ostoul-api/internal/tenants"
@@ -35,6 +36,7 @@ import (
 
 type PositionLister interface {
 	ListLatest(ctx context.Context, tenantID string, limit int) ([]telemetry.Position, error)
+	LatestForVehicle(ctx context.Context, tenantID, vehicleID string) (telemetry.Position, error)
 }
 
 type VehicleStateLister interface {
@@ -73,6 +75,7 @@ type Dependencies struct {
 	SsoLogin         SsoLoginAPI
 	Scim             *scim.Service
 	Flags            *flags.Service
+	Realtime         *realtime.Hub
 	DLQ              DLQOperator
 	Storage          storage.Store
 	Idempotency      IdempotencyClaimer

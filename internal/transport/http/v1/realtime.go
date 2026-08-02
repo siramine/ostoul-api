@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
+	"github.com/ostoul/ostoul-api/internal/realtime"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
 )
 
@@ -15,6 +16,11 @@ const (
 	moroccoLatMax = 36.0
 	moroccoLngMin = -10.0
 	moroccoLngMax = -1.0
+
+	// reconcilePoll recovers from rare missed NOTIFY deliveries (ADR-0012).
+	reconcilePoll = 45 * time.Second
+	// legacyPoll is used when Realtime hub is unset (memory store / tests).
+	legacyPoll = 2 * time.Second
 )
 
 func (h *Handler) streamPositions(w http.ResponseWriter, r *http.Request) {
@@ -35,14 +41,34 @@ func (h *Handler) streamPositions(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
-	poll := time.NewTicker(2 * time.Second)
 	keepalive := time.NewTicker(15 * time.Second)
-	defer poll.Stop()
 	defer keepalive.Stop()
 
 	last := map[string]string{}
-	first := true
-	emit := func() bool {
+	emitOne := func(p telemetry.Position) bool {
+		fp := positionFingerprint(p)
+		key := p.ID
+		if key == "" {
+			key = p.VehicleID
+			if key == "" {
+				key = p.DeviceID
+			}
+		}
+		if prev, ok := last[key]; ok && prev == fp {
+			return true
+		}
+		last[key] = fp
+		b, err := json.Marshal(p)
+		if err != nil {
+			return true
+		}
+		if _, err := fmt.Fprintf(w, "event: position\ndata: %s\n\n", b); err != nil {
+			return false
+		}
+		flusher.Flush()
+		return true
+	}
+	emitSnapshot := func() bool {
 		if h.deps.Positions == nil {
 			return true
 		}
@@ -51,36 +77,40 @@ func (h *Handler) streamPositions(w http.ResponseWriter, r *http.Request) {
 			return false
 		}
 		for _, p := range items {
-			fp := positionFingerprint(p)
-			key := p.ID
-			if key == "" {
-				key = p.VehicleID
-				if key == "" {
-					key = p.DeviceID
-				}
-			}
-			if !first {
-				if prev, ok := last[key]; ok && prev == fp {
-					continue
-				}
-			}
-			last[key] = fp
-			b, err := json.Marshal(p)
-			if err != nil {
-				continue
-			}
-			if _, err := fmt.Fprintf(w, "event: position\ndata: %s\n\n", b); err != nil {
+			if !emitOne(p) {
 				return false
 			}
 		}
-		first = false
-		flusher.Flush()
 		return true
 	}
+	emitVehicle := func(vehicleID string) bool {
+		if h.deps.Positions == nil || vehicleID == "" {
+			return true
+		}
+		p, err := h.deps.Positions.LatestForVehicle(r.Context(), tid, vehicleID)
+		if err != nil {
+			return true
+		}
+		return emitOne(p)
+	}
 
-	if !emit() {
+	if !emitSnapshot() {
 		return
 	}
+
+	var (
+		sigCh  <-chan realtime.Signal
+		cancel func()
+		poll   *time.Ticker
+	)
+	if h.deps.Realtime != nil {
+		sigCh, cancel = h.deps.Realtime.Subscribe(tid)
+		defer cancel()
+		poll = time.NewTicker(reconcilePoll)
+	} else {
+		poll = time.NewTicker(legacyPoll)
+	}
+	defer poll.Stop()
 
 	for {
 		select {
@@ -92,7 +122,17 @@ func (h *Handler) streamPositions(w http.ResponseWriter, r *http.Request) {
 			}
 			flusher.Flush()
 		case <-poll.C:
-			if !emit() {
+			if !emitSnapshot() {
+				return
+			}
+		case sig, ok := <-sigCh:
+			if !ok {
+				return
+			}
+			if sig.Kind != realtime.KindPosition {
+				continue
+			}
+			if !emitVehicle(sig.EntityID) {
 				return
 			}
 		}

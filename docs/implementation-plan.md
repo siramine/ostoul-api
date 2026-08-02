@@ -268,24 +268,27 @@ flowchart LR
 
 ---
 
-## I15 — ScaleRealtime `todo` (optional / later)
+## I15 — ScaleRealtime `done`
 
 **Goal:** Production-scale telemetry and notify push; pull from Deferred only what ops needs.
 
 **Workstreams:** F, M, L
 
-### Steps (pick subset per release)
+### Chosen subset (this release)
 
-1. **True push fan-out:** Kafka (or LISTEN/NOTIFY) → SSE/WS subscribers; stop 2–3s poll loops for positions/alerts.
-2. **Traccar position backfill:** poll `GET /api/positions` for gap fill ([traccar-position-ingestion](features/traccar-position-ingestion.md)).
-3. **TimescaleDB:** execute ADR-0008 migration path if position volume requires it.
-4. **Push notifications:** FCM/APNs provider behind `notifications.Sender`.
-5. **Generated clients:** OpenAPI → `api/` packages.
-6. **Break-glass admin:** cross-tenant support role (security review required).
+1. **True push fan-out:** Postgres LISTEN/NOTIFY → SSE/WS subscribers; stop relying on 2–3s poll loops for positions/alerts. ✅ ADR-0012 · migration 29 · `internal/realtime`
+2. **Traccar position backfill:** poll `GET /api/positions` for gap fill when `OSTOUL_TRACCAR_BACKFILL_INTERVAL` set. ✅
 
-**Exit:** Per chosen subset — e.g. SSE subscribers receive position events within 1s of ingest without polling; or Timescale cutover runbook executed on staging.
+### Deferred within I15 (not this pass)
 
-**Feature docs:** per subset.
+3. **TimescaleDB:** execute ADR-0008 migration path if position volume requires it. — skipped (ADR-0008 triggers unmet)
+4. **Push notifications:** FCM/APNs provider behind `notifications.Sender`. — skipped
+5. **Generated clients:** OpenAPI → `api/` packages. — skipped
+6. **Break-glass admin:** cross-tenant support role (security review required). — skipped
+
+**Exit:** SSE subscribers receive position events within ~1s of ingest via NOTIFY wake (45s reconcile poll only); Traccar backfill optional behind env.
+
+**Feature doc:** [scale-realtime](features/scale-realtime.md) · ADR-0012.
 
 ---
 
@@ -300,7 +303,7 @@ flowchart LR
 | 4 | I12 | OTA ack lifecycle | L | **done** |
 | 5 | I13 | SCIM + JIT + flags + denylist | L | **done** |
 | 6 | I14 | Stripe + GDPR files | L | **done** |
-| 7 | I15 | Realtime / Timescale / push | XL |
+| 7 | I15 | Realtime / Timescale / push | XL | **done** (fan-out + backfill; Timescale/push/clients/break-glass still Deferred) |
 
 S ≈ days · M ≈ ~1 week · L ≈ multi-week · XL ≈ program.
 
@@ -323,12 +326,13 @@ Copy into the PR:
 
 ## Explicitly not in this plan
 
-Remains in roadmap **Deferred** unless pulled into I15:
+Remains in roadmap **Deferred**:
 
 - Multi-cluster Kafka / schema registry
 - Partner public API versioning policy beyond `/api/v1`
 - Full i18n / a11y audit
 - HOS/ELD, route optimization solver, dedicated reporting hub (new product — separate roadmap epic if needed)
+- TimescaleDB, FCM/APNs, generated clients, break-glass admin (called out under I15 deferred subset)
 
 ---
 
@@ -343,4 +347,4 @@ Remains in roadmap **Deferred** unless pulled into I15:
 | I12 | `features/ota-real.md` | ADR-0010 (**done**) |
 | I13 | `features/identity-ent.md` | — (**done**; SAML not pursued) |
 | I14 | `features/commercial-full.md` | ADR-0011 (**done**) |
-| I15 | per subset | Timescale if executing |
+| I15 | `features/scale-realtime.md` | ADR-0012 (**done**; Timescale/push/clients/break-glass remain Deferred) |

@@ -29,7 +29,7 @@ OTA campaigns flipped status and optionally queued Traccar commands, but per-dev
 
 - Native per-protocol firmware OTA APIs
 - Recalling in-flight device flashes
-- Push notification of campaign completion (I15)
+- Push notification of campaign completion (Deferred)
 
 ## Dependencies
 

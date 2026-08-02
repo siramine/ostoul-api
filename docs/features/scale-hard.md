@@ -23,7 +23,7 @@ Production hardening without new product surface: RBAC, Redis decision, DLQ ops,
 
 ## Redis
 
-**Removed** from compose + config. JWT is stateless; SSE polls Postgres. Reintroduce only with a dedicated ADR (session denylist or push fan-out).
+**Removed** from compose + config. JWT is stateless; live SSE/WS wakes via Postgres LISTEN/NOTIFY (I15 / ADR-0012). Reintroduce Redis only with a dedicated ADR.
 
 ## Migration
 

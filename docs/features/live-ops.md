@@ -6,7 +6,7 @@
 | **Owner** | platform |
 | **Created** | 2026-07-26 |
 | **Updated** | 2026-08-01 |
-| **Related ADRs** | ADR-0003 |
+| **Related ADRs** | ADR-0003, ADR-0012 |
 
 ## Goal / problem statement
 
@@ -16,9 +16,9 @@ Operators need a shareable live map and vehicle list without prototype badges: r
 
 ### In scope
 
-- `GET /api/v1/stream/positions` — SSE of latest positions (poll Postgres, keepalive pings); auth via Bearer or `access_token` query (EventSource)
-- `GET /api/v1/stream/alerts` — SSE of alerts (poll-based)
-- `GET /api/v1/ws/fleet` — WebSocket positions/alerts/devices/ota (poll-based multiplex)
+- `GET /api/v1/stream/positions` — SSE of latest positions (LISTEN/NOTIFY wake + keepalive; 45s reconcile); auth via Bearer or `access_token` query (EventSource)
+- `GET /api/v1/stream/alerts` — SSE of alerts (LISTEN/NOTIFY wake)
+- `GET /api/v1/ws/fleet` — WebSocket positions/alerts (LISTEN/NOTIFY multiplex; flag-gated)
 - `GET /api/v1/map/cities` — unique city labels from sites, prototype XY mapped to Morocco lat/lng
 - Vehicle list/detail enrichment from latest position attributes (`city`, `odo`, `fuel`)
 - Seed position attributes + varied `recorded_at` for offline/time-filter testing
@@ -26,11 +26,12 @@ Operators need a shareable live map and vehicle list without prototype badges: r
 
 ### Out of scope
 
-- Push-based pub/sub — current SSE/WS poll Postgres (Redis removed in I7; true fan-out → I15)
+- Redis pub/sub (LISTEN/NOTIFY covers wake; see [scale-realtime](scale-realtime.md) · ADR-0012)
+- FCM/APNs mobile push
 
 ## Dependencies
 
-- Domains: auth, telemetry, vehicles, catalog (sites)
+- Domains: auth, telemetry, vehicles, catalog (sites), realtime
 - External systems: Postgres
 
 ## API changes
@@ -40,11 +41,11 @@ Operators need a shareable live map and vehicle list without prototype badges: r
 
 ## Database changes
 
-- Seed-only: richer `positions.attributes` JSON; no schema migration
+- Seed-only: richer `positions.attributes` JSON; notify triggers in `000029` (I15)
 
 ## Event changes
 
-- None
+- None (NOTIFY is a wake signal, not a domain event)
 
 ## UI changes
 
@@ -62,4 +63,4 @@ Operators need a shareable live map and vehicle list without prototype badges: r
 
 ## Open questions
 
-- When to replace poll-SSE/WS with Redis/Kafka fan-out (I15)
+- When (if ever) to add Redis for cross-region fan-out beyond single Postgres

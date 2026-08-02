@@ -25,7 +25,7 @@ In-app notification fan-out already works; outbound email/SMS stayed noop/`recor
 
 ### Out of scope
 
-- Push (FCM/APNs) — I15
+- Push (FCM/APNs) — Deferred (not in I15 subset)
 - Org-level default prefs / digests
 - HTML email templates
 
