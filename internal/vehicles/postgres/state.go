@@ -53,8 +53,21 @@ func (s *StateStore) UpsertFromPosition(ctx context.Context, in PositionUpdate) 
 	return prev, next, nil
 }
 
-// ApplyPositionInTx applies a fix inside an open transaction (ingest dual-write or worker).
+// ApplyPositionInTx applies a fix inside an open transaction (worker / status-aware path).
+// Prefetches current state and mirrors EffectiveStatus onto vehicles.status when it changes.
 func (s *StateStore) ApplyPositionInTx(ctx context.Context, tx pgx.Tx, in PositionUpdate) (prev, next vehicles.Status, err error) {
+	return s.applyPositionInTx(ctx, tx, in, true)
+}
+
+// ApplyPositionInTxIngest dual-writes live state for the hot ingest path.
+// Skips the pre-SELECT and vehicles.status motion sync; stale guards stay on the UPSERT WHERE.
+// Presence / override / MarkStale (and SyncVehicleStatus) keep vehicles.status coherent.
+func (s *StateStore) ApplyPositionInTxIngest(ctx context.Context, tx pgx.Tx, in PositionUpdate) error {
+	_, _, err := s.applyPositionInTx(ctx, tx, in, false)
+	return err
+}
+
+func (s *StateStore) applyPositionInTx(ctx context.Context, tx pgx.Tx, in PositionUpdate, syncStatus bool) (prev, next vehicles.Status, err error) {
 	if in.VehicleID == "" || in.TenantID == "" {
 		return "", "", nil
 	}
@@ -71,15 +84,17 @@ func (s *StateStore) ApplyPositionInTx(ctx context.Context, tx pgx.Tx, in Positi
 	}
 
 	override := vehicles.Status("")
-	cur, err := getStateTx(ctx, tx, in.TenantID, in.VehicleID)
-	if err != nil && !isNotFound(err) {
-		return "", "", err
-	}
-	if err == nil {
-		override = cur.OverrideStatus
-		prev = vehicles.EffectiveStatus(cur.Presence, cur.Motion, cur.OverrideStatus)
-		if cur.LastPositionAt != nil && eventbus.IsStale(*cur.LastPositionAt, at) {
-			return prev, prev, nil
+	if syncStatus {
+		cur, err := getStateTx(ctx, tx, in.TenantID, in.VehicleID)
+		if err != nil && !isNotFound(err) {
+			return "", "", err
+		}
+		if err == nil {
+			override = cur.OverrideStatus
+			prev = vehicles.EffectiveStatus(cur.Presence, cur.Motion, cur.OverrideStatus)
+			if cur.LastPositionAt != nil && eventbus.IsStale(*cur.LastPositionAt, at) {
+				return prev, prev, nil
+			}
 		}
 	}
 
@@ -119,7 +134,7 @@ func (s *StateStore) ApplyPositionInTx(ctx context.Context, tx pgx.Tx, in Positi
 		override = vehicles.Status(gotOverride)
 	}
 	next = vehicles.EffectiveStatus(vehicles.Presence(gotPresence), vehicles.Motion(gotMotion), override)
-	if prev == next {
+	if !syncStatus || prev == next {
 		return prev, next, nil
 	}
 	if err := syncVehicleStatusTx(ctx, tx, in.TenantID, in.VehicleID, next); err != nil {
@@ -233,6 +248,51 @@ func (s *StateStore) SetOverride(ctx context.Context, tenantID, vehicleID string
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// SyncVehicleStatus mirrors EffectiveStatus from vehicle_current_state onto vehicles.status
+// for rows that drifted (ingest no longer updates vehicles.status on every motion tick).
+func (s *StateStore) SyncVehicleStatus(ctx context.Context, limit int) (int64, error) {
+	if limit <= 0 {
+		limit = 500
+	}
+	rows, err := s.Pool.Query(ctx, `
+		SELECT vcs.vehicle_id, vcs.tenant_id, vcs.presence, vcs.motion, COALESCE(vcs.override_status, '')
+		FROM vehicle_current_state vcs
+		INNER JOIN vehicles v ON v.id = vcs.vehicle_id AND v.tenant_id = vcs.tenant_id
+		WHERE v.status IS DISTINCT FROM (
+			CASE
+				WHEN vcs.override_status IN ('maintenance', 'critical') THEN vcs.override_status
+				WHEN vcs.presence IN ('offline', 'stale') THEN 'offline'
+				WHEN vcs.motion = 'moving' THEN 'moving'
+				WHEN vcs.motion = 'idling' THEN 'idling'
+				WHEN vcs.motion = 'parked' THEN 'parked'
+				ELSE 'offline'
+			END
+		)
+		LIMIT $1`, limit)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+
+	var n int64
+	for rows.Next() {
+		var vehicleID, tenantID, presence, motion, override string
+		if err := rows.Scan(&vehicleID, &tenantID, &presence, &motion, &override); err != nil {
+			return n, err
+		}
+		status := vehicles.EffectiveStatus(vehicles.Presence(presence), vehicles.Motion(motion), vehicles.Status(override))
+		tag, err := s.Pool.Exec(ctx, `
+			UPDATE vehicles SET status=$3, updated_at=now()
+			WHERE id=$1 AND tenant_id=$2 AND status IS DISTINCT FROM $3`,
+			vehicleID, tenantID, status)
+		if err != nil {
+			return n, err
+		}
+		n += tag.RowsAffected()
+	}
+	return n, rows.Err()
 }
 
 // MarkStale flips online → stale when the row has not been updated past stale_after.

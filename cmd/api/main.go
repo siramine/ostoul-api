@@ -134,7 +134,7 @@ func main() {
 		posStore := &telempg.Store{
 			Pool: pool,
 			AfterPositionTx: func(ctx context.Context, tx pgx.Tx, p telemetry.Position) error {
-				_, _, err := stateStore.ApplyPositionInTx(ctx, tx, vehiclespg.PositionUpdate{
+				return stateStore.ApplyPositionInTxIngest(ctx, tx, vehiclespg.PositionUpdate{
 					VehicleID:  p.VehicleID,
 					TenantID:   p.TenantID,
 					DeviceID:   p.DeviceID,
@@ -146,7 +146,6 @@ func main() {
 					Attributes: p.Attributes,
 					OccurredAt: p.RecordedAt,
 				})
-				return err
 			},
 		}
 		outBus := &outbox.BusPublisher{Pool: pool}

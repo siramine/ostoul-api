@@ -57,7 +57,7 @@ func TestProcessRawWithRetryEventuallySucceeds(t *testing.T) {
 		Log:     slog.Default(),
 		Metrics: observ.NewRegistry("test"),
 	}
-	err := processRawWithRetry(context.Background(), opts, opts.Policy, defaultClassifyRawError, []byte(`{}`))
+	err := processRawWithRetry(context.Background(), opts, opts.Policy, defaultClassifyRawError, [][]byte{[]byte(`{}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,13 +74,37 @@ func TestProcessRawWithRetryPoisonSkipsRetries(t *testing.T) {
 		Policy:  eventbus.RetryPolicy{MaxAttempts: 5, Backoff: time.Millisecond, MaxBackoff: time.Millisecond},
 		Log:     slog.Default(),
 	}
-	err := processRawWithRetry(context.Background(), opts, opts.Policy, defaultClassifyRawError, []byte(`nope`))
+	err := processRawWithRetry(context.Background(), opts, opts.Policy, defaultClassifyRawError, [][]byte{[]byte(`nope`)})
 	if err == nil {
 		t.Fatal("expected error")
 	}
 	if proc.calls.Load() != 1 {
 		t.Fatalf("poison should not retry; calls=%d", proc.calls.Load())
 	}
+}
+
+func TestApplyRawBodiesUsesBatchProcessor(t *testing.T) {
+	proc := &stubBatchProc{}
+	if err := applyRawBodies(context.Background(), proc, [][]byte{[]byte("a"), []byte("b")}); err != nil {
+		t.Fatal(err)
+	}
+	if proc.batchCalls.Load() != 1 {
+		t.Fatalf("batchCalls=%d", proc.batchCalls.Load())
+	}
+	if proc.calls.Load() != 0 {
+		t.Fatalf("single ProcessBody should not run; calls=%d", proc.calls.Load())
+	}
+}
+
+type stubBatchProc struct {
+	stubRawProc
+	batchCalls atomic.Int32
+}
+
+func (s *stubBatchProc) ProcessBodies(_ context.Context, bodies [][]byte) error {
+	s.batchCalls.Add(1)
+	_ = bodies
+	return nil
 }
 
 func TestTerminalRawFailureRequiresDLQ(t *testing.T) {

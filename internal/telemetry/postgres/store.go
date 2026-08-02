@@ -32,15 +32,36 @@ func (s *Store) Insert(ctx context.Context, p telemetry.Position) error {
 
 // InsertWithEvent inserts a position and optionally an outbox envelope atomically.
 func (s *Store) InsertWithEvent(ctx context.Context, p telemetry.Position, evt *eventbus.Envelope) error {
-	if p.ID == "" {
-		p.ID = ids.New("pos")
+	return s.InsertBatchWithEvents(ctx, []telemetry.Position{p}, []*eventbus.Envelope{evt})
+}
+
+// InsertBatchWithEvents inserts many positions (+ VCS dual-write + outbox) in one TX.
+// events[i] corresponds to positions[i] (nil skips outbox for that row).
+// Amortizes Postgres commit wait across the batch. Empty input is a no-op.
+func (s *Store) InsertBatchWithEvents(ctx context.Context, positions []telemetry.Position, events []*eventbus.Envelope) error {
+	if len(positions) == 0 {
+		return nil
 	}
-	if p.ReceivedAt.IsZero() {
-		p.ReceivedAt = time.Now().UTC()
+	if len(events) > 0 && len(events) != len(positions) {
+		return apperr.Validation("events length must match positions")
 	}
-	attrs, _ := json.Marshal(p.Attributes)
-	if attrs == nil {
-		attrs = []byte("{}")
+	prepared := make([]telemetry.Position, len(positions))
+	preparedEvts := make([]*eventbus.Envelope, len(positions))
+	for i, p := range positions {
+		if p.ID == "" {
+			p.ID = ids.New("pos")
+		}
+		if p.ReceivedAt.IsZero() {
+			p.ReceivedAt = time.Now().UTC()
+		}
+		prepared[i] = p
+		if len(events) > i && events[i] != nil {
+			cp := *events[i]
+			if cp.IdempotencyKey == "" {
+				cp.IdempotencyKey = p.ID
+			}
+			preparedEvts[i] = &cp
+		}
 	}
 
 	txStart := time.Now()
@@ -50,55 +71,77 @@ func (s *Store) InsertWithEvent(ctx context.Context, p telemetry.Position, evt *
 	}
 	defer tx.Rollback(ctx)
 
-	stage := time.Now()
-	tag, err := tx.Exec(ctx, `
-		INSERT INTO positions (
-			id, tenant_id, device_id, vehicle_id, lat, lng, speed_kmh, heading, altitude_m,
-			ignition, recorded_at, received_at, attributes
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
-		ON CONFLICT (id, recorded_at) DO NOTHING`,
-		p.ID, p.TenantID, p.DeviceID, p.VehicleID, p.Lat, p.Lng, p.SpeedKmh, p.Heading, p.AltitudeM,
-		p.Ignition, p.RecordedAt, p.ReceivedAt, attrs)
-	if err != nil {
-		return err
+	var insertPos, applyState, insertOutbox time.Duration
+	for i, p := range prepared {
+		attrs, _ := json.Marshal(p.Attributes)
+		if attrs == nil {
+			attrs = []byte("{}")
+		}
+
+		stage := time.Now()
+		tag, err := tx.Exec(ctx, `
+			INSERT INTO positions (
+				id, tenant_id, device_id, vehicle_id, lat, lng, speed_kmh, heading, altitude_m,
+				ignition, recorded_at, received_at, attributes
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+			ON CONFLICT (id, recorded_at) DO NOTHING`,
+			p.ID, p.TenantID, p.DeviceID, p.VehicleID, p.Lat, p.Lng, p.SpeedKmh, p.Heading, p.AltitudeM,
+			p.Ignition, p.RecordedAt, p.ReceivedAt, attrs)
+		if err != nil {
+			return err
+		}
+		insertPos += time.Since(stage)
+		// Duplicate position id: skip state/outbox so consumers are not re-notified.
+		if tag.RowsAffected() == 0 {
+			continue
+		}
+
+		if s.AfterPositionTx != nil {
+			stage = time.Now()
+			if err := s.AfterPositionTx(ctx, tx, p); err != nil {
+				return err
+			}
+			applyState += time.Since(stage)
+		}
+
+		if preparedEvts[i] != nil {
+			stage = time.Now()
+			if err := (outbox.Writer{}).Insert(ctx, tx, *preparedEvts[i]); err != nil {
+				return err
+			}
+			insertOutbox += time.Since(stage)
+		}
+	}
+
+	if s.Metrics != nil {
+		s.Metrics.Observe("ostoul_ingest_stage_duration", insertPos.Seconds(), map[string]string{"stage": "insert_position"})
+		if applyState > 0 {
+			s.Metrics.Observe("ostoul_ingest_stage_duration", applyState.Seconds(), map[string]string{"stage": "apply_state"})
+		}
+		if insertOutbox > 0 {
+			s.Metrics.Observe("ostoul_ingest_stage_duration", insertOutbox.Seconds(), map[string]string{"stage": "insert_outbox"})
+		}
+		s.Metrics.Observe("ostoul_ingest_stage_duration", time.Since(txStart).Seconds(), map[string]string{"stage": "sql_total"})
 	}
 	if s.Metrics != nil {
-		s.Metrics.Observe("ostoul_ingest_stage_duration", time.Since(stage).Seconds(), map[string]string{"stage": "insert_position"})
-	}
-	// Duplicate position id: skip outbox so consumers are not re-notified.
-	if tag.RowsAffected() == 0 {
-		return tx.Commit(ctx)
-	}
-
-	if s.AfterPositionTx != nil {
-		stage = time.Now()
-		if err := s.AfterPositionTx(ctx, tx, p); err != nil {
-			return err
-		}
-		if s.Metrics != nil {
-			s.Metrics.Observe("ostoul_ingest_stage_duration", time.Since(stage).Seconds(), map[string]string{"stage": "apply_state"})
+		if setter, ok := s.Metrics.(interface {
+			Set(name string, value float64, labels map[string]string)
+		}); ok {
+			setter.Set("ostoul_ingest_apply_batch_size", float64(len(prepared)), nil)
 		}
 	}
 
-	if evt != nil {
-		if evt.IdempotencyKey == "" {
-			evt.IdempotencyKey = p.ID
-		}
-		stage = time.Now()
-		if err := (outbox.Writer{}).Insert(ctx, tx, *evt); err != nil {
-			return err
-		}
-		if s.Metrics != nil {
-			s.Metrics.Observe("ostoul_ingest_stage_duration", time.Since(stage).Seconds(), map[string]string{"stage": "insert_outbox"})
-		}
-	}
+	commitStart := time.Now()
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
 	if s.Metrics != nil {
+		s.Metrics.Observe("ostoul_ingest_stage_duration", time.Since(commitStart).Seconds(), map[string]string{"stage": "commit"})
 		s.Metrics.Observe("ostoul_ingest_stage_duration", time.Since(txStart).Seconds(), map[string]string{"stage": "tx_total"})
-		// End-to-end freshness proxy: device fix time → commit.
-		if !p.RecordedAt.IsZero() {
+		for _, p := range prepared {
+			if p.RecordedAt.IsZero() {
+				continue
+			}
 			lag := time.Since(p.RecordedAt).Seconds()
 			if lag >= 0 {
 				s.Metrics.Observe("ostoul_position_pipeline_delay", lag, nil)
@@ -212,3 +255,4 @@ func nullTime(t time.Time) any {
 type TxalStore interface {
 	InsertWithEvent(ctx context.Context, p telemetry.Position, evt *eventbus.Envelope) error
 }
+

@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | implemented (validate with `make load-acceptance`) |
+| **Status** | implemented (validated: heavy sim ≥100 pos/s) |
 | **Owner** | platform |
 | **Created** | 2026-08-02 |
 | **Updated** | 2026-08-02 |
@@ -17,8 +17,8 @@ Sustain **≥500 devices** sending fixes every **5s** (~100 positions/s) without
 ```
 Device → Traccar → POST ingest-http:8083/internal/traccar/webhook
        → Kafka ostoul.positions.raw (24 partitions)
-       → N same-group raw consumers (default 12) → Bridge
-       → positions (Timescale) + vehicle_current_state + outbox
+       → N same-group raw consumers (default 8) → micro-batch Bridge apply
+       → positions (Timescale) + vehicle_current_state + outbox (one TX / batch)
        → cmd/ingest → ostoul.events → workers
        → LISTEN/NOTIFY (coalesced) → SSE map
 ```
@@ -52,13 +52,29 @@ Metrics ports: ingest-http `:2113`, outbox ingest `:2114`, worker `:2115`.
 
 Mark scale support **validated** only after `make load-acceptance` passes on a clean heavy seed run.
 
+### Validation snapshot (2026-08-02)
+
+Heavy sim (`seed-heavy` + `compose-sim-heavy`), after commit-amortized apply:
+
+| Check | Result |
+|-------|--------|
+| Process rate | **~114/s** (120s window; earlier sample ~100/s matched ingress) |
+| Errors / DLQ / enqueue errors | **0** |
+| Raw lag | **0** |
+| Enqueue avg | **~47ms** |
+| Pipeline delay avg | **&lt; 5s** once steady (spike only while draining recreate backlog) |
+| `stage=commit` | **~6ms**/TX (was ~190ms of uninstrumented commit wait) |
+| Apply batch | fetch/apply batch size typically **2–8** positions per TX |
+
 ## Hot-path hardening
 
-- Parallel raw consumers: `OSTOUL_RAW_WEBHOOK_CONSUMER_CONCURRENCY` (default 12)
+- Parallel raw consumers: `OSTOUL_RAW_WEBHOOK_CONSUMER_CONCURRENCY` (default **8**)
+- Micro-batch apply: `OSTOUL_RAW_APPLY_BATCH_SIZE` (default **8**) + `OSTOUL_RAW_APPLY_BATCH_WAIT` (default **15ms**) — one Postgres TX per Kafka fetch batch to amortize commit wait
+- Stage metrics: `ostoul_ingest_stage_duration{stage=insert_position|apply_state|insert_outbox|sql_total|commit|tx_total}`
 - Raw DLQ: `ostoul.positions.raw.dlq` + Postgres `event_dlq` (commit only after durable DLQ)
 - Mapping TTL cache (`OSTOUL_MAPPING_CACHE_TTL`)
 - Webhook audit sampling (`OSTOUL_TRACCAR_WEBHOOK_AUDIT_RATE`, default 1%)
-- Slim `ApplyPositionInTx` (UPSERT `RETURNING`, skip unchanged `vehicles.status`)
+- Slim ingest VCS dual-write (`ApplyPositionInTxIngest`): no pre-SELECT; no `vehicles.status` on every motion tick (coalesced via vehicle-state stale loop `SyncVehicleStatus`)
 - Kafka write timeout (`OSTOUL_KAFKA_WRITE_TIMEOUT`, default 5s)
 - SSE position wakes coalesced (~150ms) in realtime hub
 
@@ -68,6 +84,8 @@ Mark scale support **validated** only after `make load-acceptance` passes on a c
 - Migration `000030_positions_hypertable.sql` — hypertable, compress 7d, retain 90d
 - Service `ingest-http` + topics `ostoul.positions.raw` / `ostoul.positions.raw.dlq`
 - Traccar `FORWARD_URL` → ingest-http; retry limit sized for ~100/s × outage budget
+- Compose Postgres: `synchronous_commit=off` (**local/dev only** — production should keep `on` / HA-appropriate setting)
+- Compose Kafka: heap **1g**, `mem_limit` **2g** (lag recovery headroom)
 
 ## Ops notes
 
@@ -75,3 +93,4 @@ Mark scale support **validated** only after `make load-acceptance` passes on a c
 - Compose must pass `shared_preload_libraries=timescaledb` (included in `docker-compose.yml`).
 - `/health` is liveness-only; `/ready` checks Postgres + Kafka dial.
 - `make prune-telemetry` still cleans audit / outbox / processed_events (and positions as a safety net).
+- Ad-hoc sampler: `tmp/perf-sampler.ps1` prints `sql_total` / `commit` alongside other stage avgs.

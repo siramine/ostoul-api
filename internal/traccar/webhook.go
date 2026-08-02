@@ -164,24 +164,68 @@ func (h *WebhookHandler) ProcessParsed(ctx context.Context, positions []RawPosit
 	if h.Bridge == nil {
 		return fmt.Errorf("webhook bridge not configured")
 	}
-	var err error
-	for i := range positions {
-		EnrichRaw(&positions[i])
-		if err = h.Bridge.OnPosition(ctx, positions[i]); err != nil {
+	if len(positions) > 0 {
+		for i := range positions {
+			EnrichRaw(&positions[i])
+		}
+		if err := h.Bridge.OnPositions(ctx, positions); err != nil {
 			return err
 		}
 	}
 	if device != nil {
-		if err = h.Bridge.OnDeviceEvent(ctx, *device); err != nil {
+		if err := h.Bridge.OnDeviceEvent(ctx, *device); err != nil {
 			return err
 		}
 	}
 	if cmdResult != nil {
-		if err = h.Bridge.OnCommandResult(ctx, itoa(cmdResult.DeviceID), cmdResult.Result); err != nil {
+		if err := h.Bridge.OnCommandResult(ctx, itoa(cmdResult.DeviceID), cmdResult.Result); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// ProcessBodies applies many raw webhook Kafka payloads, batching position-only
+// bodies into one pipeline TX. Presence/command bodies flush any pending batch first.
+func (h *WebhookHandler) ProcessBodies(ctx context.Context, bodies [][]byte) error {
+	if len(bodies) == 0 {
+		return nil
+	}
+	if len(bodies) == 1 {
+		return h.ProcessBody(ctx, bodies[0])
+	}
+	var pending []RawPosition
+	flush := func() error {
+		if len(pending) == 0 {
+			return nil
+		}
+		batch := pending
+		pending = nil
+		return h.ProcessParsed(ctx, batch, nil, nil)
+	}
+	for _, body := range bodies {
+		positions, device, cmdResult, err := parseWebhookBody(body)
+		if err != nil {
+			return apperr.Validation("invalid webhook body")
+		}
+		if len(positions) == 0 && device == nil && cmdResult == nil {
+			continue
+		}
+		if device != nil || cmdResult != nil {
+			if err := flush(); err != nil {
+				return err
+			}
+			if err := h.ProcessParsed(ctx, positions, device, cmdResult); err != nil {
+				return err
+			}
+			continue
+		}
+		for i := range positions {
+			EnrichRaw(&positions[i])
+			pending = append(pending, positions[i])
+		}
+	}
+	return flush()
 }
 
 func webhookPartitionKey(positions []RawPosition, device *RawDeviceEvent, cmd *RawCommandResult) string {

@@ -74,21 +74,41 @@ type OTAProgress interface {
 
 // OnPosition handles an inbound Traccar position event.
 func (b *Bridge) OnPosition(ctx context.Context, raw RawPosition) error {
-	m, err := b.Mapper.OstoulID(ctx, itoa(raw.DeviceID))
-	if err != nil {
-		return err
+	return b.OnPositions(ctx, []RawPosition{raw})
+}
+
+// OnPositions maps/normalizes many Traccar fixes and persists them in one pipeline batch.
+func (b *Bridge) OnPositions(ctx context.Context, raws []RawPosition) error {
+	if len(raws) == 0 {
+		return nil
 	}
-	pos, err := b.Normalizer.Position(ctx, raw, m)
-	if err != nil {
-		return err
+	type otaHint struct {
+		tenantID, deviceID, version string
 	}
-	if err := b.Pipeline.HandlePosition(ctx, pos); err != nil {
-		return err
-	}
-	if b.OTA != nil {
-		if ver := firmwareFromAttrs(raw.Attributes); ver != "" {
-			_ = b.OTA.OnReportedFirmware(ctx, m.TenantID, m.OstoulDeviceID, ver)
+	positions := make([]telemetry.Position, 0, len(raws))
+	var otaHints []otaHint
+	for i := range raws {
+		raw := raws[i]
+		m, err := b.Mapper.OstoulID(ctx, itoa(raw.DeviceID))
+		if err != nil {
+			return err
 		}
+		pos, err := b.Normalizer.Position(ctx, raw, m)
+		if err != nil {
+			return err
+		}
+		positions = append(positions, pos)
+		if b.OTA != nil {
+			if ver := firmwareFromAttrs(raw.Attributes); ver != "" {
+				otaHints = append(otaHints, otaHint{m.TenantID, m.OstoulDeviceID, ver})
+			}
+		}
+	}
+	if err := b.Pipeline.HandlePositions(ctx, positions); err != nil {
+		return err
+	}
+	for _, h := range otaHints {
+		_ = b.OTA.OnReportedFirmware(ctx, h.tenantID, h.deviceID, h.version)
 	}
 	return nil
 }

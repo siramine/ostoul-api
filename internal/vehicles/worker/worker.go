@@ -114,6 +114,8 @@ func (w *Worker) RunStaleLoop(ctx context.Context, every time.Duration) {
 			return
 		case <-t.C:
 			_, _ = w.State.MarkStale(ctx)
+			// Coalesce vehicles.status after ingest stopped mirroring every motion tick.
+			_, _ = w.State.SyncVehicleStatus(ctx, 500)
 		}
 	}
 }

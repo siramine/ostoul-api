@@ -18,6 +18,9 @@ services:
       - wal_buffers=16MB
       - -c
       - max_connections=200
+      # Local/dev only: skip fsync wait on commit (prod should keep synchronous_commit=on).
+      - -c
+      - synchronous_commit=off
       - -c
       - autovacuum_vacuum_scale_factor=0.05
       - -c
@@ -50,7 +53,7 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_NUM_PARTITIONS: 24
-      KAFKA_HEAP_OPTS: "-Xmx512m -Xms512m"
+      KAFKA_HEAP_OPTS: "-Xmx1g -Xms1g"
       KAFKA_LOG_RETENTION_HOURS: "24"
       KAFKA_LOG_SEGMENT_BYTES: "104857600"
       CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
@@ -62,8 +65,8 @@ services:
       timeout: 5s
       retries: 10
       start_period: 45s
-    mem_limit: 1g
-    mem_reservation: 512m
+    mem_limit: 2g
+    mem_reservation: 1g
 
   kafka-init:
     image: apache/kafka:3.8.0
@@ -166,6 +169,7 @@ services:
     command: ["ostoul-ingest-http"]
     ports:
       - "8083:8083"
+      - "2113:2113"
     environment:
       OSTOUL_ENV: development
       OSTOUL_INGEST_HTTP_ADDR: ":8083"
@@ -179,7 +183,9 @@ services:
       OSTOUL_KAFKA_POSITIONS_RAW_TOPIC: ostoul.positions.raw
       OSTOUL_KAFKA_POSITIONS_RAW_DLQ_TOPIC: ostoul.positions.raw.dlq
       OSTOUL_RAW_WEBHOOK_CONSUMER_GROUP: ostoul-webhook-raw
-      OSTOUL_RAW_WEBHOOK_CONSUMER_CONCURRENCY: "12"
+      OSTOUL_RAW_WEBHOOK_CONSUMER_CONCURRENCY: "8"
+      OSTOUL_RAW_APPLY_BATCH_SIZE: "8"
+      OSTOUL_RAW_APPLY_BATCH_WAIT: 15ms
       OSTOUL_KAFKA_WRITE_TIMEOUT: 5s
       OSTOUL_TRACCAR_ENABLED: "true"
       OSTOUL_TRACCAR_BASE_URL: http://traccar:8082
@@ -203,6 +209,8 @@ services:
       context: ../..
       dockerfile: deploy/docker/Dockerfile.api
     command: ["ostoul-ingest"]
+    ports:
+      - "2114:2114"
     environment:
       OSTOUL_ENV: development
       OSTOUL_LOG_LEVEL: debug

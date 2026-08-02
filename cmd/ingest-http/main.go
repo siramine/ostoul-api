@@ -74,7 +74,7 @@ func main() {
 		Pool:    pool,
 		Metrics: metrics,
 		AfterPositionTx: func(ctx context.Context, tx pgx.Tx, p telemetry.Position) error {
-			_, _, err := stateStore.ApplyPositionInTx(ctx, tx, vehiclespg.PositionUpdate{
+			return stateStore.ApplyPositionInTxIngest(ctx, tx, vehiclespg.PositionUpdate{
 				VehicleID:  p.VehicleID,
 				TenantID:   p.TenantID,
 				DeviceID:   p.DeviceID,
@@ -86,7 +86,6 @@ func main() {
 				Attributes: p.Attributes,
 				OccurredAt: p.RecordedAt,
 			})
-			return err
 		},
 	}
 	outBus := &outbox.BusPublisher{Pool: pool}
@@ -157,6 +156,8 @@ func main() {
 			Metrics:     metrics,
 			Log:         log,
 			Classify:    traccar.ClassifyProcessError,
+			BatchSize:   cfg.EventBus.RawApplyBatchSize,
+			BatchWait:   cfg.EventBus.RawApplyBatchWait,
 		})
 	} else {
 		log.Warn("OSTOUL_EVENTBUS_DRIVER is not kafka — ingest-http will process webhooks synchronously")
@@ -182,6 +183,8 @@ func main() {
 			"rawTopic", rawTopic,
 			"rawGroup", rawGroup,
 			"concurrency", concurrency,
+			"applyBatchSize", cfg.EventBus.RawApplyBatchSize,
+			"applyBatchWait", cfg.EventBus.RawApplyBatchWait,
 			"rawDLQ", rawDLQ,
 		)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {

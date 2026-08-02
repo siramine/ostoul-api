@@ -48,6 +48,11 @@ type RawWebhookProcessor interface {
 	ProcessBody(ctx context.Context, body []byte) error
 }
 
+// RawWebhookBatchProcessor optionally applies many bodies in one DB TX.
+type RawWebhookBatchProcessor interface {
+	ProcessBodies(ctx context.Context, bodies [][]byte) error
+}
+
 // RawHandlerLoopOptions configures the durable raw webhook consumer loop.
 type RawHandlerLoopOptions struct {
 	Name     string
@@ -60,6 +65,10 @@ type RawHandlerLoopOptions struct {
 	Log      *slog.Logger
 	// Classify returns whether err is retryable. Nil uses defaultClassifyRawError.
 	Classify func(error) bool
+	// BatchSize is max Kafka messages per apply TX (1 = legacy single-message).
+	BatchSize int
+	// BatchWait is how long to linger collecting messages after the first fetch.
+	BatchWait time.Duration
 }
 
 // RawConsumerGroupOptions configures parallel same-group readers.
@@ -75,6 +84,8 @@ type RawConsumerGroupOptions struct {
 	Metrics     *observ.Registry
 	Log         *slog.Logger
 	Classify    func(error) bool
+	BatchSize   int
+	BatchWait   time.Duration
 }
 
 // StartRawWebhookConsumers runs N same-group readers (one goroutine each).
@@ -108,15 +119,17 @@ func StartRawWebhookConsumers(ctx context.Context, opts RawConsumerGroupOptions)
 				"concurrency", n,
 			)
 			RunRawHandlerLoop(ctx, cons, RawHandlerLoopOptions{
-				Name:     name,
-				Process:  opts.Process,
-				Policy:   opts.Policy,
-				DLQ:      opts.DLQ,
-				DLQTopic: opts.DLQTopic,
-				Brokers:  opts.Brokers,
-				Metrics:  opts.Metrics,
-				Log:      opts.Log,
-				Classify: opts.Classify,
+				Name:      name,
+				Process:   opts.Process,
+				Policy:    opts.Policy,
+				DLQ:       opts.DLQ,
+				DLQTopic:  opts.DLQTopic,
+				Brokers:   opts.Brokers,
+				Metrics:   opts.Metrics,
+				Log:       opts.Log,
+				Classify:  opts.Classify,
+				BatchSize: opts.BatchSize,
+				BatchWait: opts.BatchWait,
 			})
 		}()
 	}
@@ -145,8 +158,9 @@ func RunRawWebhookConsumer(
 	wait()
 }
 
-// RunRawHandlerLoop fetches, retries, DLQs, and commits one partition message at a time.
-// Commit happens only after success or after durable DLQ handoff succeeds.
+// RunRawHandlerLoop fetches, retries, DLQs, and commits messages.
+// When BatchSize > 1 it micro-batches fetches to amortize Postgres commit.
+// Kafka offset commit happens only after success or after durable DLQ handoff succeeds.
 func RunRawHandlerLoop(ctx context.Context, cons *Consumer, opts RawHandlerLoopOptions) {
 	if opts.Log == nil {
 		opts.Log = slog.Default()
@@ -161,6 +175,14 @@ func RunRawHandlerLoop(ctx context.Context, cons *Consumer, opts RawHandlerLoopO
 	classify := opts.Classify
 	if classify == nil {
 		classify = defaultClassifyRawError
+	}
+	batchSize := opts.BatchSize
+	if batchSize < 1 {
+		batchSize = 1
+	}
+	batchWait := opts.BatchWait
+	if batchWait < 0 {
+		batchWait = 0
 	}
 
 	var dlqWriter *kafkago.Writer
@@ -190,7 +212,7 @@ func RunRawHandlerLoop(ctx context.Context, cons *Consumer, opts RawHandlerLoopO
 		default:
 		}
 
-		msg, err := cons.Reader.FetchMessage(ctx)
+		msgs, err := fetchRawBatch(ctx, cons, batchSize, batchWait)
 		if err != nil {
 			if ctx.Err() != nil {
 				return
@@ -203,20 +225,37 @@ func RunRawHandlerLoop(ctx context.Context, cons *Consumer, opts RawHandlerLoopO
 			}
 			continue
 		}
+		if len(msgs) == 0 {
+			continue
+		}
 
-		inFlight.Add(1)
+		inFlight.Add(int64(len(msgs)))
 		start := time.Now()
-		err = processRawWithRetry(ctx, opts, policy, classify, msg.Value)
+		err = processRawBatchWithRetry(ctx, opts, policy, classify, msgs)
 		elapsed := time.Since(start).Seconds()
-		inFlight.Add(-1)
+		inFlight.Add(-int64(len(msgs)))
 
 		if opts.Metrics != nil {
 			opts.Metrics.Observe("ostoul_raw_webhook_process_duration", elapsed, map[string]string{
 				"consumer": opts.Name,
 			})
+			opts.Metrics.Set("ostoul_raw_webhook_fetch_batch_size", float64(len(msgs)), map[string]string{
+				"consumer": opts.Name,
+			})
 		}
 
 		if err != nil {
+			// Fall back to per-message handling so one poison body can DLQ without
+			// blocking the rest of the micro-batch.
+			if len(msgs) > 1 {
+				for _, msg := range msgs {
+					if handleOneRawMessage(ctx, cons, opts, policy, classify, dlqWriter, msg) {
+						return
+					}
+				}
+				continue
+			}
+			msg := msgs[0]
 			opts.Log.Error("raw webhook process exhausted",
 				"consumer", opts.Name,
 				"err", err,
@@ -240,7 +279,6 @@ func RunRawHandlerLoop(ctx context.Context, cons *Consumer, opts RawHandlerLoopO
 						"reason":   reason,
 					})
 				}
-				// Do not commit — retry the offset after a brief pause.
 				select {
 				case <-ctx.Done():
 					return
@@ -255,10 +293,12 @@ func RunRawHandlerLoop(ctx context.Context, cons *Consumer, opts RawHandlerLoopO
 				})
 			}
 		} else if opts.Metrics != nil {
-			opts.Metrics.Inc("ostoul_raw_webhook_processed_total", map[string]string{"status": "ok"})
+			for range msgs {
+				opts.Metrics.Inc("ostoul_raw_webhook_processed_total", map[string]string{"status": "ok"})
+			}
 		}
 
-		if cErr := cons.Commit(ctx, msg); cErr != nil {
+		if cErr := cons.CommitMany(ctx, msgs); cErr != nil {
 			opts.Log.Error("raw webhook commit", "consumer", opts.Name, "err", cErr)
 			if opts.Metrics != nil {
 				opts.Metrics.Inc("ostoul_raw_webhook_commit_errors_total", map[string]string{
@@ -269,12 +309,132 @@ func RunRawHandlerLoop(ctx context.Context, cons *Consumer, opts RawHandlerLoopO
 	}
 }
 
+// handleOneRawMessage processes a single message with retry/DLQ/commit.
+// Returns true when the consumer loop should exit (ctx cancelled).
+func handleOneRawMessage(
+	ctx context.Context,
+	cons *Consumer,
+	opts RawHandlerLoopOptions,
+	policy eventbus.RetryPolicy,
+	classify func(error) bool,
+	dlqWriter *kafkago.Writer,
+	msg kafkago.Message,
+) bool {
+	err := processRawWithRetry(ctx, opts, policy, classify, [][]byte{msg.Value})
+	if err == nil {
+		if opts.Metrics != nil {
+			opts.Metrics.Inc("ostoul_raw_webhook_processed_total", map[string]string{"status": "ok"})
+		}
+		if cErr := cons.Commit(ctx, msg); cErr != nil {
+			opts.Log.Error("raw webhook commit", "consumer", opts.Name, "err", cErr)
+			if opts.Metrics != nil {
+				opts.Metrics.Inc("ostoul_raw_webhook_commit_errors_total", map[string]string{
+					"consumer": opts.Name,
+				})
+			}
+		}
+		return false
+	}
+	opts.Log.Error("raw webhook process exhausted",
+		"consumer", opts.Name,
+		"err", err,
+		"key", string(msg.Key),
+		"partition", msg.Partition,
+		"offset", msg.Offset,
+	)
+	if opts.Metrics != nil {
+		opts.Metrics.Inc("ostoul_raw_webhook_processed_total", map[string]string{"status": "error"})
+	}
+	reason := "exhausted"
+	if !classify(err) {
+		reason = "poison"
+	}
+	if dlqErr := terminalRawFailure(ctx, opts, dlqWriter, msg, err, policy.EffectiveMaxAttempts(), reason); dlqErr != nil {
+		opts.Log.Error("raw webhook dlq failed; not committing",
+			"consumer", opts.Name, "err", dlqErr, "key", string(msg.Key))
+		if opts.Metrics != nil {
+			opts.Metrics.Inc("ostoul_raw_webhook_dlq_errors_total", map[string]string{
+				"consumer": opts.Name,
+				"reason":   reason,
+			})
+		}
+		select {
+		case <-ctx.Done():
+			return true
+		case <-time.After(time.Second):
+		}
+		return false
+	}
+	if opts.Metrics != nil {
+		opts.Metrics.Inc("ostoul_raw_webhook_dlq_total", map[string]string{
+			"consumer": opts.Name,
+			"reason":   reason,
+		})
+	}
+	if cErr := cons.Commit(ctx, msg); cErr != nil {
+		opts.Log.Error("raw webhook commit", "consumer", opts.Name, "err", cErr)
+		if opts.Metrics != nil {
+			opts.Metrics.Inc("ostoul_raw_webhook_commit_errors_total", map[string]string{
+				"consumer": opts.Name,
+			})
+		}
+	}
+	return false
+}
+
+func fetchRawBatch(ctx context.Context, cons *Consumer, batchSize int, batchWait time.Duration) ([]kafkago.Message, error) {
+	msg, err := cons.Reader.FetchMessage(ctx)
+	if err != nil {
+		return nil, err
+	}
+	msgs := []kafkago.Message{msg}
+	if batchSize <= 1 || batchWait <= 0 {
+		return msgs, nil
+	}
+	deadline := time.Now().Add(batchWait)
+	for len(msgs) < batchSize {
+		remain := time.Until(deadline)
+		if remain <= 0 {
+			break
+		}
+		fetchCtx, cancel := context.WithTimeout(ctx, remain)
+		next, ferr := cons.Reader.FetchMessage(fetchCtx)
+		cancel()
+		if ferr != nil {
+			if errors.Is(ferr, context.DeadlineExceeded) || errors.Is(ferr, context.Canceled) {
+				if ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
+				break
+			}
+			// Non-timeout fetch error after we already have messages: process what we have.
+			break
+		}
+		msgs = append(msgs, next)
+	}
+	return msgs, nil
+}
+
+func processRawBatchWithRetry(
+	ctx context.Context,
+	opts RawHandlerLoopOptions,
+	policy eventbus.RetryPolicy,
+	classify func(error) bool,
+	msgs []kafkago.Message,
+) error {
+	bodies := make([][]byte, len(msgs))
+	for i := range msgs {
+		bodies[i] = msgs[i].Value
+	}
+	return processRawWithRetry(ctx, opts, policy, classify, bodies)
+}
+
 func processRawWithRetry(
 	ctx context.Context,
 	opts RawHandlerLoopOptions,
 	policy eventbus.RetryPolicy,
 	classify func(error) bool,
-	body []byte,
+	bodies [][]byte,
 ) error {
 	if opts.Process == nil {
 		return errors.New("raw webhook processor is nil")
@@ -285,7 +445,7 @@ func processRawWithRetry(
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		err = opts.Process.ProcessBody(ctx, body)
+		err = applyRawBodies(ctx, opts.Process, bodies)
 		if err == nil {
 			return nil
 		}
@@ -301,6 +461,7 @@ func processRawWithRetry(
 		opts.Log.Warn("raw webhook retry",
 			"consumer", opts.Name,
 			"attempt", attempt,
+			"batch", len(bodies),
 			"err", err,
 		)
 		delay := policy.Delay(attempt)
@@ -313,6 +474,21 @@ func processRawWithRetry(
 		}
 	}
 	return err
+}
+
+func applyRawBodies(ctx context.Context, proc RawWebhookProcessor, bodies [][]byte) error {
+	if len(bodies) == 0 {
+		return nil
+	}
+	if bp, ok := proc.(RawWebhookBatchProcessor); ok {
+		return bp.ProcessBodies(ctx, bodies)
+	}
+	for _, body := range bodies {
+		if err := proc.ProcessBody(ctx, body); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func terminalRawFailure(

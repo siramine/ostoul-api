@@ -14,7 +14,25 @@ $workerMetrics = if ($env:OSTOUL_WORKER_METRICS) { $env:OSTOUL_WORKER_METRICS } 
 $composeFile = "deploy/docker/docker-compose.yml"
 
 function Get-Metrics([string]$url) {
-  return (Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 10).Content
+  try {
+    return (Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 5).Content
+  } catch {
+    # Compose often keeps metrics on the container network only — fall back to docker exec.
+    $map = @{
+      "http://localhost:2113/metrics" = @("docker-ingest-http-1", "http://127.0.0.1:2113/metrics")
+      "http://localhost:2114/metrics" = @("docker-ingest-1", "http://127.0.0.1:2114/metrics")
+      "http://localhost:2115/metrics" = @("docker-worker-1", "http://127.0.0.1:2115/metrics")
+    }
+    if ($map.ContainsKey($url)) {
+      $c = $map[$url][0]
+      $inner = $map[$url][1]
+      $raw = docker exec $c wget -qO- $inner 2>$null
+      if ($null -eq $raw) { throw "metrics unavailable via host and docker exec ($c)" }
+      if ($raw -is [array]) { return ($raw -join "`n") }
+      return [string]$raw
+    }
+    throw
+  }
 }
 
 function Get-Counter([string]$text, [string]$name, [string]$labelMatch = "") {

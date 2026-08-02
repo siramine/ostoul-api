@@ -118,6 +118,10 @@ type EventBusConfig struct {
 	RawWebhookConsumerGroup string
 	// RawWebhookConsumerConcurrency is same-group readers per process (≤ partitions).
 	RawWebhookConsumerConcurrency int
+	// RawApplyBatchSize is max Kafka messages per Postgres apply TX (amortizes commit).
+	RawApplyBatchSize int
+	// RawApplyBatchWait is linger time collecting messages after the first fetch.
+	RawApplyBatchWait time.Duration
 	// WriteTimeout bounds synchronous Kafka publishes (webhook enqueue, outbox).
 	WriteTimeout time.Duration
 }
@@ -160,7 +164,9 @@ func Load() (Config, error) {
 			PositionsRawTopic:             getenv("OSTOUL_KAFKA_POSITIONS_RAW_TOPIC", "ostoul.positions.raw"),
 			PositionsRawDLQTopic:          getenv("OSTOUL_KAFKA_POSITIONS_RAW_DLQ_TOPIC", "ostoul.positions.raw.dlq"),
 			RawWebhookConsumerGroup:       getenv("OSTOUL_RAW_WEBHOOK_CONSUMER_GROUP", "ostoul-webhook-raw"),
-			RawWebhookConsumerConcurrency: intEnv("OSTOUL_RAW_WEBHOOK_CONSUMER_CONCURRENCY", 12),
+			RawWebhookConsumerConcurrency: intEnv("OSTOUL_RAW_WEBHOOK_CONSUMER_CONCURRENCY", 8),
+			RawApplyBatchSize:             intEnv("OSTOUL_RAW_APPLY_BATCH_SIZE", 8),
+			RawApplyBatchWait:             durationEnv("OSTOUL_RAW_APPLY_BATCH_WAIT", 15*time.Millisecond),
 			WriteTimeout:                  durationEnv("OSTOUL_KAFKA_WRITE_TIMEOUT", 5*time.Second),
 		},
 		OIDC: OIDCConfig{

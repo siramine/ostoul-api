@@ -103,6 +103,14 @@ func (c *Consumer) Commit(ctx context.Context, msg kafkago.Message) error {
 	return c.Reader.CommitMessages(ctx, msg)
 }
 
+// CommitMany commits multiple messages' offsets (highest per partition wins).
+func (c *Consumer) CommitMany(ctx context.Context, msgs []kafkago.Message) error {
+	if len(msgs) == 0 {
+		return nil
+	}
+	return c.Reader.CommitMessages(ctx, msgs...)
+}
+
 func (c *Consumer) Close() error { return c.Reader.Close() }
 
 // Lag returns the consumer group's approximate lag from kafka-go stats.
