@@ -5,7 +5,7 @@
 | **Status** | implemented |
 | **Owner** | product |
 | **Created** | 2026-08-01 |
-| **Updated** | 2026-08-01 |
+| **Updated** | 2026-08-02 |
 
 ## Goal / problem statement
 
@@ -16,7 +16,7 @@ Jobs need ordered stops with time windows and live ETAs so dispatchers see at-ri
 ### In scope
 
 - `job_stops` CRUD, reorder, arrive/complete/skip
-- ETA worker: haversine distance / max(avg speed 1h, 25 km/h)
+- ETA worker: haversine distance / max(ping speed, 25 km/h); throttled per vehicle (`OSTOUL_ETA_MIN_INTERVAL_SEC`, default 20s)
 - `job.late` when past `window_end` and stop incomplete
 - Auto-arrive modes via `OSTOUL_AUTO_ARRIVE=suggest|auto|off` (default **suggest**): proximity (geofence or 150 m) emits `stop.arrive_suggested` once; `auto` mutates arrive
 - Map overlay straight-line segments when a job is selected (web)

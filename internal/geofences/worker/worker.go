@@ -9,6 +9,8 @@ import (
 	"github.com/ostoul/ostoul-api/internal/geofences"
 	geopg "github.com/ostoul/ostoul-api/internal/geofences/postgres"
 	"github.com/ostoul/ostoul-api/internal/outbox"
+	"github.com/ostoul/ostoul-api/internal/platform/ttlcache"
+	"github.com/ostoul/ostoul-api/internal/telemetry"
 	"github.com/ostoul/ostoul-api/pkg/ids"
 )
 
@@ -18,6 +20,8 @@ type GeofenceWorker struct {
 	Pool *pgxpool.Pool
 	Repo *geopg.GeofenceRepo
 	Bus  eventbus.Bus
+	// FenceCache TTL-caches ListActive per tenant (nil = no cache).
+	FenceCache *ttlcache.Cache[[]geofences.Geofence]
 }
 
 func (w *GeofenceWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
@@ -37,7 +41,7 @@ func (w *GeofenceWorker) Handle(ctx context.Context, evt eventbus.Envelope) erro
 	} else if stale {
 		return nil
 	}
-	fences, err := w.Repo.ListActive(ctx, tenantID)
+	fences, err := w.listActiveCached(ctx, tenantID)
 	if err != nil {
 		return err
 	}
@@ -66,20 +70,24 @@ func (w *GeofenceWorker) Handle(ctx context.Context, evt eventbus.Envelope) erro
 	return nil
 }
 
-func (w *GeofenceWorker) isStalePosition(ctx context.Context, tenantID, vehicleID string, at time.Time) (bool, error) {
-	if at.IsZero() || vehicleID == "" {
-		return false, nil
+func (w *GeofenceWorker) listActiveCached(ctx context.Context, tenantID string) ([]geofences.Geofence, error) {
+	if w.FenceCache != nil {
+		if fences, ok := w.FenceCache.Get(tenantID); ok {
+			return fences, nil
+		}
 	}
-	var newer bool
-	err := w.Pool.QueryRow(ctx, `
-		SELECT EXISTS (
-			SELECT 1 FROM positions
-			WHERE tenant_id=$1 AND vehicle_id=$2 AND recorded_at > $3
-		)`, tenantID, vehicleID, at).Scan(&newer)
+	fences, err := w.Repo.ListActive(ctx, tenantID)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	return newer, nil
+	if w.FenceCache != nil {
+		w.FenceCache.Set(tenantID, fences)
+	}
+	return fences, nil
+}
+
+func (w *GeofenceWorker) isStalePosition(ctx context.Context, tenantID, vehicleID string, at time.Time) (bool, error) {
+	return telemetry.IsStaleVsCurrentState(ctx, w.Pool, tenantID, vehicleID, at)
 }
 
 func (w *GeofenceWorker) getState(ctx context.Context, tenantID, vehicleID, geofenceID string) (bool, error) {

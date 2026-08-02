@@ -98,13 +98,28 @@ type TraccarConfig struct {
 	WebhookSecret    string
 	Enabled          bool
 	BackfillInterval time.Duration // 0 = disabled; polls GET /api/positions for gap fill
+	// WebhookAsync enqueues bodies to Kafka PositionsRawTopic instead of sync Bridge work.
+	WebhookAsync bool
+	// WebhookAuditRate is 0..1 fraction of accepted/ignored audits (errors always audited).
+	WebhookAuditRate float64
+	// MappingCacheTTL caches device_mappings lookups (0 = default 5m; negative disables).
+	MappingCacheTTL time.Duration
 }
 
 type EventBusConfig struct {
-	Driver   string // memory | kafka
-	Brokers  []string
-	Topic    string
-	DLQTopic string
+	Driver            string // memory | kafka
+	Brokers           []string
+	Topic             string
+	DLQTopic          string
+	PositionsRawTopic string // async webhook bodies (Traccar → Ostoul)
+	// PositionsRawDLQTopic receives poison / exhausted raw webhook bodies.
+	PositionsRawDLQTopic string
+	// RawWebhookConsumerGroup is the Kafka consumer group for positions.raw.
+	RawWebhookConsumerGroup string
+	// RawWebhookConsumerConcurrency is same-group readers per process (≤ partitions).
+	RawWebhookConsumerConcurrency int
+	// WriteTimeout bounds synchronous Kafka publishes (webhook enqueue, outbox).
+	WriteTimeout time.Duration
 }
 
 type OIDCConfig struct {
@@ -133,12 +148,20 @@ func Load() (Config, error) {
 			WebhookSecret:    os.Getenv("OSTOUL_TRACCAR_WEBHOOK_SECRET"),
 			Enabled:          boolEnv("OSTOUL_TRACCAR_ENABLED", false),
 			BackfillInterval: durationEnv("OSTOUL_TRACCAR_BACKFILL_INTERVAL", 0),
+			WebhookAsync:     boolEnv("OSTOUL_TRACCAR_WEBHOOK_ASYNC", false),
+			WebhookAuditRate: floatEnv("OSTOUL_TRACCAR_WEBHOOK_AUDIT_RATE", 0.01),
+			MappingCacheTTL:  durationEnv("OSTOUL_MAPPING_CACHE_TTL", 5*time.Minute),
 		},
 		EventBus: EventBusConfig{
-			Driver:   getenv("OSTOUL_EVENTBUS_DRIVER", "memory"),
-			Brokers:  splitCSV(getenv("OSTOUL_KAFKA_BROKERS", "localhost:9092")),
-			Topic:    getenv("OSTOUL_KAFKA_TOPIC", "ostoul.events"),
-			DLQTopic: getenv("OSTOUL_KAFKA_DLQ_TOPIC", "ostoul.events.dlq"),
+			Driver:                        getenv("OSTOUL_EVENTBUS_DRIVER", "memory"),
+			Brokers:                       splitCSV(getenv("OSTOUL_KAFKA_BROKERS", "localhost:9092")),
+			Topic:                         getenv("OSTOUL_KAFKA_TOPIC", "ostoul.events"),
+			DLQTopic:                      getenv("OSTOUL_KAFKA_DLQ_TOPIC", "ostoul.events.dlq"),
+			PositionsRawTopic:             getenv("OSTOUL_KAFKA_POSITIONS_RAW_TOPIC", "ostoul.positions.raw"),
+			PositionsRawDLQTopic:          getenv("OSTOUL_KAFKA_POSITIONS_RAW_DLQ_TOPIC", "ostoul.positions.raw.dlq"),
+			RawWebhookConsumerGroup:       getenv("OSTOUL_RAW_WEBHOOK_CONSUMER_GROUP", "ostoul-webhook-raw"),
+			RawWebhookConsumerConcurrency: intEnv("OSTOUL_RAW_WEBHOOK_CONSUMER_CONCURRENCY", 12),
+			WriteTimeout:                  durationEnv("OSTOUL_KAFKA_WRITE_TIMEOUT", 5*time.Second),
 		},
 		OIDC: OIDCConfig{
 			Issuer:   os.Getenv("OSTOUL_OIDC_ISSUER"),

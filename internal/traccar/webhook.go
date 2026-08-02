@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
+	"github.com/ostoul/ostoul-api/internal/platform/observ"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 	"github.com/ostoul/ostoul-api/pkg/ids"
 )
@@ -21,32 +22,53 @@ type AuditStore interface {
 	Save(ctx context.Context, tenantID, status string, body []byte, errMsg string) error
 }
 
+// RawPublisher enqueues a validated webhook body for async Bridge processing.
+type RawPublisher interface {
+	PublishWebhook(ctx context.Context, partitionKey string, body []byte) error
+}
+
 // WebhookHandler receives Traccar event bridge / webhook POSTs.
 type WebhookHandler struct {
 	Bridge  *Bridge
 	Secret  string
 	Audit   AuditStore
 	Enabled bool
+	// AsyncPublisher when set: validate + enqueue raw body, return 202 without Bridge work.
+	AsyncPublisher RawPublisher
+	Metrics        *observ.Registry
 }
 
 func (h *WebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
+	status := "ok"
+	defer func() {
+		if h.Metrics != nil {
+			h.Metrics.Inc("ostoul_traccar_webhook_total", map[string]string{"status": status})
+			h.Metrics.Observe("ostoul_traccar_webhook_duration", time.Since(start).Seconds(), map[string]string{"status": status})
+		}
+	}()
+
 	if !h.Enabled {
+		status = "disabled"
 		httpx.WriteError(w, apperr.Unavailable("traccar webhook disabled"))
 		return
 	}
 	if h.Secret != "" && r.Header.Get("X-Ostoul-Webhook-Secret") != h.Secret {
+		status = "unauthorized"
 		httpx.WriteError(w, apperr.Unauthorized("invalid webhook secret"))
 		return
 	}
 
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
+		status = "read_error"
 		httpx.WriteError(w, apperr.Internal("read body", err))
 		return
 	}
 
 	positions, device, cmdResult, err := parseWebhookBody(body)
 	if err != nil {
+		status = "bad_json"
 		if h.Audit != nil {
 			_ = h.Audit.Save(r.Context(), "", "bad_json", body, err.Error())
 		}
@@ -56,26 +78,44 @@ func (h *WebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 	if len(positions) == 0 && device == nil && cmdResult == nil {
+		status = "ignored"
 		if h.Audit != nil {
 			_ = h.Audit.Save(ctx, "", "ignored", body, "")
 		}
 		httpx.WriteJSON(w, http.StatusAccepted, map[string]string{"status": "ignored"})
 		return
 	}
-	for i := range positions {
-		EnrichRaw(&positions[i])
-		if err = h.Bridge.OnPosition(ctx, positions[i]); err != nil {
-			break
+
+	// Fast path: enqueue for async processing (Phase B).
+	if h.AsyncPublisher != nil {
+		key := webhookPartitionKey(positions, device, cmdResult)
+		enqStart := time.Now()
+		err := h.AsyncPublisher.PublishWebhook(ctx, key, body)
+		if h.Metrics != nil {
+			h.Metrics.Observe("ostoul_traccar_webhook_enqueue_duration", time.Since(enqStart).Seconds(), nil)
 		}
+		if err != nil {
+			status = "enqueue_error"
+			if h.Metrics != nil {
+				h.Metrics.Inc("ostoul_raw_webhook_publish_errors_total", nil)
+			}
+			if h.Audit != nil {
+				_ = h.Audit.Save(ctx, "", "error", body, err.Error())
+			}
+			httpx.WriteError(w, apperr.Internal("webhook enqueue failed", err))
+			return
+		}
+		status = "queued"
+		if h.Audit != nil {
+			_ = h.Audit.Save(ctx, "", "accepted", body, "")
+		}
+		httpx.WriteJSON(w, http.StatusAccepted, map[string]string{"status": "queued"})
+		return
 	}
-	if err == nil && device != nil {
-		err = h.Bridge.OnDeviceEvent(ctx, *device)
-	}
-	if err == nil && cmdResult != nil {
-		err = h.Bridge.OnCommandResult(ctx, itoa(cmdResult.DeviceID), cmdResult.Result)
-	}
-	tenantID := h.resolveAuditTenant(ctx, positions, device, cmdResult)
-	if err != nil {
+
+	if err = h.ProcessParsed(ctx, positions, device, cmdResult); err != nil {
+		status = "error"
+		tenantID := h.resolveAuditTenant(ctx, positions, device, cmdResult)
 		if h.Audit != nil {
 			_ = h.Audit.Save(ctx, tenantID, "error", body, err.Error())
 		}
@@ -87,10 +127,74 @@ func (h *WebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, apperr.Internal("webhook processing failed", err))
 		return
 	}
+	tenantID := h.resolveAuditTenant(ctx, positions, device, cmdResult)
 	if h.Audit != nil {
 		_ = h.Audit.Save(ctx, tenantID, "accepted", body, "")
 	}
 	httpx.WriteJSON(w, http.StatusAccepted, map[string]string{"status": "accepted"})
+}
+
+// ProcessBody parses and runs Bridge handlers (used by raw Kafka consumer).
+func (h *WebhookHandler) ProcessBody(ctx context.Context, body []byte) error {
+	positions, device, cmdResult, err := parseWebhookBody(body)
+	if err != nil {
+		return apperr.Validation("invalid webhook body")
+	}
+	if len(positions) == 0 && device == nil && cmdResult == nil {
+		return nil
+	}
+	return h.ProcessParsed(ctx, positions, device, cmdResult)
+}
+
+// ClassifyProcessError reports whether a Bridge/ProcessBody error should be retried.
+// Non-retryable errors (bad JSON, unmapped device, validation) go to DLQ.
+func ClassifyProcessError(err error) bool {
+	if err == nil {
+		return true
+	}
+	var ae *apperr.Error
+	if errors.As(err, &ae) {
+		return ae.Retryable
+	}
+	return true
+}
+
+// ProcessParsed runs Bridge handlers for already-parsed webhook payloads.
+func (h *WebhookHandler) ProcessParsed(ctx context.Context, positions []RawPosition, device *RawDeviceEvent, cmdResult *RawCommandResult) error {
+	if h.Bridge == nil {
+		return fmt.Errorf("webhook bridge not configured")
+	}
+	var err error
+	for i := range positions {
+		EnrichRaw(&positions[i])
+		if err = h.Bridge.OnPosition(ctx, positions[i]); err != nil {
+			return err
+		}
+	}
+	if device != nil {
+		if err = h.Bridge.OnDeviceEvent(ctx, *device); err != nil {
+			return err
+		}
+	}
+	if cmdResult != nil {
+		if err = h.Bridge.OnCommandResult(ctx, itoa(cmdResult.DeviceID), cmdResult.Result); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func webhookPartitionKey(positions []RawPosition, device *RawDeviceEvent, cmd *RawCommandResult) string {
+	if len(positions) > 0 && positions[0].DeviceID != 0 {
+		return itoa(positions[0].DeviceID)
+	}
+	if device != nil && device.DeviceID != 0 {
+		return itoa(device.DeviceID)
+	}
+	if cmd != nil && cmd.DeviceID != 0 {
+		return itoa(cmd.DeviceID)
+	}
+	return "unknown"
 }
 
 // resolveAuditTenant looks up the Ostoul tenant from device_mappings only.
@@ -196,7 +300,7 @@ func parseWebhookBody(body []byte) ([]RawPosition, *RawDeviceEvent, *RawCommandR
 		return positions, nil, nil, nil
 	}
 
-	// Ostoul slim device envelope (status online|offline).
+	// Ostoul slim device presence (status online|offline).
 	if rawDev, ok := root["device"]; ok && string(rawDev) != "null" {
 		var slim RawDeviceEvent
 		if err := json.Unmarshal(rawDev, &slim); err == nil && slim.DeviceID != 0 && (slim.Status == "online" || slim.Status == "offline") {

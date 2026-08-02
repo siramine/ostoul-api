@@ -1,4 +1,4 @@
-.PHONY: run run-api run-ingest run-worker test tidy lint compose-up compose-down compose-logs compose-sim fmt vet migrate seed seed-light simulate simulate-heavy dlq reset-telemetry prune-telemetry test-integration check-boundaries smoke-traccar
+.PHONY: run run-api run-ingest run-ingest-http run-worker test tidy lint compose-up compose-down compose-logs compose-sim compose-sim-heavy fmt vet migrate seed seed-heavy simulate simulate-heavy dlq reset-telemetry prune-telemetry test-integration check-boundaries smoke-traccar load-acceptance
 
 run: run-api
 
@@ -7,6 +7,9 @@ run-api:
 
 run-ingest:
 	go run ./cmd/ingest
+
+run-ingest-http:
+	go run ./cmd/ingest-http
 
 run-worker:
 	go run ./cmd/worker
@@ -26,14 +29,13 @@ reset-telemetry:
 prune-telemetry:
 	go run ./cmd/prune-telemetry
 
-# Live GPS simulator for seed_* vehicles (default: OsmAnd → Traccar, like real OBDs).
-# Requires Postgres + Traccar on :5055 + API webhook from Traccar.
-# OSTOUL_SIM_MODE=webhook|both to bypass or dual-path.
+# Live GPS simulator: OsmAnd → Traccar (same path as real OBD trackers).
+# Pair with `make seed` (50 vehicles). Requires Postgres + Traccar :5055 + Traccar→API webhook.
 simulate:
 	go run ./cmd/simulate
 
-# Fire all seeded devices every 5s with a concurrent worker pool (pilot load).
-# Pair with `make seed` (500 vehicles). Tune with OSTOUL_SIM_WORKERS (default 64).
+# Load simulator for `make seed-heavy` (500 vehicles). Concurrent worker pool every 5s.
+# Tune with OSTOUL_SIM_WORKERS (default 64).
 simulate-heavy:
 ifeq ($(OS),Windows_NT)
 	powershell -Command "$$env:OSTOUL_SIM_HEAVY='1'; $$env:OSTOUL_SIM_INTERVAL='5s'; go run ./cmd/simulate"
@@ -44,17 +46,17 @@ endif
 migrate:
 	go run ./cmd/migrate
 
-# Insert demo fleets/vehicles/devices/positions (default OSTOUL_SEED_COUNT=500).
+# Insert demo fleets/vehicles/devices/drivers + related data (default 50 vehicles).
 # Requires Postgres (compose or local) and migrations applied. Idempotent for seed_* rows.
 seed:
 	go run ./cmd/seed
 
-# Small curated fleet (8 vehicles) for quick UI demos.
-seed-light:
+# Full pilot fleet (500 vehicles + drivers + related data).
+seed-heavy:
 ifeq ($(OS),Windows_NT)
-	powershell -Command "$$env:OSTOUL_SEED_COUNT='8'; go run ./cmd/seed"
+	powershell -Command "$$env:OSTOUL_SEED_COUNT='500'; go run ./cmd/seed"
 else
-	OSTOUL_SEED_COUNT=8 go run ./cmd/seed
+	OSTOUL_SEED_COUNT=500 go run ./cmd/seed
 endif
 
 test:
@@ -92,14 +94,32 @@ else
 endif
 
 compose-up:
-	docker compose -f deploy/docker/docker-compose.yml up -d --build --scale worker=3
+	docker compose --env-file .env -f deploy/docker/docker-compose.yml up -d --build --scale worker=3
 
 # Start / rebuild the device simulator profile (does not tear down the rest of the stack).
 compose-sim:
-	docker compose -f deploy/docker/docker-compose.yml --profile sim up -d --build simulate
+	docker compose --env-file .env -f deploy/docker/docker-compose.yml --profile sim up -d --build simulate
+
+# 500-device @ 5s load sim (pair with make seed-heavy). Wipe PG volume after Timescale image switch:
+#   make compose-down && make compose-up && make seed-heavy && make compose-sim-heavy
+compose-sim-heavy:
+ifeq ($(OS),Windows_NT)
+	powershell -Command "$$env:OSTOUL_SIM_HEAVY='1'; $$env:OSTOUL_SIM_INTERVAL='5s'; $$env:OSTOUL_SIM_WORKERS='64'; docker compose --env-file .env -f deploy/docker/docker-compose.yml --profile sim up -d --build --force-recreate simulate"
+else
+	OSTOUL_SIM_HEAVY=1 OSTOUL_SIM_INTERVAL=5s OSTOUL_SIM_WORKERS=64 docker compose --env-file .env -f deploy/docker/docker-compose.yml --profile sim up -d --build --force-recreate simulate
+endif
+
+# 15m steady-state gate after seed-heavy + compose-sim-heavy (override with OSTOUL_LOAD_WINDOW_SEC).
+# Optional Kafka interruption: OSTOUL_LOAD_KAFKA_PAUSE=1
+load-acceptance:
+ifeq ($(OS),Windows_NT)
+	powershell -ExecutionPolicy Bypass -File ./scripts/load-acceptance.ps1
+else
+	bash ./scripts/load-acceptance.sh
+endif
 
 compose-down:
-	docker compose -f deploy/docker/docker-compose.yml --profile sim down -v
+	docker compose --env-file .env -f deploy/docker/docker-compose.yml --profile sim down -v
 
 compose-logs:
-	docker compose -f deploy/docker/docker-compose.yml logs -f --tail=100
+	docker compose --env-file .env -f deploy/docker/docker-compose.yml logs -f --tail=100

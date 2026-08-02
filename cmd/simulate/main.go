@@ -1,11 +1,10 @@
 // Command simulate emits realistic device telemetry for seeded fleet vehicles.
-// Default mode is OsmAnd → Traccar (same path as OBD trackers). Optional modes
-// post PositionData straight to the Ostoul webhook, or both.
+// Devices speak OsmAnd to Traccar (:5055) — the same path as real OBD trackers.
+// Traccar then forwards positions to Ostoul via its configured webhook.
 package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"math"
@@ -62,14 +61,8 @@ func main() {
 
 	interval := durationEnv("OSTOUL_SIM_INTERVAL", 5*time.Second)
 	osmandURL := getenv("OSTOUL_SIM_OSMAND_URL", "http://localhost:5055")
-	webhookURL := getenv("OSTOUL_SIM_WEBHOOK_URL", "http://localhost:8080/internal/traccar/webhook")
-	mode := strings.ToLower(getenv("OSTOUL_SIM_MODE", "osmand")) // osmand|webhook|both
 	heavy := envBool("OSTOUL_SIM_HEAVY", false)
 	workers := intEnv("OSTOUL_SIM_WORKERS", 64)
-	secret := cfg.Traccar.WebhookSecret
-	if secret == "" {
-		secret = getenv("OSTOUL_TRACCAR_WEBHOOK_SECRET", "dev-webhook-secret")
-	}
 	if heavy {
 		// Pilot envelope: all seeded devices fire every 5s.
 		interval = 5 * time.Second
@@ -94,17 +87,19 @@ func main() {
 		os.Exit(1)
 	}
 	if len(devices) == 0 {
-		log.Error("no seed devices found — run make seed first")
+		log.Error("no seed devices found — run make seed (or make seed-heavy) first")
 		os.Exit(1)
 	}
 
-	if cfg.Traccar.APIToken != "" {
-		if n, err := syncMappings(ctx, pool, cfg); err != nil {
-			log.Warn("traccar sync", "err", err)
-		} else if n > 0 {
-			log.Info("synced traccar device ids", "count", n)
-			devices, _ = loadDevices(ctx, pool)
-		}
+	if cfg.Traccar.APIToken == "" {
+		log.Error("OSTOUL_TRACCAR_API_TOKEN required — devices must be registered in Traccar for OsmAnd")
+		os.Exit(1)
+	}
+	if n, err := syncMappings(ctx, pool, cfg); err != nil {
+		log.Warn("traccar sync", "err", err)
+	} else if n > 0 {
+		log.Info("synced traccar device ids", "count", n)
+		devices, _ = loadDevices(ctx, pool)
 	}
 
 	transport := &http.Transport{
@@ -117,25 +112,28 @@ func main() {
 	log.Info("device simulator started",
 		"devices", len(devices),
 		"interval", interval.String(),
-		"mode", mode,
 		"heavy", heavy,
 		"workers", workers,
+		"protocol", "osmand",
 		"osmand", osmandURL,
-		"webhook", webhookURL,
+		"targetPosPerSec", float64(len(devices))/interval.Seconds(),
 	)
+	if len(devices) >= 500 && interval <= 5*time.Second {
+		log.Info("scale envelope active", "slo", "500 devices @ 5s ≈ 100 pos/s")
+	}
 
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
 	// Immediate first tick.
-	tick(ctx, log, client, devices, interval, mode, osmandURL, webhookURL, secret, heavy, workers)
+	tick(ctx, log, client, devices, interval, osmandURL, heavy, workers)
 	for {
 		select {
 		case <-ctx.Done():
 			log.Info("simulator stopped")
 			return
 		case <-ticker.C:
-			tick(ctx, log, client, devices, interval, mode, osmandURL, webhookURL, secret, heavy, workers)
+			tick(ctx, log, client, devices, interval, osmandURL, heavy, workers)
 		}
 	}
 }
@@ -146,7 +144,7 @@ func tick(
 	client *http.Client,
 	devices []*simDevice,
 	interval time.Duration,
-	mode, osmandURL, webhookURL, secret string,
+	osmandURL string,
 	heavy bool,
 	workers int,
 ) {
@@ -157,27 +155,18 @@ func tick(
 		advance(d, interval, now)
 	}
 
-	var okOsm, okWH, fail atomic.Int64
+	var okOsm, fail atomic.Int64
 	sendOne := func(d *simDevice) {
-		if mode == "osmand" || mode == "both" {
-			if err := sendOsmAnd(ctx, client, osmandURL, d, now); err != nil {
-				log.Debug("osmand", "imei", d.IMEI, "err", err)
-				fail.Add(1)
-			} else {
-				okOsm.Add(1)
-			}
-		}
-		if mode == "webhook" || mode == "both" {
-			if err := sendWebhook(ctx, client, webhookURL, secret, d, now); err != nil {
-				log.Debug("webhook", "device", d.OstoulDeviceID, "err", err)
-				fail.Add(1)
-			} else {
-				okWH.Add(1)
-			}
+		if err := sendOsmAnd(ctx, client, osmandURL, d, now); err != nil {
+			log.Debug("osmand", "imei", d.IMEI, "err", err)
+			fail.Add(1)
+		} else {
+			okOsm.Add(1)
 		}
 	}
 
-	if !heavy || workers <= 1 || len(devices) <= 8 {
+	usePool := heavy || len(devices) > 32
+	if !usePool || workers <= 1 {
 		for _, d := range devices {
 			sendOne(d)
 		}
@@ -208,7 +197,6 @@ func tick(
 	log.Info("tick",
 		"devices", len(devices),
 		"osmand_ok", okOsm.Load(),
-		"webhook_ok", okWH.Load(),
 		"failures", fail.Load(),
 		"elapsed", elapsed.Round(time.Millisecond).String(),
 		"at", now.Format(time.RFC3339),
@@ -484,81 +472,6 @@ func sendOsmAnd(ctx context.Context, client *http.Client, base string, d *simDev
 		return fmt.Errorf("status %d", res.StatusCode)
 	}
 	return nil
-}
-
-func sendWebhook(ctx context.Context, client *http.Client, webhookURL, secret string, d *simDevice, now time.Time) error {
-	if d.TraccarDeviceID == "" {
-		return fmt.Errorf("no traccar mapping for %s — run EnsureMapping / set OSTOUL_TRACCAR_API_TOKEN", d.OstoulDeviceID)
-	}
-	traccarID, err := strconv.ParseInt(d.TraccarDeviceID, 10, 64)
-	if err != nil {
-		return fmt.Errorf("traccar id %q: %w", d.TraccarDeviceID, err)
-	}
-	attrs := map[string]any{
-		"ignition":      d.Ignition,
-		"battery":       d.BatteryPct,
-		"batteryLevel":  d.BatteryPct,
-		"sat":           d.Sat,
-		"motion":        d.SpeedKmh > 3,
-		"fuel":          math.Round(d.FuelPct*10) / 10,
-		"odometer":      math.Round(d.OdometerKm),
-		"totalDistance": math.Round(d.OdometerKm * 1000),
-		"rssi":          2 + rand.Intn(4),
-		"charge":        d.SpeedKmh < 1 && d.BatteryPct > 80,
-		"operator":      "Maroc Telecom",
-		"protocol":      "osmand",
-		"sim":           true,
-		"plate":         d.Plate,
-	}
-	body := map[string]any{
-		"position": map[string]any{
-			"id":         d.PosSeq,
-			"deviceId":   traccarID,
-			"protocol":   "osmand",
-			"serverTime": now.Format(time.RFC3339Nano),
-			"deviceTime": now.Format(time.RFC3339Nano),
-			"fixTime":    now.Format(time.RFC3339Nano),
-			"valid":      true,
-			"latitude":   d.Lat,
-			"longitude":  d.Lng,
-			"altitude":   d.AltitudeM,
-			"speed":      d.SpeedKmh / 1.852, // knots
-			"course":     d.Heading,
-			"accuracy":   5.0,
-			"attributes": attrs,
-		},
-		"device": map[string]any{
-			"id":       traccarID,
-			"name":     d.Serial,
-			"uniqueId": d.IMEI,
-			"status":   presenceStatus(d),
-		},
-	}
-	raw, _ := json.Marshal(body)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, webhookURL, strings.NewReader(string(raw)))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if secret != "" {
-		req.Header.Set("X-Ostoul-Webhook-Secret", secret)
-	}
-	res, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode >= 300 {
-		return fmt.Errorf("status %d", res.StatusCode)
-	}
-	return nil
-}
-
-func presenceStatus(d *simDevice) string {
-	if strings.EqualFold(d.Profile, "offline") {
-		return "offline"
-	}
-	return "online"
 }
 
 func destination(lat, lng, bearingDeg, distKm float64) (float64, float64) {

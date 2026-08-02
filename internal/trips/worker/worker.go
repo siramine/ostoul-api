@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ostoul/ostoul-api/internal/eventbus"
 	"github.com/ostoul/ostoul-api/internal/outbox"
+	"github.com/ostoul/ostoul-api/internal/telemetry"
 	"github.com/ostoul/ostoul-api/internal/trips"
 	tripspg "github.com/ostoul/ostoul-api/internal/trips/postgres"
 	"github.com/ostoul/ostoul-api/pkg/geo"
@@ -97,19 +98,7 @@ func (w *TripWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
 
 // isStalePosition skips trip mutations when a newer fix already exists for the vehicle.
 func (w *TripWorker) isStalePosition(ctx context.Context, tenantID, vehicleID string, at time.Time) (bool, error) {
-	if at.IsZero() || vehicleID == "" {
-		return false, nil
-	}
-	var newer bool
-	err := w.Pool.QueryRow(ctx, `
-		SELECT EXISTS (
-			SELECT 1 FROM positions
-			WHERE tenant_id=$1 AND vehicle_id=$2 AND recorded_at > $3
-		)`, tenantID, vehicleID, at).Scan(&newer)
-	if err != nil {
-		return false, err
-	}
-	return newer, nil
+	return telemetry.IsStaleVsCurrentState(ctx, w.Pool, tenantID, vehicleID, at)
 }
 
 // deltaFromPrevious returns haversine km from the prior position strictly before at.

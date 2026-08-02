@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/ingestion"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
 	"github.com/ostoul/ostoul-api/internal/traccar"
+	"github.com/ostoul/ostoul-api/pkg/apperr"
 )
 
 func testBridge(t *testing.T) (*traccar.Bridge, *telemetry.MemoryStore) {
@@ -187,4 +189,72 @@ func (s *otaSink) OnReportedFirmware(_ context.Context, _, ostoulDeviceID, versi
 	s.deviceID = ostoulDeviceID
 	s.version = version
 	return nil
+}
+
+type stubPublisher struct {
+	err  error
+	calls int
+	key  string
+}
+
+func (p *stubPublisher) PublishWebhook(_ context.Context, partitionKey string, _ []byte) error {
+	p.calls++
+	p.key = partitionKey
+	return p.err
+}
+
+func TestWebhook_AsyncEnqueue_Returns202BeforeBridge(t *testing.T) {
+	bridge, store := testBridge(t)
+	pub := &stubPublisher{}
+	h := &traccar.WebhookHandler{Bridge: bridge, Enabled: true, AsyncPublisher: pub}
+	body := `{"position":{"id":99,"deviceId":1001,"latitude":33.5,"longitude":-7.6,"fixTime":"2026-08-02T12:00:00.000+0000","speed":10}}`
+	req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader([]byte(body)))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+	}
+	if pub.calls != 1 || pub.key != "1001" {
+		t.Fatalf("publisher calls=%d key=%q", pub.calls, pub.key)
+	}
+	if _, err := store.LatestByVehicle(context.Background(), "org_atlas", "seed_veh_1"); err == nil {
+		t.Fatal("bridge should not run on HTTP path")
+	}
+}
+
+func TestWebhook_EnqueueError_Returns500(t *testing.T) {
+	bridge, _ := testBridge(t)
+	pub := &stubPublisher{err: errors.New("kafka down")}
+	h := &traccar.WebhookHandler{Bridge: bridge, Enabled: true, AsyncPublisher: pub}
+	body := `{"position":{"id":1,"deviceId":1001,"latitude":1,"longitude":2,"fixTime":"2026-08-02T12:00:00.000+0000"}}`
+	req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader([]byte(body)))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status %d", rec.Code)
+	}
+}
+
+func TestWebhook_ProcessBody_BadJSON(t *testing.T) {
+	bridge, _ := testBridge(t)
+	h := &traccar.WebhookHandler{Bridge: bridge, Enabled: true}
+	err := h.ProcessBody(context.Background(), []byte(`{not-json`))
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if traccar.ClassifyProcessError(err) {
+		t.Fatal("bad JSON must be non-retryable")
+	}
+}
+
+func TestClassifyProcessError(t *testing.T) {
+	if !traccar.ClassifyProcessError(apperr.Internal("x", errors.New("y"))) {
+		t.Fatal("internal retryable")
+	}
+	if traccar.ClassifyProcessError(apperr.NotFound("device mapping")) {
+		t.Fatal("not found non-retryable")
+	}
+	if traccar.ClassifyProcessError(apperr.Validation("bad")) {
+		t.Fatal("validation non-retryable")
+	}
 }

@@ -17,13 +17,15 @@ Starts the full local stack (build + run):
 |---------|------------|
 | **Web UI** | http://localhost:3000 |
 | **API** | http://localhost:8080 |
+| **Ingest HTTP** (Traccar webhook) | http://localhost:8083 |
 | **Kafka UI** | http://localhost:8088 |
 | **Traccar** | http://localhost:8082 |
 | Kafka | `localhost:9092` (host) / `kafka:29092` (in-compose) |
 | Postgres | `localhost:5432` |
+| Metrics | ingest-http `:2113`, ingest `:2114`, worker `:2115` |
 
 
-Also runs `ingest` and `worker` against Kafka.
+Also runs `ingest-http`, `ingest`, and `worker` against Kafka.
 
 ```bash
 make compose-logs   # follow logs
@@ -35,15 +37,17 @@ For host-side Go processes instead of containers:
 ```bash
 make compose-up     # or only infra if you trim compose
 make run-api
+# OSTOUL_EVENTBUS_DRIVER=kafka make run-ingest-http
 # OSTOUL_EVENTBUS_DRIVER=kafka make run-ingest
 # OSTOUL_EVENTBUS_DRIVER=kafka make run-worker
 ```
 
 ```mermaid
 flowchart LR
-  Traccar -->|webhook| API
-  API --> Postgres
-  API --> Outbox
+  Traccar -->|webhook| IngestHTTP
+  IngestHTTP -->|positions.raw| Kafka
+  IngestHTTP -->|Bridge| Postgres
+  IngestHTTP --> Outbox
   Ingest --> Kafka
   Outbox --> Ingest
   Kafka --> Worker
@@ -63,16 +67,22 @@ Seed user is created by migration `000004_seed.sql`.
 
 ```bash
 make migrate   # if needed
-make seed      # fleets, vehicles, devices, positions, alerts, trips, geofences
+make seed      # 50 vehicles + drivers + related demo data
+# make seed-heavy  # 500 vehicles for load tests
 ```
 
 Login: `dispatcher@atlas-transport.ma` / `password`
 
 Then open the web UI (`http://localhost:3000` via compose, or `npm run dev` in `ostoul-web` with API on `:8080`). The UI auto-logs in and loads live data.
 
+Live GPS (OsmAnd → Traccar): `make simulate` after seed, or `make simulate-heavy` after `make seed-heavy`.
+
+500-device acceptance gate (after `compose-sim-heavy` is steady): `make load-acceptance`.
+
 ### Health
 
-`GET http://localhost:8080/api/v1/health`
+`GET http://localhost:8080/api/v1/health`  
+`GET http://localhost:8083/health` (liveness) · `GET http://localhost:8083/ready` (Postgres + Kafka)
 
 ## Layout
 
@@ -103,7 +113,10 @@ New feature: `.\scripts\new-feature.ps1 <name>`
 | `make run-ingest` | Outbox → Kafka relay (host) |
 | `make run-worker` | Domain consumers (host) |
 | `make migrate` | Goose up |
-| `make seed` | Insert demo fleet data for UI testing |
+| `make seed` | Demo fleet: 50 vehicles + drivers + related data |
+| `make seed-heavy` | Demo fleet: 500 vehicles (load / pilot) |
+| `make simulate` | OsmAnd → Traccar for seeded devices (pair with `seed`) |
+| `make simulate-heavy` | Concurrent OsmAnd load (pair with `seed-heavy`) |
 | `make test` | Unit tests |
 | `make test-integration` | Needs Postgres |
 | `make check-boundaries` | Traccar import guard |

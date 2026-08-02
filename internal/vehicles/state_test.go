@@ -61,16 +61,32 @@ func TestEffectiveStatusAtReadTimeStale(t *testing.T) {
 	old := now.Add(-20 * time.Minute)
 	fresh := now.Add(-30 * time.Second)
 	st := vehicles.CurrentState{
-		Presence:    vehicles.PresenceOnline,
-		Motion:      vehicles.MotionMoving,
-		LastEventAt: &old,
-		StaleAfter:  3 * time.Minute,
+		Presence:   vehicles.PresenceOnline,
+		Motion:     vehicles.MotionMoving,
+		UpdatedAt:  old,
+		StaleAfter: 3 * time.Minute,
 	}
 	if got := vehicles.EffectiveStatusAt(st, now); got != vehicles.StatusOffline {
-		t.Fatalf("20m-old online moving → want offline, got %s", got)
+		t.Fatalf("20m-old updated_at online moving → want offline, got %s", got)
 	}
-	st.LastEventAt = &fresh
+	st.UpdatedAt = fresh
 	if got := vehicles.EffectiveStatusAt(st, now); got != vehicles.StatusMoving {
-		t.Fatalf("fresh online moving → want moving, got %s", got)
+		t.Fatalf("fresh updated_at online moving → want moving, got %s", got)
+	}
+}
+
+func TestEffectiveStatusAtIgnoresLaggingDeviceFixTime(t *testing.T) {
+	now := time.Date(2026, 8, 2, 21, 32, 0, 0, time.UTC)
+	deviceFix := now.Add(-6 * time.Minute) // Kafka / device clock lag
+	st := vehicles.CurrentState{
+		Presence:       vehicles.PresenceOnline,
+		Motion:         vehicles.MotionMoving,
+		LastEventAt:    &deviceFix,
+		LastPositionAt: &deviceFix,
+		UpdatedAt:      now.Add(-20 * time.Second), // recently ingested
+		StaleAfter:     3 * time.Minute,
+	}
+	if got := vehicles.EffectiveStatusAt(st, now); got != vehicles.StatusMoving {
+		t.Fatalf("lagging fixTime with fresh updated_at → want moving, got %s", got)
 	}
 }

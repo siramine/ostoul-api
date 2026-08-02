@@ -42,7 +42,7 @@ func main() {
 	}{
 		{
 			name:   "positions",
-			retain: durationEnvDays("OSTOUL_RETAIN_POSITIONS", 7),
+			retain: durationEnvDays("OSTOUL_RETAIN_POSITIONS", 90),
 			sql: `
 				DELETE FROM positions
 				WHERE ctid IN (
@@ -64,7 +64,7 @@ func main() {
 		},
 		{
 			name:   "traccar_webhook_audit",
-			retain: durationEnvDays("OSTOUL_RETAIN_WEBHOOK_AUDIT", 3),
+			retain: durationEnvDays("OSTOUL_RETAIN_WEBHOOK_AUDIT", 1),
 			sql: `
 				DELETE FROM traccar_webhook_audit
 				WHERE ctid IN (

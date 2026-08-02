@@ -17,4 +17,4 @@ Drivers need pre-trip inspections that can mark a vehicle out of service and blo
 - Severity `out_of_service` → `blocks_dispatch`
 - Events `dvir.submitted`, `dvir.failed`
 - Web: Pre-trip DVIR from job detail and vehicle entity actions
-- Odometer threshold worker can open blocking work orders (related gate path)
+- Soft warn on assign when live odometer is past a WO `odometer_due`

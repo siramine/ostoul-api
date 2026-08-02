@@ -15,7 +15,7 @@ Derived insight and outbound notify paths: analytics rollups, in-app notificatio
 ## Workers / jobs
 
 - **notifications** Kafka consumer (`ostoul-notifications`) on `overspeed.detected`, `geofence.entered` / `exited`, `trip.started` → fan-out in-app rows to active `org_users`
-- **analytics** Kafka consumer (`ostoul-analytics`) on `trip.ended` / `position.received` → daily distance rollups + position sample counts
+- **analytics** Kafka consumer (`ostoul-analytics`) on `trip.ended` only → daily distance / trip-count rollups (position sample counts are off the GPS hot path; `analytics_position_day` is unused)
 - Alert worker evaluates typed rules on `position.received` and `device.offline`; still publishes `overspeed.detected` for notify/webhooks
 
 ## Web

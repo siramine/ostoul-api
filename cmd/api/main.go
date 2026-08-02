@@ -22,6 +22,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/devices"
 	devicespg "github.com/ostoul/ostoul-api/internal/devices/postgres"
 	dispatchpg "github.com/ostoul/ostoul-api/internal/dispatch/postgres"
+	kafkabus "github.com/ostoul/ostoul-api/internal/eventbus/kafka"
 	membus "github.com/ostoul/ostoul-api/internal/eventbus/memory"
 	exportspg "github.com/ostoul/ostoul-api/internal/exports/postgres"
 	exportworker "github.com/ostoul/ostoul-api/internal/exports/worker"
@@ -150,7 +151,14 @@ func main() {
 		}
 		outBus := &outbox.BusPublisher{Pool: pool}
 		pipeline := &ingestion.Pipeline{Store: posStore, Bus: outBus}
-		mapper := &devicespg.Mapper{Pool: pool}
+		var mapper devices.Mapper = &devicespg.Mapper{Pool: pool}
+		if cfg.Traccar.MappingCacheTTL >= 0 {
+			ttl := cfg.Traccar.MappingCacheTTL
+			if ttl == 0 {
+				ttl = 5 * time.Minute
+			}
+			mapper = devices.NewCachedMapper(mapper, ttl)
+		}
 		var cmds traccar.CommandClient = traccar.NoopCommandClient{}
 		var deviceCmds devices.CommandPort
 		if cfg.Traccar.APIToken != "" {
@@ -161,10 +169,13 @@ func main() {
 		bridge = &traccar.Bridge{
 			Mapper: mapper, Normalizer: traccar.DefaultNormalizer{}, Pipeline: pipeline, Commands: cmds,
 		}
-		whAudit = traccar.PoolAuditor{Exec: func(ctx context.Context, sql string, args ...any) error {
-			_, err := pool.Exec(ctx, sql, args...)
-			return err
-		}}
+		whAudit = &traccar.SamplingAuditor{
+			Inner: traccar.PoolAuditor{Exec: func(ctx context.Context, sql string, args ...any) error {
+				_, err := pool.Exec(ctx, sql, args...)
+				return err
+			}},
+			Rate: cfg.Traccar.WebhookAuditRate,
+		}
 
 		catalogRepo := &catalogpg.CatalogRepo{Pool: pool}
 		composers = append(composers, &auth.APIKeyAuthenticator{Keys: catalogRepo})
@@ -261,9 +272,21 @@ func main() {
 	api := v1.NewHandler(apiDeps)
 	mux := http.NewServeMux()
 	mux.Handle("/", observ.HTTPMiddleware(metrics, api))
-	mux.Handle("/internal/traccar/webhook", observ.HTTPMiddleware(metrics, &traccar.WebhookHandler{
+	whHandler := &traccar.WebhookHandler{
 		Bridge: bridge, Secret: cfg.Traccar.WebhookSecret, Audit: whAudit, Enabled: cfg.Traccar.Enabled,
-	}))
+		Metrics: metrics,
+	}
+	var rawPub *kafkabus.RawWebhookPublisher
+	if cfg.Traccar.WebhookAsync && cfg.EventBus.Driver == "kafka" && bridge != nil {
+		topic := cfg.EventBus.PositionsRawTopic
+		if topic == "" {
+			topic = "ostoul.positions.raw"
+		}
+		rawPub = kafkabus.NewRawWebhookPublisherWithTimeout(cfg.EventBus.Brokers, topic, cfg.EventBus.WriteTimeout)
+		whHandler.AsyncPublisher = rawPub
+		log.Info("traccar webhook async enqueue enabled", "topic", topic)
+	}
+	mux.Handle("/internal/traccar/webhook", observ.HTTPMiddleware(metrics, whHandler))
 
 	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
@@ -278,5 +301,8 @@ func main() {
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), cfg.ShutdownGrace)
 	defer cancelShutdown()
 	_ = srv.Shutdown(shutdownCtx)
+	if rawPub != nil {
+		_ = rawPub.Close()
+	}
 	log.Info("shutdown complete")
 }

@@ -20,6 +20,7 @@ func TestParsePayload(t *testing.T) {
 
 func TestHubPublishSubscribe(t *testing.T) {
 	h := NewHub()
+	h.CoalesceWindow = -1 // immediate deliver for unit test
 	ch, cancel := h.Subscribe("org1")
 	defer cancel()
 
@@ -44,10 +45,11 @@ func TestHubPublishSubscribe(t *testing.T) {
 
 func TestHubDropWhenBufferFull(t *testing.T) {
 	h := NewHub()
+	h.CoalesceWindow = -1
 	ch, cancel := h.Subscribe("org1")
 	defer cancel()
 
-	for i := 0; i < 100; i++ {
+	for i := 0; i < 300; i++ {
 		h.Publish(Signal{Kind: KindPosition, TenantID: "org1", EntityID: "v"})
 	}
 	// Must not block; drain what we can.
@@ -62,5 +64,30 @@ func TestHubDropWhenBufferFull(t *testing.T) {
 			}
 			return
 		}
+	}
+}
+
+func TestHubCoalescePositions(t *testing.T) {
+	h := NewHub()
+	h.CoalesceWindow = 30 * time.Millisecond
+	ch, cancel := h.Subscribe("org1")
+	defer cancel()
+
+	h.Publish(Signal{Kind: KindPosition, TenantID: "org1", EntityID: "v1"})
+	h.Publish(Signal{Kind: KindPosition, TenantID: "org1", EntityID: "v1"})
+	h.Publish(Signal{Kind: KindPosition, TenantID: "org1", EntityID: "v2"})
+
+	got := map[string]int{}
+	deadline := time.After(200 * time.Millisecond)
+	for len(got) < 2 {
+		select {
+		case sig := <-ch:
+			got[sig.EntityID]++
+		case <-deadline:
+			t.Fatalf("timeout; got %#v", got)
+		}
+	}
+	if got["v1"] != 1 || got["v2"] != 1 {
+		t.Fatalf("expected one wake per vehicle, got %#v", got)
 	}
 }

@@ -27,7 +27,7 @@ All domain events use the `eventbus.Envelope` shape:
 
 | Type | Producer | Intended consumers | Payload (sketch) |
 |------|----------|--------------------|------------------|
-| `position.received` | `ingestion` | trips, geofences, alerts, analytics, **vehicle-state** | `deviceId`, `vehicleId`, `lat`, `lng`, `speedKmh`, `heading`, `ignition` |
+| `position.received` | `ingestion` | trips, geofences, alerts, dispatch-eta (throttled), **vehicle-state** (ingest dual-write) | `deviceId`, `vehicleId`, `lat`, `lng`, `speedKmh`, `heading`, `ignition` |
 | `device.online` | `ingestion` | devices presence worker, **vehicle-state** | `deviceId`, `online: true` |
 | `device.offline` | `ingestion` | devices presence worker, alerts (`offline` rules), **vehicle-state** | `deviceId`, `online: false` |
 | `trip.started` | trips worker | notifications | `tripId`, `vehicleId`, `driverId`, `startedAt` |

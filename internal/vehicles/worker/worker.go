@@ -19,11 +19,18 @@ type Worker struct {
 	Pool  *pgxpool.Pool
 	State *vehiclespg.StateStore
 	Bus   eventbus.Bus
+	// SkipPositionApply skips Kafka position.received handling when ingest dual-writes
+	// vehicle_current_state (keeps presence + stale loop only).
+	SkipPositionApply bool
 }
 
 func (w *Worker) Handle(ctx context.Context, evt eventbus.Envelope) error {
 	switch evt.Type {
 	case eventbus.TypePositionReceived:
+		// Live map dual-writes vehicle_current_state at ingest; skip Kafka position apply.
+		if w.SkipPositionApply {
+			return nil
+		}
 		return w.handlePosition(ctx, evt)
 	case eventbus.TypeDeviceOnline, eventbus.TypeDeviceOffline:
 		return w.handlePresence(ctx, evt)

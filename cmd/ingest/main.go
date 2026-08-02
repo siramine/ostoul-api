@@ -78,8 +78,11 @@ func main() {
 		if time.Since(lastMetrics) >= metricsEvery {
 			if n, err := store.PendingCount(ctx); err == nil {
 				metrics.Set("ostoul_ingest_outbox_pending", float64(n), nil)
-				if n > 500 {
+				if n > 1000 {
 					log.Warn("outbox backlog", "pending", n)
+					metrics.Set("ostoul_ingest_outbox_backlog_alarm", 1, nil)
+				} else {
+					metrics.Set("ostoul_ingest_outbox_backlog_alarm", 0, nil)
 				}
 			}
 			lastMetrics = time.Now()

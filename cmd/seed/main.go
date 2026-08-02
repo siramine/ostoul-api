@@ -69,9 +69,10 @@ func main() {
 		fmt.Printf("  traccar: synced %d device mappings via DeviceService.EnsureMapping\n", synced)
 	}
 
+	n := seedCount()
 	fmt.Println("seed complete:")
 	fmt.Println("  tenant: org_atlas")
-	fmt.Printf("  vehicles/devices: %d (OSTOUL_SEED_COUNT)\n", seedCount())
+	fmt.Printf("  vehicles/devices/drivers: %d\n", n)
 	fmt.Println("  fleet/vehicles/devices/positions/trips/alerts/geofences linked")
 	fmt.Println("  catalog domains seeded with matching plates, drivers, sites, models")
 	fmt.Println("  daily ops: jobs, stops, messages, shifts, fuel, hitch, DVIR, gates")
@@ -267,11 +268,11 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		return err
 	}
 
-	// --- drivers (curated + generated for scale) ---
+	// --- drivers (one per vehicle; curated names + generated Moroccan names) ---
 	vehicleCount := seedCount()
-	driverCount := vehicleCount / 2
-	if driverCount < 6 {
-		driverCount = 6
+	driverCount := vehicleCount
+	if driverCount < 8 {
+		driverCount = 8
 	}
 	if err := mustExec(`
 		INSERT INTO drivers (id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip) VALUES
@@ -280,7 +281,7 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		($4,$1,'Karim Tazi','off-duty',$10,'+212670441221','expiring',74,'1d ago'),
 		($5,$1,'Omar El Fassi','on-duty',$11,'+212661998877','valid',81,'3h ago'),
 		($6,$1,'Rachid Mansouri','on-duty',$8,'+212661555010','valid',85,'2h ago'),
-		($7,$1,'F.Z. Benali','rest',$9,'+212662555020','valid',90,'45m ago')
+		($7,$1,'Fatima Zahra Benali','rest',$9,'+212662555020','valid',90,'45m ago')
 	`, tenant, drvYoussef, drvSalma, drvKarim, drvOmar, drvRachid, drvFZ,
 		plate[veh1], plate[veh2], plate[veh3], plate[veh8]); err != nil {
 		return err
@@ -291,7 +292,7 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		if i%17 == 0 {
 			license = "expiring"
 		}
-		name := fmt.Sprintf("Driver %03d", i)
+		name := seedDriverName(i)
 		phone := fmt.Sprintf("+2126%08d", 10000000+i)
 		if err := mustExec(`
 			INSERT INTO drivers (id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip)
@@ -311,14 +312,15 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 	}
 
 	type veh = seedVeh
+	// Curated demo vehicles each have an assigned driver (incl. co-drivers on 1–2).
 	vehicles := []veh{
 		{veh1, plate[veh1], "Renault Master", "moving", dev1, "OST-8821", "356938035643801", drvYoussef, fleetID, 33.5731, -7.5898, 68},
 		{veh2, plate[veh2], "Iveco Daily", "moving", dev2, "OST-7710", "356938035643802", drvSalma, fleetID, 33.9716, -6.8498, 82},
 		{veh3, plate[veh3], "Mercedes Actros", "idling", dev3, "OST-9002", "356938035643803", drvKarim, fleetNorthID, 35.7595, -5.8340, 0},
-		{veh4, plate[veh4], "Ford Transit", "parked", dev4, "OST-4412", "356938035643804", "", fleetID, 34.0209, -6.8416, 0},
-		{veh5, plate[veh5], "Scania R450", "offline", dev5, "OST-5501", "356938035643805", "", fleetNorthID, 31.6295, -7.9811, 0},
-		{veh6, plate[veh6], "Volvo FH", "maintenance", dev6, "OST-6608", "356938035643806", "", fleetID, 33.5950, -7.6180, 0},
-		{veh7, plate[veh7], "Peugeot Partner", "critical", dev7, "OST-7703", "356938035643807", "", fleetID, 33.5880, -7.6110, 12},
+		{veh4, plate[veh4], "Ford Transit", "parked", dev4, "OST-4412", "356938035643804", "seed_drv_7", fleetID, 34.0209, -6.8416, 0},
+		{veh5, plate[veh5], "Scania R450", "offline", dev5, "OST-5501", "356938035643805", "seed_drv_8", fleetNorthID, 31.6295, -7.9811, 0},
+		{veh6, plate[veh6], "Volvo FH", "maintenance", dev6, "OST-6608", "356938035643806", drvRachid, fleetID, 33.5950, -7.6180, 0},
+		{veh7, plate[veh7], "Peugeot Partner", "critical", dev7, "OST-7703", "356938035643807", drvFZ, fleetID, 33.5880, -7.6110, 12},
 		{veh8, plate[veh8], "MAN TGX", "moving", dev8, "OST-8809", "356938035643808", drvOmar, fleetNorthID, 30.4278, -9.5981, 74},
 	}
 
@@ -343,14 +345,7 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		if n%3 == 0 {
 			fleet = fleetNorthID
 		}
-		drv := ""
-		if n%2 == 0 {
-			drvIdx := 1 + ((n/2 - 1) % driverCount)
-			if drvIdx < 1 {
-				drvIdx = 1
-			}
-			drv = fmt.Sprintf("seed_drv_%d", drvIdx)
-		}
+		drv := fmt.Sprintf("seed_drv_%d", n)
 		pl := fmt.Sprintf("%05d-%s", 20000+n, series[(n-1)%len(series)])
 		imei := fmt.Sprintf("%015d", 356938035643800+n)
 		vehicles = append(vehicles, veh{
@@ -358,12 +353,20 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 			deviceID: did, serial: fmt.Sprintf("OST-%04d", 9000+n), imei: imei,
 			driverID: drv, fleetID: fleet, lat: lat, lng: lng, speed: 40 + float64(n%50),
 		})
-		if drv != "" {
-			_ = mustExec(`UPDATE drivers SET vehicle_plate=$3 WHERE id=$1 AND tenant_id=$2 AND vehicle_plate=''`,
-				drv, tenant, pl)
-		}
+		_ = mustExec(`UPDATE drivers SET vehicle_plate=$3 WHERE id=$1 AND tenant_id=$2 AND vehicle_plate=''`,
+			drv, tenant, pl)
 	}
-	applyLoadStatuses(vehicles, 25, 10)
+	// Link primary plates for curated vehicles (overrides co-driver plate sharing on seed_drv_5/6).
+	for _, v := range vehicles[:min(8, len(vehicles))] {
+		if v.driverID == "" {
+			continue
+		}
+		_ = mustExec(`UPDATE drivers SET vehicle_plate=$3 WHERE id=$1 AND tenant_id=$2`,
+			v.driverID, tenant, v.plate)
+	}
+	parkedTarget := max(2, vehicleCount/20) // ~5% — 2 for 50, 25 for 500
+	maintTarget := max(1, vehicleCount/50)  // ~2% — 1 for 50, 10 for 500
+	applyLoadStatuses(vehicles, parkedTarget, maintTarget)
 
 	t400Count, t200Count := 0, 0
 	for i, v := range vehicles {
@@ -598,7 +601,7 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 	if err := mustExec(`
 		INSERT INTO co_driver_pairs (id, tenant_id, primary_driver, co_driver, vehicle, effective_from, effective_to, status) VALUES
 		('seed_pair_1',$1,'Youssef El Amrani','Rachid Mansouri',$2,'2026-01-01','','active'),
-		('seed_pair_2',$1,'Salma Bennani','F.Z. Benali',$3,'2026-06-01','2026-12-31','scheduled')
+		('seed_pair_2',$1,'Salma Bennani','Fatima Zahra Benali',$3,'2026-06-01','2026-12-31','scheduled')
 	`, tenant, plate[veh1], plate[veh2]); err != nil {
 		return err
 	}
@@ -841,7 +844,7 @@ func seedDailyOps(
 	}
 
 	if err := mustExec(`
-		UPDATE work_orders SET blocks_dispatch=true, odometer_due=45000, meter_interval_km=10000
+		UPDATE work_orders SET blocks_dispatch=false, odometer_due=45000, meter_interval_km=10000
 		WHERE id='seed_wo_1' AND tenant_id=$1`, tenant); err != nil {
 		return err
 	}
@@ -858,7 +861,7 @@ func seedDailyOps(
 }
 
 func seedCount() int {
-	n := 500
+	n := 50
 	if v := strings.TrimSpace(os.Getenv("OSTOUL_SEED_COUNT")); v != "" {
 		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
 			n = parsed
@@ -868,6 +871,31 @@ func seedCount() int {
 		n = 8 // curated demo vehicles are always included
 	}
 	return n
+}
+
+// seedDriverName returns a realistic Moroccan full name for generated drivers.
+// Indices 1–6 are curated in SQL; this is used from index 7 upward.
+func seedDriverName(i int) string {
+	first := []string{
+		"Hassan", "Amina", "Mehdi", "Nadia", "Said", "Laila", "Hamza", "Imane",
+		"Adil", "Sara", "Amine", "Khadija", "Bilal", "Nour", "Reda", "Hiba",
+		"Anas", "Soukaina", "Younes", "Meriem", "Ismail", "Ghita", "Othmane", "Zineb",
+		"Tarik", "Asmae", "Walid", "Ibtissam", "Nabil", "Sanaa", "Jalal", "Rim",
+		"Samir", "Wiam", "Hicham", "Dounia", "Ayoub", "Salma", "Badr", "Ilham",
+		"Fouad", "Meryem", "Khalid", "Naima", "Yassine", "Hajar", "Abdelali", "Siham",
+	}
+	last := []string{
+		"Alaoui", "Idrissi", "Chraibi", "Kadiri", "Benjelloun", "Ouazzani", "Squalli", "Filali",
+		"Berrada", "Amrani", "Lahlou", "Sennaoui", "Tahiri", "Bouziane", "Kettani", "Naciri",
+		"Sebti", "Hakimi", "Ziani", "Mokhtari", "Bennouna", "Cherkaoui", "Lamrani", "Fassi",
+		"Tazi", "Mansouri", "El Amrani", "Bennani", "El Fassi", "Benali", "Ouahbi", "Sefrioui",
+	}
+	// Offset so index 7 does not collide with curated first-six naming style.
+	idx := i - 7
+	if idx < 0 {
+		idx = 0
+	}
+	return first[idx%len(first)] + " " + last[(idx/len(first))%len(last)]
 }
 
 // applyLoadStatuses keeps curated demo variety on the first 8 vehicles, then

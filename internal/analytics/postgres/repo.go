@@ -23,7 +23,7 @@ func (s *AnalyticsService) Overview(ctx context.Context, tenantID string) (analy
 		    CASE
 		      WHEN cs.presence IN ('offline','stale') THEN 'offline'
 		      WHEN cs.presence = 'online'
-		       AND (cs.last_event_at IS NULL OR cs.last_event_at + cs.stale_after < now())
+		       AND cs.updated_at + cs.stale_after < now()
 		      THEN 'offline'
 		      ELSE cs.motion
 		    END
@@ -49,7 +49,7 @@ func (s *AnalyticsService) StatusDistribution(ctx context.Context, tenantID stri
 		    CASE
 		      WHEN cs.presence IN ('offline','stale') THEN 'offline'
 		      WHEN cs.presence = 'online'
-		       AND (cs.last_event_at IS NULL OR cs.last_event_at + cs.stale_after < now())
+		       AND cs.updated_at + cs.stale_after < now()
 		      THEN 'offline'
 		      ELSE cs.motion
 		    END

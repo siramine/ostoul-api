@@ -157,7 +157,7 @@ func resetKafka(ctx context.Context, log *slog.Logger, bus config.EventBusConfig
 	addr := kafkago.TCP(bus.Brokers[0])
 	client := &kafkago.Client{Addr: addr, Timeout: 30 * time.Second}
 
-	topics := uniqueNonEmpty(bus.Topic, bus.DLQTopic)
+	topics := uniqueNonEmpty(bus.Topic, bus.DLQTopic, bus.PositionsRawTopic, bus.PositionsRawDLQTopic)
 	if len(topics) == 0 {
 		log.Info("kafka reset skipped (no topics configured)")
 		return nil
@@ -194,7 +194,7 @@ func resetKafka(ctx context.Context, log *slog.Logger, bus config.EventBusConfig
 	create := make([]kafkago.TopicConfig, 0, len(topics))
 	for _, name := range topics {
 		parts := eventParts
-		if name == bus.DLQTopic {
+		if name == bus.DLQTopic || name == bus.PositionsRawDLQTopic {
 			parts = dlqParts
 		}
 		create = append(create, kafkago.TopicConfig{
@@ -246,6 +246,8 @@ func consumerGroupsToDelete(ctx context.Context, client *kafkago.Client, addr ne
 		"ostoul-geofences",
 		"ostoul-notifications",
 		"ostoul-devices",
+		"ostoul-dispatch-odo-wo",
+		"ostoul-webhook-raw",
 	}
 	seen := make(map[string]struct{}, len(known))
 	out := make([]string, 0, len(known))

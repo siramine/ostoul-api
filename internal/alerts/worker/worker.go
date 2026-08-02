@@ -11,6 +11,7 @@ import (
 	alertspg "github.com/ostoul/ostoul-api/internal/alerts/postgres"
 	"github.com/ostoul/ostoul-api/internal/eventbus"
 	"github.com/ostoul/ostoul-api/internal/outbox"
+	"github.com/ostoul/ostoul-api/internal/platform/ttlcache"
 	"github.com/ostoul/ostoul-api/pkg/ids"
 )
 
@@ -21,6 +22,19 @@ type AlertWorker struct {
 	Alerts       *alertspg.AlertRepo
 	Bus          eventbus.Bus
 	DefaultLimit float64
+	// RulesCache TTL-caches active alert rules per tenant (nil = no cache).
+	RulesCache *ttlcache.Cache[[]ruleRow]
+}
+
+// EnableRulesCache installs a tenant TTL cache for alert rules.
+func (w *AlertWorker) EnableRulesCache(ttl time.Duration) {
+	if w == nil {
+		return
+	}
+	if ttl <= 0 {
+		ttl = 2 * time.Minute
+	}
+	w.RulesCache = ttlcache.New[[]ruleRow](ttl)
 }
 
 type ruleRow struct {
@@ -291,6 +305,11 @@ func (w *AlertWorker) handleGeofence(ctx context.Context, evt eventbus.Envelope)
 }
 
 func (w *AlertWorker) loadRules(ctx context.Context, tenantID string) ([]ruleRow, error) {
+	if w.RulesCache != nil {
+		if cached, ok := w.RulesCache.Get(tenantID); ok {
+			return cached, nil
+		}
+	}
 	rows, err := w.Pool.Query(ctx, `
 		SELECT id, rule_type, threshold FROM alert_rules
 		WHERE tenant_id=$1 AND active=true`, tenantID)
@@ -306,6 +325,9 @@ func (w *AlertWorker) loadRules(ctx context.Context, tenantID string) ([]ruleRow
 		}
 		out = append(out, r)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	if len(out) == 0 {
 		// Fallback overspeed when no rules seeded.
 		limit := w.DefaultLimit
@@ -314,7 +336,10 @@ func (w *AlertWorker) loadRules(ctx context.Context, tenantID string) ([]ruleRow
 		}
 		out = append(out, ruleRow{ID: "default", RuleType: "overspeed", Threshold: limit})
 	}
-	return out, rows.Err()
+	if w.RulesCache != nil {
+		w.RulesCache.Set(tenantID, out)
+	}
+	return out, nil
 }
 
 func (w *AlertWorker) publish(ctx context.Context, t eventbus.Type, tenantID, key string, payload map[string]any) error {

@@ -18,6 +18,8 @@ const (
 
 	KindPosition = "position"
 	KindAlert    = "alert"
+
+	defaultCoalesce = 150 * time.Millisecond
 )
 
 // Signal is a wake for one tenant entity (vehicle or alert).
@@ -32,17 +34,28 @@ type Hub struct {
 	mu   sync.RWMutex
 	subs map[string]map[chan Signal]struct{} // tenantID → set of chans
 	Log  *slog.Logger
+
+	// CoalesceWindow batches position wakes per tenant (0 = default 150ms; <0 disables).
+	CoalesceWindow time.Duration
+
+	pendingMu sync.Mutex
+	pending   map[string]map[string]Signal // tenant → entityID → signal
+	flushing  map[string]bool
 }
 
-// NewHub creates an empty fan-out hub.
+// NewHub creates an empty fan-out hub with position wake coalescing enabled.
 func NewHub() *Hub {
-	return &Hub{subs: make(map[string]map[chan Signal]struct{})}
+	return &Hub{
+		subs:    make(map[string]map[chan Signal]struct{}),
+		pending: make(map[string]map[string]Signal),
+		flushing: make(map[string]bool),
+	}
 }
 
 // Subscribe receives Signals for tenantID. Call the returned cancel to unsubscribe.
 // Buffer absorbs bursts; slow consumers may drop (reconcile poll recovers).
 func (h *Hub) Subscribe(tenantID string) (<-chan Signal, func()) {
-	ch := make(chan Signal, 64)
+	ch := make(chan Signal, 256)
 	h.mu.Lock()
 	if h.subs[tenantID] == nil {
 		h.subs[tenantID] = make(map[chan Signal]struct{})
@@ -64,10 +77,69 @@ func (h *Hub) Subscribe(tenantID string) (<-chan Signal, func()) {
 }
 
 // Publish delivers a signal to all subscribers of the tenant (tests / in-process).
+// Position signals are coalesced per tenant to cut SSE DB reads under high ingest.
 func (h *Hub) Publish(sig Signal) {
 	if sig.TenantID == "" || sig.Kind == "" {
 		return
 	}
+	if sig.Kind == KindPosition && h.coalesceEnabled() {
+		h.enqueueCoalesced(sig)
+		return
+	}
+	h.deliver(sig)
+}
+
+func (h *Hub) coalesceEnabled() bool {
+	w := h.CoalesceWindow
+	if w < 0 {
+		return false
+	}
+	if w == 0 {
+		w = defaultCoalesce
+	}
+	return w > 0
+}
+
+func (h *Hub) coalesceWindow() time.Duration {
+	w := h.CoalesceWindow
+	if w == 0 {
+		return defaultCoalesce
+	}
+	return w
+}
+
+func (h *Hub) enqueueCoalesced(sig Signal) {
+	h.pendingMu.Lock()
+	if h.pending[sig.TenantID] == nil {
+		h.pending[sig.TenantID] = make(map[string]Signal)
+	}
+	h.pending[sig.TenantID][sig.EntityID] = sig
+	start := !h.flushing[sig.TenantID]
+	if start {
+		h.flushing[sig.TenantID] = true
+	}
+	h.pendingMu.Unlock()
+	if start {
+		tenant := sig.TenantID
+		go func() {
+			time.Sleep(h.coalesceWindow())
+			h.flushTenant(tenant)
+		}()
+	}
+}
+
+func (h *Hub) flushTenant(tenantID string) {
+	h.pendingMu.Lock()
+	batch := h.pending[tenantID]
+	delete(h.pending, tenantID)
+	delete(h.flushing, tenantID)
+	h.pendingMu.Unlock()
+	for _, sig := range batch {
+		h.deliver(sig)
+	}
+}
+
+func (h *Hub) deliver(sig Signal) {
 	h.mu.RLock()
 	set := h.subs[sig.TenantID]
 	targets := make([]chan Signal, 0, len(set))

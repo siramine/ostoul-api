@@ -11,12 +11,12 @@ import (
 	alertspg "github.com/ostoul/ostoul-api/internal/alerts/postgres"
 	alertworker "github.com/ostoul/ostoul-api/internal/alerts/worker"
 	analyticsworker "github.com/ostoul/ostoul-api/internal/analytics/worker"
-	catalogpg "github.com/ostoul/ostoul-api/internal/catalog/postgres"
 	devicesworker "github.com/ostoul/ostoul-api/internal/devices/worker"
 	dispatchpg "github.com/ostoul/ostoul-api/internal/dispatch/postgres"
 	dispatchworker "github.com/ostoul/ostoul-api/internal/dispatch/worker"
 	"github.com/ostoul/ostoul-api/internal/eventbus"
 	kafkabus "github.com/ostoul/ostoul-api/internal/eventbus/kafka"
+	"github.com/ostoul/ostoul-api/internal/geofences"
 	geopg "github.com/ostoul/ostoul-api/internal/geofences/postgres"
 	geoworker "github.com/ostoul/ostoul-api/internal/geofences/worker"
 	"github.com/ostoul/ostoul-api/internal/notifications"
@@ -27,6 +27,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/platform/db"
 	"github.com/ostoul/ostoul-api/internal/platform/logx"
 	"github.com/ostoul/ostoul-api/internal/platform/observ"
+	"github.com/ostoul/ostoul-api/internal/platform/ttlcache"
 	tripspg "github.com/ostoul/ostoul-api/internal/trips/postgres"
 	tripworker "github.com/ostoul/ostoul-api/internal/trips/worker"
 	vehiclespg "github.com/ostoul/ostoul-api/internal/vehicles/postgres"
@@ -55,9 +56,9 @@ func main() {
 		}()
 	}
 
-	// Cap worker DB pressure; API keeps the shared default of 10.
+	// Prefer higher pool under load; compose may still override.
 	if _, ok := os.LookupEnv("OSTOUL_DB_MAX_CONNS"); !ok {
-		_ = os.Setenv("OSTOUL_DB_MAX_CONNS", "6")
+		_ = os.Setenv("OSTOUL_DB_MAX_CONNS", "12")
 	}
 
 	pool, err := db.Connect(ctx, cfg.DatabaseURL)
@@ -73,22 +74,25 @@ func main() {
 	var publishBus eventbus.Bus = &outbox.BusPublisher{Pool: pool}
 
 	tripsW := &tripworker.TripWorker{Pool: pool, Repo: &tripspg.TripRepo{Pool: pool}, Bus: publishBus}
-	geoW := &geoworker.GeofenceWorker{Pool: pool, Repo: &geopg.GeofenceRepo{Pool: pool}, Bus: publishBus}
+	geoW := &geoworker.GeofenceWorker{
+		Pool: pool, Repo: &geopg.GeofenceRepo{Pool: pool}, Bus: publishBus,
+		FenceCache: ttlcache.New[[]geofences.Geofence](2 * time.Minute),
+	}
 	alertW := &alertworker.AlertWorker{Pool: pool, Alerts: &alertspg.AlertRepo{Pool: pool}, Bus: publishBus, DefaultLimit: cfg.OverspeedKmh}
+	alertW.EnableRulesCache(2 * time.Minute)
 	presenceW := &devicesworker.PresenceWorker{Pool: pool}
 	notifyRepo := &notifypg.NotificationRepo{Pool: pool}
 	notifySvc := &notifypg.Service{Store: notifyRepo, Sender: notifications.NewSenderFromConfig(cfg)}
 	notifyW := &notifyworker.NotificationWorker{Pool: pool, Notif: notifySvc}
 	analyticsW := &analyticsworker.AnalyticsWorker{Pool: pool}
 	vehicleStateW := &vehiclestateworker.Worker{
-		Pool:  pool,
-		State: &vehiclespg.StateStore{Pool: pool},
-		Bus:   publishBus,
+		Pool:              pool,
+		State:             &vehiclespg.StateStore{Pool: pool},
+		Bus:               publishBus,
+		SkipPositionApply: true, // ingest dual-writes vehicle_current_state
 	}
 	dispatchSvc := &dispatchpg.Service{Repo: &dispatchpg.JobRepo{Pool: pool}, Bus: publishBus}
 	etaW := &dispatchworker.ETAWorker{Pool: pool, Svc: dispatchSvc}
-	catalogSvc := &catalogpg.CatalogService{Repo: &catalogpg.CatalogRepo{Pool: pool}}
-	odoW := &dispatchworker.OdoWOWorker{Pool: pool, Catalog: catalogSvc}
 
 	handlers := []struct {
 		name   string
@@ -151,17 +155,16 @@ func main() {
 		{
 			name: analyticsworker.ConsumerAnalytics,
 			accept: map[eventbus.Type]struct{}{
-				eventbus.TypeTripEnded:        {},
-				eventbus.TypePositionReceived: {},
+				eventbus.TypeTripEnded: {},
 			},
 			fn: analyticsW.Handle,
 		},
 		{
 			name: vehiclestateworker.ConsumerVehicleState,
 			accept: map[eventbus.Type]struct{}{
-				eventbus.TypePositionReceived: {},
-				eventbus.TypeDeviceOnline:     {},
-				eventbus.TypeDeviceOffline:    {},
+				// position.received skipped — dual-write at ingest; presence still applied
+				eventbus.TypeDeviceOnline:  {},
+				eventbus.TypeDeviceOffline: {},
 			},
 			fn: vehicleStateW.Handle,
 		},
@@ -171,13 +174,6 @@ func main() {
 				eventbus.TypePositionReceived: {},
 			},
 			fn: etaW.Handle,
-		},
-		{
-			name: dispatchworker.ConsumerOdoWO,
-			accept: map[eventbus.Type]struct{}{
-				eventbus.TypePositionReceived: {},
-			},
-			fn: odoW.Handle,
 		},
 	}
 

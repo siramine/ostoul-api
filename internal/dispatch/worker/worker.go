@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/eventbus"
 	"github.com/ostoul/ostoul-api/internal/geofences"
 	"github.com/ostoul/ostoul-api/internal/outbox"
+	"github.com/ostoul/ostoul-api/internal/platform/ttlcache"
 	"github.com/ostoul/ostoul-api/pkg/geo"
 )
 
@@ -28,25 +30,51 @@ func autoArriveMode() string {
 	}
 }
 
+func etaMinInterval() time.Duration {
+	sec := 20
+	if v := strings.TrimSpace(os.Getenv("OSTOUL_ETA_MIN_INTERVAL_SEC")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 5 && n <= 300 {
+			sec = n
+		}
+	}
+	return time.Duration(sec) * time.Second
+}
+
 // ETAWorker updates stop ETAs from live positions and emits job.late / arrive suggest.
+// Throttled per vehicle so rapid GPS pings do not hammer Postgres.
 type ETAWorker struct {
 	Pool *pgxpool.Pool
 	Svc  dispatch.Service
+
+	// Recent: vehicle recently ran an ETA pass (throttle).
+	Recent *ttlcache.Cache[struct{}]
+}
+
+func (w *ETAWorker) ensureCaches() {
+	if w.Recent == nil {
+		w.Recent = ttlcache.New[struct{}](etaMinInterval())
+	}
 }
 
 func (w *ETAWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
 	if evt.Type != eventbus.TypePositionReceived {
 		return nil
 	}
+	w.ensureCaches()
+	vehicleID, _ := evt.Payload["vehicleId"].(string)
+	if vehicleID == "" {
+		return nil
+	}
+	key := evt.TenantID + ":" + vehicleID
+	if _, recent := w.Recent.Get(key); recent {
+		return nil
+	}
+
 	ok, err := outbox.ClaimIdempotency(ctx, w.Pool, ConsumerETA, evt.IdempotencyKey)
 	if err != nil || !ok {
 		return err
 	}
 	if w.Svc == nil {
-		return nil
-	}
-	vehicleID, _ := evt.Payload["vehicleId"].(string)
-	if vehicleID == "" {
 		return nil
 	}
 	lat, _ := asFloat(evt.Payload["lat"])
@@ -57,13 +85,14 @@ func (w *ETAWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
 	if err != nil {
 		return err
 	}
-	avgSpeed := speed
-	if avgSpeed < 5 {
-		_ = w.Pool.QueryRow(ctx, `
-			SELECT COALESCE(AVG(speed_kmh), 0) FROM positions
-			WHERE tenant_id=$1 AND vehicle_id=$2 AND recorded_at > now() - interval '1 hour'`,
-			evt.TenantID, vehicleID).Scan(&avgSpeed)
+	// Always mark recent so idle trucks also skip until the next interval.
+	w.Recent.Set(key, struct{}{})
+	if len(jobs) == 0 {
+		return nil
 	}
+
+	// Prefer live ping speed; floor at 25 km/h (avoids AVG over positions history).
+	avgSpeed := speed
 	if avgSpeed < 25 {
 		avgSpeed = 25
 	}

@@ -20,6 +20,10 @@ type Store struct {
 	// AfterPositionTx runs inside the insert TX after a new position row is written
 	// (used to dual-write vehicle_current_state so live map does not wait on Kafka).
 	AfterPositionTx func(ctx context.Context, tx pgx.Tx, p telemetry.Position) error
+	// Metrics optionally records stage timings for the insert TX.
+	Metrics interface {
+		Observe(name string, seconds float64, labels map[string]string)
+	}
 }
 
 func (s *Store) Insert(ctx context.Context, p telemetry.Position) error {
@@ -39,22 +43,27 @@ func (s *Store) InsertWithEvent(ctx context.Context, p telemetry.Position, evt *
 		attrs = []byte("{}")
 	}
 
+	txStart := time.Now()
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
 
+	stage := time.Now()
 	tag, err := tx.Exec(ctx, `
 		INSERT INTO positions (
 			id, tenant_id, device_id, vehicle_id, lat, lng, speed_kmh, heading, altitude_m,
 			ignition, recorded_at, received_at, attributes
 		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
-		ON CONFLICT (id) DO NOTHING`,
+		ON CONFLICT (id, recorded_at) DO NOTHING`,
 		p.ID, p.TenantID, p.DeviceID, p.VehicleID, p.Lat, p.Lng, p.SpeedKmh, p.Heading, p.AltitudeM,
 		p.Ignition, p.RecordedAt, p.ReceivedAt, attrs)
 	if err != nil {
 		return err
+	}
+	if s.Metrics != nil {
+		s.Metrics.Observe("ostoul_ingest_stage_duration", time.Since(stage).Seconds(), map[string]string{"stage": "insert_position"})
 	}
 	// Duplicate position id: skip outbox so consumers are not re-notified.
 	if tag.RowsAffected() == 0 {
@@ -62,8 +71,12 @@ func (s *Store) InsertWithEvent(ctx context.Context, p telemetry.Position, evt *
 	}
 
 	if s.AfterPositionTx != nil {
+		stage = time.Now()
 		if err := s.AfterPositionTx(ctx, tx, p); err != nil {
 			return err
+		}
+		if s.Metrics != nil {
+			s.Metrics.Observe("ostoul_ingest_stage_duration", time.Since(stage).Seconds(), map[string]string{"stage": "apply_state"})
 		}
 	}
 
@@ -71,11 +84,28 @@ func (s *Store) InsertWithEvent(ctx context.Context, p telemetry.Position, evt *
 		if evt.IdempotencyKey == "" {
 			evt.IdempotencyKey = p.ID
 		}
+		stage = time.Now()
 		if err := (outbox.Writer{}).Insert(ctx, tx, *evt); err != nil {
 			return err
 		}
+		if s.Metrics != nil {
+			s.Metrics.Observe("ostoul_ingest_stage_duration", time.Since(stage).Seconds(), map[string]string{"stage": "insert_outbox"})
+		}
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	if s.Metrics != nil {
+		s.Metrics.Observe("ostoul_ingest_stage_duration", time.Since(txStart).Seconds(), map[string]string{"stage": "tx_total"})
+		// End-to-end freshness proxy: device fix time → commit.
+		if !p.RecordedAt.IsZero() {
+			lag := time.Since(p.RecordedAt).Seconds()
+			if lag >= 0 {
+				s.Metrics.Observe("ostoul_position_pipeline_delay", lag, nil)
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Store) LatestByVehicle(ctx context.Context, tenantID, vehicleID string) (telemetry.Position, error) {

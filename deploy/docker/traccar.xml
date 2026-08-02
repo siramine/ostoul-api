@@ -6,10 +6,13 @@
 -->
 <properties>
   <entry key='forward.type'>json</entry>
-  <entry key='forward.url'>http://api:8080/internal/traccar/webhook</entry>
+  <entry key='forward.url'>http://ingest-http:8083/internal/traccar/webhook</entry>
   <entry key='forward.header'>X-Ostoul-Webhook-Secret: dev-webhook-secret</entry>
   <entry key='forward.retry.enable'>true</entry>
+  <entry key='forward.retry.delay'>250</entry>
+  <entry key='forward.retry.count'>5</entry>
+  <entry key='forward.retry.limit'>3000</entry>
   <entry key='event.forward.type'>json</entry>
-  <entry key='event.forward.url'>http://api:8080/internal/traccar/webhook</entry>
+  <entry key='event.forward.url'>http://ingest-http:8083/internal/traccar/webhook</entry>
   <entry key='event.forward.header'>X-Ostoul-Webhook-Secret: dev-webhook-secret</entry>
 </properties>

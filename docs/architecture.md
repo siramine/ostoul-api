@@ -32,8 +32,9 @@ Devices ──(protocols)──► Traccar ──(webhook/events)──► Ostou
 
 | Process | Role |
 |---------|------|
-| `cmd/api` | Public REST `/api/v1`, JWT/OIDC auth, Traccar webhook ingress (`/internal/...`) |
-| `cmd/ingest` | Outbox → Kafka relay; future high-volume consumers |
+| `cmd/api` | Public REST `/api/v1`, JWT/OIDC auth; optional Traccar webhook (sync or async enqueue) |
+| `cmd/ingest-http` | Dedicated Traccar webhook → Kafka `ostoul.positions.raw` → parallel Bridge consumers (scale path) |
+| `cmd/ingest` | Outbox → Kafka `ostoul.events` relay |
 | `cmd/worker` | Async domain consumers (trips, geofences, alerts) |
 
 Internal packages under `internal/<domain>` define **interfaces** and domain types. HTTP handlers depend on those interfaces only.
@@ -94,6 +95,6 @@ See [`events.md`](events.md).
 - ~~Production message broker~~ → Kafka (ADR-0005)
 - OpenAPI route coverage tracked in [`api/implemented.md`](api/implemented.md); stubs/planned tagged in OpenAPI
 - Running Traccar business rules inside Ostoul handlers
-- TimescaleDB (deferred; ADR-0008 triggers unmet after I15)
+- ~~TimescaleDB~~ → ADR-0014 hypertable ([scale-500](features/scale-500.md))
 - ~~True SSE/WS pub/sub~~ → Postgres LISTEN/NOTIFY (I15 / ADR-0012)
 - SCIM `/scim/v2/Users` (implemented — I13)

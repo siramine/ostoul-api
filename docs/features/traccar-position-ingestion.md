@@ -63,11 +63,14 @@ Timestamps accept RFC3339 and Traccar’s `+0000` zone.
 `deploy/docker/docker-compose.yml` sets Traccar env overrides:
 
 - `FORWARD_TYPE=json`
-- `FORWARD_URL=http://api:8080/internal/traccar/webhook`
+- `FORWARD_URL=http://ingest-http:8083/internal/traccar/webhook`
 - `FORWARD_HEADER=X-Ostoul-Webhook-Secret: dev-webhook-secret`
+- `FORWARD_RETRY_ENABLE=true` with delay/count/limit sized for ~100 pos/s bursts
 - matching `EVENT_FORWARD_*` for online/offline
 
 Reference XML (non-env deploys): `deploy/docker/traccar.xml`.
+
+Primary scale path: webhook → Kafka `ostoul.positions.raw` → parallel Bridge consumers in `cmd/ingest-http` (see [scale-500.md](scale-500.md)).
 
 ## Device mappings
 
@@ -106,21 +109,19 @@ Asserts a Traccar-shaped POST for `deviceId=1001` appears on `GET /api/v1/vehicl
 
 ## Live fleet simulator
 
-`cmd/simulate` drives all `seed_*` devices every few seconds:
-
-1. **OsmAnd** GET to Traccar `:5055` (real protocol path — lat/lon/speed/bearing/altitude/batt/ignition)
-2. **Webhook** PositionData to Ostoul (guarantees map updates with seed mappings `1001`–`1008`)
+`cmd/simulate` drives all `seed_*` devices every few seconds via **OsmAnd → Traccar** (port `:5055`) — the same protocol path as real OBD trackers. Traccar forwards positions to Ostoul through its configured webhook. There is no direct webhook bypass.
 
 ```bash
-make seed
-# API must have OSTOUL_TRACCAR_ENABLED=true (compose does)
-make simulate          # local
+make seed              # 50 vehicles + drivers + related data
+make simulate          # OsmAnd → Traccar for the seeded fleet
+# or
+make seed-heavy        # 500 vehicles
+make simulate-heavy    # concurrent OsmAnd ticks (5s interval)
 # or
 make compose-sim       # docker profile "sim"
 ```
 
-Env: `OSTOUL_SIM_INTERVAL`, `OSTOUL_SIM_MODE=osmand|webhook|both` (default **osmand** → Traccar), `OSTOUL_SIM_OSMAND_URL`, `OSTOUL_SIM_WEBHOOK_URL`.
-With `OSTOUL_TRACCAR_API_TOKEN` set, the simulator syncs real Traccar device IDs before ticking.
+Requires `OSTOUL_TRACCAR_API_TOKEN` so seed/simulate can register devices in Traccar (`EnsureMapping`). Env: `OSTOUL_SIM_INTERVAL`, `OSTOUL_SIM_OSMAND_URL`, `OSTOUL_SIM_WORKERS` (heavy), `OSTOUL_SIM_HEAVY=1`.
 
 ## Position backfill (I15)
 

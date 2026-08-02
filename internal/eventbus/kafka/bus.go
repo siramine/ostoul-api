@@ -184,6 +184,14 @@ func PublishDLQ(ctx context.Context, writer *kafkago.Writer, key string, payload
 }
 
 func NewWriter(brokers []string, topic string) *kafkago.Writer {
+	return NewWriterWithTimeout(brokers, topic, 10*time.Second)
+}
+
+// NewWriterWithTimeout creates a sync Kafka writer with a bounded write deadline.
+func NewWriterWithTimeout(brokers []string, topic string, writeTimeout time.Duration) *kafkago.Writer {
+	if writeTimeout <= 0 {
+		writeTimeout = 10 * time.Second
+	}
 	return &kafkago.Writer{
 		Addr:         kafkago.TCP(brokers...),
 		Topic:        topic,
@@ -193,5 +201,6 @@ func NewWriter(brokers []string, topic string) *kafkago.Writer {
 		// Ingest publishes whole claim batches via WriteMessages; match claim size.
 		BatchSize:    500,
 		BatchTimeout: 5 * time.Millisecond,
+		WriteTimeout: writeTimeout,
 	}
 }

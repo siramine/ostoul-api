@@ -208,7 +208,7 @@ Feature notes: [commercial](features/commercial.md) · [jwt-oidc-auth](features/
 
 ### O5 — Gates & DVIR `done`
 
-**Goal:** schedule-service (gate fields), DVIR, CanAssign blockers; odometer→blocking WO worker.
+**Goal:** schedule-service (gate fields), DVIR, CanAssign blockers; soft odometer-due warn at assign.
 
 ### O6 — Fuel / hitch / shifts `done`
 
@@ -282,9 +282,12 @@ Detail: [implementation-plan.md](implementation-plan.md#i15--scalerealtime-done)
 
 Until a later iteration pulls them in:
 
-- Full TimescaleDB migration (ADR-0008 triggers; not executed in I15)
 - Multi-cluster Kafka / schema registry
 - Admin cross-tenant break-glass
+- FCM/APNs push providers
+- Generated OpenAPI clients under `api/`
+
+Scale path for 500@5s is documented in [scale-500](features/scale-500.md) (ADR-0013/0014/0015).
 - Push provider matrix (FCM/APNs) — SMS in **I11**; push still open
 - Generated clients under `api/`
 - i18n / full a11y audit

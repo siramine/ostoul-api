@@ -11,20 +11,16 @@ import (
 
 const ConsumerAnalytics = "analytics"
 
-// AnalyticsWorker maintains daily rollups from trip and position events.
+// AnalyticsWorker maintains daily distance rollups from trip.ended (not position.received).
 type AnalyticsWorker struct {
 	Pool *pgxpool.Pool
 }
 
 func (w *AnalyticsWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
-	switch evt.Type {
-	case eventbus.TypeTripEnded:
-		return w.handleTripEnded(ctx, evt)
-	case eventbus.TypePositionReceived:
-		return w.handlePosition(ctx, evt)
-	default:
+	if evt.Type != eventbus.TypeTripEnded {
 		return nil
 	}
+	return w.handleTripEnded(ctx, evt)
 }
 
 func (w *AnalyticsWorker) handleTripEnded(ctx context.Context, evt eventbus.Envelope) error {
@@ -49,24 +45,6 @@ func (w *AnalyticsWorker) handleTripEnded(ctx context.Context, evt eventbus.Enve
 			distance_km = analytics_distance_day.distance_km + EXCLUDED.distance_km,
 			trip_count = analytics_distance_day.trip_count + 1`,
 		evt.TenantID, day.Format("2006-01-02"), distance)
-	return err
-}
-
-func (w *AnalyticsWorker) handlePosition(ctx context.Context, evt eventbus.Envelope) error {
-	ok, err := outbox.ClaimIdempotency(ctx, w.Pool, ConsumerAnalytics, "pos:"+evt.IdempotencyKey)
-	if err != nil || !ok {
-		return err
-	}
-	day := evt.OccurredAt.UTC()
-	if day.IsZero() {
-		day = time.Now().UTC()
-	}
-	_, err = w.Pool.Exec(ctx, `
-		INSERT INTO analytics_position_day (tenant_id, day, samples)
-		VALUES ($1, $2::date, 1)
-		ON CONFLICT (tenant_id, day) DO UPDATE SET
-			samples = analytics_position_day.samples + 1`,
-		evt.TenantID, day.Format("2006-01-02"))
 	return err
 }
 

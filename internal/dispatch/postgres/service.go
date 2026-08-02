@@ -669,6 +669,30 @@ func (s *Service) CanAssign(ctx context.Context, tenantID, vehicleID, driverID s
 			Code: "blocking_work_order", Message: "open work order blocks dispatch", Severity: "block",
 		})
 	}
+	// Soft: odometer past due on open work orders (checked at assign, not on every GPS ping).
+	var odo float64
+	_ = s.Repo.Pool.QueryRow(ctx, `
+		SELECT COALESCE(
+			(attributes->>'odometer')::float8,
+			(attributes->>'odo')::float8,
+			(attributes->>'totalDistance')::float8,
+			0)
+		FROM vehicle_current_state WHERE vehicle_id=$1 AND tenant_id=$2`,
+		vehicleID, tenantID).Scan(&odo)
+	if odo > 0 {
+		var overdue int
+		_ = s.Repo.Pool.QueryRow(ctx, `
+			SELECT count(*) FROM work_orders
+			WHERE tenant_id=$1 AND (vehicle=$2 OR vehicle=$3)
+			  AND status NOT IN ('completed','cancelled')
+			  AND odometer_due > 0 AND odometer_due <= $4`,
+			tenantID, vehicleID, plate, odo).Scan(&overdue)
+		if overdue > 0 {
+			blockers = append(blockers, dispatch.Blocker{
+				Code: "odometer_service_due", Message: "vehicle odometer past scheduled service due", Severity: "warn",
+			})
+		}
+	}
 	var dvirBlocks int
 	_ = s.Repo.Pool.QueryRow(ctx, `
 		SELECT count(*) FROM dvir_submissions

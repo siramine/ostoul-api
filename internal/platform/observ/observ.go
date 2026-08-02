@@ -39,24 +39,31 @@ func NewTraceID() string {
 	return hex.EncodeToString(b[:])
 }
 
+// DefaultDurationBuckets are Prometheus-style upper bounds in seconds.
+var DefaultDurationBuckets = []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10}
+
+type histSample struct {
+	sum     *atomic.Uint64 // milliseconds
+	count   *atomic.Int64
+	buckets []*atomic.Uint64 // cumulative counts per DefaultDurationBuckets
+}
+
 // Registry holds process-local Prometheus-style counters, gauges, and histograms.
 type Registry struct {
-	service   string
-	mu        sync.Mutex
-	counters  map[string]*atomic.Int64
-	gauges    map[string]*atomic.Uint64 // float bits via math.Float64bits
-	histSum   map[string]*atomic.Uint64 // milliseconds sum
-	histCount map[string]*atomic.Int64
+	service  string
+	mu       sync.Mutex
+	counters map[string]*atomic.Int64
+	gauges   map[string]*atomic.Uint64 // float bits via math.Float64bits
+	hists    map[string]*histSample
 }
 
 // NewRegistry creates a metrics registry labeled with service name.
 func NewRegistry(service string) *Registry {
 	return &Registry{
-		service:   service,
-		counters:  map[string]*atomic.Int64{},
-		gauges:    map[string]*atomic.Uint64{},
-		histSum:   map[string]*atomic.Uint64{},
-		histCount: map[string]*atomic.Int64{},
+		service:  service,
+		counters: map[string]*atomic.Int64{},
+		gauges:   map[string]*atomic.Uint64{},
+		hists:    map[string]*histSample{},
 	}
 }
 
@@ -106,24 +113,37 @@ func (r *Registry) Set(name string, value float64, labels map[string]string) {
 	g.Store(math.Float64bits(value))
 }
 
-// Observe records a duration sample (seconds) into a simple histogram sum/count.
+// Observe records a duration sample (seconds) into a Prometheus histogram + legacy ms summary.
 func (r *Registry) Observe(name string, seconds float64, labels map[string]string) {
 	if r == nil {
 		return
 	}
+	if seconds < 0 {
+		seconds = 0
+	}
 	k := r.key(name, labels)
 	ms := uint64(seconds * 1000)
 	r.mu.Lock()
-	sum, ok := r.histSum[k]
+	h, ok := r.hists[k]
 	if !ok {
-		sum = &atomic.Uint64{}
-		r.histSum[k] = sum
-		r.histCount[k] = &atomic.Int64{}
+		h = &histSample{
+			sum:     &atomic.Uint64{},
+			count:   &atomic.Int64{},
+			buckets: make([]*atomic.Uint64, len(DefaultDurationBuckets)),
+		}
+		for i := range h.buckets {
+			h.buckets[i] = &atomic.Uint64{}
+		}
+		r.hists[k] = h
 	}
-	cnt := r.histCount[k]
 	r.mu.Unlock()
-	sum.Add(ms)
-	cnt.Add(1)
+	h.sum.Add(ms)
+	h.count.Add(1)
+	for i, bound := range DefaultDurationBuckets {
+		if seconds <= bound {
+			h.buckets[i].Add(1)
+		}
+	}
 }
 
 // Handler serves Prometheus text exposition.
@@ -144,13 +164,33 @@ func (r *Registry) Handler() http.Handler {
 			name, labelStr := splitKey(k)
 			fmt.Fprintf(w, "# TYPE %s gauge\n%s%s %g\n", name, name, labelStr, math.Float64frombits(g.Load()))
 		}
-		for k, sum := range r.histSum {
+		for k, h := range r.hists {
 			name, labelStr := splitKey(k)
-			cnt := r.histCount[k].Load()
+			// Legacy summary (ms) for existing dashboards/scripts.
 			fmt.Fprintf(w, "# TYPE %s_ms summary\n%s_ms_sum%s %d\n%s_ms_count%s %d\n",
-				name, name, labelStr, sum.Load(), name, labelStr, cnt)
+				name, name, labelStr, h.sum.Load(), name, labelStr, h.count.Load())
+			// Standard histogram in seconds (buckets already store cumulative counts).
+			fmt.Fprintf(w, "# TYPE %s histogram\n", name)
+			for i, bound := range DefaultDurationBuckets {
+				fmt.Fprintf(w, "%s_bucket%s %d\n", name, histLabels(labelStr, formatLe(bound)), h.buckets[i].Load())
+			}
+			fmt.Fprintf(w, "%s_bucket%s %d\n", name, histLabels(labelStr, "+Inf"), h.count.Load())
+			fmt.Fprintf(w, "%s_sum%s %g\n", name, labelStr, float64(h.sum.Load())/1000.0)
+			fmt.Fprintf(w, "%s_count%s %d\n", name, labelStr, h.count.Load())
 		}
 	})
+}
+
+func formatLe(v float64) string {
+	return fmt.Sprintf("%g", v)
+}
+
+func histLabels(labelStr, le string) string {
+	inner := strings.TrimPrefix(strings.TrimSuffix(labelStr, "}"), "{")
+	if inner == "" {
+		return fmt.Sprintf("{le=%q}", le)
+	}
+	return fmt.Sprintf("{%s,le=%q}", inner, le)
 }
 
 func splitKey(k string) (name, labelStr string) {

@@ -88,6 +88,9 @@ func EffectiveStatus(presence Presence, motion Motion, override Status) Status {
 }
 
 // PresenceAt returns presence including read-time stale (silent past stale_after).
+// Freshness uses UpdatedAt (server ingest / last write time). Device fix timestamps
+// (LastEventAt / LastPositionAt) can lag under Kafka backlog or clock skew without
+// meaning the device has gone silent.
 func PresenceAt(st CurrentState, now time.Time) Presence {
 	if st.Presence != PresenceOnline {
 		return st.Presence
@@ -96,12 +99,15 @@ func PresenceAt(st CurrentState, now time.Time) Presence {
 	if after <= 0 {
 		after = DefaultStaleAfter
 	}
-	ref := st.LastEventAt
-	if ref == nil {
-		ref = st.LastPositionAt
-	}
-	if ref == nil {
-		return PresenceStale
+	ref := st.UpdatedAt
+	if ref.IsZero() {
+		if st.LastEventAt != nil {
+			ref = *st.LastEventAt
+		} else if st.LastPositionAt != nil {
+			ref = *st.LastPositionAt
+		} else {
+			return PresenceStale
+		}
 	}
 	if now.IsZero() {
 		now = time.Now().UTC()

@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -69,18 +70,21 @@ func (s *StateStore) ApplyPositionInTx(ctx context.Context, tx pgx.Tx, in Positi
 		}
 	}
 
+	override := vehicles.Status("")
 	cur, err := getStateTx(ctx, tx, in.TenantID, in.VehicleID)
 	if err != nil && !isNotFound(err) {
 		return "", "", err
 	}
 	if err == nil {
+		override = cur.OverrideStatus
 		prev = vehicles.EffectiveStatus(cur.Presence, cur.Motion, cur.OverrideStatus)
 		if cur.LastPositionAt != nil && eventbus.IsStale(*cur.LastPositionAt, at) {
 			return prev, prev, nil
 		}
 	}
 
-	_, err = tx.Exec(ctx, `
+	var gotPresence, gotMotion, gotOverride string
+	err = tx.QueryRow(ctx, `
 		INSERT INTO vehicle_current_state (
 			vehicle_id, tenant_id, presence, motion, device_id, lat, lng, speed_kmh, ignition, heading,
 			attributes, last_event_at, last_position_at, last_online_at, updated_at
@@ -100,17 +104,24 @@ func (s *StateStore) ApplyPositionInTx(ctx context.Context, tx pgx.Tx, in Positi
 			last_online_at = EXCLUDED.last_online_at,
 			updated_at = now()
 		WHERE vehicle_current_state.last_position_at IS NULL
-		   OR EXCLUDED.last_position_at > vehicle_current_state.last_position_at`,
-		in.VehicleID, in.TenantID, motion, in.DeviceID, in.Lat, in.Lng, in.SpeedKmh, in.Ignition, in.Heading, attrs, at)
+		   OR EXCLUDED.last_position_at > vehicle_current_state.last_position_at
+		RETURNING presence, motion, COALESCE(override_status, '')`,
+		in.VehicleID, in.TenantID, motion, in.DeviceID, in.Lat, in.Lng, in.SpeedKmh, in.Ignition, in.Heading, attrs, at,
+	).Scan(&gotPresence, &gotMotion, &gotOverride)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			// Conflict WHERE rejected (stale race): leave state unchanged.
+			return prev, prev, nil
+		}
 		return "", "", err
 	}
-
-	cur, err = getStateTx(ctx, tx, in.TenantID, in.VehicleID)
-	if err != nil {
-		return "", "", err
+	if gotOverride != "" {
+		override = vehicles.Status(gotOverride)
 	}
-	next = vehicles.EffectiveStatus(cur.Presence, cur.Motion, cur.OverrideStatus)
+	next = vehicles.EffectiveStatus(vehicles.Presence(gotPresence), vehicles.Motion(gotMotion), override)
+	if prev == next {
+		return prev, next, nil
+	}
 	if err := syncVehicleStatusTx(ctx, tx, in.TenantID, in.VehicleID, next); err != nil {
 		return "", "", err
 	}
@@ -224,7 +235,8 @@ func (s *StateStore) SetOverride(ctx context.Context, tenantID, vehicleID string
 	return tx.Commit(ctx)
 }
 
-// MarkStale flips online → stale when last_event_at aged past stale_after.
+// MarkStale flips online → stale when the row has not been updated past stale_after.
+// Uses updated_at (server-side last write), not device fix time.
 func (s *StateStore) MarkStale(ctx context.Context) (int64, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
@@ -236,8 +248,7 @@ func (s *StateStore) MarkStale(ctx context.Context) (int64, error) {
 		UPDATE vehicle_current_state
 		SET presence = 'stale', updated_at = now()
 		WHERE presence = 'online'
-		  AND last_event_at IS NOT NULL
-		  AND last_event_at + stale_after < now()
+		  AND updated_at + stale_after < now()
 		RETURNING vehicle_id, tenant_id, motion, override_status`)
 	if err != nil {
 		return 0, err
@@ -386,7 +397,7 @@ func (s *StateStore) ResolveVehicleID(ctx context.Context, tenantID, deviceID st
 func syncVehicleStatusTx(ctx context.Context, tx pgx.Tx, tenantID, vehicleID string, status vehicles.Status) error {
 	_, err := tx.Exec(ctx, `
 		UPDATE vehicles SET status=$3, updated_at=now()
-		WHERE id=$1 AND tenant_id=$2`, vehicleID, tenantID, status)
+		WHERE id=$1 AND tenant_id=$2 AND status IS DISTINCT FROM $3`, vehicleID, tenantID, status)
 	return err
 }
 
