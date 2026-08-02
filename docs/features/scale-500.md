@@ -69,12 +69,13 @@ Heavy sim (`seed-heavy` + `compose-sim-heavy`), after commit-amortized apply:
 ## Hot-path hardening
 
 - Parallel raw consumers: `OSTOUL_RAW_WEBHOOK_CONSUMER_CONCURRENCY` (default **8**)
-- Micro-batch apply: `OSTOUL_RAW_APPLY_BATCH_SIZE` (default **8**) + `OSTOUL_RAW_APPLY_BATCH_WAIT` (default **15ms**) — one Postgres TX per Kafka fetch batch to amortize commit wait
+- Micro-batch apply: `OSTOUL_RAW_APPLY_BATCH_SIZE` (default **8**) + `OSTOUL_RAW_APPLY_BATCH_WAIT` (default **25ms**) — one Postgres TX per Kafka fetch batch to amortize commit wait
+- Bulk SQL inside the batch TX: positions + outbox via `UNNEST` multi-row inserts; VCS dual-write pipelined with `pgx.Batch`
 - Stage metrics: `ostoul_ingest_stage_duration{stage=insert_position|apply_state|insert_outbox|sql_total|commit|tx_total}`
 - Raw DLQ: `ostoul.positions.raw.dlq` + Postgres `event_dlq` (commit only after durable DLQ)
 - Mapping TTL cache (`OSTOUL_MAPPING_CACHE_TTL`)
 - Webhook audit sampling (`OSTOUL_TRACCAR_WEBHOOK_AUDIT_RATE`, default 1%)
-- Slim ingest VCS dual-write (`ApplyPositionInTxIngest`): no pre-SELECT; no `vehicles.status` on every motion tick (coalesced via vehicle-state stale loop `SyncVehicleStatus`)
+- Slim ingest VCS dual-write (`ApplyPositionsInTxIngest`): no pre-SELECT; no `vehicles.status` on every motion tick (coalesced via vehicle-state stale loop `SyncVehicleStatus`)
 - Kafka write timeout (`OSTOUL_KAFKA_WRITE_TIMEOUT`, default 5s)
 - SSE position wakes coalesced (~150ms) in realtime hub
 

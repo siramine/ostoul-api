@@ -166,7 +166,7 @@ func Load() (Config, error) {
 			RawWebhookConsumerGroup:       getenv("OSTOUL_RAW_WEBHOOK_CONSUMER_GROUP", "ostoul-webhook-raw"),
 			RawWebhookConsumerConcurrency: intEnv("OSTOUL_RAW_WEBHOOK_CONSUMER_CONCURRENCY", 8),
 			RawApplyBatchSize:             intEnv("OSTOUL_RAW_APPLY_BATCH_SIZE", 8),
-			RawApplyBatchWait:             durationEnv("OSTOUL_RAW_APPLY_BATCH_WAIT", 15*time.Millisecond),
+			RawApplyBatchWait:             durationEnv("OSTOUL_RAW_APPLY_BATCH_WAIT", 25*time.Millisecond),
 			WriteTimeout:                  durationEnv("OSTOUL_KAFKA_WRITE_TIMEOUT", 5*time.Second),
 		},
 		OIDC: OIDCConfig{

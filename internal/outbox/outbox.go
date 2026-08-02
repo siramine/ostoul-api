@@ -16,21 +16,46 @@ import (
 type Writer struct{}
 
 func (Writer) Insert(ctx context.Context, tx pgx.Tx, evt eventbus.Envelope) error {
-	if evt.ID == "" {
-		evt.ID = ids.New("evt")
+	return (Writer{}).InsertBatch(ctx, tx, []eventbus.Envelope{evt})
+}
+
+// InsertBatch inserts many outbox rows in one statement (ON CONFLICT DO NOTHING).
+func (Writer) InsertBatch(ctx context.Context, tx pgx.Tx, events []eventbus.Envelope) error {
+	if len(events) == 0 {
+		return nil
 	}
-	if evt.OccurredAt.IsZero() {
-		evt.OccurredAt = time.Now().UTC()
+	idsArr := make([]string, len(events))
+	topics := make([]string, len(events))
+	payloads := make([][]byte, len(events))
+	tenants := make([]string, len(events))
+	for i := range events {
+		evt := events[i]
+		if evt.ID == "" {
+			evt.ID = ids.New("evt")
+		}
+		if evt.OccurredAt.IsZero() {
+			evt.OccurredAt = time.Now().UTC()
+		}
+		b, err := json.Marshal(evt)
+		if err != nil {
+			return err
+		}
+		idsArr[i] = evt.ID
+		topics[i] = string(evt.Type)
+		payloads[i] = b
+		tenants[i] = evt.TenantID
 	}
-	b, err := json.Marshal(evt)
-	if err != nil {
-		return err
+	payloadText := make([]string, len(payloads))
+	for i, b := range payloads {
+		payloadText[i] = string(b)
 	}
-	_, err = tx.Exec(ctx, `
+	_, err := tx.Exec(ctx, `
 		INSERT INTO event_outbox (id, topic, payload, tenant_id, created_at)
-		VALUES ($1, $2, $3, $4, now())
+		SELECT id, topic, payload::jsonb, tenant_id, now()
+		FROM UNNEST($1::text[], $2::text[], $3::text[], $4::text[])
+			AS t(id, topic, payload, tenant_id)
 		ON CONFLICT (id) DO NOTHING`,
-		evt.ID, string(evt.Type), b, evt.TenantID)
+		idsArr, topics, payloadText, tenants)
 	return err
 }
 

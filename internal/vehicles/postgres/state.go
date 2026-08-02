@@ -63,8 +63,68 @@ func (s *StateStore) ApplyPositionInTx(ctx context.Context, tx pgx.Tx, in Positi
 // Skips the pre-SELECT and vehicles.status motion sync; stale guards stay on the UPSERT WHERE.
 // Presence / override / MarkStale (and SyncVehicleStatus) keep vehicles.status coherent.
 func (s *StateStore) ApplyPositionInTxIngest(ctx context.Context, tx pgx.Tx, in PositionUpdate) error {
-	_, _, err := s.applyPositionInTx(ctx, tx, in, false)
-	return err
+	return s.ApplyPositionsInTxIngest(ctx, tx, []PositionUpdate{in})
+}
+
+// ApplyPositionsInTxIngest pipelines many ingest VCS upserts in one pgx.Batch round-trip.
+func (s *StateStore) ApplyPositionsInTxIngest(ctx context.Context, tx pgx.Tx, ins []PositionUpdate) error {
+	if len(ins) == 0 {
+		return nil
+	}
+	b := &pgx.Batch{}
+	queued := 0
+	for i := range ins {
+		in := ins[i]
+		if in.VehicleID == "" || in.TenantID == "" {
+			continue
+		}
+		at := in.OccurredAt
+		if at.IsZero() {
+			at = time.Now().UTC()
+		}
+		motion := vehicles.DeriveMotion(in.SpeedKmh, in.Ignition)
+		attrs := []byte("{}")
+		if in.Attributes != nil {
+			if raw, err := json.Marshal(in.Attributes); err == nil && len(raw) > 0 && string(raw) != "null" {
+				attrs = raw
+			}
+		}
+		b.Queue(`
+			INSERT INTO vehicle_current_state (
+				vehicle_id, tenant_id, presence, motion, device_id, lat, lng, speed_kmh, ignition, heading,
+				attributes, last_event_at, last_position_at, last_online_at, updated_at
+			) VALUES ($1,$2,'online',$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$11,now())
+			ON CONFLICT (vehicle_id) DO UPDATE SET
+				presence = 'online',
+				motion = EXCLUDED.motion,
+				device_id = EXCLUDED.device_id,
+				lat = EXCLUDED.lat,
+				lng = EXCLUDED.lng,
+				speed_kmh = EXCLUDED.speed_kmh,
+				ignition = EXCLUDED.ignition,
+				heading = EXCLUDED.heading,
+				attributes = EXCLUDED.attributes,
+				last_event_at = EXCLUDED.last_event_at,
+				last_position_at = EXCLUDED.last_position_at,
+				last_online_at = EXCLUDED.last_online_at,
+				updated_at = now()
+			WHERE vehicle_current_state.last_position_at IS NULL
+			   OR EXCLUDED.last_position_at > vehicle_current_state.last_position_at`,
+			in.VehicleID, in.TenantID, motion, in.DeviceID, in.Lat, in.Lng, in.SpeedKmh, in.Ignition, in.Heading, attrs, at,
+		)
+		queued++
+	}
+	if queued == 0 {
+		return nil
+	}
+	br := tx.SendBatch(ctx, b)
+	defer br.Close()
+	for i := 0; i < queued; i++ {
+		if _, err := br.Exec(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *StateStore) applyPositionInTx(ctx context.Context, tx pgx.Tx, in PositionUpdate, syncStatus bool) (prev, next vehicles.Status, err error) {

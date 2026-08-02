@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ostoul/ostoul-api/internal/eventbus"
 	"github.com/ostoul/ostoul-api/internal/outbox"
@@ -20,6 +21,8 @@ type Store struct {
 	// AfterPositionTx runs inside the insert TX after a new position row is written
 	// (used to dual-write vehicle_current_state so live map does not wait on Kafka).
 	AfterPositionTx func(ctx context.Context, tx pgx.Tx, p telemetry.Position) error
+	// AfterPositionsTx dual-writes many VCS rows in one round-trip when set (preferred for batches).
+	AfterPositionsTx func(ctx context.Context, tx pgx.Tx, positions []telemetry.Position) error
 	// Metrics optionally records stage timings for the insert TX.
 	Metrics interface {
 		Observe(name string, seconds float64, labels map[string]string)
@@ -37,7 +40,7 @@ func (s *Store) InsertWithEvent(ctx context.Context, p telemetry.Position, evt *
 
 // InsertBatchWithEvents inserts many positions (+ VCS dual-write + outbox) in one TX.
 // events[i] corresponds to positions[i] (nil skips outbox for that row).
-// Amortizes Postgres commit wait across the batch. Empty input is a no-op.
+// Uses bulk UNNEST inserts + batched VCS upserts to cut SQL round-trips.
 func (s *Store) InsertBatchWithEvents(ctx context.Context, positions []telemetry.Position, events []*eventbus.Envelope) error {
 	if len(positions) == 0 {
 		return nil
@@ -71,45 +74,48 @@ func (s *Store) InsertBatchWithEvents(ctx context.Context, positions []telemetry
 	}
 	defer tx.Rollback(ctx)
 
-	var insertPos, applyState, insertOutbox time.Duration
-	for i, p := range prepared {
-		attrs, _ := json.Marshal(p.Attributes)
-		if attrs == nil {
-			attrs = []byte("{}")
-		}
+	stage := time.Now()
+	inserted, err := insertPositionsBulk(ctx, tx, prepared)
+	if err != nil {
+		return err
+	}
+	insertPos := time.Since(stage)
 
-		stage := time.Now()
-		tag, err := tx.Exec(ctx, `
-			INSERT INTO positions (
-				id, tenant_id, device_id, vehicle_id, lat, lng, speed_kmh, heading, altitude_m,
-				ignition, recorded_at, received_at, attributes
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
-			ON CONFLICT (id, recorded_at) DO NOTHING`,
-			p.ID, p.TenantID, p.DeviceID, p.VehicleID, p.Lat, p.Lng, p.SpeedKmh, p.Heading, p.AltitudeM,
-			p.Ignition, p.RecordedAt, p.ReceivedAt, attrs)
-		if err != nil {
-			return err
-		}
-		insertPos += time.Since(stage)
-		// Duplicate position id: skip state/outbox so consumers are not re-notified.
-		if tag.RowsAffected() == 0 {
+	newPositions := make([]telemetry.Position, 0, len(inserted))
+	newEvents := make([]eventbus.Envelope, 0, len(inserted))
+	for i, p := range prepared {
+		if !inserted[p.ID] {
 			continue
 		}
-
-		if s.AfterPositionTx != nil {
-			stage = time.Now()
-			if err := s.AfterPositionTx(ctx, tx, p); err != nil {
-				return err
-			}
-			applyState += time.Since(stage)
-		}
-
+		newPositions = append(newPositions, p)
 		if preparedEvts[i] != nil {
+			newEvents = append(newEvents, *preparedEvts[i])
+		}
+	}
+
+	var applyState, insertOutbox time.Duration
+	if len(newPositions) > 0 {
+		if s.AfterPositionsTx != nil {
 			stage = time.Now()
-			if err := (outbox.Writer{}).Insert(ctx, tx, *preparedEvts[i]); err != nil {
+			if err := s.AfterPositionsTx(ctx, tx, newPositions); err != nil {
 				return err
 			}
-			insertOutbox += time.Since(stage)
+			applyState = time.Since(stage)
+		} else if s.AfterPositionTx != nil {
+			stage = time.Now()
+			for _, p := range newPositions {
+				if err := s.AfterPositionTx(ctx, tx, p); err != nil {
+					return err
+				}
+			}
+			applyState = time.Since(stage)
+		}
+		if len(newEvents) > 0 {
+			stage = time.Now()
+			if err := (outbox.Writer{}).InsertBatch(ctx, tx, newEvents); err != nil {
+				return err
+			}
+			insertOutbox = time.Since(stage)
 		}
 	}
 
@@ -122,8 +128,6 @@ func (s *Store) InsertBatchWithEvents(ctx context.Context, positions []telemetry
 			s.Metrics.Observe("ostoul_ingest_stage_duration", insertOutbox.Seconds(), map[string]string{"stage": "insert_outbox"})
 		}
 		s.Metrics.Observe("ostoul_ingest_stage_duration", time.Since(txStart).Seconds(), map[string]string{"stage": "sql_total"})
-	}
-	if s.Metrics != nil {
 		if setter, ok := s.Metrics.(interface {
 			Set(name string, value float64, labels map[string]string)
 		}); ok {
@@ -149,6 +153,77 @@ func (s *Store) InsertBatchWithEvents(ctx context.Context, positions []telemetry
 		}
 	}
 	return nil
+}
+
+// insertPositionsBulk inserts positions via UNNEST and returns the set of newly inserted ids.
+func insertPositionsBulk(ctx context.Context, tx pgx.Tx, positions []telemetry.Position) (map[string]bool, error) {
+	n := len(positions)
+	idsArr := make([]string, n)
+	tenants := make([]string, n)
+	devices := make([]string, n)
+	vehicles := make([]string, n)
+	lats := make([]float64, n)
+	lngs := make([]float64, n)
+	speeds := make([]float64, n)
+	headings := make([]float64, n)
+	alts := make([]float64, n)
+	igns := make([]pgtype.Bool, n)
+	recorded := make([]time.Time, n)
+	received := make([]time.Time, n)
+	attrs := make([]string, n)
+	for i, p := range positions {
+		idsArr[i] = p.ID
+		tenants[i] = p.TenantID
+		devices[i] = p.DeviceID
+		vehicles[i] = p.VehicleID
+		lats[i] = p.Lat
+		lngs[i] = p.Lng
+		speeds[i] = p.SpeedKmh
+		headings[i] = p.Heading
+		alts[i] = p.AltitudeM
+		if p.Ignition != nil {
+			igns[i] = pgtype.Bool{Bool: *p.Ignition, Valid: true}
+		}
+		recorded[i] = p.RecordedAt
+		received[i] = p.ReceivedAt
+		b, _ := json.Marshal(p.Attributes)
+		if len(b) == 0 || string(b) == "null" {
+			b = []byte("{}")
+		}
+		attrs[i] = string(b)
+	}
+	rows, err := tx.Query(ctx, `
+		INSERT INTO positions (
+			id, tenant_id, device_id, vehicle_id, lat, lng, speed_kmh, heading, altitude_m,
+			ignition, recorded_at, received_at, attributes
+		)
+		SELECT id, tenant_id, device_id, vehicle_id, lat, lng, speed_kmh, heading, altitude_m,
+		       ignition, recorded_at, received_at, attributes::jsonb
+		FROM UNNEST(
+			$1::text[], $2::text[], $3::text[], $4::text[],
+			$5::float8[], $6::float8[], $7::float8[], $8::float8[], $9::float8[],
+			$10::bool[], $11::timestamptz[], $12::timestamptz[], $13::text[]
+		) AS t(
+			id, tenant_id, device_id, vehicle_id, lat, lng, speed_kmh, heading, altitude_m,
+			ignition, recorded_at, received_at, attributes
+		)
+		ON CONFLICT (id, recorded_at) DO NOTHING
+		RETURNING id`,
+		idsArr, tenants, devices, vehicles, lats, lngs, speeds, headings, alts,
+		igns, recorded, received, attrs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string]bool, n)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
 }
 
 func (s *Store) LatestByVehicle(ctx context.Context, tenantID, vehicleID string) (telemetry.Position, error) {

@@ -73,19 +73,23 @@ func main() {
 	posStore := &telempg.Store{
 		Pool:    pool,
 		Metrics: metrics,
-		AfterPositionTx: func(ctx context.Context, tx pgx.Tx, p telemetry.Position) error {
-			return stateStore.ApplyPositionInTxIngest(ctx, tx, vehiclespg.PositionUpdate{
-				VehicleID:  p.VehicleID,
-				TenantID:   p.TenantID,
-				DeviceID:   p.DeviceID,
-				Lat:        p.Lat,
-				Lng:        p.Lng,
-				SpeedKmh:   p.SpeedKmh,
-				Heading:    p.Heading,
-				Ignition:   p.Ignition,
-				Attributes: p.Attributes,
-				OccurredAt: p.RecordedAt,
-			})
+		AfterPositionsTx: func(ctx context.Context, tx pgx.Tx, positions []telemetry.Position) error {
+			ins := make([]vehiclespg.PositionUpdate, len(positions))
+			for i, p := range positions {
+				ins[i] = vehiclespg.PositionUpdate{
+					VehicleID:  p.VehicleID,
+					TenantID:   p.TenantID,
+					DeviceID:   p.DeviceID,
+					Lat:        p.Lat,
+					Lng:        p.Lng,
+					SpeedKmh:   p.SpeedKmh,
+					Heading:    p.Heading,
+					Ignition:   p.Ignition,
+					Attributes: p.Attributes,
+					OccurredAt: p.RecordedAt,
+				}
+			}
+			return stateStore.ApplyPositionsInTxIngest(ctx, tx, ins)
 		},
 	}
 	outBus := &outbox.BusPublisher{Pool: pool}
