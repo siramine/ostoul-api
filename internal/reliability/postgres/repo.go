@@ -2,12 +2,14 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ostoul/ostoul-api/internal/reliability"
 	"github.com/ostoul/ostoul-api/internal/vehicles"
+	"github.com/ostoul/ostoul-api/pkg/apperr"
 	"github.com/ostoul/ostoul-api/pkg/paging"
 )
 
@@ -65,6 +67,12 @@ func (s *Service) ListVehicles(ctx context.Context, tenantID string, f reliabili
 	args := []any{tenantID}
 	where := []string{"v.tenant_id = $1"}
 	argN := 2
+
+	if f.VehicleID != "" {
+		where = append(where, fmt.Sprintf("v.id = $%d", argN))
+		args = append(args, f.VehicleID)
+		argN++
+	}
 
 	if q != "" {
 		where = append(where, fmt.Sprintf("(v.plate ILIKE $%d OR v.id ILIKE $%d)", argN, argN))
@@ -186,10 +194,52 @@ func (s *Service) ListVehicles(ctx context.Context, tenantID string, f reliabili
 		row.DeviceID = deviceID
 		row.DeviceState = deviceState
 		row.Firmware = firmware
+		row.Recommendations = reliability.RecommendationCodes(row)
 		items = append(items, row)
 	}
 	if err := rows.Err(); err != nil {
 		return paging.Result[reliability.VehicleHealth]{}, err
 	}
 	return paging.NewResult(items, total, f.Params), nil
+}
+
+func (s *Service) VehicleTimeline(ctx context.Context, tenantID, vehicleID string) (reliability.VehicleTimeline, error) {
+	res, err := s.ListVehicles(ctx, tenantID, reliability.ListFilter{
+		VehicleID: vehicleID,
+		Params:    paging.Params{Page: 1, PageSize: 1},
+	})
+	if err != nil {
+		return reliability.VehicleTimeline{}, err
+	}
+	if len(res.Items) == 0 {
+		return reliability.VehicleTimeline{}, apperr.NotFound("vehicle")
+	}
+	out := reliability.VehicleTimeline{Vehicle: res.Items[0], Events: []reliability.DiagnosticEvent{}}
+	rows, err := s.Pool.Query(ctx, `
+		SELECT at, kind, summary, attrs
+		FROM device_diagnostic_events
+		WHERE tenant_id=$1 AND vehicle_id=$2
+		ORDER BY at DESC LIMIT 50`, tenantID, vehicleID)
+	if err != nil {
+		return reliability.VehicleTimeline{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var event reliability.DiagnosticEvent
+		var raw []byte
+		if err := rows.Scan(&event.At, &event.Kind, &event.Summary, &raw); err != nil {
+			return reliability.VehicleTimeline{}, err
+		}
+		_ = json.Unmarshal(raw, &event.Attrs)
+		out.Events = append(out.Events, event)
+	}
+	if err := rows.Err(); err != nil {
+		return reliability.VehicleTimeline{}, err
+	}
+	if len(out.Events) == 0 && out.Vehicle.UpdatedAt != nil {
+		out.Events = append(out.Events, reliability.DiagnosticEvent{
+			At: *out.Vehicle.UpdatedAt, Kind: "current_state", Summary: "Current device state",
+		})
+	}
+	return out, nil
 }

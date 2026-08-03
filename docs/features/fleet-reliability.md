@@ -16,18 +16,16 @@ Give fleet operators a customer-safe view of vehicle and device health (online /
 
 ### In scope
 
-- `GET /api/v1/reliability/summary` and `GET /api/v1/reliability/vehicles`
-- Optional diagnostic columns on `vehicle_current_state` (null-safe)
-- `device_diagnostic_events` table (for later timeline writes)
+- `GET /api/v1/reliability/summary`, `GET /api/v1/reliability/vehicles`, `GET /api/v1/reliability/vehicles/{id}` (timeline)
+- Diagnostic extract into `vehicle_current_state` / `device_diagnostic_events` when position attrs present
+- Recommendation codes (stale / power / GSM) surfaced to the web UI
 - Entitlement `reliability` on Professional and Enterprise
 - Web screen `/reliability` under Operations
 
 ### Out of scope (next slices)
 
-- Recommendation engine / likely-cause actions
-- Diagnostic timeline UI and writers
+- Likely-cause action execution (reboot / support notes)
 - Internal platform health (outbox / Kafka lag) exposed to tenants
-- Attribute extraction from Traccar into diag columns
 
 ## Dependencies
 

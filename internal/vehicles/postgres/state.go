@@ -31,6 +31,65 @@ type PositionUpdate struct {
 	OccurredAt time.Time
 }
 
+func diagnosticValues(attrs map[string]any, at time.Time) (*bool, *float64, *float64, *int, *float64, *time.Time) {
+	if len(attrs) == 0 {
+		return nil, nil, nil, nil, nil, nil
+	}
+	extPower := attributeBool(attrs, "ext_power", "external_power", "extPower")
+	batteryPct := attributeFloat(attrs, "battery_pct", "battery", "batteryPercent")
+	gsmSignal := attributeFloat(attrs, "gsm_signal", "gsm", "signal")
+	satellites := attributeInt(attrs, "satellites", "satellite_count")
+	gpsAccuracy := attributeFloat(attrs, "gps_accuracy_m", "gps_accuracy", "accuracy")
+	if extPower == nil && batteryPct == nil && gsmSignal == nil && satellites == nil && gpsAccuracy == nil {
+		return nil, nil, nil, nil, nil, nil
+	}
+	return extPower, batteryPct, gsmSignal, satellites, gpsAccuracy, &at
+}
+
+func attributeBool(attrs map[string]any, keys ...string) *bool {
+	for _, key := range keys {
+		if value, ok := attrs[key].(bool); ok {
+			return &value
+		}
+	}
+	return nil
+}
+
+func attributeFloat(attrs map[string]any, keys ...string) *float64 {
+	for _, key := range keys {
+		switch value := attrs[key].(type) {
+		case float64:
+			return &value
+		case float32:
+			v := float64(value)
+			return &v
+		case int:
+			v := float64(value)
+			return &v
+		case int64:
+			v := float64(value)
+			return &v
+		}
+	}
+	return nil
+}
+
+func attributeInt(attrs map[string]any, keys ...string) *int {
+	for _, key := range keys {
+		switch value := attrs[key].(type) {
+		case int:
+			return &value
+		case int64:
+			v := int(value)
+			return &v
+		case float64:
+			v := int(value)
+			return &v
+		}
+	}
+	return nil
+}
+
 // UpsertFromPosition updates position/motion/presence when the fix is not stale.
 // Returns the previous and new effective status (for optional change events).
 func (s *StateStore) UpsertFromPosition(ctx context.Context, in PositionUpdate) (prev, next vehicles.Status, err error) {
@@ -89,11 +148,13 @@ func (s *StateStore) ApplyPositionsInTxIngest(ctx context.Context, tx pgx.Tx, in
 				attrs = raw
 			}
 		}
+		extPower, batteryPct, gsmSignal, satellites, gpsAccuracy, diagAt := diagnosticValues(in.Attributes, at)
 		b.Queue(`
 			INSERT INTO vehicle_current_state (
 				vehicle_id, tenant_id, presence, motion, device_id, lat, lng, speed_kmh, ignition, heading,
-				attributes, last_event_at, last_position_at, last_online_at, updated_at
-			) VALUES ($1,$2,'online',$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$11,now())
+				attributes, last_event_at, last_position_at, last_online_at, ext_power, battery_pct, gsm_signal,
+				satellites, gps_accuracy_m, diag_updated_at, updated_at
+			) VALUES ($1,$2,'online',$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$11,$12,$13,$14,$15,$16,$17,now())
 			ON CONFLICT (vehicle_id) DO UPDATE SET
 				presence = 'online',
 				motion = EXCLUDED.motion,
@@ -107,10 +168,17 @@ func (s *StateStore) ApplyPositionsInTxIngest(ctx context.Context, tx pgx.Tx, in
 				last_event_at = EXCLUDED.last_event_at,
 				last_position_at = EXCLUDED.last_position_at,
 				last_online_at = EXCLUDED.last_online_at,
+				ext_power = COALESCE(EXCLUDED.ext_power, vehicle_current_state.ext_power),
+				battery_pct = COALESCE(EXCLUDED.battery_pct, vehicle_current_state.battery_pct),
+				gsm_signal = COALESCE(EXCLUDED.gsm_signal, vehicle_current_state.gsm_signal),
+				satellites = COALESCE(EXCLUDED.satellites, vehicle_current_state.satellites),
+				gps_accuracy_m = COALESCE(EXCLUDED.gps_accuracy_m, vehicle_current_state.gps_accuracy_m),
+				diag_updated_at = COALESCE(EXCLUDED.diag_updated_at, vehicle_current_state.diag_updated_at),
 				updated_at = now()
 			WHERE vehicle_current_state.last_position_at IS NULL
 			   OR EXCLUDED.last_position_at > vehicle_current_state.last_position_at`,
 			in.VehicleID, in.TenantID, motion, in.DeviceID, in.Lat, in.Lng, in.SpeedKmh, in.Ignition, in.Heading, attrs, at,
+			extPower, batteryPct, gsmSignal, satellites, gpsAccuracy, diagAt,
 		)
 		queued++
 	}
@@ -142,6 +210,7 @@ func (s *StateStore) applyPositionInTx(ctx context.Context, tx pgx.Tx, in Positi
 			attrs = b
 		}
 	}
+	extPower, batteryPct, gsmSignal, satellites, gpsAccuracy, diagAt := diagnosticValues(in.Attributes, at)
 
 	override := vehicles.Status("")
 	if syncStatus {
@@ -162,8 +231,9 @@ func (s *StateStore) applyPositionInTx(ctx context.Context, tx pgx.Tx, in Positi
 	err = tx.QueryRow(ctx, `
 		INSERT INTO vehicle_current_state (
 			vehicle_id, tenant_id, presence, motion, device_id, lat, lng, speed_kmh, ignition, heading,
-			attributes, last_event_at, last_position_at, last_online_at, updated_at
-		) VALUES ($1,$2,'online',$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$11,now())
+			attributes, last_event_at, last_position_at, last_online_at, ext_power, battery_pct, gsm_signal,
+			satellites, gps_accuracy_m, diag_updated_at, updated_at
+		) VALUES ($1,$2,'online',$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$11,$12,$13,$14,$15,$16,$17,now())
 		ON CONFLICT (vehicle_id) DO UPDATE SET
 			presence = 'online',
 			motion = EXCLUDED.motion,
@@ -177,11 +247,18 @@ func (s *StateStore) applyPositionInTx(ctx context.Context, tx pgx.Tx, in Positi
 			last_event_at = EXCLUDED.last_event_at,
 			last_position_at = EXCLUDED.last_position_at,
 			last_online_at = EXCLUDED.last_online_at,
+			ext_power = COALESCE(EXCLUDED.ext_power, vehicle_current_state.ext_power),
+			battery_pct = COALESCE(EXCLUDED.battery_pct, vehicle_current_state.battery_pct),
+			gsm_signal = COALESCE(EXCLUDED.gsm_signal, vehicle_current_state.gsm_signal),
+			satellites = COALESCE(EXCLUDED.satellites, vehicle_current_state.satellites),
+			gps_accuracy_m = COALESCE(EXCLUDED.gps_accuracy_m, vehicle_current_state.gps_accuracy_m),
+			diag_updated_at = COALESCE(EXCLUDED.diag_updated_at, vehicle_current_state.diag_updated_at),
 			updated_at = now()
 		WHERE vehicle_current_state.last_position_at IS NULL
 		   OR EXCLUDED.last_position_at > vehicle_current_state.last_position_at
 		RETURNING presence, motion, COALESCE(override_status, '')`,
 		in.VehicleID, in.TenantID, motion, in.DeviceID, in.Lat, in.Lng, in.SpeedKmh, in.Ignition, in.Heading, attrs, at,
+		extPower, batteryPct, gsmSignal, satellites, gpsAccuracy, diagAt,
 	).Scan(&gotPresence, &gotMotion, &gotOverride)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

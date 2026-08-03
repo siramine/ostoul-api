@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/ostoul/ostoul-api/internal/i18n"
 	"github.com/ostoul/ostoul-api/internal/reports"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 	"github.com/ostoul/ostoul-api/pkg/ids"
@@ -23,7 +24,7 @@ type HTMLMailer interface {
 
 // Service stores schedules and generates executive reports.
 type Service struct {
-	Pool  *pgxpool.Pool
+	Pool   *pgxpool.Pool
 	Mailer HTMLMailer
 }
 
@@ -124,6 +125,21 @@ func (s *Service) GetRunHTML(ctx context.Context, tenantID, runID string) (strin
 		return "", "", apperr.NotFound("report run")
 	}
 	return subject, html, err
+}
+
+// Preview renders the standard weekly executive snapshot without creating a run or sending mail.
+func (s *Service) Preview(ctx context.Context, tenantID, locale string) (string, string, error) {
+	if locale != "fr" {
+		locale = "en"
+	}
+	end := time.Now().UTC()
+	start := end.Add(-7 * 24 * time.Hour)
+	snap, err := s.buildSnapshot(ctx, tenantID, start, end)
+	if err != nil {
+		return "", "", err
+	}
+	subject, htmlBody := renderExecutive(locale, snap)
+	return subject, htmlBody, nil
 }
 
 func (s *Service) RunNow(ctx context.Context, tenantID, scheduleID string) (reports.Run, error) {
@@ -381,7 +397,7 @@ func renderExecutive(locale string, snap reports.Snapshot) (subject, body string
 <p style="color:#666;font-size:12px">Ostoul — rapport automatique</p>
 </body></html>`, name, snap.PeriodStart.Format("2006-01-02"), snap.PeriodEnd.Format("2006-01-02"),
 			snap.DistanceKm, snap.ActiveVehicles, snap.StaleOrOffline, snap.CompletedJobs, snap.LateJobs,
-			snap.FuelLiters, snap.FuelCostMAD, snap.MaintenanceDue, snap.OpenAlerts, actionList(snap.ActionSummary))
+			snap.FuelLiters, snap.FuelCostMAD, snap.MaintenanceDue, snap.OpenAlerts, actionList(i18n.LocalizeReportActions(locale, snap.ActionSummary)))
 		return subject, body
 	}
 	subject = fmt.Sprintf("Executive operations report — %s", snap.TenantName)

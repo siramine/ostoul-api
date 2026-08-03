@@ -7,13 +7,13 @@ import (
 
 // Job status machine.
 const (
-	StatusDraft       = "draft"
-	StatusUnassigned  = "unassigned"
-	StatusAssigned    = "assigned"
-	StatusInProgress  = "in_progress"
-	StatusCompleted   = "completed"
-	StatusCancelled   = "cancelled"
-	StatusFailed      = "failed"
+	StatusDraft      = "draft"
+	StatusUnassigned = "unassigned"
+	StatusAssigned   = "assigned"
+	StatusInProgress = "in_progress"
+	StatusCompleted  = "completed"
+	StatusCancelled  = "cancelled"
+	StatusFailed     = "failed"
 )
 
 const (
@@ -33,47 +33,47 @@ const (
 
 // Job is a dispatch work unit.
 type Job struct {
-	ID              string     `json:"id"`
-	TenantID        string     `json:"tenantId"`
-	Reference       string     `json:"reference"`
-	CustomerName    string     `json:"customerName"`
-	Priority        string     `json:"priority"`
-	Status          string     `json:"status"`
-	VehicleID       string     `json:"vehicleId,omitempty"`
-	DriverID        string     `json:"driverId,omitempty"`
-	AssetID         string     `json:"assetId,omitempty"`
-	ScheduledStart  *time.Time `json:"scheduledStart,omitempty"`
-	ScheduledEnd    *time.Time `json:"scheduledEnd,omitempty"`
-	Notes           string     `json:"notes,omitempty"`
-	CreatedBy       string     `json:"createdBy,omitempty"`
-	CreatedAt       time.Time  `json:"createdAt"`
-	UpdatedAt       time.Time  `json:"updatedAt"`
-	Stops           []Stop     `json:"stops,omitempty"`
-	VehiclePlate    string     `json:"vehiclePlate,omitempty"`
-	DriverName      string     `json:"driverName,omitempty"`
+	ID             string     `json:"id"`
+	TenantID       string     `json:"tenantId"`
+	Reference      string     `json:"reference"`
+	CustomerName   string     `json:"customerName"`
+	Priority       string     `json:"priority"`
+	Status         string     `json:"status"`
+	VehicleID      string     `json:"vehicleId,omitempty"`
+	DriverID       string     `json:"driverId,omitempty"`
+	AssetID        string     `json:"assetId,omitempty"`
+	ScheduledStart *time.Time `json:"scheduledStart,omitempty"`
+	ScheduledEnd   *time.Time `json:"scheduledEnd,omitempty"`
+	Notes          string     `json:"notes,omitempty"`
+	CreatedBy      string     `json:"createdBy,omitempty"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	UpdatedAt      time.Time  `json:"updatedAt"`
+	Stops          []Stop     `json:"stops,omitempty"`
+	VehiclePlate   string     `json:"vehiclePlate,omitempty"`
+	DriverName     string     `json:"driverName,omitempty"`
 }
 
 // Stop is an ordered stop on a job.
 type Stop struct {
-	ID           string     `json:"id"`
-	TenantID     string     `json:"tenantId"`
-	JobID        string     `json:"jobId"`
-	Seq          int        `json:"seq"`
-	Kind         string     `json:"kind"`
-	SiteID       string     `json:"siteId,omitempty"`
-	Address      string     `json:"address"`
-	Lat          float64    `json:"lat"`
-	Lng          float64    `json:"lng"`
-	WindowStart  *time.Time `json:"windowStart,omitempty"`
-	WindowEnd    *time.Time `json:"windowEnd,omitempty"`
-	Status       string     `json:"status"`
-	EtaAt        *time.Time `json:"etaAt,omitempty"`
-	ArrivedAt    *time.Time `json:"arrivedAt,omitempty"`
-	CompletedAt  *time.Time `json:"completedAt,omitempty"`
-	GeofenceID   string     `json:"geofenceId,omitempty"`
-	LateNotified bool       `json:"lateNotified,omitempty"`
-	ArriveSuggested bool    `json:"arriveSuggested,omitempty"`
-	POD          *POD       `json:"pod,omitempty"`
+	ID              string     `json:"id"`
+	TenantID        string     `json:"tenantId"`
+	JobID           string     `json:"jobId"`
+	Seq             int        `json:"seq"`
+	Kind            string     `json:"kind"`
+	SiteID          string     `json:"siteId,omitempty"`
+	Address         string     `json:"address"`
+	Lat             float64    `json:"lat"`
+	Lng             float64    `json:"lng"`
+	WindowStart     *time.Time `json:"windowStart,omitempty"`
+	WindowEnd       *time.Time `json:"windowEnd,omitempty"`
+	Status          string     `json:"status"`
+	EtaAt           *time.Time `json:"etaAt,omitempty"`
+	ArrivedAt       *time.Time `json:"arrivedAt,omitempty"`
+	CompletedAt     *time.Time `json:"completedAt,omitempty"`
+	GeofenceID      string     `json:"geofenceId,omitempty"`
+	LateNotified    bool       `json:"lateNotified,omitempty"`
+	ArriveSuggested bool       `json:"arriveSuggested,omitempty"`
+	POD             *POD       `json:"pod,omitempty"`
 }
 
 // Event is an append-only job timeline entry.
@@ -179,10 +179,10 @@ type DVIRTemplate struct {
 
 // DVIRDefect is a reported defect on a submission.
 type DVIRDefect struct {
-	ID      string `json:"id"`
-	Item    string `json:"item"`
+	ID       string `json:"id"`
+	Item     string `json:"item"`
 	Severity string `json:"severity"`
-	Notes   string `json:"notes,omitempty"`
+	Notes    string `json:"notes,omitempty"`
 }
 
 // DVIRSubmission is a completed inspection.
@@ -215,8 +215,8 @@ type FuelLog struct {
 	LoggedBy     string    `json:"loggedBy,omitempty"`
 	LoggedAt     time.Time `json:"loggedAt"`
 	// Variance vs recent trip fuelUsedL when known.
-	VarianceL  *float64 `json:"varianceL,omitempty"`
-	VarianceTip string  `json:"varianceTip,omitempty"`
+	VarianceL   *float64 `json:"varianceL,omitempty"`
+	VarianceTip string   `json:"varianceTip,omitempty"`
 }
 
 // DriverShift is a light roster window.
@@ -301,6 +301,7 @@ type Service interface {
 
 	CreateFuelLog(ctx context.Context, tenantID string, log FuelLog) (FuelLog, error)
 	ListFuelLogs(ctx context.Context, tenantID, vehicleID string, limit int) ([]FuelLog, error)
+	GetFuelLog(ctx context.Context, tenantID, id string) (FuelLog, error)
 
 	HitchAsset(ctx context.Context, tenantID, vehicleID, assetID string) error
 	UnhitchAsset(ctx context.Context, tenantID, vehicleID string) error

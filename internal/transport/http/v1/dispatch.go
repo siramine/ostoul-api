@@ -731,13 +731,13 @@ func (h *Handler) scheduleVehicleService(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var body struct {
-		Type             string  `json:"type"`
-		Priority         string  `json:"priority"`
-		Due              string  `json:"dueAt"`
-		Assignee         string  `json:"assignee"`
-		OdometerDue      float64 `json:"odometerDue"`
-		MeterIntervalKm  float64 `json:"meterIntervalKm"`
-		BlocksDispatch   bool    `json:"blocksDispatch"`
+		Type            string  `json:"type"`
+		Priority        string  `json:"priority"`
+		Due             string  `json:"dueAt"`
+		Assignee        string  `json:"assignee"`
+		OdometerDue     float64 `json:"odometerDue"`
+		MeterIntervalKm float64 `json:"meterIntervalKm"`
+		BlocksDispatch  bool    `json:"blocksDispatch"`
 	}
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		httpx.WriteError(w, err)
@@ -816,6 +816,37 @@ func (h *Handler) listFuelLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) getFuelLogReceipt(w http.ResponseWriter, r *http.Request) {
+	if !h.requireDispatch(w) || h.deps.Storage == nil {
+		httpx.WriteError(w, apperr.Unavailable("storage not configured"))
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	log, err := h.deps.Dispatch.GetFuelLog(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if log.ReceiptKey == "" {
+		httpx.WriteError(w, apperr.NotFound("receipt"))
+		return
+	}
+	obj, err := h.deps.Storage.Get(r.Context(), log.ReceiptKey)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	defer obj.Body.Close()
+	if obj.ContentType != "" {
+		w.Header().Set("Content-Type", obj.ContentType)
+	}
+	_, _ = io.Copy(w, obj.Body)
 }
 
 func (h *Handler) hitchVehicle(w http.ResponseWriter, r *http.Request) {

@@ -110,6 +110,44 @@ func (h *Handler) createReportSchedule(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusCreated, sch)
 }
 
+func (h *Handler) previewReportSchedule(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementScheduledReports) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.Reports == nil {
+		httpx.WriteError(w, apperr.Unavailable("reports unavailable"))
+		return
+	}
+	var in struct {
+		Locale string `json:"locale"`
+	}
+	if r.ContentLength > 0 {
+		if err := httpx.DecodeJSON(r, &in); err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+	}
+	locale := strings.ToLower(strings.TrimSpace(in.Locale))
+	if locale == "" {
+		locale = "en"
+	}
+	if locale != "en" && locale != "fr" {
+		httpx.WriteError(w, apperr.Validation("invalid locale", apperr.FieldIssue{Field: "locale", Issue: "must be en or fr"}))
+		return
+	}
+	subject, htmlBody, err := h.deps.Reports.Preview(r.Context(), tid, locale)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]string{"subject": subject, "html": htmlBody})
+}
+
 func (h *Handler) listReportSchedules(w http.ResponseWriter, r *http.Request) {
 	if !h.requireEntitlement(w, r, billing.EntitlementScheduledReports) {
 		return

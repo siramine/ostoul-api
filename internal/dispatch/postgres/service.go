@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ostoul/ostoul-api/internal/dispatch"
 	"github.com/ostoul/ostoul-api/internal/eventbus"
@@ -1058,6 +1059,29 @@ func (s *Service) ListFuelLogs(ctx context.Context, tenantID, vehicleID string, 
 		out = []dispatch.FuelLog{}
 	}
 	return out, rows.Err()
+}
+
+func (s *Service) GetFuelLog(ctx context.Context, tenantID, id string) (dispatch.FuelLog, error) {
+	var log dispatch.FuelLog
+	err := s.Repo.Pool.QueryRow(ctx, `
+		SELECT f.id, f.tenant_id, f.vehicle_id, f.job_id, f.liters, f.cost_mad, f.odometer, f.receipt_key,
+			f.notes, f.logged_by, f.logged_at, f.variance_l, COALESCE(f.variance_tip, ''), COALESCE(v.plate, '')
+		FROM fuel_logs f
+		LEFT JOIN vehicles v ON v.id = f.vehicle_id AND v.tenant_id = f.tenant_id
+		WHERE f.tenant_id=$1 AND f.id=$2`, tenantID, id).Scan(
+		&log.ID, &log.TenantID, &log.VehicleID, &log.JobID, &log.Liters, &log.CostMAD, &log.Odometer,
+		&log.ReceiptKey, &log.Notes, &log.LoggedBy, &log.LoggedAt, &log.VarianceL, &log.VarianceTip, &log.VehiclePlate,
+	)
+	if err == pgx.ErrNoRows {
+		return dispatch.FuelLog{}, apperr.NotFound("fuel log")
+	}
+	if err != nil {
+		return dispatch.FuelLog{}, err
+	}
+	if log.ReceiptKey != "" {
+		log.ReceiptURL = "/api/v1/fuel-logs/" + log.ID + "/receipt"
+	}
+	return log, nil
 }
 
 func (s *Service) HitchAsset(ctx context.Context, tenantID, vehicleID, assetID string) error {

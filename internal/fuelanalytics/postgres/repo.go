@@ -41,6 +41,45 @@ func (s *Service) Summary(ctx context.Context, tenantID string, from, to time.Ti
 	if out.Liters == 0 {
 		out.DataQuality = "no fuel logs in period"
 	}
+	rows, err := s.Pool.Query(ctx, `
+		WITH days AS (
+			SELECT generate_series($2::date, ($3::date - 1), interval '1 day')::date AS day
+		),
+		fuel AS (
+			SELECT logged_at::date AS day, sum(liters) AS liters, sum(cost_mad) AS cost_mad
+			FROM fuel_logs
+			WHERE tenant_id=$1 AND logged_at >= $2 AND logged_at < $3
+			GROUP BY logged_at::date
+		),
+		dist AS (
+			SELECT ended_at::date AS day, sum(distance_km) AS distance_km
+			FROM trips
+			WHERE tenant_id=$1 AND status='completed' AND ended_at >= $2 AND ended_at < $3
+			GROUP BY ended_at::date
+		)
+		SELECT d.day, COALESCE(f.liters,0), COALESCE(dist.distance_km,0), COALESCE(f.cost_mad,0)
+		FROM days d
+		LEFT JOIN fuel f ON f.day=d.day
+		LEFT JOIN dist ON dist.day=d.day
+		ORDER BY d.day`, tenantID, from, to)
+	if err != nil {
+		return fuelanalytics.Summary{}, err
+	}
+	defer rows.Close()
+	out.Daily = make([]fuelanalytics.DailyPoint, 0)
+	for rows.Next() {
+		var point fuelanalytics.DailyPoint
+		if err := rows.Scan(&point.Day, &point.Liters, &point.DistanceKm, &point.CostMAD); err != nil {
+			return fuelanalytics.Summary{}, err
+		}
+		if point.DistanceKm > 0 {
+			point.LPer100 = point.Liters * 100 / point.DistanceKm
+		}
+		out.Daily = append(out.Daily, point)
+	}
+	if err := rows.Err(); err != nil {
+		return fuelanalytics.Summary{}, err
+	}
 	return out, nil
 }
 

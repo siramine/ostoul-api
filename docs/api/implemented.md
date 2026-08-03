@@ -150,6 +150,7 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET | `/ops/exceptions` | implemented | Exception board |
 | GET | `/reliability/summary` | implemented | Fleet health counts; entitlement `reliability` |
 | GET | `/reliability/vehicles` | implemented | Vehicle health list; filter `presence` |
+| GET | `/reliability/vehicles/{id}` | implemented | Vehicle health plus diagnostic event timeline |
 | POST | `/jobs/{id}/tracking-links` | implemented | Create public tracking link; entitlement `tracking_links` |
 | GET | `/jobs/{id}/tracking-links` | implemented | List tracking links |
 | POST | `/tracking-links/{id}/revoke` | implemented | Revoke tracking link |
@@ -158,7 +159,10 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET | `/onboarding` | implemented | Guided checklist; entitlement `onboarding` |
 | POST | `/onboarding/steps/{id}/complete` | implemented | |
 | POST | `/onboarding/steps/{id}/dismiss` | implemented | Optional steps only |
+| GET | `/onboarding/templates/{vehicles\|drivers}` | implemented | CSV import template |
+| POST | `/onboarding/import/{vehicles\|drivers}` | implemented | Raw or multipart CSV import |
 | GET/POST | `/report-schedules` | implemented | Weekly/daily exec reports; entitlement `scheduled_reports` |
+| POST | `/report-schedules/preview` | implemented | Weekly report HTML preview without a run |
 | DELETE | `/report-schedules/{id}` | implemented | |
 | POST | `/report-schedules/{id}/run` | implemented | Force run |
 | GET | `/report-runs` | implemented | |
@@ -173,6 +177,7 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | POST | `/vehicles/{id}/schedule-service` | implemented | Creates work order |
 | POST | `/vehicles/{id}/hitch\|unhitch` | implemented | Trailer hitch |
 | GET/POST | `/fuel-logs` | implemented | Create may include `varianceL` / `varianceTip` |
+| GET | `/fuel-logs/{id}/receipt` | implemented | Streams the stored fuel receipt |
 | GET/POST | `/driver-shifts` | implemented | Soft roster |
 | POST | `/driver-messages/{id}/read` | implemented | Sets `read_at` for Inbox |
 | GET/POST | `/drivers/{id}/messages` | implemented | Driver inbox list/create |

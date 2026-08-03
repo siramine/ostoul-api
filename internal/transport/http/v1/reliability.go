@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -9,6 +10,10 @@ import (
 	"github.com/ostoul/ostoul-api/internal/reliability"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 )
+
+type reliabilityTimelineService interface {
+	VehicleTimeline(context.Context, string, string) (reliability.VehicleTimeline, error)
+}
 
 func (h *Handler) reliabilitySummary(w http.ResponseWriter, r *http.Request) {
 	if !h.requireEntitlement(w, r, billing.EntitlementReliability) {
@@ -66,4 +71,30 @@ func (h *Handler) reliabilityVehicles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, res)
+}
+
+func (h *Handler) reliabilityVehicleTimeline(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementReliability) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.Reliability == nil {
+		httpx.WriteError(w, apperr.Unavailable("reliability unavailable"))
+		return
+	}
+	timeline, ok := h.deps.Reliability.(reliabilityTimelineService)
+	if !ok {
+		httpx.WriteError(w, apperr.Unavailable("reliability timeline unavailable"))
+		return
+	}
+	out, err := timeline.VehicleTimeline(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
 }

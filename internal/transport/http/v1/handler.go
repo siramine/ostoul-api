@@ -18,22 +18,22 @@ import (
 	"github.com/ostoul/ostoul-api/internal/exports"
 	"github.com/ostoul/ostoul-api/internal/flags"
 	"github.com/ostoul/ostoul-api/internal/fleets"
+	"github.com/ostoul/ostoul-api/internal/fuelanalytics"
 	"github.com/ostoul/ostoul-api/internal/gdpr"
 	"github.com/ostoul/ostoul-api/internal/geofences"
 	"github.com/ostoul/ostoul-api/internal/notifications"
+	"github.com/ostoul/ostoul-api/internal/onboarding"
 	"github.com/ostoul/ostoul-api/internal/outbox"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
+	"github.com/ostoul/ostoul-api/internal/platform/ratelimit"
 	"github.com/ostoul/ostoul-api/internal/platform/storage"
 	"github.com/ostoul/ostoul-api/internal/realtime"
 	"github.com/ostoul/ostoul-api/internal/reliability"
 	"github.com/ostoul/ostoul-api/internal/reports"
-	"github.com/ostoul/ostoul-api/internal/fuelanalytics"
-	"github.com/ostoul/ostoul-api/internal/onboarding"
-	"github.com/ostoul/ostoul-api/internal/platform/ratelimit"
 	"github.com/ostoul/ostoul-api/internal/scim"
-	"github.com/ostoul/ostoul-api/internal/trackinglinks"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
 	"github.com/ostoul/ostoul-api/internal/tenants"
+	"github.com/ostoul/ostoul-api/internal/trackinglinks"
 	"github.com/ostoul/ostoul-api/internal/trips"
 	"github.com/ostoul/ostoul-api/internal/vehicles"
 	"github.com/ostoul/ostoul-api/internal/webhooks"
@@ -58,43 +58,43 @@ type TripPlayback interface {
 }
 
 type Dependencies struct {
-	Auth             auth.Authenticator
-	AuthSvc          auth.Service
-	Membership       auth.UserLookup
-	Fleets           fleets.Service
-	Vehicles         vehicles.Service
-	Devices          devices.Service
-	Alerts           alerts.Service
-	Trips            trips.Service
-	Geofences        geofences.Service
-	Analytics        analytics.Service
-	Reliability      reliability.Service
-	TrackingLinks    trackinglinks.Service
-	Onboarding       onboarding.Service
-	Reports          reports.Service
-	FuelAnalytics    fuelanalytics.Service
-	LocaleStore      LocaleStore
+	Auth               auth.Authenticator
+	AuthSvc            auth.Service
+	Membership         auth.UserLookup
+	Fleets             fleets.Service
+	Vehicles           vehicles.Service
+	Devices            devices.Service
+	Alerts             alerts.Service
+	Trips              trips.Service
+	Geofences          geofences.Service
+	Analytics          analytics.Service
+	Reliability        reliability.Service
+	TrackingLinks      trackinglinks.Service
+	Onboarding         onboarding.Service
+	Reports            reports.Service
+	FuelAnalytics      fuelanalytics.Service
+	LocaleStore        LocaleStore
 	PublicTrackLimiter *ratelimit.Limiter
-	Positions        PositionLister
-	VehicleStates    VehicleStateLister
-	TripPlay         TripPlayback
-	Catalog          catalog.Service
-	Dispatch         dispatch.Service
-	Webhooks         webhooks.Store
-	Exports          exports.Store
-	Notifications    notifications.Service
-	Billing          billing.Service
-	Gdpr             GdprStore
-	SsoLogin         SsoLoginAPI
-	Scim             *scim.Service
-	Flags            *flags.Service
-	Realtime         *realtime.Hub
-	DLQ              DLQOperator
-	Storage          storage.Store
-	Idempotency      IdempotencyClaimer
-	MaxImageBytes    int64
-	MaxDocumentBytes int64
-	Metrics          http.Handler
+	Positions          PositionLister
+	VehicleStates      VehicleStateLister
+	TripPlay           TripPlayback
+	Catalog            catalog.Service
+	Dispatch           dispatch.Service
+	Webhooks           webhooks.Store
+	Exports            exports.Store
+	Notifications      notifications.Service
+	Billing            billing.Service
+	Gdpr               GdprStore
+	SsoLogin           SsoLoginAPI
+	Scim               *scim.Service
+	Flags              *flags.Service
+	Realtime           *realtime.Hub
+	DLQ                DLQOperator
+	Storage            storage.Store
+	Idempotency        IdempotencyClaimer
+	MaxImageBytes      int64
+	MaxDocumentBytes   int64
+	Metrics            http.Handler
 }
 
 // LocaleStore persists user UI locale preference.
@@ -204,6 +204,7 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/ops/exceptions", h.withAuth(h.listExceptions))
 	h.mux.Handle("GET /api/v1/reliability/summary", h.withAuth(h.reliabilitySummary))
 	h.mux.Handle("GET /api/v1/reliability/vehicles", h.withAuth(h.reliabilityVehicles))
+	h.mux.Handle("GET /api/v1/reliability/vehicles/{id}", h.withAuth(h.reliabilityVehicleTimeline))
 	h.mux.Handle("POST /api/v1/jobs/{id}/tracking-links", h.withWrite(h.createTrackingLink))
 	h.mux.Handle("GET /api/v1/jobs/{id}/tracking-links", h.withAuth(h.listTrackingLinks))
 	h.mux.Handle("POST /api/v1/tracking-links/{id}/revoke", h.withWrite(h.revokeTrackingLink))
@@ -212,8 +213,11 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/onboarding", h.withAuth(h.getOnboarding))
 	h.mux.Handle("POST /api/v1/onboarding/steps/{id}/complete", h.withWrite(h.completeOnboardingStep))
 	h.mux.Handle("POST /api/v1/onboarding/steps/{id}/dismiss", h.withWrite(h.dismissOnboardingStep))
+	h.mux.Handle("GET /api/v1/onboarding/templates/{entity}", h.withAuth(h.getOnboardingTemplate))
+	h.mux.Handle("POST /api/v1/onboarding/import/{entity}", h.withWrite(h.importOnboardingCSV))
 	h.mux.Handle("GET /api/v1/report-schedules", h.withAdmin(h.listReportSchedules))
 	h.mux.Handle("POST /api/v1/report-schedules", h.withAdmin(h.createReportSchedule))
+	h.mux.Handle("POST /api/v1/report-schedules/preview", h.withAdmin(h.previewReportSchedule))
 	h.mux.Handle("DELETE /api/v1/report-schedules/{id}", h.withAdmin(h.deleteReportSchedule))
 	h.mux.Handle("POST /api/v1/report-schedules/{id}/run", h.withAdmin(h.runReportSchedule))
 	h.mux.Handle("GET /api/v1/report-runs", h.withAdmin(h.listReportRuns))
@@ -226,6 +230,7 @@ func (h *Handler) routes() {
 	h.mux.Handle("POST /api/v1/dvir", h.withWrite(h.submitDVIR))
 	h.mux.Handle("GET /api/v1/fuel-logs", h.withAuth(h.listFuelLogs))
 	h.mux.Handle("POST /api/v1/fuel-logs", h.withWrite(h.createFuelLog))
+	h.mux.Handle("GET /api/v1/fuel-logs/{id}/receipt", h.withAuth(h.getFuelLogReceipt))
 	h.mux.Handle("GET /api/v1/driver-shifts", h.withAuth(h.listDriverShifts))
 	h.mux.Handle("POST /api/v1/driver-shifts", h.withWrite(h.createDriverShift))
 
