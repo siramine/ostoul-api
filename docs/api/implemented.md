@@ -148,6 +148,24 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET | `/jobs/pods/{podId}/{kind}` | implemented | photo\|signature stream |
 | GET | `/drivers/me/jobs` | implemented | Driver-linked via `users.driver_id` |
 | GET | `/ops/exceptions` | implemented | Exception board |
+| GET | `/reliability/summary` | implemented | Fleet health counts; entitlement `reliability` |
+| GET | `/reliability/vehicles` | implemented | Vehicle health list; filter `presence` |
+| POST | `/jobs/{id}/tracking-links` | implemented | Create public tracking link; entitlement `tracking_links` |
+| GET | `/jobs/{id}/tracking-links` | implemented | List tracking links |
+| POST | `/tracking-links/{id}/revoke` | implemented | Revoke tracking link |
+| GET | `/public/track/{token}` | implemented | Public job tracking (no auth) |
+| GET | `/public/track/{token}/pod/{kind}` | implemented | Public POD photo\|signature |
+| GET | `/onboarding` | implemented | Guided checklist; entitlement `onboarding` |
+| POST | `/onboarding/steps/{id}/complete` | implemented | |
+| POST | `/onboarding/steps/{id}/dismiss` | implemented | Optional steps only |
+| GET/POST | `/report-schedules` | implemented | Weekly/daily exec reports; entitlement `scheduled_reports` |
+| DELETE | `/report-schedules/{id}` | implemented | |
+| POST | `/report-schedules/{id}/run` | implemented | Force run |
+| GET | `/report-runs` | implemented | |
+| GET | `/report-runs/{id}/html` | implemented | |
+| GET | `/fuel/analytics/summary` | implemented | L/100km + cost/km; entitlement `fuel_analytics` |
+| GET | `/fuel/analytics/by-vehicle` | implemented | |
+| PATCH | `/auth/me/locale` | implemented | `en`\|`fr` |
 | GET | `/ops/can-assign` | implemented | Gate preview |
 | GET | `/dvir/templates` | implemented | |
 | POST | `/dvir` | implemented | |

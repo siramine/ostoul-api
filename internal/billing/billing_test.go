@@ -19,6 +19,24 @@ func TestPlanEntitlements(t *testing.T) {
 	if billing.HasEntitlement("professional", billing.EntitlementOTA) {
 		t.Fatal("professional must not include ota")
 	}
+	if billing.HasEntitlement("starter", billing.EntitlementReliability) {
+		t.Fatal("starter must not include reliability")
+	}
+	if !billing.HasEntitlement("starter", billing.EntitlementOnboarding) {
+		t.Fatal("starter must include onboarding")
+	}
+	if billing.HasEntitlement("starter", billing.EntitlementTrackingLinks) {
+		t.Fatal("starter must not include tracking_links")
+	}
+	if !billing.HasEntitlement("professional", billing.EntitlementReliability) {
+		t.Fatal("professional must include reliability")
+	}
+	if !billing.HasEntitlement("professional", billing.EntitlementTrackingLinks) {
+		t.Fatal("professional must include tracking_links")
+	}
+	if !billing.HasEntitlement("enterprise", billing.EntitlementReliability) {
+		t.Fatal("enterprise must include reliability")
+	}
 }
 
 func TestNormalizePlan(t *testing.T) {

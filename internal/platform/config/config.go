@@ -95,6 +95,8 @@ type StorageConfig struct {
 type TraccarConfig struct {
 	BaseURL          string
 	APIToken         string
+	Email            string // optional; used to mint/refresh API token (local bootstrap)
+	Password         string
 	WebhookSecret    string
 	Enabled          bool
 	BackfillInterval time.Duration // 0 = disabled; polls GET /api/positions for gap fill
@@ -149,6 +151,8 @@ func Load() (Config, error) {
 		Traccar: TraccarConfig{
 			BaseURL:          getenv("OSTOUL_TRACCAR_BASE_URL", "http://localhost:8082"),
 			APIToken:         os.Getenv("OSTOUL_TRACCAR_API_TOKEN"),
+			Email:            os.Getenv("OSTOUL_TRACCAR_EMAIL"),
+			Password:         os.Getenv("OSTOUL_TRACCAR_PASSWORD"),
 			WebhookSecret:    os.Getenv("OSTOUL_TRACCAR_WEBHOOK_SECRET"),
 			Enabled:          boolEnv("OSTOUL_TRACCAR_ENABLED", false),
 			BackfillInterval: durationEnv("OSTOUL_TRACCAR_BACKFILL_INTERVAL", 0),

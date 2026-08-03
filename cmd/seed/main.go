@@ -1078,9 +1078,15 @@ func itoa(n int) string {
 // syncTraccarDevices registers seed devices in Traccar via the same DeviceService
 // EnsureMapping path used by POST /devices (Provision). No-op when the API token is unset.
 func syncTraccarDevices(ctx context.Context, pool *pgxpool.Pool, cfg config.Config) (int, error) {
-	if cfg.Traccar.APIToken == "" {
-		return 0, nil
+	token, err := traccar.ResolveAPIToken(ctx, cfg.Traccar.BaseURL, cfg.Traccar.APIToken, cfg.Traccar.Email, cfg.Traccar.Password, cfg.Env)
+	if err != nil {
+		// No credentials configured — seed still works; simulate will fail loudly later.
+		if cfg.Traccar.APIToken == "" && cfg.Traccar.Email == "" && cfg.Traccar.Password == "" {
+			return 0, nil
+		}
+		return 0, err
 	}
+	cfg.Traccar.APIToken = token
 	mapper := &devicespg.Mapper{Pool: pool}
 	httpClient := traccar.NewHTTPCommandClient(cfg.Traccar.BaseURL, cfg.Traccar.APIToken)
 	svc := &devicespg.DeviceService{

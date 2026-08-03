@@ -16,9 +16,14 @@ const (
 	EntitlementAPIKeys   = "api_keys"
 	EntitlementAnalytics = "analytics"
 	EntitlementDispatch  = "dispatch"
-	EntitlementSSO       = "sso"
-	EntitlementOTA       = "ota"
-	EntitlementGDPR      = "gdpr"
+	EntitlementSSO         = "sso"
+	EntitlementOTA         = "ota"
+	EntitlementGDPR        = "gdpr"
+	EntitlementReliability = "reliability"
+	EntitlementTrackingLinks = "tracking_links"
+	EntitlementScheduledReports = "scheduled_reports"
+	EntitlementFuelAnalytics = "fuel_analytics"
+	EntitlementOnboarding = "onboarding"
 )
 
 // Subscription describes a tenant commercial plan.
@@ -60,21 +65,25 @@ type Service interface {
 func PlanEntitlements(plan string) []string {
 	switch NormalizePlan(plan) {
 	case "starter":
-		return []string{EntitlementFleet, EntitlementAlerts, EntitlementTrips, EntitlementDispatch}
+		return []string{EntitlementFleet, EntitlementAlerts, EntitlementTrips, EntitlementDispatch, EntitlementOnboarding}
 	case "professional":
 		return []string{
 			EntitlementFleet, EntitlementAlerts, EntitlementTrips, EntitlementDispatch,
 			EntitlementExports, EntitlementAPIKeys, EntitlementAnalytics,
+			EntitlementReliability, EntitlementTrackingLinks, EntitlementScheduledReports,
+			EntitlementFuelAnalytics, EntitlementOnboarding,
 		}
 	case "enterprise":
 		return []string{
 			EntitlementFleet, EntitlementAlerts, EntitlementTrips, EntitlementDispatch,
 			EntitlementExports, EntitlementAPIKeys, EntitlementAnalytics,
-			EntitlementSSO, EntitlementOTA, EntitlementGDPR,
+			EntitlementSSO, EntitlementOTA, EntitlementGDPR, EntitlementReliability,
+			EntitlementTrackingLinks, EntitlementScheduledReports, EntitlementFuelAnalytics,
+			EntitlementOnboarding,
 		}
 	default:
 		// Unknown plans get starter capabilities only.
-		return []string{EntitlementFleet, EntitlementAlerts, EntitlementTrips, EntitlementDispatch}
+		return []string{EntitlementFleet, EntitlementAlerts, EntitlementTrips, EntitlementDispatch, EntitlementOnboarding}
 	}
 }
 

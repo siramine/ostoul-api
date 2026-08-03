@@ -25,7 +25,13 @@ import (
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
 	"github.com/ostoul/ostoul-api/internal/platform/storage"
 	"github.com/ostoul/ostoul-api/internal/realtime"
+	"github.com/ostoul/ostoul-api/internal/reliability"
+	"github.com/ostoul/ostoul-api/internal/reports"
+	"github.com/ostoul/ostoul-api/internal/fuelanalytics"
+	"github.com/ostoul/ostoul-api/internal/onboarding"
+	"github.com/ostoul/ostoul-api/internal/platform/ratelimit"
 	"github.com/ostoul/ostoul-api/internal/scim"
+	"github.com/ostoul/ostoul-api/internal/trackinglinks"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
 	"github.com/ostoul/ostoul-api/internal/tenants"
 	"github.com/ostoul/ostoul-api/internal/trips"
@@ -62,6 +68,13 @@ type Dependencies struct {
 	Trips            trips.Service
 	Geofences        geofences.Service
 	Analytics        analytics.Service
+	Reliability      reliability.Service
+	TrackingLinks    trackinglinks.Service
+	Onboarding       onboarding.Service
+	Reports          reports.Service
+	FuelAnalytics    fuelanalytics.Service
+	LocaleStore      LocaleStore
+	PublicTrackLimiter *ratelimit.Limiter
 	Positions        PositionLister
 	VehicleStates    VehicleStateLister
 	TripPlay         TripPlayback
@@ -82,6 +95,12 @@ type Dependencies struct {
 	MaxImageBytes    int64
 	MaxDocumentBytes int64
 	Metrics          http.Handler
+}
+
+// LocaleStore persists user UI locale preference.
+type LocaleStore interface {
+	SetUserLocale(ctx context.Context, userID, locale string) error
+	GetUserLocale(ctx context.Context, userID string) (string, error)
 }
 
 // GdprStore loads GDPR request rows for download.
@@ -183,6 +202,25 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/jobs/pods/{podId}/{kind}", h.withAuth(h.getPODFile))
 	h.mux.Handle("GET /api/v1/drivers/me/jobs", h.withAuth(h.listMyJobs))
 	h.mux.Handle("GET /api/v1/ops/exceptions", h.withAuth(h.listExceptions))
+	h.mux.Handle("GET /api/v1/reliability/summary", h.withAuth(h.reliabilitySummary))
+	h.mux.Handle("GET /api/v1/reliability/vehicles", h.withAuth(h.reliabilityVehicles))
+	h.mux.Handle("POST /api/v1/jobs/{id}/tracking-links", h.withWrite(h.createTrackingLink))
+	h.mux.Handle("GET /api/v1/jobs/{id}/tracking-links", h.withAuth(h.listTrackingLinks))
+	h.mux.Handle("POST /api/v1/tracking-links/{id}/revoke", h.withWrite(h.revokeTrackingLink))
+	h.mux.HandleFunc("GET /api/v1/public/track/{token}", h.publicTrack)
+	h.mux.HandleFunc("GET /api/v1/public/track/{token}/pod/{kind}", h.publicTrackPOD)
+	h.mux.Handle("GET /api/v1/onboarding", h.withAuth(h.getOnboarding))
+	h.mux.Handle("POST /api/v1/onboarding/steps/{id}/complete", h.withWrite(h.completeOnboardingStep))
+	h.mux.Handle("POST /api/v1/onboarding/steps/{id}/dismiss", h.withWrite(h.dismissOnboardingStep))
+	h.mux.Handle("GET /api/v1/report-schedules", h.withAdmin(h.listReportSchedules))
+	h.mux.Handle("POST /api/v1/report-schedules", h.withAdmin(h.createReportSchedule))
+	h.mux.Handle("DELETE /api/v1/report-schedules/{id}", h.withAdmin(h.deleteReportSchedule))
+	h.mux.Handle("POST /api/v1/report-schedules/{id}/run", h.withAdmin(h.runReportSchedule))
+	h.mux.Handle("GET /api/v1/report-runs", h.withAdmin(h.listReportRuns))
+	h.mux.Handle("GET /api/v1/report-runs/{id}/html", h.withAdmin(h.getReportRunHTML))
+	h.mux.Handle("GET /api/v1/fuel/analytics/summary", h.withAuth(h.fuelAnalyticsSummary))
+	h.mux.Handle("GET /api/v1/fuel/analytics/by-vehicle", h.withAuth(h.fuelAnalyticsByVehicle))
+	h.mux.Handle("PATCH /api/v1/auth/me/locale", h.withAuth(h.patchLocale))
 	h.mux.Handle("GET /api/v1/ops/can-assign", h.withAuth(h.canAssignPreview))
 	h.mux.Handle("GET /api/v1/dvir/templates", h.withAuth(h.listDVIRTemplates))
 	h.mux.Handle("POST /api/v1/dvir", h.withWrite(h.submitDVIR))

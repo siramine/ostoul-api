@@ -113,6 +113,9 @@ services:
       - "5000-5150:5000-5150"
     environment:
       CONFIG_USE_ENVIRONMENT_VARIABLES: "true"
+      # Local sim / seed register devices via API; also auto-accept OsmAnd uniqueIds.
+      DATABASE_REGISTER_UNKNOWN: "true"
+      DATABASE_REGISTER_UNKNOWN_REGEX: ".*"
       FORWARD_TYPE: json
       FORWARD_URL: http://ingest-http:8083/internal/traccar/webhook
       FORWARD_HEADER: "X-Ostoul-Webhook-Secret: dev-webhook-secret"

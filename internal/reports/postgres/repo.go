@@ -1,0 +1,414 @@
+package postgres
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/ostoul/ostoul-api/internal/reports"
+	"github.com/ostoul/ostoul-api/pkg/apperr"
+	"github.com/ostoul/ostoul-api/pkg/ids"
+)
+
+// HTMLMailer sends HTML email.
+type HTMLMailer interface {
+	SendHTML(ctx context.Context, to, subject, html string) error
+}
+
+// Service stores schedules and generates executive reports.
+type Service struct {
+	Pool  *pgxpool.Pool
+	Mailer HTMLMailer
+}
+
+func (s *Service) CreateSchedule(ctx context.Context, tenantID, actor string, in reports.CreateScheduleInput) (reports.Schedule, error) {
+	in = normalizeSchedule(in)
+	now := time.Now().UTC()
+	sch := reports.Schedule{
+		ID:         ids.New("rsch"),
+		TenantID:   tenantID,
+		Name:       in.Name,
+		Cadence:    in.Cadence,
+		Timezone:   in.Timezone,
+		DayOfWeek:  in.DayOfWeek,
+		HourLocal:  in.HourLocal,
+		Locale:     in.Locale,
+		Recipients: in.Recipients,
+		IncludePDF: in.IncludePDF,
+		Active:     true,
+		CreatedBy:  actor,
+		CreatedAt:  now,
+		NextRunAt:  nextRunAt(in, now),
+	}
+	raw, _ := json.Marshal(sch.Recipients)
+	_, err := s.Pool.Exec(ctx, `
+		INSERT INTO report_schedules (
+			id, tenant_id, name, cadence, timezone, day_of_week, hour_local, locale,
+			recipients, include_pdf, active, created_by, created_at, next_run_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,true,$11,$12,$13)`,
+		sch.ID, tenantID, sch.Name, sch.Cadence, sch.Timezone, sch.DayOfWeek, sch.HourLocal, sch.Locale,
+		raw, sch.IncludePDF, actor, now, sch.NextRunAt,
+	)
+	if err != nil {
+		return reports.Schedule{}, err
+	}
+	return sch, nil
+}
+
+func (s *Service) ListSchedules(ctx context.Context, tenantID string) ([]reports.Schedule, error) {
+	rows, err := s.Pool.Query(ctx, `
+		SELECT id, tenant_id, name, cadence, timezone, day_of_week, hour_local, locale,
+		       recipients, include_pdf, active, created_by, created_at, last_run_at, next_run_at
+		FROM report_schedules WHERE tenant_id=$1 ORDER BY created_at DESC`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]reports.Schedule, 0)
+	for rows.Next() {
+		sch, err := scanSchedule(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sch)
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) DeleteSchedule(ctx context.Context, tenantID, id string) error {
+	tag, err := s.Pool.Exec(ctx, `DELETE FROM report_schedules WHERE id=$1 AND tenant_id=$2`, id, tenantID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("report schedule")
+	}
+	return nil
+}
+
+func (s *Service) ListRuns(ctx context.Context, tenantID string, limit int) ([]reports.Run, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	rows, err := s.Pool.Query(ctx, `
+		SELECT id, schedule_id, tenant_id, status, period_start, period_end, subject, error, started_at, finished_at, created_at
+		FROM report_runs WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT $2`, tenantID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]reports.Run, 0)
+	for rows.Next() {
+		var r reports.Run
+		if err := rows.Scan(&r.ID, &r.ScheduleID, &r.TenantID, &r.Status, &r.PeriodStart, &r.PeriodEnd,
+			&r.Subject, &r.Error, &r.StartedAt, &r.FinishedAt, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) GetRunHTML(ctx context.Context, tenantID, runID string) (string, string, error) {
+	var subject, html string
+	err := s.Pool.QueryRow(ctx, `
+		SELECT subject, html_body FROM report_runs WHERE id=$1 AND tenant_id=$2`, runID, tenantID).
+		Scan(&subject, &html)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", apperr.NotFound("report run")
+	}
+	return subject, html, err
+}
+
+func (s *Service) RunNow(ctx context.Context, tenantID, scheduleID string) (reports.Run, error) {
+	sch, err := s.getSchedule(ctx, tenantID, scheduleID)
+	if err != nil {
+		return reports.Run{}, err
+	}
+	return s.execute(ctx, sch, time.Now().UTC())
+}
+
+func (s *Service) RunDue(ctx context.Context, now time.Time) (int, error) {
+	rows, err := s.Pool.Query(ctx, `
+		SELECT id, tenant_id FROM report_schedules
+		WHERE active AND next_run_at <= $1
+		ORDER BY next_run_at ASC
+		LIMIT 20`, now.UTC())
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	type pair struct{ id, tid string }
+	var due []pair
+	for rows.Next() {
+		var p pair
+		if err := rows.Scan(&p.id, &p.tid); err != nil {
+			return 0, err
+		}
+		due = append(due, p)
+	}
+	n := 0
+	for _, p := range due {
+		sch, err := s.getSchedule(ctx, p.tid, p.id)
+		if err != nil {
+			continue
+		}
+		if _, err := s.execute(ctx, sch, now); err == nil {
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (s *Service) execute(ctx context.Context, sch reports.Schedule, now time.Time) (reports.Run, error) {
+	periodEnd := now.UTC()
+	periodStart := periodEnd.Add(-7 * 24 * time.Hour)
+	if sch.Cadence == reports.CadenceDaily {
+		periodStart = periodEnd.Add(-24 * time.Hour)
+	}
+	run := reports.Run{
+		ID:          ids.New("rrun"),
+		ScheduleID:  sch.ID,
+		TenantID:    sch.TenantID,
+		Status:      reports.StatusRunning,
+		PeriodStart: &periodStart,
+		PeriodEnd:   &periodEnd,
+		CreatedAt:   now,
+		StartedAt:   &now,
+	}
+	_, err := s.Pool.Exec(ctx, `
+		INSERT INTO report_runs (id, schedule_id, tenant_id, status, period_start, period_end, started_at, created_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		run.ID, run.ScheduleID, run.TenantID, run.Status, periodStart, periodEnd, now, now)
+	if err != nil {
+		return reports.Run{}, err
+	}
+
+	snap, err := s.buildSnapshot(ctx, sch.TenantID, periodStart, periodEnd)
+	if err != nil {
+		_ = s.failRun(ctx, run.ID, err.Error())
+		return reports.Run{}, err
+	}
+	subject, htmlBody := renderExecutive(sch.Locale, snap)
+	run.Subject = subject
+
+	for _, to := range sch.Recipients {
+		to = strings.TrimSpace(to)
+		if to == "" || s.Mailer == nil {
+			continue
+		}
+		if err := s.Mailer.SendHTML(ctx, to, subject, htmlBody); err != nil {
+			_ = s.failRun(ctx, run.ID, err.Error())
+			return reports.Run{}, err
+		}
+	}
+
+	finished := time.Now().UTC()
+	next := nextRunAt(reports.CreateScheduleInput{
+		Cadence: sch.Cadence, Timezone: sch.Timezone, DayOfWeek: sch.DayOfWeek, HourLocal: sch.HourLocal,
+	}, finished)
+	_, err = s.Pool.Exec(ctx, `
+		UPDATE report_runs SET status=$2, subject=$3, html_body=$4, finished_at=$5, error=''
+		WHERE id=$1`, run.ID, reports.StatusReady, subject, htmlBody, finished)
+	if err != nil {
+		return reports.Run{}, err
+	}
+	_, _ = s.Pool.Exec(ctx, `
+		UPDATE report_schedules SET last_run_at=$2, next_run_at=$3 WHERE id=$1`, sch.ID, finished, next)
+	run.Status = reports.StatusReady
+	run.FinishedAt = &finished
+	return run, nil
+}
+
+func (s *Service) failRun(ctx context.Context, id, msg string) error {
+	finished := time.Now().UTC()
+	_, err := s.Pool.Exec(ctx, `
+		UPDATE report_runs SET status=$2, error=$3, finished_at=$4 WHERE id=$1`,
+		id, reports.StatusFailed, msg, finished)
+	return err
+}
+
+func (s *Service) buildSnapshot(ctx context.Context, tenantID string, from, to time.Time) (reports.Snapshot, error) {
+	var snap reports.Snapshot
+	snap.PeriodStart = from
+	snap.PeriodEnd = to
+	_ = s.Pool.QueryRow(ctx, `SELECT name FROM tenants WHERE id=$1`, tenantID).Scan(&snap.TenantName)
+	_ = s.Pool.QueryRow(ctx, `
+		SELECT COALESCE(sum(distance_km),0) FROM analytics_distance_day
+		WHERE tenant_id=$1 AND day >= $2::date AND day < $3::date`, tenantID, from, to).Scan(&snap.DistanceKm)
+	_ = s.Pool.QueryRow(ctx, `SELECT count(*) FROM vehicles WHERE tenant_id=$1`, tenantID).Scan(&snap.ActiveVehicles)
+	_ = s.Pool.QueryRow(ctx, `
+		SELECT count(*) FROM vehicle_current_state
+		WHERE tenant_id=$1 AND (
+			presence IN ('offline','stale')
+			OR (presence='online' AND updated_at + stale_after < now())
+		)`, tenantID).Scan(&snap.StaleOrOffline)
+	snap.InactiveVehicles = snap.StaleOrOffline
+	_ = s.Pool.QueryRow(ctx, `
+		SELECT count(*) FROM jobs WHERE tenant_id=$1 AND status='completed'
+		  AND updated_at >= $2 AND updated_at < $3`, tenantID, from, to).Scan(&snap.CompletedJobs)
+	_ = s.Pool.QueryRow(ctx, `
+		SELECT count(*) FROM job_stops
+		WHERE tenant_id=$1 AND window_end IS NOT NULL AND window_end < $3
+		  AND status NOT IN ('completed','skipped')
+		  AND window_end >= $2`, tenantID, from, to).Scan(&snap.LateJobs)
+	_ = s.Pool.QueryRow(ctx, `
+		SELECT COALESCE(sum(liters),0), COALESCE(sum(cost_mad),0) FROM fuel_logs
+		WHERE tenant_id=$1 AND logged_at >= $2 AND logged_at < $3`, tenantID, from, to).
+		Scan(&snap.FuelLiters, &snap.FuelCostMAD)
+	_ = s.Pool.QueryRow(ctx, `
+		SELECT count(*) FROM work_orders
+		WHERE tenant_id=$1 AND status IN ('open','scheduled','in_progress')`, tenantID).Scan(&snap.MaintenanceDue)
+	_ = s.Pool.QueryRow(ctx, `
+		SELECT count(*) FROM alerts WHERE tenant_id=$1 AND status='active'`, tenantID).Scan(&snap.OpenAlerts)
+
+	if snap.StaleOrOffline > 0 {
+		snap.ActionSummary = append(snap.ActionSummary, fmt.Sprintf("%d vehicles are stale or offline", snap.StaleOrOffline))
+	}
+	if snap.LateJobs > 0 {
+		snap.ActionSummary = append(snap.ActionSummary, fmt.Sprintf("%d late stops need attention", snap.LateJobs))
+	}
+	if snap.MaintenanceDue > 0 {
+		snap.ActionSummary = append(snap.ActionSummary, fmt.Sprintf("%d open maintenance work orders", snap.MaintenanceDue))
+	}
+	if len(snap.ActionSummary) == 0 {
+		snap.ActionSummary = append(snap.ActionSummary, "No critical actions — fleet looks healthy")
+	}
+	return snap, nil
+}
+
+func (s *Service) getSchedule(ctx context.Context, tenantID, id string) (reports.Schedule, error) {
+	row := s.Pool.QueryRow(ctx, `
+		SELECT id, tenant_id, name, cadence, timezone, day_of_week, hour_local, locale,
+		       recipients, include_pdf, active, created_by, created_at, last_run_at, next_run_at
+		FROM report_schedules WHERE id=$1 AND tenant_id=$2`, id, tenantID)
+	sch, err := scanSchedule(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return reports.Schedule{}, apperr.NotFound("report schedule")
+	}
+	return sch, err
+}
+
+type scanner interface{ Scan(dest ...any) error }
+
+func scanSchedule(row scanner) (reports.Schedule, error) {
+	var sch reports.Schedule
+	var raw []byte
+	err := row.Scan(
+		&sch.ID, &sch.TenantID, &sch.Name, &sch.Cadence, &sch.Timezone, &sch.DayOfWeek, &sch.HourLocal, &sch.Locale,
+		&raw, &sch.IncludePDF, &sch.Active, &sch.CreatedBy, &sch.CreatedAt, &sch.LastRunAt, &sch.NextRunAt,
+	)
+	if err != nil {
+		return reports.Schedule{}, err
+	}
+	_ = json.Unmarshal(raw, &sch.Recipients)
+	if sch.Recipients == nil {
+		sch.Recipients = []string{}
+	}
+	return sch, nil
+}
+
+func normalizeSchedule(in reports.CreateScheduleInput) reports.CreateScheduleInput {
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" {
+		in.Name = "Executive weekly report"
+	}
+	if in.Cadence != reports.CadenceDaily {
+		in.Cadence = reports.CadenceWeekly
+	}
+	if strings.TrimSpace(in.Timezone) == "" {
+		in.Timezone = "Africa/Casablanca"
+	}
+	if in.HourLocal < 0 || in.HourLocal > 23 {
+		in.HourLocal = 8
+	}
+	if in.DayOfWeek < 0 || in.DayOfWeek > 6 {
+		in.DayOfWeek = 1
+	}
+	if in.Locale != "fr" {
+		in.Locale = "en"
+	}
+	cleaned := make([]string, 0, len(in.Recipients))
+	for _, r := range in.Recipients {
+		r = strings.TrimSpace(r)
+		if r != "" {
+			cleaned = append(cleaned, r)
+		}
+	}
+	in.Recipients = cleaned
+	return in
+}
+
+func nextRunAt(in reports.CreateScheduleInput, from time.Time) time.Time {
+	loc, err := time.LoadLocation(in.Timezone)
+	if err != nil {
+		loc = time.UTC
+	}
+	local := from.In(loc)
+	candidate := time.Date(local.Year(), local.Month(), local.Day(), in.HourLocal, 0, 0, 0, loc)
+	if !candidate.After(local) {
+		candidate = candidate.Add(24 * time.Hour)
+	}
+	if in.Cadence == reports.CadenceWeekly {
+		for int(candidate.Weekday()) != in.DayOfWeek {
+			candidate = candidate.Add(24 * time.Hour)
+		}
+	}
+	return candidate.UTC()
+}
+
+func renderExecutive(locale string, snap reports.Snapshot) (subject, body string) {
+	name := html.EscapeString(snap.TenantName)
+	if locale == "fr" {
+		subject = fmt.Sprintf("Rapport opérationnel — %s", snap.TenantName)
+		body = fmt.Sprintf(`<!DOCTYPE html><html><body style="font-family:sans-serif;color:#222">
+<h1>%s</h1>
+<p>Période : %s → %s</p>
+<ul>
+<li>Distance : <strong>%.0f km</strong></li>
+<li>Véhicules : <strong>%d</strong> · Hors ligne/périmés : <strong>%d</strong></li>
+<li>Courses terminées : <strong>%d</strong> · Retards : <strong>%d</strong></li>
+<li>Carburant : <strong>%.0f L</strong> / <strong>%.0f MAD</strong></li>
+<li>Maintenance ouverte : <strong>%d</strong> · Alertes actives : <strong>%d</strong></li>
+</ul>
+<h2>Actions</h2><ul>%s</ul>
+<p style="color:#666;font-size:12px">Ostoul — rapport automatique</p>
+</body></html>`, name, snap.PeriodStart.Format("2006-01-02"), snap.PeriodEnd.Format("2006-01-02"),
+			snap.DistanceKm, snap.ActiveVehicles, snap.StaleOrOffline, snap.CompletedJobs, snap.LateJobs,
+			snap.FuelLiters, snap.FuelCostMAD, snap.MaintenanceDue, snap.OpenAlerts, actionList(snap.ActionSummary))
+		return subject, body
+	}
+	subject = fmt.Sprintf("Executive operations report — %s", snap.TenantName)
+	body = fmt.Sprintf(`<!DOCTYPE html><html><body style="font-family:sans-serif;color:#222">
+<h1>%s</h1>
+<p>Period: %s → %s</p>
+<ul>
+<li>Distance: <strong>%.0f km</strong></li>
+<li>Vehicles: <strong>%d</strong> · Stale/offline: <strong>%d</strong></li>
+<li>Jobs completed: <strong>%d</strong> · Late stops: <strong>%d</strong></li>
+<li>Fuel: <strong>%.0f L</strong> / <strong>%.0f MAD</strong></li>
+<li>Open maintenance: <strong>%d</strong> · Open alerts: <strong>%d</strong></li>
+</ul>
+<h2>Action summary</h2><ul>%s</ul>
+<p style="color:#666;font-size:12px">Ostoul — automated report</p>
+</body></html>`, name, snap.PeriodStart.Format("2006-01-02"), snap.PeriodEnd.Format("2006-01-02"),
+		snap.DistanceKm, snap.ActiveVehicles, snap.StaleOrOffline, snap.CompletedJobs, snap.LateJobs,
+		snap.FuelLiters, snap.FuelCostMAD, snap.MaintenanceDue, snap.OpenAlerts, actionList(snap.ActionSummary))
+	return subject, body
+}
+
+func actionList(items []string) string {
+	var b strings.Builder
+	for _, a := range items {
+		b.WriteString("<li>")
+		b.WriteString(html.EscapeString(a))
+		b.WriteString("</li>")
+	}
+	return b.String()
+}

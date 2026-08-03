@@ -16,7 +16,16 @@ type Sender struct {
 	From     string
 }
 
-func (s *Sender) SendEmail(_ context.Context, to, subject, body string) error {
+func (s *Sender) SendEmail(ctx context.Context, to, subject, body string) error {
+	return s.send(ctx, to, subject, body, "text/plain; charset=UTF-8")
+}
+
+// SendHTML delivers an HTML email body.
+func (s *Sender) SendHTML(ctx context.Context, to, subject, html string) error {
+	return s.send(ctx, to, subject, html, "text/html; charset=UTF-8")
+}
+
+func (s *Sender) send(_ context.Context, to, subject, body, contentType string) error {
 	if s == nil || strings.TrimSpace(s.Host) == "" || strings.TrimSpace(s.From) == "" {
 		return fmt.Errorf("smtp not configured")
 	}
@@ -34,8 +43,8 @@ func (s *Sender) SendEmail(_ context.Context, to, subject, body string) error {
 		auth = smtp.PlainAuth("", s.Username, s.Password, s.Host)
 	}
 	msg := []byte(fmt.Sprintf(
-		"From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n%s",
-		s.From, to, sanitizeHeader(subject), body,
+		"From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: %s\r\n\r\n%s",
+		s.From, to, sanitizeHeader(subject), contentType, body,
 	))
 	return smtp.SendMail(addr, auth, s.From, []string{to}, msg)
 }

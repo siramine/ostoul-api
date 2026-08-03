@@ -32,18 +32,25 @@ import (
 	gdprpg "github.com/ostoul/ostoul-api/internal/gdpr/postgres"
 	gdprworker "github.com/ostoul/ostoul-api/internal/gdpr/worker"
 	geopg "github.com/ostoul/ostoul-api/internal/geofences/postgres"
+	fuelanalyticspg "github.com/ostoul/ostoul-api/internal/fuelanalytics/postgres"
 	"github.com/ostoul/ostoul-api/internal/ingestion"
+	onboardingpg "github.com/ostoul/ostoul-api/internal/onboarding/postgres"
 	"github.com/ostoul/ostoul-api/internal/notifications"
 	notifypg "github.com/ostoul/ostoul-api/internal/notifications/postgres"
+	"github.com/ostoul/ostoul-api/internal/notifications/smtpmail"
 	"github.com/ostoul/ostoul-api/internal/outbox"
 	"github.com/ostoul/ostoul-api/internal/platform/config"
 	"github.com/ostoul/ostoul-api/internal/platform/db"
 	"github.com/ostoul/ostoul-api/internal/platform/logx"
 	"github.com/ostoul/ostoul-api/internal/platform/migrate"
 	"github.com/ostoul/ostoul-api/internal/platform/observ"
+	"github.com/ostoul/ostoul-api/internal/platform/ratelimit"
 	"github.com/ostoul/ostoul-api/internal/platform/storage"
 	"github.com/ostoul/ostoul-api/internal/realtime"
+	reliabilitypg "github.com/ostoul/ostoul-api/internal/reliability/postgres"
+	reportspg "github.com/ostoul/ostoul-api/internal/reports/postgres"
 	"github.com/ostoul/ostoul-api/internal/scim"
+	trackinglinkspg "github.com/ostoul/ostoul-api/internal/trackinglinks/postgres"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
 	telempg "github.com/ostoul/ostoul-api/internal/telemetry/postgres"
 	"github.com/ostoul/ostoul-api/internal/traccar"
@@ -195,6 +202,11 @@ func main() {
 		dispatchSvc := &dispatchpg.Service{Repo: &dispatchpg.JobRepo{Pool: pool}, Bus: outBus}
 		gdprStore := &gdprpg.Store{Pool: pool}
 		catalogSvc := &catalogpg.CatalogService{Repo: catalogRepo, SMS: notifySender.SMS, Commands: deviceCmds}
+		var htmlMailer reportspg.HTMLMailer
+		if smtp, ok := notifySender.Email.(*smtpmail.Sender); ok {
+			htmlMailer = smtp
+		}
+		reportsSvc := &reportspg.Service{Pool: pool, Mailer: htmlMailer}
 		ssoLogin := &auth.SsoLoginService{
 			Connections:  &catalogpg.SsoLoginAdapter{Repo: catalogRepo},
 			Users:        users,
@@ -223,6 +235,13 @@ func main() {
 			Trips:            &tripspg.TripService{Repo: &tripspg.TripRepo{Pool: pool}},
 			Geofences:        &geopg.GeofenceService{Repo: &geopg.GeofenceRepo{Pool: pool}},
 			Analytics:        &analyticspg.AnalyticsService{Pool: pool},
+			Reliability:      &reliabilitypg.Service{Pool: pool},
+			TrackingLinks:    &trackinglinkspg.Service{Pool: pool},
+			Onboarding:       &onboardingpg.Service{Pool: pool},
+			Reports:          reportsSvc,
+			FuelAnalytics:    &fuelanalyticspg.Service{Pool: pool},
+			LocaleStore:      &authpg.LocaleRepo{Pool: pool},
+			PublicTrackLimiter: ratelimit.New(time.Minute, 60),
 			Positions:        stateStore,
 			TripPlay:         &tripspg.Playback{Pool: pool, Positions: posStore},
 			Catalog:          catalogSvc,
@@ -261,6 +280,20 @@ func main() {
 			Timeout: cfg.OTA.AckTimeout,
 			Log:     log,
 		}).Run(ctx)
+		go func() {
+			t := time.NewTicker(5 * time.Minute)
+			defer t.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+					if _, err := reportsSvc.RunDue(ctx, time.Now().UTC()); err != nil {
+						log.Warn("report scheduler", "err", err)
+					}
+				}
+			}
+		}()
 		if cfg.Traccar.APIToken != "" && cfg.Traccar.BackfillInterval > 0 {
 			httpClient := traccar.NewHTTPCommandClient(cfg.Traccar.BaseURL, cfg.Traccar.APIToken)
 			go (&traccar.BackfillWorker{

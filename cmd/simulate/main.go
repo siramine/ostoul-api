@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"math"
 	"math/rand"
@@ -87,15 +88,34 @@ func main() {
 		os.Exit(1)
 	}
 
-	if cfg.Traccar.APIToken == "" {
-		log.Error("OSTOUL_TRACCAR_API_TOKEN required — devices must be registered in Traccar for OsmAnd")
+	token, err := traccar.ResolveAPIToken(ctx, cfg.Traccar.BaseURL, cfg.Traccar.APIToken, cfg.Traccar.Email, cfg.Traccar.Password, cfg.Env)
+	if err != nil {
+		log.Error("traccar api access", "err", err)
 		os.Exit(1)
 	}
-	if n, err := syncMappings(ctx, pool, cfg); err != nil {
-		log.Warn("traccar sync", "err", err)
-	} else if n > 0 {
+	if token != cfg.Traccar.APIToken {
+		log.Info("traccar api token resolved via login/bootstrap")
+	}
+	cfg.Traccar.APIToken = token
+
+	n, err := syncMappings(ctx, pool, cfg)
+	if err != nil {
+		log.Error("traccar sync failed — OsmAnd rejects unknown devices with HTTP 400", "err", err, "synced", n)
+		os.Exit(1)
+	}
+	if n > 0 {
 		log.Info("synced traccar device ids", "count", n)
 		devices, _ = loadDevices(ctx, pool)
+	}
+	unmapped := 0
+	for _, d := range devices {
+		if d.TraccarDeviceID == "" {
+			unmapped++
+		}
+	}
+	if unmapped > 0 {
+		log.Error("devices missing traccar mapping after sync", "unmapped", unmapped, "devices", len(devices))
+		os.Exit(1)
 	}
 
 	transport := &http.Transport{
@@ -464,8 +484,13 @@ func sendOsmAnd(ctx context.Context, client *http.Client, base string, d *simDev
 		return err
 	}
 	defer res.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(res.Body, 512))
 	if res.StatusCode >= 300 {
-		return fmt.Errorf("status %d", res.StatusCode)
+		msg := strings.TrimSpace(string(body))
+		if msg == "" {
+			return fmt.Errorf("status %d", res.StatusCode)
+		}
+		return fmt.Errorf("status %d: %s", res.StatusCode, msg)
 	}
 	return nil
 }
