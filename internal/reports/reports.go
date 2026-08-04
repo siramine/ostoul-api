@@ -19,20 +19,22 @@ const (
 // Recipient is one email destination with optional per-recipient prefs.
 type Recipient struct {
 	Email      string `json:"email"`
-	Locale     string `json:"locale,omitempty"`     // en|fr; empty → schedule.locale
+	Locale     string `json:"locale,omitempty"`     // en|fr|ar; empty → schedule.locale
 	IncludePDF bool   `json:"includePdf,omitempty"` // default applied in normalize from schedule
 }
 
 // EffectiveLocale returns the recipient override or the schedule default.
 func (r Recipient) EffectiveLocale(scheduleLocale string) string {
 	loc := strings.ToLower(strings.TrimSpace(r.Locale))
-	if loc == "fr" || loc == "en" {
+	if loc == "fr" || loc == "en" || loc == "ar" {
 		return loc
 	}
-	if scheduleLocale == "fr" {
-		return "fr"
+	switch scheduleLocale {
+	case "fr", "ar":
+		return scheduleLocale
+	default:
+		return "en"
 	}
-	return "en"
 }
 
 // RecipientList unmarshals legacy string arrays and object arrays.

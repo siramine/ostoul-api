@@ -133,7 +133,7 @@ func (s *Service) GetRunHTML(ctx context.Context, tenantID, runID string) (strin
 // Preview renders an executive snapshot without creating a run or sending mail.
 // cadence daily uses a 24h window; otherwise weekly (7d).
 func (s *Service) Preview(ctx context.Context, tenantID, locale, cadence string) (string, string, error) {
-	if locale != "fr" {
+	if locale != "fr" && locale != "ar" {
 		locale = "en"
 	}
 	end := time.Now().UTC()
@@ -374,7 +374,7 @@ func normalizeSchedule(in reports.CreateScheduleInput) reports.CreateScheduleInp
 	if in.DayOfWeek < 0 || in.DayOfWeek > 6 {
 		in.DayOfWeek = 1
 	}
-	if in.Locale != "fr" {
+	if in.Locale != "fr" && in.Locale != "ar" {
 		in.Locale = "en"
 	}
 	cleaned := make(reports.RecipientList, 0, len(in.Recipients))
@@ -384,7 +384,7 @@ func normalizeSchedule(in reports.CreateScheduleInput) reports.CreateScheduleInp
 			continue
 		}
 		loc := strings.ToLower(strings.TrimSpace(r.Locale))
-		if loc != "en" && loc != "fr" {
+		if loc != "en" && loc != "fr" && loc != "ar" {
 			loc = ""
 		}
 		includePDF := r.IncludePDF
@@ -421,9 +421,13 @@ func nextRunAt(in reports.CreateScheduleInput, from time.Time) time.Time {
 
 func renderExecutive(locale string, snap reports.Snapshot) (subject, body string) {
 	name := html.EscapeString(snap.TenantName)
-	if locale == "fr" {
+	periodStart := snap.PeriodStart.Format("2006-01-02")
+	periodEnd := snap.PeriodEnd.Format("2006-01-02")
+	actions := actionList(i18n.LocalizeReportActions(locale, snap.ActionSummary))
+	switch locale {
+	case "fr":
 		subject = fmt.Sprintf("Rapport opérationnel — %s", snap.TenantName)
-		body = fmt.Sprintf(`<!DOCTYPE html><html><body style="font-family:sans-serif;color:#222">
+		body = fmt.Sprintf(`<!DOCTYPE html><html lang="fr"><body style="font-family:sans-serif;color:#222">
 <h1>%s</h1>
 <p>Période : %s → %s</p>
 <ul>
@@ -435,13 +439,31 @@ func renderExecutive(locale string, snap reports.Snapshot) (subject, body string
 </ul>
 <h2>Actions</h2><ul>%s</ul>
 <p style="color:#666;font-size:12px">Ostoul — rapport automatique</p>
-</body></html>`, name, snap.PeriodStart.Format("2006-01-02"), snap.PeriodEnd.Format("2006-01-02"),
+</body></html>`, name, periodStart, periodEnd,
 			snap.DistanceKm, snap.ActiveVehicles, snap.StaleOrOffline, snap.CompletedJobs, snap.LateJobs,
-			snap.FuelLiters, snap.FuelCostMAD, snap.MaintenanceDue, snap.OpenAlerts, actionList(i18n.LocalizeReportActions(locale, snap.ActionSummary)))
+			snap.FuelLiters, snap.FuelCostMAD, snap.MaintenanceDue, snap.OpenAlerts, actions)
+		return subject, body
+	case "ar":
+		subject = fmt.Sprintf("تقرير العمليات — %s", snap.TenantName)
+		body = fmt.Sprintf(`<!DOCTYPE html><html lang="ar" dir="rtl"><body style="font-family:sans-serif;color:#222">
+<h1>%s</h1>
+<p>الفترة: %s → %s</p>
+<ul>
+<li>المسافة: <strong>%.0f كم</strong></li>
+<li>المركبات: <strong>%d</strong> · غير متصلة/قديمة: <strong>%d</strong></li>
+<li>المهام المكتملة: <strong>%d</strong> · التوقفات المتأخرة: <strong>%d</strong></li>
+<li>الوقود: <strong>%.0f لتر</strong> / <strong>%.0f درهم</strong></li>
+<li>الصيانة المفتوحة: <strong>%d</strong> · التنبيهات النشطة: <strong>%d</strong></li>
+</ul>
+<h2>ملخص الإجراءات</h2><ul>%s</ul>
+<p style="color:#666;font-size:12px">Ostoul — تقرير تلقائي</p>
+</body></html>`, name, periodStart, periodEnd,
+			snap.DistanceKm, snap.ActiveVehicles, snap.StaleOrOffline, snap.CompletedJobs, snap.LateJobs,
+			snap.FuelLiters, snap.FuelCostMAD, snap.MaintenanceDue, snap.OpenAlerts, actions)
 		return subject, body
 	}
 	subject = fmt.Sprintf("Executive operations report — %s", snap.TenantName)
-	body = fmt.Sprintf(`<!DOCTYPE html><html><body style="font-family:sans-serif;color:#222">
+	body = fmt.Sprintf(`<!DOCTYPE html><html lang="en"><body style="font-family:sans-serif;color:#222">
 <h1>%s</h1>
 <p>Period: %s → %s</p>
 <ul>
@@ -453,7 +475,7 @@ func renderExecutive(locale string, snap reports.Snapshot) (subject, body string
 </ul>
 <h2>Action summary</h2><ul>%s</ul>
 <p style="color:#666;font-size:12px">Ostoul — automated report</p>
-</body></html>`, name, snap.PeriodStart.Format("2006-01-02"), snap.PeriodEnd.Format("2006-01-02"),
+</body></html>`, name, periodStart, periodEnd,
 		snap.DistanceKm, snap.ActiveVehicles, snap.StaleOrOffline, snap.CompletedJobs, snap.LateJobs,
 		snap.FuelLiters, snap.FuelCostMAD, snap.MaintenanceDue, snap.OpenAlerts, actionList(snap.ActionSummary))
 	return subject, body

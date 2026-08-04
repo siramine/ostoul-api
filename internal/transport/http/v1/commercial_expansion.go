@@ -133,8 +133,8 @@ func (h *Handler) previewReportSchedule(w http.ResponseWriter, r *http.Request) 
 	if locale == "" {
 		locale = "en"
 	}
-	if locale != "en" && locale != "fr" {
-		httpx.WriteError(w, apperr.Validation("invalid locale", apperr.FieldIssue{Field: "locale", Issue: "must be en or fr"}))
+	if locale != "en" && locale != "fr" && locale != "ar" {
+		httpx.WriteError(w, apperr.Validation("invalid locale", apperr.FieldIssue{Field: "locale", Issue: "must be en, fr, or ar"}))
 		return
 	}
 	cadence := strings.ToLower(strings.TrimSpace(in.Cadence))
@@ -295,8 +295,8 @@ func (h *Handler) patchLocale(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	locale := strings.ToLower(strings.TrimSpace(body.Locale))
-	if locale != "en" && locale != "fr" {
-		httpx.WriteError(w, apperr.Validation("invalid locale", apperr.FieldIssue{Field: "locale", Issue: "must be en or fr"}))
+	if locale != "en" && locale != "fr" && locale != "ar" {
+		httpx.WriteError(w, apperr.Validation("invalid locale", apperr.FieldIssue{Field: "locale", Issue: "must be en, fr, or ar"}))
 		return
 	}
 	if h.deps.LocaleStore == nil {
