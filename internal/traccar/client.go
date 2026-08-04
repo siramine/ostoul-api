@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 )
@@ -120,7 +121,10 @@ func (c *HTTPClient) EnsureDevice(ctx context.Context, uniqueID, name string) (s
 }
 
 func (c *HTTPClient) findDeviceByUniqueID(ctx context.Context, uniqueID string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/api/devices", nil)
+	// Filter server-side — unfiltered GET /api/devices dumps the full fleet and
+	// hammers Traccar when seed/simulate EnsureDevice's thousands of devices.
+	q := url.Values{"uniqueId": {uniqueID}}.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/api/devices?"+q, nil)
 	if err != nil {
 		return "", err
 	}
@@ -130,7 +134,7 @@ func (c *HTTPClient) findDeviceByUniqueID(ctx context.Context, uniqueID string) 
 		return "", err
 	}
 	defer res.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+	raw, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if res.StatusCode >= 300 {
 		return "", fmt.Errorf("traccar list devices status %d", res.StatusCode)
 	}
