@@ -1,0 +1,265 @@
+package v1_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ostoul/ostoul-api/internal/auth"
+	"github.com/ostoul/ostoul-api/internal/fuelanalytics"
+	v1 "github.com/ostoul/ostoul-api/internal/transport/http/v1"
+	"github.com/ostoul/ostoul-api/pkg/apperr"
+)
+
+type isolatingFuelAnalytics struct {
+	byTenant map[string]map[string]fuelanalytics.SupplierMapping
+	imports  map[string]map[string]fuelanalytics.Import
+}
+
+func (s *isolatingFuelAnalytics) ensure(tenantID string) {
+	if s.byTenant[tenantID] == nil {
+		s.byTenant[tenantID] = map[string]fuelanalytics.SupplierMapping{}
+	}
+	if s.imports[tenantID] == nil {
+		s.imports[tenantID] = map[string]fuelanalytics.Import{}
+	}
+}
+
+func (s *isolatingFuelAnalytics) Summary(context.Context, string, time.Time, time.Time) (fuelanalytics.Summary, error) {
+	return fuelanalytics.Summary{}, nil
+}
+func (s *isolatingFuelAnalytics) ByVehicle(context.Context, string, time.Time, time.Time) ([]fuelanalytics.VehicleRow, error) {
+	return nil, nil
+}
+
+func (s *isolatingFuelAnalytics) ListMappings(_ context.Context, tenantID string) ([]fuelanalytics.SupplierMapping, error) {
+	s.ensure(tenantID)
+	out := make([]fuelanalytics.SupplierMapping, 0, len(s.byTenant[tenantID]))
+	for _, m := range s.byTenant[tenantID] {
+		out = append(out, m)
+	}
+	return out, nil
+}
+
+func (s *isolatingFuelAnalytics) GetMapping(_ context.Context, tenantID, id string) (fuelanalytics.SupplierMapping, error) {
+	s.ensure(tenantID)
+	m, ok := s.byTenant[tenantID][id]
+	if !ok {
+		return fuelanalytics.SupplierMapping{}, apperr.NotFound("supplier mapping")
+	}
+	return m, nil
+}
+
+func (s *isolatingFuelAnalytics) CreateMapping(_ context.Context, tenantID string, in fuelanalytics.CreateMappingInput) (fuelanalytics.SupplierMapping, error) {
+	s.ensure(tenantID)
+	m := fuelanalytics.SupplierMapping{
+		ID: "fsm_" + tenantID + "_" + in.SupplierName, TenantID: tenantID,
+		SupplierName: in.SupplierName, ColumnMap: in.ColumnMap,
+		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+	}
+	if len(m.ColumnMap) == 0 {
+		m.ColumnMap = fuelanalytics.DefaultMoroccoColumnMap
+	}
+	s.byTenant[tenantID][m.ID] = m
+	return m, nil
+}
+
+func (s *isolatingFuelAnalytics) UpdateMapping(ctx context.Context, tenantID, id string, in fuelanalytics.UpdateMappingInput) (fuelanalytics.SupplierMapping, error) {
+	m, err := s.GetMapping(ctx, tenantID, id)
+	if err != nil {
+		return m, err
+	}
+	if in.SupplierName != nil {
+		m.SupplierName = *in.SupplierName
+	}
+	if in.ColumnMap != nil {
+		m.ColumnMap = *in.ColumnMap
+	}
+	s.byTenant[tenantID][id] = m
+	return m, nil
+}
+
+func (s *isolatingFuelAnalytics) DeleteMapping(_ context.Context, tenantID, id string) error {
+	s.ensure(tenantID)
+	if _, ok := s.byTenant[tenantID][id]; !ok {
+		return apperr.NotFound("supplier mapping")
+	}
+	delete(s.byTenant[tenantID], id)
+	return nil
+}
+
+func (s *isolatingFuelAnalytics) ImportCSV(_ context.Context, tenantID string, _ []byte, opts fuelanalytics.ImportOpts) (fuelanalytics.ImportResult, error) {
+	s.ensure(tenantID)
+	status := fuelanalytics.ImportStatusPreview
+	if !opts.DryRun {
+		status = fuelanalytics.ImportStatusCompleted
+	}
+	imp := fuelanalytics.Import{
+		ID: "fim_" + tenantID, TenantID: tenantID, Status: status, DryRun: opts.DryRun,
+		CreatedAt: time.Now().UTC(), Stats: fuelanalytics.ImportStats{Rows: 1, Created: 0},
+	}
+	if !opts.DryRun {
+		imp.Stats.Created = 1
+	}
+	s.imports[tenantID][imp.ID] = imp
+	return fuelanalytics.ImportResult{Import: imp}, nil
+}
+
+func (s *isolatingFuelAnalytics) ListImports(_ context.Context, tenantID string, _ int) ([]fuelanalytics.Import, error) {
+	s.ensure(tenantID)
+	out := make([]fuelanalytics.Import, 0, len(s.imports[tenantID]))
+	for _, imp := range s.imports[tenantID] {
+		out = append(out, imp)
+	}
+	return out, nil
+}
+
+func (s *isolatingFuelAnalytics) GetImport(_ context.Context, tenantID, id string) (fuelanalytics.Import, error) {
+	s.ensure(tenantID)
+	imp, ok := s.imports[tenantID][id]
+	if !ok {
+		return fuelanalytics.Import{}, apperr.NotFound("fuel import")
+	}
+	return imp, nil
+}
+
+func TestFuelImportsEntitlementAndIsolation(t *testing.T) {
+	jwt := auth.NewJWTManager("fuel-import-test-secret", time.Hour)
+	tokA, err := jwt.Sign(auth.Principal{
+		UserID: "user_a", TenantID: "org_a", Email: "a@example.com", Roles: []string{"Admin"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokStarter, err := jwt.Sign(auth.Principal{
+		UserID: "user_s", TenantID: "org_starter", Email: "s@example.com", Roles: []string{"Admin"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	membership := memMembership{roles: map[string]map[string]string{
+		"user_a": {"org_a": "Admin", "org_b": "Viewer"},
+		"user_s": {"org_starter": "Admin"},
+	}}
+	svc := &isolatingFuelAnalytics{
+		byTenant: map[string]map[string]fuelanalytics.SupplierMapping{},
+		imports:  map[string]map[string]fuelanalytics.Import{},
+	}
+	svc.ensure("org_b")
+	svc.byTenant["org_b"]["fsm_secret"] = fuelanalytics.SupplierMapping{
+		ID: "fsm_secret", TenantID: "org_b", SupplierName: "Secret",
+		ColumnMap: fuelanalytics.DefaultMoroccoColumnMap,
+	}
+	svc.imports["org_b"]["fim_secret"] = fuelanalytics.Import{
+		ID: "fim_secret", TenantID: "org_b", Status: fuelanalytics.ImportStatusCompleted,
+	}
+
+	h := v1.NewHandler(v1.Dependencies{
+		Auth:          jwt,
+		Membership:    membership,
+		Billing:       planBilling{planByTenant: map[string]string{"org_a": "professional", "org_b": "enterprise", "org_starter": "starter"}},
+		FuelAnalytics: svc,
+	})
+
+	t.Run("starter forbidden", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/fuel/imports/template", nil)
+		req.Header.Set("Authorization", "Bearer "+tokStarter.AccessToken)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("expected 403, got %d body %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("template ok for pro", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/fuel/imports/template", nil)
+		req.Header.Set("Authorization", "Bearer "+tokA.AccessToken)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d", rec.Code)
+		}
+		if !strings.Contains(rec.Body.String(), "date,plate,liters") {
+			t.Fatalf("body %s", rec.Body.String())
+		}
+	})
+
+	t.Run("mapping create and isolation", func(t *testing.T) {
+		body := `{"supplierName":"Ostoul Morocco","columnMap":{"date":"date","plate":"plate","liters":"liters","costMad":"costMad"}}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/fuel/supplier-mappings", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+tokA.AccessToken)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("create status %d body %s", rec.Code, rec.Body.String())
+		}
+
+		listReq := httptest.NewRequest(http.MethodGet, "/api/v1/fuel/supplier-mappings", nil)
+		listReq.Header.Set("Authorization", "Bearer "+tokA.AccessToken)
+		listRec := httptest.NewRecorder()
+		h.ServeHTTP(listRec, listReq)
+		var listBody struct {
+			Items []fuelanalytics.SupplierMapping `json:"items"`
+		}
+		if err := json.Unmarshal(listRec.Body.Bytes(), &listBody); err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range listBody.Items {
+			if item.ID == "fsm_secret" || item.TenantID == "org_b" {
+				t.Fatalf("cross-tenant leak %+v", item)
+			}
+		}
+
+		getReq := httptest.NewRequest(http.MethodGet, "/api/v1/fuel/supplier-mappings/fsm_secret", nil)
+		getReq.Header.Set("Authorization", "Bearer "+tokA.AccessToken)
+		getRec := httptest.NewRecorder()
+		h.ServeHTTP(getRec, getReq)
+		if getRec.Code != http.StatusNotFound {
+			t.Fatalf("expected 404, got %d", getRec.Code)
+		}
+	})
+
+	t.Run("dry-run import", func(t *testing.T) {
+		var buf bytes.Buffer
+		mw := multipart.NewWriter(&buf)
+		_ = mw.WriteField("dryRun", "true")
+		fw, err := mw.CreateFormFile("file", "fuel.csv")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = fw.Write([]byte("date,plate,liters,costMad\n2026-08-01,ABC,10,100\n"))
+		_ = mw.Close()
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/fuel/imports", &buf)
+		req.Header.Set("Authorization", "Bearer "+tokA.AccessToken)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("import status %d body %s", rec.Code, rec.Body.String())
+		}
+		var out fuelanalytics.ImportResult
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		if !out.DryRun || out.Status != fuelanalytics.ImportStatusPreview {
+			t.Fatalf("unexpected result %+v", out)
+		}
+
+		getReq := httptest.NewRequest(http.MethodGet, "/api/v1/fuel/imports/fim_secret", nil)
+		getReq.Header.Set("Authorization", "Bearer "+tokA.AccessToken)
+		getRec := httptest.NewRecorder()
+		h.ServeHTTP(getRec, getReq)
+		if getRec.Code != http.StatusNotFound {
+			t.Fatalf("expected 404 for other tenant import, got %d", getRec.Code)
+		}
+	})
+}

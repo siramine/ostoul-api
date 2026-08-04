@@ -18,3 +18,4 @@ Capture refill cost/volume for daily cost control; optional trailer hitch and li
 - `driver_shifts` soft gate on assign
 - Event `fuel.logged`
 - Web: Fuel Logs variance column; hitch/unhitch from vehicle actions
+- Fuel-card CSV import + supplier mappings (see [fuel-card-import.md](fuel-card-import.md); entitlement `fuel_analytics`)

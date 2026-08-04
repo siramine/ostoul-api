@@ -169,6 +169,11 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET | `/report-runs/{id}/html` | implemented | |
 | GET | `/fuel/analytics/summary` | implemented | L/100km + cost/km; entitlement `fuel_analytics` |
 | GET | `/fuel/analytics/by-vehicle` | implemented | |
+| GET | `/fuel/imports/template` | implemented | Morocco fuel-card CSV template |
+| GET/POST | `/fuel/imports` | implemented | List / multipart CSV import (`dryRun`, `mappingId`) |
+| GET | `/fuel/imports/{id}` | implemented | Import detail |
+| GET/POST | `/fuel/supplier-mappings` | implemented | Supplier column maps |
+| GET/PATCH/DELETE | `/fuel/supplier-mappings/{id}` | implemented | |
 | GET | `/installations` | implemented | Install sessions list; entitlement `install_workflow` |
 | POST | `/installations` | implemented | Create draft session `{deviceId,vehicleId?}` |
 | GET | `/installations/{id}` | implemented | Session + checklist + live signals |

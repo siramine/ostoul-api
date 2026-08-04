@@ -242,8 +242,10 @@ func main() {
 			TrackingLinks:    &trackinglinkspg.Service{Pool: pool},
 			Onboarding:       &onboardingpg.Service{Pool: pool},
 			Reports:          reportsSvc,
-			FuelAnalytics:    &fuelanalyticspg.Service{Pool: pool},
-			Installations:    installSvc,
+			FuelAnalytics: &fuelanalyticspg.Service{
+				Pool: pool, Fuel: dispatchSvc, Storage: blobStore,
+			},
+			Installations: installSvc,
 			LocaleStore:      &authpg.LocaleRepo{Pool: pool},
 			PublicTrackLimiter: ratelimit.New(time.Minute, 60),
 			Positions:        stateStore,

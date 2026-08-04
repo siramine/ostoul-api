@@ -3,6 +3,8 @@ package fuelanalytics
 import (
 	"context"
 	"time"
+
+	"github.com/ostoul/ostoul-api/internal/dispatch"
 )
 
 // Summary is fleet fuel efficiency for a period.
@@ -39,8 +41,121 @@ type VehicleRow struct {
 	CostPerKm      float64 `json:"costPerKm"`
 }
 
-// Service computes fuel efficiency from logs + distance.
+// Canonical CSV field names for fuel-card column maps.
+const (
+	FieldDate       = "date"
+	FieldPlate      = "plate"
+	FieldLiters     = "liters"
+	FieldCostMad    = "costMad"
+	FieldOdometer   = "odometer"
+	FieldStation    = "station"
+	FieldCardNumber = "cardNumber"
+	FieldNotes      = "notes"
+)
+
+// Import statuses.
+const (
+	ImportStatusPreview   = "preview"
+	ImportStatusCompleted = "completed"
+	ImportStatusFailed    = "failed"
+)
+
+// SupplierMapping maps CSV headers to canonical fuel fields.
+type SupplierMapping struct {
+	ID           string            `json:"id"`
+	TenantID     string            `json:"tenantId"`
+	SupplierName string            `json:"supplierName"`
+	ColumnMap    map[string]string `json:"columnMap"`
+	CreatedAt    time.Time         `json:"createdAt"`
+	UpdatedAt    time.Time         `json:"updatedAt"`
+}
+
+// CreateMappingInput creates a supplier column mapping.
+type CreateMappingInput struct {
+	SupplierName string            `json:"supplierName"`
+	ColumnMap    map[string]string `json:"columnMap"`
+}
+
+// UpdateMappingInput patches a supplier mapping.
+type UpdateMappingInput struct {
+	SupplierName *string            `json:"supplierName,omitempty"`
+	ColumnMap    *map[string]string `json:"columnMap,omitempty"`
+}
+
+// ImportStats summarizes an import run.
+type ImportStats struct {
+	Created  int `json:"created"`
+	Skipped  int `json:"skipped"`
+	Warnings int `json:"warnings"`
+	Rows     int `json:"rows"`
+}
+
+// ImportRowError is a per-row validation or apply failure.
+type ImportRowError struct {
+	Line    int    `json:"line"`
+	Message string `json:"message"`
+}
+
+// PreviewRow is a validated row shown during dry-run.
+type PreviewRow struct {
+	Line      int     `json:"line"`
+	Plate     string  `json:"plate"`
+	VehicleID string  `json:"vehicleId,omitempty"`
+	Liters    float64 `json:"liters"`
+	CostMad   float64 `json:"costMad"`
+	Odometer  float64 `json:"odometer,omitempty"`
+	LoggedAt  string  `json:"loggedAt,omitempty"`
+	Notes     string  `json:"notes,omitempty"`
+	OK        bool    `json:"ok"`
+	Message   string  `json:"message,omitempty"`
+}
+
+// Import is a persisted fuel-card import record.
+type Import struct {
+	ID        string           `json:"id"`
+	TenantID  string           `json:"tenantId"`
+	MappingID string           `json:"mappingId,omitempty"`
+	Status    string           `json:"status"`
+	FileKey   string           `json:"fileKey,omitempty"`
+	Stats     ImportStats      `json:"stats"`
+	Errors    []ImportRowError `json:"errors,omitempty"`
+	DryRun    bool             `json:"dryRun"`
+	CreatedBy string           `json:"createdBy,omitempty"`
+	CreatedAt time.Time        `json:"createdAt"`
+}
+
+// ImportOpts configures a CSV import.
+type ImportOpts struct {
+	DryRun    bool
+	MappingID string
+	ColumnMap map[string]string // inline override; used when MappingID empty
+	Filename  string
+	ActorID   string
+}
+
+// ImportResult is the API response for POST /fuel/imports.
+type ImportResult struct {
+	Import
+	Preview []PreviewRow `json:"preview,omitempty"`
+}
+
+// FuelLogCreator creates fuel logs (typically dispatch.Service).
+type FuelLogCreator interface {
+	CreateFuelLog(ctx context.Context, tenantID string, log dispatch.FuelLog) (dispatch.FuelLog, error)
+}
+
+// Service computes fuel efficiency and manages fuel-card imports.
 type Service interface {
 	Summary(ctx context.Context, tenantID string, from, to time.Time) (Summary, error)
 	ByVehicle(ctx context.Context, tenantID string, from, to time.Time) ([]VehicleRow, error)
+
+	ListMappings(ctx context.Context, tenantID string) ([]SupplierMapping, error)
+	GetMapping(ctx context.Context, tenantID, id string) (SupplierMapping, error)
+	CreateMapping(ctx context.Context, tenantID string, in CreateMappingInput) (SupplierMapping, error)
+	UpdateMapping(ctx context.Context, tenantID, id string, in UpdateMappingInput) (SupplierMapping, error)
+	DeleteMapping(ctx context.Context, tenantID, id string) error
+
+	ImportCSV(ctx context.Context, tenantID string, body []byte, opts ImportOpts) (ImportResult, error)
+	ListImports(ctx context.Context, tenantID string, limit int) ([]Import, error)
+	GetImport(ctx context.Context, tenantID, id string) (Import, error)
 }
