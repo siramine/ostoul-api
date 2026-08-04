@@ -12,6 +12,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/telemetry"
 	"github.com/ostoul/ostoul-api/internal/vehicles"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
+	"github.com/ostoul/ostoul-api/pkg/ids"
 )
 
 // StateStore persists vehicle_current_state and mirrors EffectiveStatus onto vehicles.status.
@@ -44,6 +45,46 @@ func diagnosticValues(attrs map[string]any, at time.Time) (*bool, *float64, *flo
 		return nil, nil, nil, nil, nil, nil
 	}
 	return extPower, batteryPct, gsmSignal, satellites, gpsAccuracy, &at
+}
+
+// insertDiagnosticEventTx appends one customer-safe diagnostic timeline row.
+func insertDiagnosticEventTx(
+	ctx context.Context,
+	tx pgx.Tx,
+	tenantID, deviceID, vehicleID, kind, summary string,
+	at time.Time,
+	attrs map[string]any,
+) error {
+	if tenantID == "" || vehicleID == "" || kind == "" {
+		return nil
+	}
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	raw := []byte("{}")
+	if attrs != nil {
+		if b, err := json.Marshal(attrs); err == nil && len(b) > 0 && string(b) != "null" {
+			raw = b
+		}
+	}
+	_, err := tx.Exec(ctx, `
+		INSERT INTO device_diagnostic_events (id, tenant_id, device_id, vehicle_id, at, kind, summary, attrs)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		ids.New("dde"), tenantID, deviceID, vehicleID, at, kind, summary, raw)
+	return err
+}
+
+func presenceDiagnosticKind(presence vehicles.Presence) (kind, summary string) {
+	switch presence {
+	case vehicles.PresenceOnline:
+		return "presence_online", "Device reported online"
+	case vehicles.PresenceOffline:
+		return "presence_offline", "Device reported offline"
+	case vehicles.PresenceStale:
+		return "presence_stale", "Vehicle became stale (no recent telemetry)"
+	default:
+		return "", ""
+	}
 }
 
 func attributeBool(attrs map[string]any, keys ...string) *bool {
@@ -120,12 +161,15 @@ func (s *StateStore) ApplyPositionInTx(ctx context.Context, tx pgx.Tx, in Positi
 
 // ApplyPositionInTxIngest dual-writes live state for the hot ingest path.
 // Skips the pre-SELECT and vehicles.status motion sync; stale guards stay on the UPSERT WHERE.
-// Presence / override / MarkStale (and SyncVehicleStatus) keep vehicles.status coherent.
+// Presence recovery (stale/offline → online) appends a diagnostic timeline event.
+// MarkStale (and SyncVehicleStatus) keep vehicles.status coherent.
 func (s *StateStore) ApplyPositionInTxIngest(ctx context.Context, tx pgx.Tx, in PositionUpdate) error {
 	return s.ApplyPositionsInTxIngest(ctx, tx, []PositionUpdate{in})
 }
 
 // ApplyPositionsInTxIngest pipelines many ingest VCS upserts in one pgx.Batch round-trip.
+// When a fix recovers presence from stale/offline (or first insert), appends presence_online
+// to device_diagnostic_events in the same statement.
 func (s *StateStore) ApplyPositionsInTxIngest(ctx context.Context, tx pgx.Tx, ins []PositionUpdate) error {
 	if len(ins) == 0 {
 		return nil
@@ -149,36 +193,52 @@ func (s *StateStore) ApplyPositionsInTxIngest(ctx context.Context, tx pgx.Tx, in
 			}
 		}
 		extPower, batteryPct, gsmSignal, satellites, gpsAccuracy, diagAt := diagnosticValues(in.Attributes, at)
+		kind, summary := presenceDiagnosticKind(vehicles.PresenceOnline)
 		b.Queue(`
-			INSERT INTO vehicle_current_state (
-				vehicle_id, tenant_id, presence, motion, device_id, lat, lng, speed_kmh, ignition, heading,
-				attributes, last_event_at, last_position_at, last_online_at, ext_power, battery_pct, gsm_signal,
-				satellites, gps_accuracy_m, diag_updated_at, updated_at
-			) VALUES ($1,$2,'online',$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$11,$12,$13,$14,$15,$16,$17,now())
-			ON CONFLICT (vehicle_id) DO UPDATE SET
-				presence = 'online',
-				motion = EXCLUDED.motion,
-				device_id = EXCLUDED.device_id,
-				lat = EXCLUDED.lat,
-				lng = EXCLUDED.lng,
-				speed_kmh = EXCLUDED.speed_kmh,
-				ignition = EXCLUDED.ignition,
-				heading = EXCLUDED.heading,
-				attributes = EXCLUDED.attributes,
-				last_event_at = EXCLUDED.last_event_at,
-				last_position_at = EXCLUDED.last_position_at,
-				last_online_at = EXCLUDED.last_online_at,
-				ext_power = COALESCE(EXCLUDED.ext_power, vehicle_current_state.ext_power),
-				battery_pct = COALESCE(EXCLUDED.battery_pct, vehicle_current_state.battery_pct),
-				gsm_signal = COALESCE(EXCLUDED.gsm_signal, vehicle_current_state.gsm_signal),
-				satellites = COALESCE(EXCLUDED.satellites, vehicle_current_state.satellites),
-				gps_accuracy_m = COALESCE(EXCLUDED.gps_accuracy_m, vehicle_current_state.gps_accuracy_m),
-				diag_updated_at = COALESCE(EXCLUDED.diag_updated_at, vehicle_current_state.diag_updated_at),
-				updated_at = now()
-			WHERE vehicle_current_state.last_position_at IS NULL
-			   OR EXCLUDED.last_position_at > vehicle_current_state.last_position_at`,
+			WITH prev AS (
+				SELECT presence, COALESCE(device_id, '') AS device_id
+				FROM vehicle_current_state
+				WHERE vehicle_id = $1
+			),
+			upd AS (
+				INSERT INTO vehicle_current_state (
+					vehicle_id, tenant_id, presence, motion, device_id, lat, lng, speed_kmh, ignition, heading,
+					attributes, last_event_at, last_position_at, last_online_at, ext_power, battery_pct, gsm_signal,
+					satellites, gps_accuracy_m, diag_updated_at, updated_at
+				) VALUES ($1,$2,'online',$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$11,$12,$13,$14,$15,$16,$17,now())
+				ON CONFLICT (vehicle_id) DO UPDATE SET
+					presence = 'online',
+					motion = EXCLUDED.motion,
+					device_id = EXCLUDED.device_id,
+					lat = EXCLUDED.lat,
+					lng = EXCLUDED.lng,
+					speed_kmh = EXCLUDED.speed_kmh,
+					ignition = EXCLUDED.ignition,
+					heading = EXCLUDED.heading,
+					attributes = EXCLUDED.attributes,
+					last_event_at = EXCLUDED.last_event_at,
+					last_position_at = EXCLUDED.last_position_at,
+					last_online_at = EXCLUDED.last_online_at,
+					ext_power = COALESCE(EXCLUDED.ext_power, vehicle_current_state.ext_power),
+					battery_pct = COALESCE(EXCLUDED.battery_pct, vehicle_current_state.battery_pct),
+					gsm_signal = COALESCE(EXCLUDED.gsm_signal, vehicle_current_state.gsm_signal),
+					satellites = COALESCE(EXCLUDED.satellites, vehicle_current_state.satellites),
+					gps_accuracy_m = COALESCE(EXCLUDED.gps_accuracy_m, vehicle_current_state.gps_accuracy_m),
+					diag_updated_at = COALESCE(EXCLUDED.diag_updated_at, vehicle_current_state.diag_updated_at),
+					updated_at = now()
+				WHERE vehicle_current_state.last_position_at IS NULL
+				   OR EXCLUDED.last_position_at > vehicle_current_state.last_position_at
+				RETURNING vehicle_id, tenant_id, COALESCE(device_id, '') AS device_id
+			)
+			INSERT INTO device_diagnostic_events (id, tenant_id, device_id, vehicle_id, at, kind, summary, attrs)
+			SELECT $18, upd.tenant_id, upd.device_id, upd.vehicle_id, $11, $19, $20,
+				jsonb_build_object('from', COALESCE(prev.presence, ''), 'to', 'online')
+			FROM upd
+			LEFT JOIN prev ON true
+			WHERE COALESCE(prev.presence, '') IS DISTINCT FROM 'online'`,
 			in.VehicleID, in.TenantID, motion, in.DeviceID, in.Lat, in.Lng, in.SpeedKmh, in.Ignition, in.Heading, attrs, at,
 			extPower, batteryPct, gsmSignal, satellites, gpsAccuracy, diagAt,
+			ids.New("dde"), kind, summary,
 		)
 		queued++
 	}
@@ -213,13 +273,17 @@ func (s *StateStore) applyPositionInTx(ctx context.Context, tx pgx.Tx, in Positi
 	extPower, batteryPct, gsmSignal, satellites, gpsAccuracy, diagAt := diagnosticValues(in.Attributes, at)
 
 	override := vehicles.Status("")
+	var prevPresence vehicles.Presence
+	var hadState bool
 	if syncStatus {
 		cur, err := getStateTx(ctx, tx, in.TenantID, in.VehicleID)
 		if err != nil && !isNotFound(err) {
 			return "", "", err
 		}
 		if err == nil {
+			hadState = true
 			override = cur.OverrideStatus
+			prevPresence = cur.Presence
 			prev = vehicles.EffectiveStatus(cur.Presence, cur.Motion, cur.OverrideStatus)
 			if cur.LastPositionAt != nil && eventbus.IsStale(*cur.LastPositionAt, at) {
 				return prev, prev, nil
@@ -271,6 +335,17 @@ func (s *StateStore) applyPositionInTx(ctx context.Context, tx pgx.Tx, in Positi
 		override = vehicles.Status(gotOverride)
 	}
 	next = vehicles.EffectiveStatus(vehicles.Presence(gotPresence), vehicles.Motion(gotMotion), override)
+
+	// Write-light timeline: record presence → online when recovering from silent/offline.
+	if syncStatus && (!hadState || prevPresence != vehicles.PresenceOnline) {
+		kind, summary := presenceDiagnosticKind(vehicles.PresenceOnline)
+		if err := insertDiagnosticEventTx(ctx, tx, in.TenantID, in.DeviceID, in.VehicleID, kind, summary, at, map[string]any{
+			"from": string(prevPresence), "to": "online",
+		}); err != nil {
+			return "", "", err
+		}
+	}
+
 	if !syncStatus || prev == next {
 		return prev, next, nil
 	}
@@ -299,11 +374,15 @@ func (s *StateStore) UpsertPresence(ctx context.Context, tenantID, vehicleID str
 	}
 	defer tx.Rollback(ctx)
 
+	var prevPresence vehicles.Presence
+	var deviceID string
 	cur, err := getStateTx(ctx, tx, tenantID, vehicleID)
 	if err != nil && !isNotFound(err) {
 		return "", "", err
 	}
 	if err == nil {
+		prevPresence = cur.Presence
+		deviceID = cur.DeviceID
 		prev = vehicles.EffectiveStatus(cur.Presence, cur.Motion, cur.OverrideStatus)
 		if cur.LastEventAt != nil && eventbus.IsStale(*cur.LastEventAt, at) {
 			return prev, prev, nil
@@ -349,7 +428,18 @@ func (s *StateStore) UpsertPresence(ctx context.Context, tenantID, vehicleID str
 	if err != nil {
 		return "", "", err
 	}
+	if deviceID == "" {
+		deviceID = cur.DeviceID
+	}
 	next = vehicles.EffectiveStatus(cur.Presence, cur.Motion, cur.OverrideStatus)
+	if prevPresence != cur.Presence {
+		kind, summary := presenceDiagnosticKind(cur.Presence)
+		if err := insertDiagnosticEventTx(ctx, tx, tenantID, deviceID, vehicleID, kind, summary, at, map[string]any{
+			"from": string(prevPresence), "to": string(cur.Presence),
+		}); err != nil {
+			return "", "", err
+		}
+	}
 	if err := syncVehicleStatusTx(ctx, tx, tenantID, vehicleID, next); err != nil {
 		return "", "", err
 	}
@@ -446,21 +536,21 @@ func (s *StateStore) MarkStale(ctx context.Context) (int64, error) {
 		SET presence = 'stale', updated_at = now()
 		WHERE presence = 'online'
 		  AND updated_at + stale_after < now()
-		RETURNING vehicle_id, tenant_id, motion, override_status`)
+		RETURNING vehicle_id, tenant_id, COALESCE(device_id, ''), motion, override_status`)
 	if err != nil {
 		return 0, err
 	}
 	defer rows.Close()
 
 	type hit struct {
-		vehicleID, tenantID string
-		motion              vehicles.Motion
-		override            vehicles.Status
+		vehicleID, tenantID, deviceID string
+		motion                        vehicles.Motion
+		override                      vehicles.Status
 	}
 	var hits []hit
 	for rows.Next() {
 		var h hit
-		if err := rows.Scan(&h.vehicleID, &h.tenantID, &h.motion, &h.override); err != nil {
+		if err := rows.Scan(&h.vehicleID, &h.tenantID, &h.deviceID, &h.motion, &h.override); err != nil {
 			return 0, err
 		}
 		hits = append(hits, h)
@@ -468,9 +558,16 @@ func (s *StateStore) MarkStale(ctx context.Context) (int64, error) {
 	if err := rows.Err(); err != nil {
 		return 0, err
 	}
+	now := time.Now().UTC()
+	kind, summary := presenceDiagnosticKind(vehicles.PresenceStale)
 	for _, h := range hits {
 		status := vehicles.EffectiveStatus(vehicles.PresenceStale, h.motion, h.override)
 		if err := syncVehicleStatusTx(ctx, tx, h.tenantID, h.vehicleID, status); err != nil {
+			return 0, err
+		}
+		if err := insertDiagnosticEventTx(ctx, tx, h.tenantID, h.deviceID, h.vehicleID, kind, summary, now, map[string]any{
+			"from": "online", "to": "stale",
+		}); err != nil {
 			return 0, err
 		}
 	}

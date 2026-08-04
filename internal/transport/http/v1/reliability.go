@@ -1,19 +1,16 @@
 package v1
 
 import (
-	"context"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/ostoul/ostoul-api/internal/billing"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
 	"github.com/ostoul/ostoul-api/internal/reliability"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
+	"github.com/ostoul/ostoul-api/pkg/paging"
 )
-
-type reliabilityTimelineService interface {
-	VehicleTimeline(context.Context, string, string) (reliability.VehicleTimeline, error)
-}
 
 func (h *Handler) reliabilitySummary(w http.ResponseWriter, r *http.Request) {
 	if !h.requireEntitlement(w, r, billing.EntitlementReliability) {
@@ -73,6 +70,34 @@ func (h *Handler) reliabilityVehicles(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, res)
 }
 
+func (h *Handler) reliabilityVehicleDetail(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementReliability) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.Reliability == nil {
+		httpx.WriteError(w, apperr.Unavailable("reliability unavailable"))
+		return
+	}
+	res, err := h.deps.Reliability.ListVehicles(r.Context(), tid, reliability.ListFilter{
+		VehicleID: r.PathValue("id"),
+		Params:    paging.Params{Page: 1, PageSize: 1},
+	})
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if len(res.Items) == 0 {
+		httpx.WriteError(w, apperr.NotFound("vehicle"))
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, res.Items[0])
+}
+
 func (h *Handler) reliabilityVehicleTimeline(w http.ResponseWriter, r *http.Request) {
 	if !h.requireEntitlement(w, r, billing.EntitlementReliability) {
 		return
@@ -86,12 +111,21 @@ func (h *Handler) reliabilityVehicleTimeline(w http.ResponseWriter, r *http.Requ
 		httpx.WriteError(w, apperr.Unavailable("reliability unavailable"))
 		return
 	}
-	timeline, ok := h.deps.Reliability.(reliabilityTimelineService)
-	if !ok {
-		httpx.WriteError(w, apperr.Unavailable("reliability timeline unavailable"))
-		return
+	limit := 50
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 {
+			httpx.WriteError(w, apperr.Validation("invalid limit", apperr.FieldIssue{
+				Field: "limit",
+				Issue: "must be a positive integer",
+			}))
+			return
+		}
+		limit = n
 	}
-	out, err := timeline.VehicleTimeline(r.Context(), tid, r.PathValue("id"))
+	out, err := h.deps.Reliability.VehicleTimeline(r.Context(), tid, r.PathValue("id"), reliability.TimelineFilter{
+		Limit: limit,
+	})
 	if err != nil {
 		httpx.WriteError(w, err)
 		return

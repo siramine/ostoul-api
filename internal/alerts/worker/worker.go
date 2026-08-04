@@ -27,12 +27,14 @@ type AlertWorker struct {
 }
 
 // EnableRulesCache installs a tenant TTL cache for alert rules.
+// Keep TTL short so disable/enable via API takes effect quickly (API and worker
+// are separate processes; in-process invalidation is not shared).
 func (w *AlertWorker) EnableRulesCache(ttl time.Duration) {
 	if w == nil {
 		return
 	}
 	if ttl <= 0 {
-		ttl = 2 * time.Minute
+		ttl = 15 * time.Second
 	}
 	w.RulesCache = ttlcache.New[[]ruleRow](ttl)
 }
@@ -329,17 +331,30 @@ func (w *AlertWorker) loadRules(ctx context.Context, tenantID string) ([]ruleRow
 		return nil, err
 	}
 	if len(out) == 0 {
-		// Fallback overspeed when no rules seeded.
-		limit := w.DefaultLimit
-		if limit <= 0 {
-			limit = 120
+		var total int
+		if err := w.Pool.QueryRow(ctx, `
+			SELECT count(*)::int FROM alert_rules WHERE tenant_id=$1`, tenantID).Scan(&total); err != nil {
+			return nil, err
 		}
-		out = append(out, ruleRow{ID: "default", RuleType: "overspeed", Threshold: limit})
+		// Only seed a default overspeed when the tenant has never configured rules.
+		// If rules exist but are all disabled, stay empty so generation stops.
+		if useDefaultOverspeedFallback(total) {
+			limit := w.DefaultLimit
+			if limit <= 0 {
+				limit = 120
+			}
+			out = append(out, ruleRow{ID: "default", RuleType: "overspeed", Threshold: limit})
+		}
 	}
 	if w.RulesCache != nil {
 		w.RulesCache.Set(tenantID, out)
 	}
 	return out, nil
+}
+
+// useDefaultOverspeedFallback is true only when the tenant has no alert_rules rows at all.
+func useDefaultOverspeedFallback(totalRules int) bool {
+	return totalRules == 0
 }
 
 func (w *AlertWorker) publish(ctx context.Context, t eventbus.Type, tenantID, key string, payload map[string]any) error {

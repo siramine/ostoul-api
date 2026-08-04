@@ -59,6 +59,7 @@ func (b planBilling) ProviderConfigured() bool { return false }
 type isolatingReliability struct {
 	byTenant map[string]reliability.Summary
 	vehicles map[string][]reliability.VehicleHealth
+	events   map[string]map[string][]reliability.DiagnosticEvent // tenant -> vehicle -> events
 }
 
 func (s *isolatingReliability) Summary(_ context.Context, tenantID string) (reliability.Summary, error) {
@@ -71,15 +72,52 @@ func (s *isolatingReliability) ListVehicles(_ context.Context, tenantID string, 
 		items = []reliability.VehicleHealth{}
 	}
 	filtered := items
-	if f.Presence != "" {
+	if f.VehicleID != "" {
 		filtered = nil
 		for _, v := range items {
-			if v.Presence == f.Presence {
+			if v.VehicleID == f.VehicleID {
 				filtered = append(filtered, v)
 			}
 		}
 	}
+	if f.Presence != "" {
+		next := filtered[:0]
+		for _, v := range filtered {
+			if v.Presence == f.Presence {
+				next = append(next, v)
+			}
+		}
+		filtered = next
+	}
 	return paging.NewResult(filtered, len(filtered), f.Params), nil
+}
+
+func (s *isolatingReliability) VehicleTimeline(_ context.Context, tenantID, vehicleID string, f reliability.TimelineFilter) (reliability.VehicleTimeline, error) {
+	items := s.vehicles[tenantID]
+	var vehicle reliability.VehicleHealth
+	found := false
+	for _, v := range items {
+		if v.VehicleID == vehicleID {
+			vehicle = v
+			found = true
+			break
+		}
+	}
+	if !found {
+		return reliability.VehicleTimeline{}, apperr.NotFound("vehicle")
+	}
+	events := s.events[tenantID][vehicleID]
+	if events == nil {
+		events = []reliability.DiagnosticEvent{}
+	}
+	limit := f.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	if len(events) > limit {
+		events = events[:limit]
+	}
+	return reliability.VehicleTimeline{Vehicle: vehicle, Events: events}, nil
 }
 
 func TestReliabilityEntitlementAndIsolation(t *testing.T) {
@@ -101,6 +139,7 @@ func TestReliabilityEntitlementAndIsolation(t *testing.T) {
 		"user_a": {"org_a": "Admin", "org_b": "Viewer"},
 		"user_s": {"org_starter": "Admin"},
 	}}
+	at := time.Date(2026, 8, 4, 10, 0, 0, 0, time.UTC)
 	rel := &isolatingReliability{
 		byTenant: map[string]reliability.Summary{
 			"org_a": {TotalVehicles: 2, Online: 1, Stale: 1, Offline: 0, StaleOrOffline: 1},
@@ -113,6 +152,18 @@ func TestReliabilityEntitlementAndIsolation(t *testing.T) {
 			},
 			"org_b": {
 				{VehicleID: "veh_b1", Plate: "B-1", Presence: "online"},
+			},
+		},
+		events: map[string]map[string][]reliability.DiagnosticEvent{
+			"org_a": {
+				"veh_a1": {
+					{ID: "dde_a1", At: at, Kind: "presence_stale", Summary: "Vehicle became stale (no recent telemetry)"},
+				},
+			},
+			"org_b": {
+				"veh_b1": {
+					{ID: "dde_b1", At: at, Kind: "presence_online", Summary: "Device reported online"},
+				},
 			},
 		},
 	}
@@ -189,6 +240,83 @@ func TestReliabilityEntitlementAndIsolation(t *testing.T) {
 		h.ServeHTTP(rec, req)
 		if rec.Code != http.StatusUnprocessableEntity {
 			t.Fatalf("expected 422, got %d", rec.Code)
+		}
+	})
+
+	t.Run("timeline ok", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/reliability/vehicles/veh_a1/timeline", nil)
+		req.Header.Set("Authorization", "Bearer "+tokA.AccessToken)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+		}
+		var body reliability.VehicleTimeline
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if body.Vehicle.VehicleID != "veh_a1" || len(body.Events) != 1 || body.Events[0].Kind != "presence_stale" {
+			t.Fatalf("timeline %+v", body)
+		}
+	})
+
+	t.Run("timeline tenant isolation", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/reliability/vehicles/veh_b1/timeline", nil)
+		req.Header.Set("Authorization", "Bearer "+tokA.AccessToken)
+		req.Header.Set("X-Org-Id", "org_b")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+		}
+		var body reliability.VehicleTimeline
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if body.Vehicle.VehicleID != "veh_b1" {
+			t.Fatalf("vehicle %+v", body.Vehicle)
+		}
+		for _, e := range body.Events {
+			if e.ID == "dde_a1" {
+				t.Fatalf("cross-tenant event leak %+v", e)
+			}
+		}
+	})
+
+	t.Run("timeline not found other tenant vehicle", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/reliability/vehicles/veh_b1/timeline", nil)
+		req.Header.Set("Authorization", "Bearer "+tokA.AccessToken)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("expected 404, got %d body %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("timeline starter forbidden", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/reliability/vehicles/veh_a1/timeline", nil)
+		req.Header.Set("Authorization", "Bearer "+tokStarter.AccessToken)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("expected 403, got %d", rec.Code)
+		}
+	})
+
+	t.Run("vehicle detail ok", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/reliability/vehicles/veh_a1", nil)
+		req.Header.Set("Authorization", "Bearer "+tokA.AccessToken)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+		}
+		var body reliability.VehicleHealth
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if body.VehicleID != "veh_a1" || body.Presence != "stale" {
+			t.Fatalf("detail %+v", body)
 		}
 	})
 }

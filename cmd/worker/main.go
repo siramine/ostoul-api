@@ -79,7 +79,7 @@ func main() {
 		FenceCache: ttlcache.New[[]geofences.Geofence](2 * time.Minute),
 	}
 	alertW := &alertworker.AlertWorker{Pool: pool, Alerts: &alertspg.AlertRepo{Pool: pool}, Bus: publishBus, DefaultLimit: cfg.OverspeedKmh}
-	alertW.EnableRulesCache(2 * time.Minute)
+	alertW.EnableRulesCache(15 * time.Second)
 	presenceW := &devicesworker.PresenceWorker{Pool: pool}
 	notifyRepo := &notifypg.NotificationRepo{Pool: pool}
 	notifySvc := &notifypg.Service{Store: notifyRepo, Sender: notifications.NewSenderFromConfig(cfg)}

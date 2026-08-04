@@ -893,7 +893,7 @@ Effort: XS <1d · S 1–2d · M 3–5d · L 1–2w. No XL.
 
 | ID | Title | Repo | Size | Risk |
 |----|-------|------|------|------|
-| R8 | Diagnostic timeline API + UI | both | M | L |
+| R8 | Diagnostic timeline API + UI (**done** — `docs/features/diagnostic-timeline.md`) | both | M | L |
 | R9 | Internal platform-health endpoint (ops) | api | S | M |
 | F3 | Fuel-card CSV import + mappings | both | L→split M+M | M |
 | N1 | Installation sessions API | api | M | L |

@@ -150,7 +150,8 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET | `/ops/exceptions` | implemented | Exception board |
 | GET | `/reliability/summary` | implemented | Fleet health counts; entitlement `reliability` |
 | GET | `/reliability/vehicles` | implemented | Vehicle health list; filter `presence` |
-| GET | `/reliability/vehicles/{id}` | implemented | Vehicle health plus diagnostic event timeline |
+| GET | `/reliability/vehicles/{id}` | implemented | Vehicle health detail + recommendations |
+| GET | `/reliability/vehicles/{id}/timeline` | implemented | Diagnostic events (`presence_*`); optional `limit` |
 | POST | `/jobs/{id}/tracking-links` | implemented | Create public tracking link; entitlement `tracking_links` |
 | GET | `/jobs/{id}/tracking-links` | implemented | List tracking links |
 | POST | `/tracking-links/{id}/revoke` | implemented | Revoke tracking link |

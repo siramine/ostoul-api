@@ -54,6 +54,7 @@ type ListFilter struct {
 
 // DiagnosticEvent is a material device diagnostic transition.
 type DiagnosticEvent struct {
+	ID      string         `json:"id"`
 	At      time.Time      `json:"at"`
 	Kind    string         `json:"kind"`
 	Summary string         `json:"summary"`
@@ -65,10 +66,16 @@ type VehicleTimeline struct {
 	Events  []DiagnosticEvent `json:"events"`
 }
 
+// TimelineFilter narrows diagnostic event lists.
+type TimelineFilter struct {
+	Limit int // default 50, max 200
+}
+
 // Service is the reliability application boundary.
 type Service interface {
 	Summary(ctx context.Context, tenantID string) (Summary, error)
 	ListVehicles(ctx context.Context, tenantID string, f ListFilter) (paging.Result[VehicleHealth], error)
+	VehicleTimeline(ctx context.Context, tenantID, vehicleID string, f TimelineFilter) (VehicleTimeline, error)
 }
 
 // RecommendationCodes returns actionable, stable UI codes for a health row.

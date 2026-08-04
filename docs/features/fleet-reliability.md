@@ -5,8 +5,9 @@
 | **Status** | implemented |
 | **Owner** | engineering |
 | **Created** | 2026-08-03 |
-| **Updated** | 2026-08-03 |
+| **Updated** | 2026-08-04 |
 | **Related ADRs** | ADR-0001 (Traccar ingest-only), vehicle current-state |
+| **Follow-on** | [diagnostic-timeline.md](diagnostic-timeline.md) (R8) |
 
 ## Goal / problem statement
 
@@ -16,8 +17,8 @@ Give fleet operators a customer-safe view of vehicle and device health (online /
 
 ### In scope
 
-- `GET /api/v1/reliability/summary`, `GET /api/v1/reliability/vehicles`, `GET /api/v1/reliability/vehicles/{id}` (timeline)
-- Diagnostic extract into `vehicle_current_state` / `device_diagnostic_events` when position attrs present
+- `GET /api/v1/reliability/summary`, `GET /api/v1/reliability/vehicles`, `GET /api/v1/reliability/vehicles/{id}`
+- Diagnostic extract into `vehicle_current_state` when position attrs present
 - Recommendation codes (stale / power / GSM) surfaced to the web UI
 - Entitlement `reliability` on Professional and Enterprise
 - Web screen `/reliability` under Operations
@@ -27,15 +28,19 @@ Give fleet operators a customer-safe view of vehicle and device health (online /
 - Likely-cause action execution (reboot / support notes)
 - Internal platform health (outbox / Kafka lag) exposed to tenants
 
+### Follow-on (R8)
+
+- Diagnostic event writes + `GET .../vehicles/{id}/timeline` — see `diagnostic-timeline.md`
+
 ## Dependencies
 
 - Domains: `vehicle_current_state`, `devices`, `vehicles`, billing entitlements
 - External systems: none new
-- Feature docs: `vehicle-current-state.md`, `ops-exception-board.md`
+- Feature docs: `vehicle-current-state.md`, `ops-exception-board.md`, `diagnostic-timeline.md`
 
 ## API changes
 
-- Endpoints: `GET /reliability/summary`, `GET /reliability/vehicles?presence=&q=&page=&pageSize=`
+- Endpoints: `GET /reliability/summary`, `GET /reliability/vehicles?presence=&q=&page=&pageSize=`, `GET /reliability/vehicles/{id}`
 - Auth: JWT Viewer+; entitlement `reliability`
 - Tenant: `X-Org-Id` / membership override
 
@@ -48,7 +53,7 @@ Give fleet operators a customer-safe view of vehicle and device health (online /
 
 ## Event changes
 
-- None (read model only)
+- None (read model only for MVP summary/list)
 
 ## UI changes
 

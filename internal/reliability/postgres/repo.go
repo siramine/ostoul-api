@@ -203,7 +203,14 @@ func (s *Service) ListVehicles(ctx context.Context, tenantID string, f reliabili
 	return paging.NewResult(items, total, f.Params), nil
 }
 
-func (s *Service) VehicleTimeline(ctx context.Context, tenantID, vehicleID string) (reliability.VehicleTimeline, error) {
+func (s *Service) VehicleTimeline(ctx context.Context, tenantID, vehicleID string, f reliability.TimelineFilter) (reliability.VehicleTimeline, error) {
+	limit := f.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
 	res, err := s.ListVehicles(ctx, tenantID, reliability.ListFilter{
 		VehicleID: vehicleID,
 		Params:    paging.Params{Page: 1, PageSize: 1},
@@ -216,10 +223,11 @@ func (s *Service) VehicleTimeline(ctx context.Context, tenantID, vehicleID strin
 	}
 	out := reliability.VehicleTimeline{Vehicle: res.Items[0], Events: []reliability.DiagnosticEvent{}}
 	rows, err := s.Pool.Query(ctx, `
-		SELECT at, kind, summary, attrs
+		SELECT id, at, kind, summary, attrs
 		FROM device_diagnostic_events
 		WHERE tenant_id=$1 AND vehicle_id=$2
-		ORDER BY at DESC LIMIT 50`, tenantID, vehicleID)
+		ORDER BY at DESC
+		LIMIT $3`, tenantID, vehicleID, limit)
 	if err != nil {
 		return reliability.VehicleTimeline{}, err
 	}
@@ -227,7 +235,7 @@ func (s *Service) VehicleTimeline(ctx context.Context, tenantID, vehicleID strin
 	for rows.Next() {
 		var event reliability.DiagnosticEvent
 		var raw []byte
-		if err := rows.Scan(&event.At, &event.Kind, &event.Summary, &raw); err != nil {
+		if err := rows.Scan(&event.ID, &event.At, &event.Kind, &event.Summary, &raw); err != nil {
 			return reliability.VehicleTimeline{}, err
 		}
 		_ = json.Unmarshal(raw, &event.Attrs)
@@ -235,11 +243,6 @@ func (s *Service) VehicleTimeline(ctx context.Context, tenantID, vehicleID strin
 	}
 	if err := rows.Err(); err != nil {
 		return reliability.VehicleTimeline{}, err
-	}
-	if len(out.Events) == 0 && out.Vehicle.UpdatedAt != nil {
-		out.Events = append(out.Events, reliability.DiagnosticEvent{
-			At: *out.Vehicle.UpdatedAt, Kind: "current_state", Summary: "Current device state",
-		})
 	}
 	return out, nil
 }
