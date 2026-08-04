@@ -37,6 +37,15 @@ func TestPlanEntitlements(t *testing.T) {
 	if !billing.HasEntitlement("enterprise", billing.EntitlementReliability) {
 		t.Fatal("enterprise must include reliability")
 	}
+	if billing.HasEntitlement("starter", billing.EntitlementInstallWorkflow) {
+		t.Fatal("starter must not include install_workflow")
+	}
+	if !billing.HasEntitlement("professional", billing.EntitlementInstallWorkflow) {
+		t.Fatal("professional must include install_workflow")
+	}
+	if !billing.HasEntitlement("enterprise", billing.EntitlementInstallWorkflow) {
+		t.Fatal("enterprise must include install_workflow")
+	}
 }
 
 func TestNormalizePlan(t *testing.T) {

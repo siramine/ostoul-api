@@ -21,6 +21,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/fuelanalytics"
 	"github.com/ostoul/ostoul-api/internal/gdpr"
 	"github.com/ostoul/ostoul-api/internal/geofences"
+	"github.com/ostoul/ostoul-api/internal/installations"
 	"github.com/ostoul/ostoul-api/internal/notifications"
 	"github.com/ostoul/ostoul-api/internal/onboarding"
 	"github.com/ostoul/ostoul-api/internal/outbox"
@@ -73,6 +74,7 @@ type Dependencies struct {
 	Onboarding         onboarding.Service
 	Reports            reports.Service
 	FuelAnalytics      fuelanalytics.Service
+	Installations      installations.Service
 	LocaleStore        LocaleStore
 	PublicTrackLimiter *ratelimit.Limiter
 	Positions          PositionLister
@@ -224,6 +226,15 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/report-runs/{id}/html", h.withAdmin(h.getReportRunHTML))
 	h.mux.Handle("GET /api/v1/fuel/analytics/summary", h.withAuth(h.fuelAnalyticsSummary))
 	h.mux.Handle("GET /api/v1/fuel/analytics/by-vehicle", h.withAuth(h.fuelAnalyticsByVehicle))
+	h.mux.Handle("GET /api/v1/installations", h.withAuth(h.listInstallations))
+	h.mux.Handle("POST /api/v1/installations", h.withWrite(h.createInstallation))
+	h.mux.Handle("GET /api/v1/installations/{id}", h.withAuth(h.getInstallation))
+	h.mux.Handle("POST /api/v1/installations/{id}/start", h.withWrite(h.startInstallation))
+	h.mux.Handle("PATCH /api/v1/installations/{id}/steps/{step}", h.withWrite(h.updateInstallationStep))
+	h.mux.Handle("POST /api/v1/installations/{id}/refresh-signals", h.withWrite(h.refreshInstallationSignals))
+	h.mux.Handle("POST /api/v1/installations/{id}/photos", h.withWrite(h.uploadInstallationPhoto))
+	h.mux.Handle("POST /api/v1/installations/{id}/complete", h.withWrite(h.completeInstallation))
+	h.mux.Handle("GET /api/v1/installations/{id}/report", h.withAuth(h.getInstallationReport))
 	h.mux.Handle("PATCH /api/v1/auth/me/locale", h.withAuth(h.patchLocale))
 	h.mux.Handle("GET /api/v1/ops/can-assign", h.withAuth(h.canAssignPreview))
 	h.mux.Handle("GET /api/v1/dvir/templates", h.withAuth(h.listDVIRTemplates))

@@ -169,6 +169,15 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET | `/report-runs/{id}/html` | implemented | |
 | GET | `/fuel/analytics/summary` | implemented | L/100km + cost/km; entitlement `fuel_analytics` |
 | GET | `/fuel/analytics/by-vehicle` | implemented | |
+| GET | `/installations` | implemented | Install sessions list; entitlement `install_workflow` |
+| POST | `/installations` | implemented | Create draft session `{deviceId,vehicleId?}` |
+| GET | `/installations/{id}` | implemented | Session + checklist + live signals |
+| POST | `/installations/{id}/start` | implemented | draft → in_progress |
+| PATCH | `/installations/{id}/steps/{step}` | implemented | Confirm/manual step; assign calls devices.Assign |
+| POST | `/installations/{id}/refresh-signals` | implemented | Auto-pass signal steps from VCS |
+| POST | `/installations/{id}/photos` | implemented | Multipart `photo` evidence |
+| POST | `/installations/{id}/complete` | implemented | `{result:passed\|failed}` + HTML report |
+| GET | `/installations/{id}/report` | implemented | Streams HTML install report |
 | PATCH | `/auth/me/locale` | implemented | `en`\|`fr` |
 | GET | `/ops/can-assign` | implemented | Gate preview |
 | GET | `/dvir/templates` | implemented | |

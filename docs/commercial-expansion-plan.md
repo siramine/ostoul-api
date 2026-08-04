@@ -1,8 +1,8 @@
 # Ostoul Commercial Expansion Plan
 
-**Status:** Planning only — no implementation until reviewed  
+**Status:** Phase 1 largely implemented; Phase 2 in progress (device installation workflow MVP landed)  
 **Repositories:** `ostoul-api` (Go 1.24), `ostoul-web` (React 19 + Vite)  
-**Date:** 2026-08-03  
+**Date:** 2026-08-04  
 **Related:** [roadmap.md](roadmap.md) · [architecture.md](architecture.md) · [implementation-plan.md](implementation-plan.md) · ADRs · `docs/features/`
 
 ---

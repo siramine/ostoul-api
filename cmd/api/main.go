@@ -34,6 +34,7 @@ import (
 	geopg "github.com/ostoul/ostoul-api/internal/geofences/postgres"
 	fuelanalyticspg "github.com/ostoul/ostoul-api/internal/fuelanalytics/postgres"
 	"github.com/ostoul/ostoul-api/internal/ingestion"
+	installationpg "github.com/ostoul/ostoul-api/internal/installations/postgres"
 	onboardingpg "github.com/ostoul/ostoul-api/internal/onboarding/postgres"
 	"github.com/ostoul/ostoul-api/internal/notifications"
 	notifypg "github.com/ostoul/ostoul-api/internal/notifications/postgres"
@@ -223,6 +224,8 @@ func main() {
 		bridge.OTA = catalogpg.OTAProgressAdapter{Catalog: catalogSvc}
 		rtHub := realtime.NewHub()
 		rtHub.Log = log
+		deviceSvc := &devicespg.DeviceService{Repo: &devicespg.DeviceRepo{Pool: pool}, Mapper: mapper, Commands: deviceCmds}
+		installSvc := &installationpg.Service{Pool: pool, Devices: deviceSvc, Storage: blobStore}
 		apiDeps = v1.Dependencies{
 			Auth:             composite,
 			AuthSvc:          authSvc,
@@ -230,7 +233,7 @@ func main() {
 			Fleets:           &fleetspg.FleetService{Repo: &fleetspg.FleetRepo{Pool: pool}},
 			Vehicles:         &vehiclespg.VehicleService{Repo: &vehiclespg.VehicleRepo{Pool: pool}},
 			VehicleStates:    stateStore,
-			Devices:          &devicespg.DeviceService{Repo: &devicespg.DeviceRepo{Pool: pool}, Mapper: mapper, Commands: deviceCmds},
+			Devices:          deviceSvc,
 			Alerts:           &alertspg.AlertService{Repo: &alertspg.AlertRepo{Pool: pool}},
 			Trips:            &tripspg.TripService{Repo: &tripspg.TripRepo{Pool: pool}},
 			Geofences:        &geopg.GeofenceService{Repo: &geopg.GeofenceRepo{Pool: pool}},
@@ -240,6 +243,7 @@ func main() {
 			Onboarding:       &onboardingpg.Service{Pool: pool},
 			Reports:          reportsSvc,
 			FuelAnalytics:    &fuelanalyticspg.Service{Pool: pool},
+			Installations:    installSvc,
 			LocaleStore:      &authpg.LocaleRepo{Pool: pool},
 			PublicTrackLimiter: ratelimit.New(time.Minute, 60),
 			Positions:        stateStore,
