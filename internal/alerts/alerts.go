@@ -45,6 +45,10 @@ type Alert struct {
 	// Notes is dispatcher-only free text (persisted; not shown to drivers).
 	Notes string `json:"notes,omitempty"`
 
+	// Lat/Lng are the vehicle position at trigger time (nil for offline / legacy rows).
+	Lat *float64 `json:"lat,omitempty"`
+	Lng *float64 `json:"lng,omitempty"`
+
 	// Enriched presentation fields.
 	Plate      string `json:"plate,omitempty"`
 	DriverName string `json:"driverName,omitempty"`

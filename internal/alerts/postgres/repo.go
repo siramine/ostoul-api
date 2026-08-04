@@ -17,7 +17,7 @@ type AlertRepo struct{ Pool *pgxpool.Pool }
 const alertSelect = `
 	SELECT a.id, a.tenant_id, a.severity, a.type, a.vehicle_id, a.status, a.assigned_to, a.created_at,
 	       a.acknowledged_at, a.resolved_at, a.acknowledged_by, a.resolved_by,
-	       COALESCE(a.notes, ''),
+	       COALESCE(a.notes, ''), a.lat, a.lng,
 	       COALESCE(v.plate, ''),
 	       COALESCE(d.name, ''),
 	       COALESCE((
@@ -35,7 +35,7 @@ func scanAlert(row pgx.Row) (alerts.Alert, error) {
 	var ackAt, resAt *time.Time
 	err := row.Scan(
 		&a.ID, &a.TenantID, &a.Severity, &a.Type, &a.VehicleID, &a.Status, &a.AssignedTo, &a.CreatedAt,
-		&ackAt, &resAt, &a.AcknowledgedBy, &a.ResolvedBy, &a.Notes,
+		&ackAt, &resAt, &a.AcknowledgedBy, &a.ResolvedBy, &a.Notes, &a.Lat, &a.Lng,
 		&a.Plate, &a.DriverName, &a.City,
 	)
 	if err != nil {
@@ -64,10 +64,10 @@ func (r *AlertRepo) Create(ctx context.Context, a alerts.Alert) (alerts.Alert, e
 	a.Time = a.CreatedAt
 	_, err := r.Pool.Exec(ctx, `
 		INSERT INTO alerts (id, tenant_id, severity, type, vehicle_id, status, assigned_to, created_at,
-			acknowledged_at, resolved_at, acknowledged_by, resolved_by, notes)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+			acknowledged_at, resolved_at, acknowledged_by, resolved_by, notes, lat, lng)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
 		a.ID, a.TenantID, a.Severity, a.Type, a.VehicleID, a.Status, a.AssignedTo, a.CreatedAt,
-		a.AcknowledgedAt, a.ResolvedAt, a.AcknowledgedBy, a.ResolvedBy, a.Notes)
+		a.AcknowledgedAt, a.ResolvedAt, a.AcknowledgedBy, a.ResolvedBy, a.Notes, a.Lat, a.Lng)
 	return a, err
 }
 

@@ -105,6 +105,7 @@ func (w *AlertWorker) evalOverspeed(ctx context.Context, evt eventbus.Envelope, 
 	if err != nil || !ok {
 		return err
 	}
+	lat, lng := coordsFromPayload(evt.Payload)
 	a, err := w.Alerts.Create(ctx, alerts.Alert{
 		TenantID:  evt.TenantID,
 		Severity:  alerts.SeverityWarning,
@@ -112,12 +113,17 @@ func (w *AlertWorker) evalOverspeed(ctx context.Context, evt eventbus.Envelope, 
 		VehicleID: vehicleID,
 		Status:    alerts.StatusActive,
 		CreatedAt: time.Now().UTC(),
+		Lat:       lat,
+		Lng:       lng,
 	})
 	if err != nil {
 		return err
 	}
 	payload := map[string]any{
 		"alertId": a.ID, "vehicleId": vehicleID, "speedKmh": speed, "limitKmh": limit, "ruleId": rule.ID,
+	}
+	if lat != nil && lng != nil {
+		payload["lat"], payload["lng"] = *lat, *lng
 	}
 	_ = w.enqueueWebhooks(ctx, evt.TenantID, string(eventbus.TypeOverspeed), payload)
 	return w.publish(ctx, eventbus.TypeOverspeed, evt.TenantID, a.ID, payload)
@@ -161,6 +167,7 @@ func (w *AlertWorker) evalIdle(ctx context.Context, evt eventbus.Envelope, rule 
 	if err != nil || !ok {
 		return err
 	}
+	lat, lng := coordsFromPayload(evt.Payload)
 	a, err := w.Alerts.Create(ctx, alerts.Alert{
 		TenantID:  evt.TenantID,
 		Severity:  alerts.SeverityInfo,
@@ -168,12 +175,17 @@ func (w *AlertWorker) evalIdle(ctx context.Context, evt eventbus.Envelope, rule 
 		VehicleID: vehicleID,
 		Status:    alerts.StatusActive,
 		CreatedAt: time.Now().UTC(),
+		Lat:       lat,
+		Lng:       lng,
 	})
 	if err != nil {
 		return err
 	}
 	payload := map[string]any{
 		"alertId": a.ID, "vehicleId": vehicleID, "idleMinutes": minutes, "ruleId": rule.ID, "type": "idle_timeout",
+	}
+	if lat != nil && lng != nil {
+		payload["lat"], payload["lng"] = *lat, *lng
 	}
 	_ = w.enqueueWebhooks(ctx, evt.TenantID, string(eventbus.TypeAlertCreated), payload)
 	return w.publish(ctx, eventbus.TypeAlertCreated, evt.TenantID, a.ID, payload)
@@ -211,6 +223,7 @@ func (w *AlertWorker) evalHarsh(ctx context.Context, evt eventbus.Envelope, rule
 	if err != nil || !ok {
 		return err
 	}
+	lat, lng := coordsFromPayload(evt.Payload)
 	a, err := w.Alerts.Create(ctx, alerts.Alert{
 		TenantID:  evt.TenantID,
 		Severity:  alerts.SeverityCritical,
@@ -218,12 +231,17 @@ func (w *AlertWorker) evalHarsh(ctx context.Context, evt eventbus.Envelope, rule
 		VehicleID: vehicleID,
 		Status:    alerts.StatusActive,
 		CreatedAt: time.Now().UTC(),
+		Lat:       lat,
+		Lng:       lng,
 	})
 	if err != nil {
 		return err
 	}
 	payload := map[string]any{
 		"alertId": a.ID, "vehicleId": vehicleID, "fromSpeedKmh": prevSpeed, "toSpeedKmh": speed, "ruleId": rule.ID, "type": "harsh_braking",
+	}
+	if lat != nil && lng != nil {
+		payload["lat"], payload["lng"] = *lat, *lng
 	}
 	_ = w.enqueueWebhooks(ctx, evt.TenantID, string(eventbus.TypeAlertCreated), payload)
 	return w.publish(ctx, eventbus.TypeAlertCreated, evt.TenantID, a.ID, payload)
@@ -286,6 +304,7 @@ func (w *AlertWorker) handleGeofence(ctx context.Context, evt eventbus.Envelope)
 	if evt.Type == eventbus.TypeGeofenceEntered {
 		alertType = "geofence_enter"
 	}
+	lat, lng := coordsFromPayload(evt.Payload)
 	a, err := w.Alerts.Create(ctx, alerts.Alert{
 		TenantID:  evt.TenantID,
 		Severity:  sev,
@@ -293,6 +312,8 @@ func (w *AlertWorker) handleGeofence(ctx context.Context, evt eventbus.Envelope)
 		VehicleID: vehicleID,
 		Status:    alerts.StatusActive,
 		CreatedAt: time.Now().UTC(),
+		Lat:       lat,
+		Lng:       lng,
 	})
 	if err != nil {
 		return err
@@ -302,6 +323,9 @@ func (w *AlertWorker) handleGeofence(ctx context.Context, evt eventbus.Envelope)
 		"geofenceId": geofenceID,
 		"vehicleId":  vehicleID,
 		"at":         evt.OccurredAt,
+	}
+	if lat != nil && lng != nil {
+		payload["lat"], payload["lng"] = *lat, *lng
 	}
 	return w.enqueueWebhooks(ctx, evt.TenantID, string(evt.Type), payload)
 }
@@ -437,4 +461,14 @@ func asFloat(v any) (float64, bool) {
 	default:
 		return 0, false
 	}
+}
+
+// coordsFromPayload reads optional lat/lng from a position or geofence event payload.
+func coordsFromPayload(payload map[string]any) (*float64, *float64) {
+	lat, okLat := asFloat(payload["lat"])
+	lng, okLng := asFloat(payload["lng"])
+	if !okLat || !okLng {
+		return nil, nil
+	}
+	return &lat, &lng
 }

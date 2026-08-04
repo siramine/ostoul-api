@@ -5,7 +5,8 @@ Trips and alerts are telemetry-backed: GPS playback, enriched alert rows, and li
 ## API
 
 - `GET /trips/{id}/route` — positions in `[startedAt, endedAt]` as `{lat,lng,t}`
-- `GET /trips/{id}/events` — trip start/end + geofence + alert timeline
+- `GET /trips/{id}/events` — trip start/end + geofence + alert timeline (alerts include trigger `lat`/`lng` when known; legacy rows snap to nearest route point)
+- Alerts persist trigger `lat`/`lng` from the position/geofence event at create time
 - `GET /trips/{id}/series` — speed and fuel arrays from the same window
 - Trip worker accumulates `distance_km` via haversine between consecutive positions
 - Alerts join vehicle plate / driver name / city; persist `acknowledged_at` / `resolved_at`
@@ -13,7 +14,8 @@ Trips and alerts are telemetry-backed: GPS playback, enriched alert rows, and li
 
 ## Web
 
-- Trip detail loads route/events/series and plays back API breadcrumbs (map plane via `latLngToMap`)
+- Trip detail loads route/events/series and plays back API breadcrumbs
+- Alert and geofence events with coordinates render as markers on the trip map
 - Alert mappers and timelines use enriched fields and real ack/resolve times
 - Overview charts call the four live endpoints instead of client-side fillers
 

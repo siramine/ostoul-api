@@ -84,7 +84,8 @@ func (p *Playback) Events(ctx context.Context, tenantID string, t trips.Trip) ([
 					return nil, err
 				}
 				label := "Geofence " + et
-				events = append(events, trips.Event{Type: "geofence_" + et, At: at, Label: label})
+				glat, glng := nearestCoords(hist, at)
+				events = append(events, trips.Event{Type: "geofence_" + et, At: at, Label: label, Lat: glat, Lng: glng})
 			}
 			if err := rows.Err(); err != nil {
 				return nil, err
@@ -92,7 +93,7 @@ func (p *Playback) Events(ctx context.Context, tenantID string, t trips.Trip) ([
 		}
 
 		arows, err := p.Pool.Query(ctx, `
-			SELECT type, created_at FROM alerts
+			SELECT type, created_at, lat, lng FROM alerts
 			WHERE tenant_id=$1 AND vehicle_id=$2
 			  AND created_at >= $3 AND created_at <= $4
 			ORDER BY created_at ASC`, tenantID, t.VehicleID, t.StartedAt, ended)
@@ -101,10 +102,14 @@ func (p *Playback) Events(ctx context.Context, tenantID string, t trips.Trip) ([
 			for arows.Next() {
 				var typ string
 				var at time.Time
-				if err := arows.Scan(&typ, &at); err != nil {
+				var lat, lng *float64
+				if err := arows.Scan(&typ, &at, &lat, &lng); err != nil {
 					return nil, err
 				}
-				events = append(events, trips.Event{Type: typ, At: at, Label: humanizeEventLabel(typ)})
+				if lat == nil || lng == nil {
+					lat, lng = nearestCoords(hist, at)
+				}
+				events = append(events, trips.Event{Type: typ, At: at, Label: humanizeEventLabel(typ), Lat: lat, Lng: lng})
 			}
 			if err := arows.Err(); err != nil {
 				return nil, err
@@ -305,6 +310,35 @@ func sortEvents(events []trips.Event) {
 			j--
 		}
 	}
+}
+
+// nearestCoords returns the trip breadcrumb closest in time to at (nil if hist empty).
+func nearestCoords(hist []telemetry.Position, at time.Time) (*float64, *float64) {
+	if len(hist) == 0 {
+		return nil, nil
+	}
+	best := 0
+	bestAbs := absDuration(hist[0].RecordedAt.Sub(at))
+	for i := 1; i < len(hist); i++ {
+		d := absDuration(hist[i].RecordedAt.Sub(at))
+		if d < bestAbs {
+			best = i
+			bestAbs = d
+			continue
+		}
+		if hist[i].RecordedAt.After(at) {
+			break
+		}
+	}
+	lat, lng := hist[best].Lat, hist[best].Lng
+	return &lat, &lng
+}
+
+func absDuration(d time.Duration) time.Duration {
+	if d < 0 {
+		return -d
+	}
+	return d
 }
 
 func humanizeEventLabel(typ string) string {

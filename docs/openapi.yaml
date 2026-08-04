@@ -4709,6 +4709,12 @@ components:
         notes:
           type: string
           description: Dispatcher-only free text persisted on the alert
+        lat:
+          type: [number, 'null']
+          description: Vehicle latitude at alert trigger time
+        lng:
+          type: [number, 'null']
+          description: Vehicle longitude at alert trigger time
 
     AlertIdsRequest:
       type: object

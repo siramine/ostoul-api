@@ -57,13 +57,13 @@ func (w *GeofenceWorker) Handle(ctx context.Context, evt eventbus.Envelope) erro
 		if inside && !wasInside {
 			_ = w.recordEvent(ctx, tenantID, g.ID, vehicleID, "entered", evt.OccurredAt)
 			_ = w.publish(ctx, eventbus.TypeGeofenceEntered, tenantID, map[string]any{
-				"geofenceId": g.ID, "vehicleId": vehicleID, "at": evt.OccurredAt,
+				"geofenceId": g.ID, "vehicleId": vehicleID, "at": evt.OccurredAt, "lat": lat, "lng": lng,
 			}, evt.IdempotencyKey+":"+g.ID+":enter")
 		}
 		if !inside && wasInside {
 			_ = w.recordEvent(ctx, tenantID, g.ID, vehicleID, "exited", evt.OccurredAt)
 			_ = w.publish(ctx, eventbus.TypeGeofenceExited, tenantID, map[string]any{
-				"geofenceId": g.ID, "vehicleId": vehicleID, "at": evt.OccurredAt,
+				"geofenceId": g.ID, "vehicleId": vehicleID, "at": evt.OccurredAt, "lat": lat, "lng": lng,
 			}, evt.IdempotencyKey+":"+g.ID+":exit")
 		}
 	}
