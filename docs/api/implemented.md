@@ -161,8 +161,8 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | POST | `/onboarding/steps/{id}/dismiss` | implemented | Optional steps only |
 | GET | `/onboarding/templates/{vehicles\|drivers}` | implemented | CSV import template |
 | POST | `/onboarding/import/{vehicles\|drivers}` | implemented | Raw or multipart CSV import |
-| GET/POST | `/report-schedules` | implemented | Weekly/daily exec reports; entitlement `scheduled_reports` |
-| POST | `/report-schedules/preview` | implemented | Weekly report HTML preview without a run |
+| GET/POST | `/report-schedules` | implemented | Daily/weekly exec reports; recipients `{email,locale?,includePdf?}` (legacy string emails OK); entitlement `scheduled_reports` |
+| POST | `/report-schedules/preview` | implemented | HTML preview `{locale,cadence?}`; daily → 24h window |
 | DELETE | `/report-schedules/{id}` | implemented | |
 | POST | `/report-schedules/{id}/run` | implemented | Force run |
 | GET | `/report-runs` | implemented | |

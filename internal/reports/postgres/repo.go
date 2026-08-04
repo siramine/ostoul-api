@@ -30,6 +30,9 @@ type Service struct {
 
 func (s *Service) CreateSchedule(ctx context.Context, tenantID, actor string, in reports.CreateScheduleInput) (reports.Schedule, error) {
 	in = normalizeSchedule(in)
+	if len(in.Recipients) == 0 {
+		return reports.Schedule{}, apperr.Validation("recipients required", apperr.FieldIssue{Field: "recipients", Issue: "required"})
+	}
 	now := time.Now().UTC()
 	sch := reports.Schedule{
 		ID:         ids.New("rsch"),
@@ -127,13 +130,17 @@ func (s *Service) GetRunHTML(ctx context.Context, tenantID, runID string) (strin
 	return subject, html, err
 }
 
-// Preview renders the standard weekly executive snapshot without creating a run or sending mail.
-func (s *Service) Preview(ctx context.Context, tenantID, locale string) (string, string, error) {
+// Preview renders an executive snapshot without creating a run or sending mail.
+// cadence daily uses a 24h window; otherwise weekly (7d).
+func (s *Service) Preview(ctx context.Context, tenantID, locale, cadence string) (string, string, error) {
 	if locale != "fr" {
 		locale = "en"
 	}
 	end := time.Now().UTC()
 	start := end.Add(-7 * 24 * time.Hour)
+	if cadence == reports.CadenceDaily {
+		start = end.Add(-24 * time.Hour)
+	}
 	snap, err := s.buildSnapshot(ctx, tenantID, start, end)
 	if err != nil {
 		return "", "", err
@@ -211,15 +218,34 @@ func (s *Service) execute(ctx context.Context, sch reports.Schedule, now time.Ti
 		_ = s.failRun(ctx, run.ID, err.Error())
 		return reports.Run{}, err
 	}
+
+	byLocale := map[string]struct {
+		subject string
+		html    string
+	}{}
 	subject, htmlBody := renderExecutive(sch.Locale, snap)
+	byLocale[sch.Locale] = struct {
+		subject string
+		html    string
+	}{subject, htmlBody}
 	run.Subject = subject
 
-	for _, to := range sch.Recipients {
-		to = strings.TrimSpace(to)
-		if to == "" || s.Mailer == nil {
+	for _, rcpt := range sch.Recipients {
+		email := strings.TrimSpace(rcpt.Email)
+		if email == "" || s.Mailer == nil {
 			continue
 		}
-		if err := s.Mailer.SendHTML(ctx, to, subject, htmlBody); err != nil {
+		loc := rcpt.EffectiveLocale(sch.Locale)
+		rendered, ok := byLocale[loc]
+		if !ok {
+			subj, body := renderExecutive(loc, snap)
+			rendered = struct {
+				subject string
+				html    string
+			}{subj, body}
+			byLocale[loc] = rendered
+		}
+		if err := s.Mailer.SendHTML(ctx, email, rendered.subject, rendered.html); err != nil {
 			_ = s.failRun(ctx, run.ID, err.Error())
 			return reports.Run{}, err
 		}
@@ -323,20 +349,21 @@ func scanSchedule(row scanner) (reports.Schedule, error) {
 	if err != nil {
 		return reports.Schedule{}, err
 	}
-	_ = json.Unmarshal(raw, &sch.Recipients)
-	if sch.Recipients == nil {
-		sch.Recipients = []string{}
-	}
+	sch.Recipients = reports.ParseRecipientsJSON(raw)
 	return sch, nil
 }
 
 func normalizeSchedule(in reports.CreateScheduleInput) reports.CreateScheduleInput {
-	in.Name = strings.TrimSpace(in.Name)
-	if in.Name == "" {
-		in.Name = "Executive weekly report"
-	}
 	if in.Cadence != reports.CadenceDaily {
 		in.Cadence = reports.CadenceWeekly
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" {
+		if in.Cadence == reports.CadenceDaily {
+			in.Name = "Executive daily report"
+		} else {
+			in.Name = "Executive weekly report"
+		}
 	}
 	if strings.TrimSpace(in.Timezone) == "" {
 		in.Timezone = "Africa/Casablanca"
@@ -350,12 +377,25 @@ func normalizeSchedule(in reports.CreateScheduleInput) reports.CreateScheduleInp
 	if in.Locale != "fr" {
 		in.Locale = "en"
 	}
-	cleaned := make([]string, 0, len(in.Recipients))
+	cleaned := make(reports.RecipientList, 0, len(in.Recipients))
 	for _, r := range in.Recipients {
-		r = strings.TrimSpace(r)
-		if r != "" {
-			cleaned = append(cleaned, r)
+		email := strings.TrimSpace(r.Email)
+		if email == "" {
+			continue
 		}
+		loc := strings.ToLower(strings.TrimSpace(r.Locale))
+		if loc != "en" && loc != "fr" {
+			loc = ""
+		}
+		includePDF := r.IncludePDF
+		if !includePDF {
+			includePDF = in.IncludePDF
+		}
+		cleaned = append(cleaned, reports.Recipient{
+			Email:      email,
+			Locale:     loc,
+			IncludePDF: includePDF,
+		})
 	}
 	in.Recipients = cleaned
 	return in

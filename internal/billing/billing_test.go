@@ -34,6 +34,15 @@ func TestPlanEntitlements(t *testing.T) {
 	if !billing.HasEntitlement("professional", billing.EntitlementTrackingLinks) {
 		t.Fatal("professional must include tracking_links")
 	}
+	if billing.HasEntitlement("starter", billing.EntitlementScheduledReports) {
+		t.Fatal("starter must not include scheduled_reports")
+	}
+	if !billing.HasEntitlement("professional", billing.EntitlementScheduledReports) {
+		t.Fatal("professional must include scheduled_reports")
+	}
+	if !billing.HasEntitlement("enterprise", billing.EntitlementScheduledReports) {
+		t.Fatal("enterprise must include scheduled_reports")
+	}
 	if !billing.HasEntitlement("enterprise", billing.EntitlementReliability) {
 		t.Fatal("enterprise must include reliability")
 	}

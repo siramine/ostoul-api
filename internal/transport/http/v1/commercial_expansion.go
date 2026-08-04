@@ -93,10 +93,6 @@ func (h *Handler) createReportSchedule(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
-	if len(in.Recipients) == 0 {
-		httpx.WriteError(w, apperr.Validation("recipients required", apperr.FieldIssue{Field: "recipients", Issue: "required"}))
-		return
-	}
 	actor := ""
 	if p, ok := auth.FromContext(r.Context()); ok {
 		actor = p.UserID
@@ -124,7 +120,8 @@ func (h *Handler) previewReportSchedule(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var in struct {
-		Locale string `json:"locale"`
+		Locale  string `json:"locale"`
+		Cadence string `json:"cadence"`
 	}
 	if r.ContentLength > 0 {
 		if err := httpx.DecodeJSON(r, &in); err != nil {
@@ -140,7 +137,11 @@ func (h *Handler) previewReportSchedule(w http.ResponseWriter, r *http.Request) 
 		httpx.WriteError(w, apperr.Validation("invalid locale", apperr.FieldIssue{Field: "locale", Issue: "must be en or fr"}))
 		return
 	}
-	subject, htmlBody, err := h.deps.Reports.Preview(r.Context(), tid, locale)
+	cadence := strings.ToLower(strings.TrimSpace(in.Cadence))
+	if cadence != reports.CadenceDaily {
+		cadence = reports.CadenceWeekly
+	}
+	subject, htmlBody, err := h.deps.Reports.Preview(r.Context(), tid, locale, cadence)
 	if err != nil {
 		httpx.WriteError(w, err)
 		return

@@ -2,6 +2,8 @@ package reports
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -14,35 +16,102 @@ const (
 	StatusFailed  = "failed"
 )
 
+// Recipient is one email destination with optional per-recipient prefs.
+type Recipient struct {
+	Email      string `json:"email"`
+	Locale     string `json:"locale,omitempty"`     // en|fr; empty → schedule.locale
+	IncludePDF bool   `json:"includePdf,omitempty"` // default applied in normalize from schedule
+}
+
+// EffectiveLocale returns the recipient override or the schedule default.
+func (r Recipient) EffectiveLocale(scheduleLocale string) string {
+	loc := strings.ToLower(strings.TrimSpace(r.Locale))
+	if loc == "fr" || loc == "en" {
+		return loc
+	}
+	if scheduleLocale == "fr" {
+		return "fr"
+	}
+	return "en"
+}
+
+// RecipientList unmarshals legacy string arrays and object arrays.
+type RecipientList []Recipient
+
+// UnmarshalJSON accepts ["a@x.com"] and [{email,locale,includePdf}].
+func (l *RecipientList) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		*l = nil
+		return nil
+	}
+	var raws []json.RawMessage
+	if err := json.Unmarshal(data, &raws); err != nil {
+		return err
+	}
+	out := make([]Recipient, 0, len(raws))
+	for _, raw := range raws {
+		var s string
+		if err := json.Unmarshal(raw, &s); err == nil {
+			s = strings.TrimSpace(s)
+			if s != "" {
+				out = append(out, Recipient{Email: s})
+			}
+			continue
+		}
+		var r Recipient
+		if err := json.Unmarshal(raw, &r); err != nil {
+			return err
+		}
+		out = append(out, r)
+	}
+	*l = out
+	return nil
+}
+
+// ParseRecipientsJSON reads recipients JSONB that may contain strings or objects.
+func ParseRecipientsJSON(raw []byte) RecipientList {
+	if len(raw) == 0 || string(raw) == "null" {
+		return RecipientList{}
+	}
+	var list RecipientList
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return RecipientList{}
+	}
+	if list == nil {
+		return RecipientList{}
+	}
+	return list
+}
+
 // Schedule is a recurring executive report.
 type Schedule struct {
-	ID         string     `json:"id"`
-	TenantID   string     `json:"tenantId"`
-	Name       string     `json:"name"`
-	Cadence    string     `json:"cadence"`
-	Timezone   string     `json:"timezone"`
-	DayOfWeek  int        `json:"dayOfWeek"`
-	HourLocal  int        `json:"hourLocal"`
-	Locale     string     `json:"locale"`
-	Recipients []string   `json:"recipients"`
-	IncludePDF bool       `json:"includePdf"`
-	Active     bool       `json:"active"`
-	CreatedBy  string     `json:"createdBy,omitempty"`
-	CreatedAt  time.Time  `json:"createdAt"`
-	LastRunAt  *time.Time `json:"lastRunAt,omitempty"`
-	NextRunAt  time.Time  `json:"nextRunAt"`
+	ID         string        `json:"id"`
+	TenantID   string        `json:"tenantId"`
+	Name       string        `json:"name"`
+	Cadence    string        `json:"cadence"`
+	Timezone   string        `json:"timezone"`
+	DayOfWeek  int           `json:"dayOfWeek"`
+	HourLocal  int           `json:"hourLocal"`
+	Locale     string        `json:"locale"`
+	Recipients RecipientList `json:"recipients"`
+	IncludePDF bool          `json:"includePdf"`
+	Active     bool          `json:"active"`
+	CreatedBy  string        `json:"createdBy,omitempty"`
+	CreatedAt  time.Time     `json:"createdAt"`
+	LastRunAt  *time.Time    `json:"lastRunAt,omitempty"`
+	NextRunAt  time.Time     `json:"nextRunAt"`
 }
 
 // CreateScheduleInput creates a schedule.
 type CreateScheduleInput struct {
-	Name       string   `json:"name"`
-	Cadence    string   `json:"cadence"`
-	Timezone   string   `json:"timezone"`
-	DayOfWeek  int      `json:"dayOfWeek"`
-	HourLocal  int      `json:"hourLocal"`
-	Locale     string   `json:"locale"`
-	Recipients []string `json:"recipients"`
-	IncludePDF bool     `json:"includePdf"`
+	Name       string        `json:"name"`
+	Cadence    string        `json:"cadence"`
+	Timezone   string        `json:"timezone"`
+	DayOfWeek  int           `json:"dayOfWeek"`
+	HourLocal  int           `json:"hourLocal"`
+	Locale     string        `json:"locale"`
+	Recipients RecipientList `json:"recipients"`
+	IncludePDF bool          `json:"includePdf"`
 }
 
 // Run is one generated report execution.
@@ -85,7 +154,7 @@ type Service interface {
 	DeleteSchedule(ctx context.Context, tenantID, id string) error
 	ListRuns(ctx context.Context, tenantID string, limit int) ([]Run, error)
 	GetRunHTML(ctx context.Context, tenantID, runID string) (subject, html string, err error)
-	Preview(ctx context.Context, tenantID, locale string) (subject, html string, err error)
+	Preview(ctx context.Context, tenantID, locale, cadence string) (subject, html string, err error)
 	RunDue(ctx context.Context, now time.Time) (int, error)
 	RunNow(ctx context.Context, tenantID, scheduleID string) (Run, error)
 }
