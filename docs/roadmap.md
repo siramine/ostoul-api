@@ -2,7 +2,7 @@
 
 Living backlog for **ostoul-api** + **ostoul-web**. One source of truth; update statuses in place as work lands.
 
-Related: [architecture](architecture.md) · [events](events.md) · [features](features/) · [openapi](openapi.yaml) · [implementation-plan](implementation-plan.md) · web `src/lib/api/client.ts`
+Related: [architecture](architecture.md) · [events](events.md) · [features](features/) · [openapi](openapi.yaml) · [implementation-plan](implementation-plan.md) · [go-live plan](go-live-plan.md) · [go-live feature gaps](go-live-feature-gaps.md) · web `src/lib/api/client.ts`
 
 ## How to use
 
@@ -277,6 +277,10 @@ Detail: [implementation-plan.md](implementation-plan.md#i14--commercialfull-done
 Detail: [implementation-plan.md](implementation-plan.md#i15--scalerealtime-done).
 
 **Exit:** LISTEN/NOTIFY wakes SSE/WS within ~1s; optional Traccar position backfill behind env.
+
+## Go-live
+
+Product iterations **I0–I15** are complete. Engineering/ops cutover (CI, seed purge, secrets, deploy, security, backups, smoke) is tracked in **[go-live-plan.md](go-live-plan.md)** — not as a product iteration. Tier-aware missing/weak inventory (primary bar: Tier **C — Public SaaS**) is in **[go-live-feature-gaps.md](go-live-feature-gaps.md)**.
 
 ## Deferred
 

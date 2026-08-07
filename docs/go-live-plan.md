@@ -1,0 +1,526 @@
+# Ostoul go-live plan
+
+Ordered engineering + ops checklist to take **ostoul-api** + **ostoul-web** from the current local/pilot stack to a production (or private pilot) deployment.
+
+Related: [roadmap](roadmap.md) · [go-live feature gaps](go-live-feature-gaps.md) · [architecture](architecture.md) · [scale-500](features/scale-500.md) · [scale-hard](features/scale-hard.md) · [jwt-oidc-auth](features/jwt-oidc-auth.md) · web `README.md` · compose `deploy/docker/docker-compose.yml`
+
+**Status of product code:** roadmap iterations **I0–I15** are `done`. This plan is about **shipping safely**, not building missing product surface. Product-vs-ops gap inventory (primary bar: Tier **C — Public SaaS**): [go-live-feature-gaps.md](go-live-feature-gaps.md).
+
+**Current blockers (as of 2026-08-07):** See the prioritized inventory in [go-live-feature-gaps.md](go-live-feature-gaps.md) (Tier **C** primary). Headline: CI red + migration seed passwords + no prod deploy/config guards; Traccar webhook auth-skippable and `/metrics` public on API; no login rate limit / WS origin allowlist; no org create / signup / password reset / email verify; JWT in `localStorage` + query string; billing `past_due` still entitled and nil-billing → Enterprise; web missing ErrorBoundary / nginx headers / Vite build args / legal pages; GDPR erase shallow. Full evidence tables in the gaps doc.
+
+---
+
+## 0. Decide the go-live tier
+
+Do this first — scope and acceptance criteria differ.
+
+| Tier | Audience | Minimum bar |
+|------|----------|-------------|
+| **A — Private pilot** | One known org, VPN / IP allowlist, operators you trust | Real secrets, no weak seed logins, TLS at edge, backups, health probes, green unit tests, smoke path |
+| **B — Limited production** | Paying / real customers, small fleet (&lt;100 devices) | Tier A + green full CI, CORS/WS origin, rate limits on auth, monitoring/alerts, retention jobs, prod map tiles, incident runbook |
+| **C — Public SaaS** | Self-serve signup, internet-facing | Tier B + hardened auth (prefer HttpOnly cookies or strict CSP), Stripe live mode, OIDC/SCIM as sold, load gate at target scale, SLOs, on-call |
+
+**Exit (this phase):** Written decision: tier **A / B / C**, target device count, target region(s), cutover date, owner for each phase below.
+
+---
+
+## 1. Freeze scope and open a release branch
+
+1. Tag current `master` on both repos (e.g. `pre-prod-baseline`).
+2. Open `release/go-live` (or `release/v0.2.0`) on **ostoul-api** and **ostoul-web**; only go-live fixes merge in.
+3. Stop merging feature work into the release branch until Phase 11 cutover.
+4. Inventory open Deferred items (roadmap) and mark each **in** or **out** for this go-live:
+   - Multi-cluster Kafka / schema registry → **out** (single broker OK for pilot)
+   - Admin cross-tenant break-glass → **out** unless multi-tenant ops required
+   - FCM/APNs push → **out** (email/SMS optional via I11)
+   - Generated OpenAPI clients → **out**
+   - Full a11y audit → **out** for Tier A; schedule for Tier C
+
+**Exit:** Release branches exist; Deferred in/out list agreed; no new feature PRs on release.
+
+---
+
+## 2. Make CI green (blocking)
+
+API CI on `master` has been failing: **lint**, **integration**, **boundaries** (unit `test` job passes). Web CI is green (typecheck → test → build).
+
+### 2.1 Integration job — Timescale, not plain Postgres
+
+`.github/workflows/ci.yml` uses `postgres:16-alpine`. App migrations require Timescale (`000030_positions_hypertable.sql`, compose image `timescale/timescaledb:2.17.2-pg16`).
+
+- [ ] Change the `integration` service image to `timescale/timescaledb:2.17.2-pg16` (or pin the same major as compose).
+- [ ] Pass `shared_preload_libraries=timescaledb` if the image does not set it by default under GitHub Actions options.
+- [ ] Keep env: `OSTOUL_DATABASE_URL=postgres://ostoul:ostoul@localhost:5432/ostoul?sslmode=disable`, `OSTOUL_MIGRATIONS_DIR=migrations`.
+- [ ] Confirm `go test -tags=integration ./test/integration/...` passes locally against Timescale.
+
+### 2.2 Boundaries — allow `cmd/ingest-http`
+
+`scripts/check-traccar-boundary.sh` allows Traccar imports only from `cmd/api`, `cmd/seed`, `cmd/simulate`. Production webhook path is `cmd/ingest-http`, which legitimately wires `internal/traccar`.
+
+- [ ] Add `! -path '*/cmd/ingest-http/*'` (and any other approved composition roots) to the cmd exclusion list.
+- [ ] Re-run `make check-boundaries` / CI job until green.
+
+### 2.3 Lint
+
+- [ ] Run `golangci-lint` locally (same as CI: `golangci/golangci-lint-action` latest).
+- [ ] Fix `errcheck` / `ineffassign` (and any other reported issues) on the release branch — do not disable linters wholesale.
+- [ ] Optionally pin golangci-lint version in CI so “latest” does not break the release window.
+
+### 2.4 Web CI stay green
+
+- [ ] `npm run typecheck && npm test && npm run build` on release branch.
+- [ ] Keep web workflow as gate on PR merge.
+
+### 2.5 Optional but recommended before Tier B+
+
+- [ ] Add a minimal smoke workflow or make target that hits `/health` + login after compose-up (even if manual for Tier A).
+- [ ] Consider ESLint on web (currently none) before Tier C.
+
+**Exit:** Latest GitHub Actions run on both repos is **success** for all jobs on the release branch.
+
+---
+
+## 3. Remove or gate demo data from production migrations
+
+**Risk:** Migrations insert known accounts with bcrypt for password `password`:
+
+| Migration | What it seeds |
+|-----------|----------------|
+| `migrations/000004_seed.sql` | Tenant `org_atlas`, `dispatcher@atlas-transport.ma` |
+| `migrations/000011_scale_hard_i7.sql` | `viewer@…`, `admin@…` (+ org_users rows) |
+| `migrations/000012_phase4.sql` | SSO seed row tied to dispatcher email |
+| `migrations/000020_dispatch_jobs.sql` | Demo jobs `job_demo_*` for atlas org |
+
+`cmd/seed` / `make seed` / `make seed-heavy` are **fine** for local/load — they must **not** run in prod. The problem is **goose Up on every fresh DB**.
+
+### 3.1 Required code/data changes
+
+Pick one strategy (prefer A):
+
+**A — Split seeds out of schema migrations (recommended)**
+
+- [ ] New migration (or rewrite strategy for fresh installs): keep schema; move INSERTs for atlas users/demo jobs into `cmd/seed` only (or `migrations/dev/` never applied in prod).
+- [ ] For **already-applied** DBs: ship a forward migration that **deletes** seed users/memberships/demo jobs when `OSTOUL_ENV=production` is not available at migrate time — safer: always delete known seed IDs (`user_dispatcher`, `user_viewer`, `user_admin`, `org_atlas` only if empty/demo) via an explicit `cmd/migrate` flag or one-shot `scripts/purge-dev-seed.sql` run during cutover.
+- [ ] Document: production bootstrap creates the first Admin via a controlled path (see Phase 10), never via migration.
+
+**B — Env-gated seed (acceptable for Tier A if migrate is controlled)**
+
+- [ ] Ensure production never applies seed SQL (separate migrate path / omit seed files from the prod image).
+- [ ] Verify `deploy/docker/Dockerfile.api` does not need `ostoul-simulate` in the **prod** image (currently builds it — strip from prod Dockerfile).
+
+### 3.2 Demo tooling must not run in prod
+
+- [ ] Do not run `make seed`, `make seed-heavy`, `make simulate*`, compose profile `sim`.
+- [ ] Disable Traccar `DATABASE_REGISTER_UNKNOWN=true` in prod (compose sets this for local sim — devices must be explicit).
+- [ ] Remove Kafka UI (`kafka-ui` service) from prod compose/deploy, or bind to private network only.
+- [ ] Keycloak compose profile uses `start-dev` + admin/admin — **do not** use that for prod IdP (use managed Keycloak/Auth0/Entra).
+
+**Exit:** Fresh migrate on an empty DB with prod settings creates **zero** loginable seed users; purge script documented for existing DBs; simulate binary absent from prod image.
+
+---
+
+## 4. Secrets, config, and environment contract
+
+### 4.1 Strengthen production config guards
+
+Today `internal/platform/config/config.go` only rejects `OSTOUL_JWT_SECRET=dev-only-change-me` when `OSTOUL_ENV=production`.
+
+- [ ] Set `OSTOUL_ENV=production` on **all** runtime processes: `api`, `ingest-http`, `ingest`, `worker`.
+- [ ] Extend production guards (recommended):
+  - Reject empty / short JWT secret (e.g. &lt; 32 bytes).
+  - Reject `OSTOUL_TRACCAR_WEBHOOK_SECRET` empty or equal to `dev-webhook-secret`.
+  - Reject `sslmode=disable` in `OSTOUL_DATABASE_URL` (or require `OSTOUL_ALLOW_INSECURE_DB=true` break-glass).
+  - Prefer `OSTOUL_AUTO_MIGRATE=false` in production; migrate via `ostoul-migrate` / Job before rollout.
+  - Default log level `info` (not `debug`).
+- [ ] Document every env var in a **prod** `.env.production.example` (do not commit secrets). Sync gaps from `.env.example` (Stripe vars exist in code but are missing from `.env.example`).
+
+### 4.2 Required secrets checklist (generate unique values)
+
+| Secret / config | Used by | Notes |
+|-----------------|---------|--------|
+| `OSTOUL_JWT_SECRET` | api | Cryptographically random; rotate plan documented |
+| `OSTOUL_DATABASE_URL` | api, ingest-http, ingest, worker, migrate | TLS (`sslmode=require` or verify-full); strong DB password; not `ostoul:ostoul` |
+| `OSTOUL_TRACCAR_WEBHOOK_SECRET` | ingest-http + Traccar `FORWARD_HEADER` | Must match exactly |
+| `OSTOUL_TRACCAR_API_TOKEN` (or email/password mint) | api / OTA / backfill / device commands | No default admin/admin in prod |
+| Kafka credentials / mTLS | all eventbus clients | If broker is not private-network-only PLAINTEXT |
+| `OSTOUL_EMAIL_*` | worker notifications | Required if email alerts sold |
+| `OSTOUL_SMS_TWILIO_*` / `OSTOUL_SMS_FROM` | worker | Optional; unset → SMS stays failed/noop |
+| `OSTOUL_S3_*` | POD / GDPR / uploads | Prefer S3 over local disk in prod |
+| `OSTOUL_STRIPE_SECRET_KEY` / webhook secret / price IDs / success-cancel-portal URLs | api billing | Live keys only for Tier C; URLs must be **prod web origin**, not `localhost:5173` |
+| `OSTOUL_OIDC_ISSUER` / `OSTOUL_OIDC_AUDIENCE` | api SSO | Empty = local JWT only; set for enterprise SSO |
+| Web `VITE_MAP_STYLE_URL` | web build-time | Commercial/self-hosted tiles for Tier B+ |
+| Web `VITE_API_BASE` | web | Prefer `/api/v1` behind same-origin nginx |
+| Web `VITE_API_BASE_URL` | SCIM URL helper in `App.tsx` | **Must** be set in prod build — otherwise falls back to `http://localhost:8080/api/v1` |
+
+### 4.3 Process topology (do not collapse for prod)
+
+Production needs the same roles as compose:
+
+| Process | Role | Ports (typical) |
+|---------|------|-----------------|
+| `ostoul-api` | Product HTTP API, SSE/WS, metrics on HTTP addr | `:8080` |
+| `ostoul-ingest-http` | Traccar webhook + raw Kafka consumers + Bridge | `:8083`, metrics `:2113` |
+| `ostoul-ingest` | Outbox → Kafka relay | metrics `:2114` |
+| `ostoul-worker` | Domain consumers (scale replicas) | metrics `:2115` |
+| `ostoul-migrate` | One-shot schema apply | — |
+| Timescale Postgres | System of record + hypertables | `:5432` private |
+| Kafka | `ostoul.events`, `.dlq`, `ostoul.positions.raw`, `.raw.dlq` | private |
+| Traccar | Protocol/ingest only | device ports + admin private |
+| `ostoul-web` (nginx) | SPA + `/api/` reverse proxy | `:80`/`:443` |
+
+Topics must exist before traffic (compose `kafka-init` creates them — replicate in prod with equivalent partitions; local uses 24 for events/raw).
+
+**Exit:** Secret store populated (Vault / cloud SM / sealed `.env` on host); prod config guards merged; `.env.production.example` reviewed; Stripe/OIDC/S3 URLs point at prod hosts.
+
+---
+
+## 5. Build the production deploy path
+
+There is **no** k8s/Helm/Terraform and no `DEPLOY.md` today — only `deploy/docker/`.
+
+### 5.1 Choose hosting shape
+
+Pick one and document it in `docs/deploy.md` (create as part of this phase):
+
+1. **Hardened Docker Compose on a VM** (fastest for Tier A) — fork compose into `deploy/docker/docker-compose.prod.yml`: no seed/sim/kafka-ui, prod env files, no published DB/Kafka ports to public internet, Traefik/Caddy/nginx TLS terminator in front of `web`.
+2. **Container platform** (ECS/Cloud Run/Fly/K8s) — same images, managed Postgres (Timescale-compatible), managed Kafka or Redpanda, object storage for uploads.
+
+### 5.2 Images
+
+- [ ] Prod API Dockerfile target: build `api`, `ingest`, `ingest-http`, `worker`, `migrate` only — **omit** `ostoul-simulate`.
+- [ ] Web: existing multi-stage `ostoul-web/Dockerfile` (Node 22 build → `nginx:1.27-alpine`).
+- [ ] Pin image digests / tags for Postgres (`timescale/timescaledb:2.17.2-pg16`), Kafka, Traccar, nginx.
+- [ ] Never bake secrets into images; pass at runtime.
+
+### 5.3 Networking & TLS
+
+- [ ] Public: HTTPS to web (and optionally API if split). Terminate TLS at edge (Caddy/nginx/ALB).
+- [ ] Private: Postgres, Kafka, Traccar admin, metrics ports, ingest-http webhook path.
+- [ ] Expose Traccar device protocol ports only as needed (or via VPN/private link).
+- [ ] Traccar `FORWARD_URL` → internal `http://ingest-http:8083/internal/traccar/webhook` with matching secret header.
+- [ ] Web nginx already proxies `/api/` → `api:8080` and `/health` → API; keep **same-origin** API to avoid CORS for the SPA.
+
+### 5.4 Health, readiness, restarts
+
+| Endpoint | Service | Use |
+|----------|---------|-----|
+| `GET /health` or `GET /api/v1/health` | api | Liveness |
+| `GET /health` | ingest-http | Liveness |
+| `GET /ready` | ingest-http | Postgres + Kafka dial — **use for deploy readiness** |
+| `GET /metrics` | api (on HTTPAddr), ingest-http `:2113`, ingest `:2114`, worker `:2115` | Prometheus scrape (private) |
+
+Gaps to close:
+
+- [ ] Add API `/ready` (DB + optional Kafka) — today readiness is ingest-http only (`docs/features/scale-500.md` notes this).
+- [ ] Configure orchestrator: restart policies, depends_on/healthchecks equivalent to compose.
+- [ ] Do not route public traffic to ingest-http except Traccar (prefer network policy / private DNS).
+
+### 5.5 Migrations in deploy
+
+- [ ] Job/init container: `ostoul-migrate` (or `make migrate`) **before** starting api/workers.
+- [ ] `OSTOUL_AUTO_MIGRATE=false` on long-running processes.
+- [ ] Backup DB **before** migrate on existing environments.
+
+**Exit:** `docs/deploy.md` exists with exact commands; `docker-compose.prod.yml` (or platform manifests) reviewed; TLS cert issued; private ports not world-reachable; migrate-before-start verified on a staging VM.
+
+---
+
+## 6. Security hardening (application)
+
+### 6.1 API
+
+- [ ] **CORS:** If web and API share origin via nginx, lock CORS to that origin or omit permissive defaults. If split origins, allow only the prod web origin(s).
+- [ ] **WebSocket origin:** `internal/transport/http/v1/phase4.go` uses `InsecureSkipVerify: true`. Replace with an allowlist of prod web origins.
+- [ ] **Rate limits:** Today only public tracking links (`PublicTrackLimiter`: 60/min). Add limits for:
+  - `POST /api/v1/auth/login` (brute-force)
+  - SSO start/callback abuse
+  - Unauthenticated track endpoints (tune existing)
+- [ ] **JWT denylist** already exists (I13) — verify logout path in smoke tests.
+- [ ] Confirm RBAC: Viewer cannot mutate; Admin/Dispatcher paths match sold roles.
+- [ ] API keys: hashed at rest; rotate procedure documented.
+- [ ] Webhook secret required when `OSTOUL_TRACCAR_ENABLED=true`.
+
+### 6.2 Web
+
+- [ ] Add **ErrorBoundary** around `<App />` in `src/main.tsx` (uncaught render → recovery UI, not white screen).
+- [ ] nginx security headers in `nginx.conf` (or edge): `Content-Security-Policy` (allow MapLibre/map tile hosts), `X-Frame-Options` / `frame-ancestors`, `Referrer-Policy`, `X-Content-Type-Options`, HSTS at TLS terminator.
+- [ ] Fix SCIM base URL: unify `VITE_API_BASE` vs `VITE_API_BASE_URL`; remove localhost fallback for production builds (fail build if unset when `mode===production`).
+- [ ] Update i18n/form placeholders that advertise `localhost` SCIM/OIDC URLs (`src/i18n/locales/*.json`, `src/lib/forms/specs.ts`) to prod examples or generic placeholders.
+- [ ] JWT in `localStorage` (`src/lib/api/client.ts`): acceptable for Tier A behind trusted users; for Tier C plan HttpOnly cookie session or strict CSP + XSS review.
+- [ ] Public tracking pages (`/t/:token`): set sensible meta robots if pages are customer-facing; ensure rate limit + token entropy adequate.
+- [ ] Remove or quarantine prototype leftovers (`Ostoul.dc.html`, `support.js`) from prod build context if still shipped.
+
+### 6.3 Traccar
+
+- [ ] Change default Traccar admin credentials.
+- [ ] `DATABASE_REGISTER_UNKNOWN=false` (or tight regex) in production.
+- [ ] Restrict Traccar UI to private network / VPN.
+- [ ] Confirm forward retry settings sized for outage budget (compose has retry limit 3000 for ~100 pos/s).
+
+**Exit:** Security items for the chosen tier checked off; WS origin allowlist merged; login rate limit merged; nginx headers live on staging.
+
+---
+
+## 7. Data durability, retention, and backups
+
+### 7.1 Postgres / Timescale
+
+- [ ] Automated backups (snapshots + logical) with tested restore.
+- [ ] Retention: positions hypertable retains **90d** (mig `000030`) — confirm product/compliance needs; adjust if contracts differ.
+- [ ] Schedule `make prune-telemetry` / `cmd/prune-telemetry` (or cron Job) for:
+  - processed events, webhook audit, event outbox (see `.env.example` `OSTOUL_RETAIN_*`)
+- [ ] Monitor disk: hypertables + Kafka log retention (`KAFKA_LOG_RETENTION_HOURS` in compose is 24h — set intentionally for prod).
+- [ ] `synchronous_commit=on` (compose already uses prod-like durability for load gates).
+
+### 7.2 Object storage
+
+- [ ] POD photos, GDPR export artifacts: configure `OSTOUL_S3_*` (not only `OSTOUL_STORAGE_LOCAL_DIR`).
+- [ ] Bucket policies: private; lifecycle rules for exports if required.
+- [ ] Backup strategy for S3 (versioning / cross-region) per compliance.
+
+### 7.3 Kafka
+
+- [ ] Disk alerts on broker.
+- [ ] DLQ operator path known: Admin API `GET/POST /api/v1/admin/dlq` and `cmd/dlq` (`list|replay|discard`) — document who may replay.
+- [ ] Replication: single-node KRaft is OK for Tier A only; Tier B+ needs multi-broker or managed Kafka.
+
+**Exit:** Backup + restore drill completed once on staging; prune job scheduled; retention numbers written into `docs/deploy.md`.
+
+---
+
+## 8. Observability and on-call
+
+- [ ] Scrape Prometheus metrics from api / ingest-http / ingest / worker (private network).
+- [ ] Dashboards for gates from [scale-500](features/scale-500.md):
+  - `ostoul_raw_webhook_processed_total`
+  - `ostoul_raw_webhook_consumer_lag`
+  - `ostoul_traccar_webhook_enqueue_duration`
+  - `ostoul_position_pipeline_delay`
+  - `ostoul_ingest_outbox_pending`
+  - `ostoul_worker_consumer_lag`
+  - stage durations `ostoul_ingest_stage_duration`
+- [ ] Alerts (minimum):
+  - ingest-http `/ready` failing
+  - consumer lag above gate thresholds for N minutes
+  - DLQ depth growing
+  - API 5xx rate
+  - Postgres disk / connections
+  - certificate expiry
+- [ ] Centralized logs (JSON) with request trace ids (I7).
+- [ ] Error monitoring on web (Sentry or equivalent) — recommended Tier B+.
+- [ ] Uptime check on public HTTPS + `/health`.
+
+**Exit:** Staging scrape works; at least one alert fires in a chaos test (stop Kafka briefly, confirm lag alert); on-call contact listed in `docs/deploy.md`.
+
+---
+
+## 9. Integrations to configure before traffic
+
+Complete only what the tier sells.
+
+| Integration | Config | Smoke test |
+|-------------|--------|------------|
+| **Traccar → Ostoul** | Enabled + secret + forward URL | Device fix appears in `vehicle_current_state` / live map within ~1–5s |
+| **Email** | SMTP host/port/user/pass/from | Trigger overspeed (or test notify) → inbox |
+| **SMS** | Twilio SID/token/from | Explicit send or documented “SMS off” |
+| **OIDC/SSO** | Issuer + audience; IdP client redirect URIs = prod web | Discover → start → callback → `/auth/me` |
+| **SCIM** | Base URL = prod API; bearer/API key as designed | Create user appears in org |
+| **Stripe** | Live/test keys, webhook endpoint URL, price IDs, success/cancel/portal URLs | Checkout + webhook updates plan **or** admin `PATCH /billing/plan` for Tier A |
+| **S3** | Bucket + credentials | Upload POD / download GDPR artifact |
+| **Map tiles** | `VITE_MAP_STYLE_URL` at **build** time | Map renders without OpenFreeMap if policy requires |
+| **Reports / schedules** | Worker running; timezone known | Scheduled report job runs or manual export downloads |
+
+**Exit:** Integration matrix filled with pass/fail; failures either fixed or explicitly deselected for this go-live.
+
+---
+
+## 10. First-tenant bootstrap (no seed users)
+
+Replace atlas seed with a controlled bootstrap:
+
+1. [ ] Migrate empty DB (no seed logins).
+2. [ ] Create first tenant + Admin user via agreed path:
+   - one-shot operator CLI/SQL runbook, **or**
+   - temporary break-glass bootstrap flag removed after first user, **or**
+   - SSO JIT with a pre-created tenant row.
+3. [ ] Set plan entitlement (`Enterprise` / sold plan) via admin billing path or Stripe.
+4. [ ] Invite operators (Dispatcher/Viewer) — do not share a shared password.
+5. [ ] Run product **Onboarding** checklist in UI (`OnboardingView` / `GET /api/v1/onboarding`):
+   - org profile → vehicles → drivers → devices → assign → verify positions → alert rules → sites/geofences → invite users → reports → go-live score.
+6. [ ] Install real devices (Install workflow) — Traccar unique IDs mapped; `DATABASE_REGISTER_UNKNOWN` off.
+7. [ ] Confirm live map SSE/WS (LISTEN/NOTIFY wake, I15) with poll fallback.
+8. [ ] Configure alert rules, geofences, notification channels.
+9. [ ] Rotate any bootstrap credentials; disable bootstrap path.
+
+**Exit:** At least one real Admin can log in; onboarding `ready` (or consciously dismissed); ≥1 vehicle showing a fresh position from a real (or approved pilot) device.
+
+---
+
+## 11. Pre-production validation
+
+### 11.1 Functional smoke (staging, prod-like config)
+
+- [ ] Login / logout / `/auth/me` restore
+- [ ] Org switch / RBAC (Viewer 403 on mutation)
+- [ ] Live map positions + history deep links
+- [ ] Trip list / playback
+- [ ] Alert create → ack/resolve + email if configured
+- [ ] Dispatch job assign → POD upload
+- [ ] Device command (reboot/configure) when Traccar token set
+- [ ] Webhook delivery log (outbound) if used
+- [ ] Public tracking link open + rate limit
+- [ ] GDPR export request reaches downloadable artifact (if sold)
+- [ ] i18n: en / fr / ar smoke on login + one ops screen
+
+### 11.2 Scale gate (if Tier B+ or pilot ≥ ~100 devices)
+
+Follow [scale-500](features/scale-500.md) on **staging** (never against prod customer DB with `seed-heavy`):
+
+```text
+compose-down → compose-up → seed-heavy → compose-sim-heavy → make load-acceptance
+```
+
+Gates (steady state): ≥100 pos/s processed, 0 process/DLQ/enqueue errors, lag/outbox under documented thresholds, pipeline delay avg &lt; 5s.
+
+For smaller pilots, run a reduced seed and record the observed rate as the accepted capacity.
+
+### 11.3 Failure drills
+
+- [ ] Stop Kafka 2–5 minutes → Traccar retries / lag recovers → DLQ empty or operable
+- [ ] Restart `worker` replicas → consumers resume
+- [ ] Restore DB from backup to a scratch instance
+- [ ] Rotate `OSTOUL_JWT_SECRET` procedure (expect all sessions invalid) documented
+
+### 11.4 Security smoke
+
+- [ ] Seed emails cannot log in with `password`
+- [ ] HTTP→HTTPS redirect; HSTS present
+- [ ] Metrics and DB ports not public
+- [ ] Webhook without secret rejected
+
+**Exit:** Signed-off smoke checklist; load gate result attached (or N/A for small Tier A); drills logged.
+
+---
+
+## 12. Cutover
+
+Ordered runbook (adapt hostnames):
+
+1. [ ] Announce maintenance window (if migrating from another system).
+2. [ ] Final backup of any existing data store.
+3. [ ] Deploy infra (Postgres, Kafka, Traccar) — healthy.
+4. [ ] Run `ostoul-migrate`; verify goose version.
+5. [ ] Deploy `ingest-http`, `ingest`, `worker` (n replicas), `api`.
+6. [ ] Confirm ingest-http `/ready` = 200.
+7. [ ] Point Traccar forward URL + secret at ingest-http; enable forward.
+8. [ ] Deploy web image (built with prod `VITE_*`); TLS live.
+9. [ ] Bootstrap first Admin (Phase 10) if empty DB.
+10. [ ] DNS cutover / load balancer target switch.
+11. [ ] Smoke login + one live position end-to-end.
+12. [ ] Enable monitoring alerts (were muted during deploy).
+13. [ ] Watch lag/error metrics for 30–60 minutes.
+14. [ ] Hand off to on-call; open incident channel.
+
+**Rollback:** Keep previous web/api image tags; revert LB; Traccar forward can point back; DB restore only if migrate/data corruption (tested in Phase 7).
+
+**Exit:** Production URL serves login; one real position path green; on-call acknowledges.
+
+---
+
+## 13. Day-2 / first week
+
+- [ ] Daily check: lag, DLQ, disk, backup success, cert.
+- [ ] Tune `OSTOUL_RAW_WEBHOOK_CONSUMER_CONCURRENCY`, batch size/wait if lag under load.
+- [ ] Review audit log for unexpected admin actions.
+- [ ] Customer onboarding completion; collect device install issues.
+- [ ] Schedule JWT/webhook secret rotation calendar.
+- [ ] File follow-ups for Deferred items explicitly skipped (push, break-glass, multi-broker).
+- [ ] Bump web `package.json` version from `0.1.0` when tagging the release.
+- [ ] Update roadmap Baseline paragraph: seed logins **must not** be described as production credentials.
+
+---
+
+## 14. Ordered work breakdown (execution sequence)
+
+Use this as the engineering backlog order — do not parallelize past dependencies carelessly.
+
+| Step | Phase | Owner focus | Blocking? |
+|------|-------|-------------|-----------|
+| 1 | 0 Tier decision | Product + eng | Yes |
+| 2 | 1 Release branch / freeze | Eng | Yes |
+| 3 | 2 CI green (Timescale + boundaries + lint) | API | Yes |
+| 4 | 3 Purge/gate migration seeds + prod image without simulate | API | Yes |
+| 5 | 4 Prod config guards + secret inventory + `.env.production.example` | API | Yes |
+| 6 | 5 `docs/deploy.md` + prod compose/manifests + TLS | Ops | Yes |
+| 7 | 6 CORS / WS origin / login rate limit / nginx headers / ErrorBoundary / VITE prod URLs | API + web | Yes for Tier B+; WS+secrets min for A |
+| 8 | 7 Backups + prune cron + S3 | Ops | Yes |
+| 9 | 8 Metrics + alerts | Ops | Yes for B+; basic uptime for A |
+| 10 | 9 Integrations matrix | Eng + customer success | Per sold features |
+| 11 | 10 Bootstrap + onboarding | Ops + customer | Yes |
+| 12 | 11 Staging smoke + load + drills | Eng | Yes |
+| 13 | 12 Cutover | Ops | — |
+| 14 | 13 Day-2 | On-call | — |
+
+---
+
+## 15. Definition of Done (go-live)
+
+All must be true for the chosen tier:
+
+- [ ] API and web CI green on the release commit
+- [ ] No default `password` seed users reachable in the production database
+- [ ] `OSTOUL_ENV=production` with non-dev JWT and webhook secrets on all services
+- [ ] TLS on the public web origin; DB/Kafka/metrics not public
+- [ ] Migrate-before-start; auto-migrate off on app processes
+- [ ] Backups verified by a restore drill
+- [ ] Traccar → ingest-http → map path proven with a real or approved pilot device
+- [ ] On-call + runbook (`docs/deploy.md`) + rollback known
+- [ ] Tier B+: WS origin allowlist, login rate limit, monitoring alerts, map tile policy
+- [ ] Tier C+: public SaaS auth/XSS posture, Stripe live, load gate at marketed scale
+
+---
+
+## Appendix A — Seed credentials to eliminate
+
+These exist for **local/dev only** (README + migrations). They must not work in production:
+
+| Email | Role | Password |
+|-------|------|----------|
+| `dispatcher@atlas-transport.ma` | Dispatcher | `password` |
+| `viewer@atlas-transport.ma` | Viewer | `password` |
+| `admin@atlas-transport.ma` | Admin | `password` |
+
+---
+
+## Appendix B — Key file references
+
+| Area | Path |
+|------|------|
+| Local compose (dev secrets) | `deploy/docker/docker-compose.yml` |
+| API image | `deploy/docker/Dockerfile.api` |
+| Env example | `.env.example` |
+| Config + prod JWT guard | `internal/platform/config/config.go` |
+| CI | `.github/workflows/ci.yml` |
+| Traccar boundary script | `scripts/check-traccar-boundary.sh` |
+| Seed migrations | `migrations/000004_seed.sql`, `000011_scale_hard_i7.sql`, `000020_dispatch_jobs.sql` |
+| WS insecure origin | `internal/transport/http/v1/phase4.go` |
+| Public track rate limit | `cmd/api/main.go` (`PublicTrackLimiter`) |
+| Scale gates | `docs/features/scale-500.md` |
+| Web nginx proxy | `ostoul-web/nginx.conf` |
+| Web Dockerfile | `ostoul-web/Dockerfile` |
+| Web API client / token storage | `ostoul-web/src/lib/api/client.ts` |
+| SCIM localhost fallback | `ostoul-web/src/App.tsx` (~SCIM base URL) |
+| Map style | `ostoul-web/src/lib/map/config.ts`, `ostoul-web/.env.example` |
+
+---
+
+## Appendix C — Explicitly out of scope until pulled from Deferred
+
+- Multi-cluster Kafka / schema registry  
+- Admin cross-tenant break-glass  
+- FCM/APNs push providers  
+- Generated clients under `api/`  
+- Partner public API versioning beyond `/api/v1`  
+- HOS/ELD, route optimization, dedicated reporting hub (commercial expansion epics)
+
+These do **not** block Tier A. Revisit for Tier C marketing claims.

@@ -93,6 +93,7 @@ See `docs/architecture.md`. Key packages: `cmd/{api,ingest,worker,migrate}`, `in
 | Path | Purpose |
 |------|---------|
 | `docs/roadmap.md` | Multi-iteration product + eng roadmap (API + web) |
+| `docs/go-live-plan.md` | Ordered production / pilot go-live checklist |
 | `docs/architecture.md` | System overview |
 | `docs/features/` | Feature registry |
 | `docs/adr/` | ADRs 0001–0007 |
