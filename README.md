@@ -100,6 +100,9 @@ See `docs/architecture.md`. Key packages: `cmd/{api,ingest,worker,migrate}`, `in
 | `docs/events.md` | Event catalog |
 | `docs/api/` | Endpoint contracts |
 | `docs/openapi.yaml` | Full UI OpenAPI sketch |
+| `docs/deploy.md` | Single-VPS production deploy runbook |
+| `docs/go-live-plan.md` | Go-live checklist |
+| `docs/go-live-feature-gaps.md` | Tier-aware ship gaps |
 
 New feature: `.\scripts\new-feature.ps1 <name>`
 

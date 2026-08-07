@@ -6,6 +6,7 @@ Tier-aware inventory of what is missing or weak for shipping **ostoul-api** + **
 |-----|------|
 | [go-live-plan.md](go-live-plan.md) | Ordered engineering/ops checklist |
 | **This file** | What is missing / weak, with evidence, severity, and blocking tiers |
+| [deploy.md](deploy.md) | Single-VPS prod deploy runbook (config, paid services, cutover) |
 | [roadmap.md](roadmap.md) Deferred | Long-term backlog (non-blocking unless marketed) |
 
 **Primary bar: Tier C — Public SaaS** (self-serve, internet-facing). Gaps are tagged A / B / C. Unless noted, “blocks go-live” means **blocks Tier C**.
@@ -16,7 +17,7 @@ Tier-aware inventory of what is missing or weak for shipping **ostoul-api** + **
 | **B** | Real customers, small fleet | A + full CI, CORS/WS allowlist, auth rate limits, monitoring, retention, prod tiles, runbook |
 | **C** | Public SaaS | B + self-serve identity, payment lifecycle, hardened sessions, legal, load/SLO/on-call |
 
-Related: [api/implemented.md](api/implemented.md) · [architecture](architecture.md) · [commercial-expansion-plan.md](commercial-expansion-plan.md) · web `README.md`
+Related: [api/implemented.md](api/implemented.md) · [architecture](architecture.md) · [deploy.md](deploy.md) · [commercial-expansion-plan.md](commercial-expansion-plan.md) · web `README.md`
 
 ---
 
@@ -84,12 +85,12 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 |-----|----------|----------|--------|-----------|
 | API CI: integration uses `postgres:16-alpine` vs Timescale migrations; boundaries exclude `cmd/ingest-http`; lint red historically | `.github/workflows/ci.yml`; `scripts/check-traccar-boundary.sh`; go-live §2 | Blocker | A,B,C | go-live §2 |
 | Seeds in schema migrations (`password` bcrypt) | `migrations/000004_seed.sql`, `000011_scale_hard_i7.sql`, demo jobs `000020_dispatch_jobs.sql` | Blocker | A,B,C | go-live §3 |
-| No `docs/deploy.md` / prod compose; compose = dev secrets | `deploy/docker/` only | Blocker | A,B,C | go-live §5 |
+| Prod compose missing; compose = dev secrets (`docs/deploy.md` runbook exists) | [deploy.md](deploy.md); no `docker-compose.prod.yml` yet | Blocker | A,B,C | go-live §5 + finish prod compose / `.env.production.example` |
 | Prod config: only rejects JWT `dev-only-change-me`; **`OSTOUL_AUTO_MIGRATE` defaults `true`** | `internal/platform/config/config.go` (~147, JWT check) | Blocker | A,B,C | Reject short JWT, webhook secret, `sslmode=disable`; force migrate Job |
 | First Admin bootstrap = migration seeds (no CLI/flag path documented as implemented) | README seed login; go-live Phase 10 still checklist | Blocker | A,B,C | Phase 10 bootstrap |
 | `ostoul-simulate` built into API prod Dockerfile | `deploy/docker/Dockerfile.api` | Blocker | A,B,C | Strip from prod target |
 | Kafka UI / Traccar `DATABASE_REGISTER_UNKNOWN` / Keycloak `start-dev` | compose | Blocker | A,B,C | Prod compose profile |
-| Process topology not documented for prod (api, ingest-http, ingest, worker, migrate + topic init) | go-live §4.3 | Blocker | A,B,C | `docs/deploy.md` |
+| Process topology documented; prod compose / topic-init still to wire | [deploy.md](deploy.md) §2.3; go-live §4.3 | Blocker | A,B,C | Ship `docker-compose.prod.yml` matching deploy.md |
 | Backups + restore drill + prune cron + S3 for POD/GDPR | go-live §7 | Blocker | A,B,C | §7 |
 | Stripe/OIDC/S3 vars incomplete in `.env.example`; Stripe URL **defaults** `localhost:5173` | `config.go` Stripe URL defaults | Blocker | C (Hardening B) | `.env.production.example` |
 

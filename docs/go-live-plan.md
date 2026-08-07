@@ -2,7 +2,7 @@
 
 Ordered engineering + ops checklist to take **ostoul-api** + **ostoul-web** from the current local/pilot stack to a production (or private pilot) deployment.
 
-Related: [roadmap](roadmap.md) · [go-live feature gaps](go-live-feature-gaps.md) · [architecture](architecture.md) · [scale-500](features/scale-500.md) · [scale-hard](features/scale-hard.md) · [jwt-oidc-auth](features/jwt-oidc-auth.md) · web `README.md` · compose `deploy/docker/docker-compose.yml`
+Related: [roadmap](roadmap.md) · [go-live feature gaps](go-live-feature-gaps.md) · [deploy](deploy.md) · [architecture](architecture.md) · [scale-500](features/scale-500.md) · [scale-hard](features/scale-hard.md) · [jwt-oidc-auth](features/jwt-oidc-auth.md) · web `README.md` · compose `deploy/docker/docker-compose.yml`
 
 **Status of product code:** roadmap iterations **I0–I15** are `done`. This plan is about **shipping safely**, not building missing product surface. Product-vs-ops gap inventory (primary bar: Tier **C — Public SaaS**): [go-live-feature-gaps.md](go-live-feature-gaps.md).
 
@@ -180,9 +180,9 @@ There is **no** k8s/Helm/Terraform and no `DEPLOY.md` today — only `deploy/doc
 
 ### 5.1 Choose hosting shape
 
-Pick one and document it in `docs/deploy.md` (create as part of this phase):
+Pick one and document it in [`docs/deploy.md`](deploy.md) (VPS runbook exists; finish prod compose + `.env.production.example`):
 
-1. **Hardened Docker Compose on a VM** (fastest for Tier A) — fork compose into `deploy/docker/docker-compose.prod.yml`: no seed/sim/kafka-ui, prod env files, no published DB/Kafka ports to public internet, Traefik/Caddy/nginx TLS terminator in front of `web`.
+1. **Hardened Docker Compose on a VM** (fastest for Tier A; **chosen default** in [deploy.md](deploy.md)) — fork compose into `deploy/docker/docker-compose.prod.yml`: no seed/sim/kafka-ui, prod env files, no published DB/Kafka ports to public internet, Traefik/Caddy/nginx TLS terminator in front of `web`.
 2. **Container platform** (ECS/Cloud Run/Fly/K8s) — same images, managed Postgres (Timescale-compatible), managed Kafka or Redpanda, object storage for uploads.
 
 ### 5.2 Images

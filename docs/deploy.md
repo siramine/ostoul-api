@@ -1,0 +1,434 @@
+# Ostoul production deploy (single VPS)
+
+Step-by-step path from local repos (**ostoul-api** + **ostoul-web**) to a production (or private pilot) deployment on **one VPS**, with config that can later peel into a distributed layout.
+
+Related: [go-live-plan](go-live-plan.md) · [go-live-feature-gaps](go-live-feature-gaps.md) · [architecture](architecture.md) · local compose `deploy/docker/docker-compose.yml`
+
+**Hosting shape (v1):** Hardened Docker Compose on a VM. Same process split as local (`api`, `ingest-http`, `ingest`, `worker`, Timescale, Kafka, Traccar, web). Do **not** collapse binaries into one process.
+
+**Status:** This guide is the deploy runbook. Prod compose (`deploy/docker/docker-compose.prod.yml`) and `.env.production.example` should live beside it — until those land, treat local compose as a template and strip sim / kafka-ui / public DB ports / seed paths before go-live.
+
+---
+
+## 0. What you pay for
+
+| Item | Why | Typical cost (ballpark) |
+|------|-----|-------------------------|
+| **VPS** | Runs the full stack | ~$24–80/mo (4–8 vCPU, 16–32 GB RAM, 160+ GB SSD). Hetzner, DigitalOcean, Linode, Lightsail |
+| **Domain** | e.g. `fleet.example.com` | ~$10–15/yr |
+| **DNS** | Point domain at VPS | Often free (registrar or Cloudflare) |
+| **TLS cert** | HTTPS | **Free** (Let’s Encrypt via Caddy or Certbot) |
+| **Object storage** | POD photos, GDPR exports | Cloudflare R2 / Backblaze B2 / AWS S3 — often **&lt;$5/mo** early; or MinIO on-box (**$0**, weaker durability) |
+| **Email SMTP** | Alerts / invites | Resend / Postmark / SES — free tier then ~$0–20/mo |
+| **Map tiles** | Live map in web | MapTiler / Mapbox — free tier then paid; required for real prod maps |
+| **VPS snapshots** | Disk restore | ~20% of VPS price |
+| **Stripe** (if billing) | Checkout fees | % + fixed per charge; no required monthly fee |
+| **Twilio** (optional SMS) | SMS alerts | Pay-as-you-go |
+| **GitHub** | Private repos / Actions | Free for small private use |
+
+**Skip on day one:** managed Kafka, managed Timescale, Redis, Kubernetes, Vault.
+
+**Recommended VPS size:** 8 vCPU / 16–32 GB RAM / ~200 GB NVMe (Kafka + Timescale + Traccar need headroom).
+
+---
+
+## 1. Config management model
+
+```text
+Git (repos)     →  code + compose YAML + *.example   (NO secrets)
+VPS disk        →  /opt/ostoul/.env                  (secrets, chmod 600)
+                →  /opt/ostoul/docker-compose.yml    (prod compose)
+Docker Compose  →  env_file: .env for app services
+Caddy / host    →  TLS + reverse proxy (public domain only)
+```
+
+**Rules:**
+
+- One sealed file: `/opt/ostoul/.env` for all `OSTOUL_*` (and Postgres) secrets
+- Never commit `.env`; only `.env.production.example` / `.env.example` in git
+- `chmod 600`; owner `root` or deploy user
+- Rotate by editing `.env` then `docker compose up -d` (recreate affected services)
+- Optional later: encrypt with [SOPS](https://github.com/getsops/sops) + age and decrypt on deploy
+
+Do **not** start with HashiCorp Vault on a single VPS.
+
+---
+
+## 2. Prep on your laptop (before the VPS)
+
+### 2.1 Decide identity
+
+- Domain: e.g. `fleet.example.com`
+- SSH keypair (ed25519)
+- Go-live tier: **A** private pilot / **B** limited prod / **C** public SaaS ([go-live-plan](go-live-plan.md) §0)
+
+### 2.2 Must not ship as-is
+
+Close these before calling the box production ([feature gaps](go-live-feature-gaps.md)):
+
+1. Prod compose — no sim, no public kafka-ui, no seed, no published DB/Kafka ports
+2. Migration seed passwords (`password`) purged / not applied in prod
+3. Web build bakes `VITE_API_BASE=/api/v1` and `VITE_API_BASE_URL=https://fleet.example.com/api/v1` (and map style URL)
+4. Release tags on **ostoul-api** and **ostoul-web**
+
+### 2.3 Process topology (do not collapse)
+
+| Process | Role | Ports (typical) |
+|---------|------|-----------------|
+| `ostoul-api` | Product HTTP API, SSE/WS | `:8080` |
+| `ostoul-ingest-http` | Traccar webhook + raw Kafka consumers | `:8083`, metrics `:2113` |
+| `ostoul-ingest` | Outbox → Kafka relay | metrics `:2114` |
+| `ostoul-worker` | Domain consumers (scale replicas) | metrics `:2115` |
+| `ostoul-migrate` | One-shot schema apply | — |
+| Timescale Postgres | System of record | `:5432` **private** |
+| Kafka | `ostoul.events`, `.dlq`, `ostoul.positions.raw`, `.raw.dlq` | **private** |
+| Traccar | Protocol / ingest only | device ports as needed; admin **private** |
+| `ostoul-web` (nginx) | SPA + `/api/` reverse proxy | behind Caddy `:443` |
+
+Topics must exist before traffic (compose `kafka-init` or equivalent; local uses 24 partitions for events/raw).
+
+---
+
+## 3. Buy and harden the VPS
+
+1. Create VPS near customers; attach SSH key; disable password login if the panel allows
+2. DNS **A record** `fleet.example.com` → VPS public IP
+3. SSH in as root (or provider default user)
+4. Create deploy user + firewall + Docker:
+
+```bash
+adduser ostoul
+# Install Docker Engine + Compose plugin (official docs for your distro)
+usermod -aG sudo,docker ostoul
+
+ufw allow OpenSSH
+ufw allow 80/tcp
+ufw allow 443/tcp
+# Only open device protocol ports you need, e.g.:
+# ufw allow 5055/tcp
+ufw enable
+```
+
+5. Enable provider **weekly snapshots** (paid) — emergency restore
+
+---
+
+## 4. Layout on the VPS
+
+```bash
+sudo mkdir -p /opt/ostoul /opt/ostoul/backups
+sudo chown ostoul:ostoul /opt/ostoul /opt/ostoul/backups
+cd /opt/ostoul
+```
+
+```text
+/opt/ostoul/
+  .env                    # secrets (not in git)
+  docker-compose.yml      # prod compose
+  api/                    # ostoul-api checkout
+  web/                    # ostoul-web checkout
+  backups/                # pg_dump copies
+  Caddyfile               # TLS edge
+```
+
+Clone (use deploy key or `gh auth` for private repos):
+
+```bash
+git clone git@github.com:YOU/ostoul-api.git api
+git clone git@github.com:YOU/ostoul-web.git web
+```
+
+Point Compose `build.context` at `/opt/ostoul/api` and `/opt/ostoul/web` (local compose uses relative paths that assume a laptop layout).
+
+---
+
+## 5. Create `/opt/ostoul/.env`
+
+```bash
+nano /opt/ostoul/.env
+chmod 600 /opt/ostoul/.env
+```
+
+Generate secrets:
+
+```bash
+openssl rand -base64 48   # JWT
+openssl rand -hex 32      # webhook secret
+openssl rand -base64 24   # DB password
+```
+
+### Example production env
+
+```bash
+# --- core ---
+OSTOUL_ENV=production
+OSTOUL_LOG_LEVEL=info
+OSTOUL_JWT_SECRET=<paste-48+-byte-secret>
+OSTOUL_STORE=postgres
+OSTOUL_AUTO_MIGRATE=false
+OSTOUL_MIGRATIONS_DIR=/app/migrations
+
+# Same Docker network: do not publish 5432 to the internet.
+# sslmode=disable is acceptable only on the private docker network.
+POSTGRES_USER=ostoul
+POSTGRES_PASSWORD=<strong-db-password>
+POSTGRES_DB=ostoul
+OSTOUL_DATABASE_URL=postgres://ostoul:<strong-db-password>@postgres:5432/ostoul?sslmode=disable
+
+OSTOUL_EVENTBUS_DRIVER=kafka
+OSTOUL_KAFKA_BROKERS=kafka:29092
+OSTOUL_KAFKA_TOPIC=ostoul.events
+OSTOUL_KAFKA_DLQ_TOPIC=ostoul.events.dlq
+OSTOUL_KAFKA_POSITIONS_RAW_TOPIC=ostoul.positions.raw
+OSTOUL_KAFKA_POSITIONS_RAW_DLQ_TOPIC=ostoul.positions.raw.dlq
+
+# --- Traccar ---
+OSTOUL_TRACCAR_ENABLED=true
+OSTOUL_TRACCAR_BASE_URL=http://traccar:8082
+OSTOUL_TRACCAR_WEBHOOK_SECRET=<same-as-FORWARD_HEADER>
+OSTOUL_TRACCAR_EMAIL=admin@yourdomain.com
+OSTOUL_TRACCAR_PASSWORD=<strong-traccar-admin>
+# After first Traccar login, mint token and set:
+OSTOUL_TRACCAR_API_TOKEN=
+
+# --- storage (prefer object storage) ---
+OSTOUL_S3_BUCKET=ostoul-prod
+OSTOUL_S3_REGION=auto
+OSTOUL_S3_ACCESS_KEY_ID=
+OSTOUL_S3_SECRET_ACCESS_KEY=
+OSTOUL_S3_ENDPOINT=https://<accountid>.r2.cloudflarestorage.com
+OSTOUL_S3_FORCE_PATH_STYLE=true
+
+# --- email ---
+OSTOUL_EMAIL_SMTP_HOST=smtp.resend.com
+OSTOUL_EMAIL_SMTP_PORT=587
+OSTOUL_EMAIL_SMTP_USER=resend
+OSTOUL_EMAIL_SMTP_PASSWORD=<api-key>
+OSTOUL_EMAIL_FROM=Ostoul <noreply@yourdomain.com>
+
+# --- optional SMS ---
+# OSTOUL_SMS_TWILIO_ACCOUNT_SID=
+# OSTOUL_SMS_TWILIO_AUTH_TOKEN=
+# OSTOUL_SMS_FROM=
+
+# --- Stripe (live only if charging) ---
+# OSTOUL_STRIPE_SECRET_KEY=sk_live_...
+# OSTOUL_STRIPE_WEBHOOK_SECRET=whsec_...
+# OSTOUL_STRIPE_PRICE_STARTER=price_...
+# OSTOUL_STRIPE_PRICE_PROFESSIONAL=price_...
+# OSTOUL_STRIPE_PRICE_ENTERPRISE=price_...
+# OSTOUL_STRIPE_SUCCESS_URL=https://fleet.example.com/billing?checkout=success
+# OSTOUL_STRIPE_CANCEL_URL=https://fleet.example.com/billing?checkout=cancel
+# OSTOUL_STRIPE_PORTAL_RETURN_URL=https://fleet.example.com/billing
+
+# --- OIDC (empty = local JWT only) ---
+OSTOUL_OIDC_ISSUER=
+OSTOUL_OIDC_AUDIENCE=
+```
+
+Keep `POSTGRES_PASSWORD` and the password inside `OSTOUL_DATABASE_URL` identical.
+
+Wire Compose:
+
+```yaml
+services:
+  api:
+    env_file: [/opt/ostoul/.env]
+    environment:
+      OSTOUL_HTTP_ADDR: ":8080"
+```
+
+---
+
+## 6. Paid external services (once)
+
+### 6.1 Object storage
+
+1. Create R2 / B2 / S3 bucket `ostoul-prod`
+2. Create access key with read/write on that bucket
+3. Fill `OSTOUL_S3_*` in `.env`
+
+Prefer this over `OSTOUL_STORAGE_LOCAL_DIR` so uploads survive VPS rebuilds and future multi-API hosts.
+
+### 6.2 Email
+
+1. Verify domain SPF/DKIM at Resend / Postmark / SES
+2. API key → SMTP vars in `.env`
+
+### 6.3 Map tiles (web **build** time)
+
+1. MapTiler or Mapbox account + style URL
+2. Bake into the web image (`VITE_MAP_STYLE_URL`, plus `VITE_API_BASE` / `VITE_API_BASE_URL`)
+
+### 6.4 Stripe (only if you bill)
+
+1. Live mode products/prices → price IDs in `.env`
+2. Webhook URL on the prod API path → signing secret
+3. Success/cancel/portal URLs must be the **prod** origin (not `localhost:5173`)
+
+---
+
+## 7. Edge TLS (Caddy)
+
+Install Caddy on the host (or as a Compose service). Example Caddyfile:
+
+```caddy
+fleet.example.com {
+    encode gzip
+    reverse_proxy 127.0.0.1:3000
+}
+```
+
+Bind web in Compose as `"127.0.0.1:3000:80"` — not `0.0.0.0:3000`.
+
+Caddy obtains Let’s Encrypt certificates automatically. Keep Postgres, Kafka, Traccar UI, metrics, and ingest-http off the public internet. Publish Traccar **device** ports only if trackers dial your public IP.
+
+---
+
+## 8. First deploy sequence
+
+From `/opt/ostoul`:
+
+```bash
+# 1) Pin release tags
+cd api && git fetch && git checkout <release-tag>
+cd ../web && git fetch && git checkout <release-tag>
+
+# 2) Build images
+docker compose -f /opt/ostoul/docker-compose.yml build
+
+# 3) Start data plane
+docker compose up -d postgres kafka
+# wait until healthy
+docker compose run --rm kafka-init
+
+# 4) Migrate ONCE (never AUTO_MIGRATE on long-running processes)
+docker compose run --rm migrate
+
+# 5) App processes
+docker compose up -d ingest-http ingest worker api traccar web
+
+# 6) Edge
+sudo systemctl reload caddy
+```
+
+### Bootstrap first admin
+
+- Do **not** use migration seed users with password `password`
+- Create the first Admin via a controlled one-shot (SQL/CLI/bootstrap path) and store the password in a password manager
+
+### Traccar
+
+1. Admin UI only via SSH tunnel: `ssh -L 8082:127.0.0.1:8082 ostoul@VPS`
+2. Change admin password; `DATABASE_REGISTER_UNKNOWN=false`
+3. `FORWARD_URL=http://ingest-http:8083/internal/traccar/webhook` with header secret matching `.env`
+4. Mint API token → `OSTOUL_TRACCAR_API_TOKEN` → restart api / worker as needed
+
+### Smoke
+
+```bash
+curl -fsS https://fleet.example.com/health
+curl -fsS https://fleet.example.com/api/v1/health
+# UI login → live map → one test position via Traccar / OsmAnd
+```
+
+---
+
+## 9. Backups and retention
+
+### 9.1 Logical dump (cron)
+
+```bash
+#!/bin/bash
+set -euo pipefail
+STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+docker compose -f /opt/ostoul/docker-compose.yml exec -T postgres \
+  pg_dump -U ostoul ostoul | gzip > /opt/ostoul/backups/ostoul-$STAMP.sql.gz
+find /opt/ostoul/backups -mtime +14 -delete
+# Also copy to R2/S3 (rclone / aws cli)
+```
+
+Plus provider **weekly snapshot**. Once: restore a dump onto a throwaway DB and confirm login.
+
+### 9.2 Retention
+
+- Positions hypertable: **90 days** (migration `000030`) — adjust if contracts differ
+- Schedule `cmd/prune-telemetry` / Compose one-shot weekly for outbox / processed_events / webhook audit (see `.env.example` `OSTOUL_RETAIN_*`)
+
+---
+
+## 10. Day-2 updates (local → prod)
+
+On laptop: merge → tag → push.
+
+On VPS:
+
+```bash
+cd /opt/ostoul/api && git pull && git checkout vX.Y.Z
+cd /opt/ostoul/web && git pull && git checkout vX.Y.Z
+# edit .env only if new vars are required
+docker compose build
+# snapshot / pg_dump first
+docker compose run --rm migrate
+docker compose up -d
+```
+
+Config-only change: edit `/opt/ostoul/.env` → `docker compose up -d <service>`.
+
+### Rollback
+
+1. `git checkout` previous release tags on api/web
+2. Rebuild / recreate containers
+3. If migrate was forward-only and incompatible: restore DB from dump/snapshot taken **before** migrate, then redeploy previous images
+
+---
+
+## 11. Production checklist
+
+| Check | Done |
+|-------|------|
+| Only 22 / 80 / 443 (+ needed device ports) open | |
+| `.env` mode 600, not in git | |
+| `OSTOUL_ENV=production`, strong JWT, no `dev-webhook-secret` | |
+| DB / Kafka not published publicly | |
+| `AUTO_MIGRATE=false`; migrate job used | |
+| S3 configured for uploads | |
+| HTTPS works; SPA uses same-origin `/api/v1` | |
+| No seed `password` logins | |
+| Snapshot + `pg_dump` cron + one restore drill | |
+| Domain SPF/DKIM if sending mail | |
+| Map style URL is commercial / self-hosted | |
+
+---
+
+## 12. Expansion later (not day one)
+
+When one VPS is not enough, peel in this order:
+
+1. Bigger VPS / more `worker` replicas  
+2. Managed Postgres (+ backups), then managed Kafka  
+3. Multiple API / ingest-http / worker hosts behind a load balancer  
+4. Dedicated Traccar / ingest node if device traffic dominates  
+
+Code gaps for multi-replica (shared rate limiter, job leases, force S3) are inventoried in [go-live-feature-gaps](go-live-feature-gaps.md) and discussed in go-live plan §5 / §7.
+
+---
+
+## 13. On-call / ops contacts
+
+| Role | Contact | Notes |
+|------|---------|-------|
+| Primary on-call | _TBD_ | Fill before Tier B+ |
+| Backup | _TBD_ | |
+| Provider status | VPS / DNS / R2 dashboards | |
+
+Incident starting points: API `/health`, ingest-http `/ready`, Kafka consumer lag metrics (`:2113`–`:2115`), Postgres disk, Traccar forward failures.
+
+---
+
+## Related deliverables still to add in-repo
+
+- [ ] `deploy/docker/docker-compose.prod.yml`
+- [ ] `.env.production.example` (committed template; no secrets)
+- [ ] Web Dockerfile build-args for `VITE_*` prod values
+- [ ] Controlled first-admin bootstrap (replace seed-user path)
