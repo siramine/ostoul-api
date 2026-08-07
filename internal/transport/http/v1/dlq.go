@@ -10,16 +10,6 @@ import (
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 )
 
-func (h *Handler) metrics(w http.ResponseWriter, r *http.Request) {
-	if h.deps.Metrics == nil {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("# no metrics registry\n"))
-		return
-	}
-	h.deps.Metrics.ServeHTTP(w, r)
-}
-
 func (h *Handler) listDLQ(w http.ResponseWriter, r *http.Request) {
 	if h.deps.DLQ == nil {
 		httpx.WriteError(w, apperr.Unavailable("dlq store unavailable"))

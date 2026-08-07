@@ -6,7 +6,8 @@ Production hardening without new product surface: RBAC, Redis decision, DLQ ops,
 
 - Role checks on handlers: `Viewer` / `apikey:read` → GET only; `Dispatcher` / `Manager` / `apikey:write` → fleet mutations; `Admin` / `apikey:admin` → users, SSO, API keys, audit, flags, GDPR, DLQ
 - Unauthorized mutations return **403** (`forbidden`)
-- `GET /metrics` — Prometheus text metrics + `X-Trace-Id` on requests
+- `GET /metrics` on `OSTOUL_METRICS_ADDR` (private scrape) + `X-Trace-Id` on requests
+- `GET /ready` on API (Postgres ping) and ingest-http (Postgres + Kafka)
 - Admin DLQ: `GET /api/v1/admin/dlq`, `POST .../replay`, `POST .../discard`
 - Seed users: `viewer@atlas-transport.ma`, `admin@atlas-transport.ma` (password: `password`)
 

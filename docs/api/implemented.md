@@ -12,8 +12,9 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 
 | Method | Path | Status | Notes |
 |--------|------|--------|-------|
-| GET | `/health`, `/api/v1/health` | implemented | Liveness |
-| POST | `/auth/login` | implemented | Local JWT |
+| GET | `/health`, `/api/v1/health` | implemented | Liveness (no DB) |
+| GET | `/ready`, `/api/v1/ready` | implemented | Readiness; Postgres ping when store=postgres |
+| POST | `/auth/login` | implemented | Local JWT; rejects non-`active` `users.status`; rate-limited |
 | GET | `/auth/me` | implemented | |
 | POST | `/auth/logout` | implemented | Denylists JWT `jti` (I13) |
 | POST | `/auth/revoke-all` | implemented | User-wide JWT revoke watermark |
@@ -128,8 +129,8 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET | `/exports/{id}/download` | implemented | Streams rendered CSV/JSON |
 | GET | `/admin/dlq` | implemented | Admin-only; list `event_dlq` (`?status=&limit=`) |
 | POST | `/admin/dlq/{id}/replay` | implemented | Re-queue to outbox + clear idempotency |
-| POST | `/admin/dlq/{id}/discard` | implemented | Mark discarded |
-| GET | `/metrics` | implemented | Prometheus text (process-local) |
+| GET | `/admin/dlq/{id}/discard` | implemented | Mark discarded |
+| — | `/metrics` | private | Served on `OSTOUL_METRICS_ADDR` only (not public API mux) |
 
 ## Dispatch / daily ops (`/api/v1`)
 

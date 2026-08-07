@@ -139,6 +139,7 @@ services:
       target: prod
     ports:
       - "8080:8080"
+      - "2112:2112"
     environment:
       OSTOUL_ENV: development
       OSTOUL_HTTP_ADDR: ":8080"
@@ -160,6 +161,7 @@ services:
       OSTOUL_TRACCAR_WEBHOOK_AUDIT_RATE: "0.01"
       OSTOUL_MAPPING_CACHE_TTL: 5m
       OSTOUL_METRICS_ADDR: ":2112"
+      OSTOUL_WS_ALLOWED_ORIGINS: "http://localhost:5173,http://127.0.0.1:5173"
     depends_on:
       postgres:
         condition: service_healthy

@@ -34,14 +34,14 @@ Related brief: [competitive-assessment.md](competitive-assessment.md)
 
 1. ~~Migration seed logins with password `password`~~ **(A1 closed: `000040` + bootstrap CLI)**
 2. ~~Traccar webhook auth optional / on API mux; simulate in prod image~~ **(A2 closed)**
-3. Unauthenticated `/metrics` on public API mux; WS `InsecureSkipVerify`
-4. JWT in `localStorage` + `?access_token=` on authenticated routes / streams
-5. No login rate limit / lockout; Login ignores `users.status`
-6. No self-serve signup / org create; no password reset / email verify
-7. Billing fail-open (nil → Enterprise); `past_due` still entitled; core routes mostly ungated
-8. GDPR erase shallow and not tenant-scoped on `users`
-9. Prod deploy / secrets / CI / backups still incomplete for public launch
-10. Product honesty gaps (MFA badge, always-green billing, dead onboarding `settings` step)
+3. JWT in `localStorage` + `?access_token=` on authenticated routes / streams
+4. No self-serve signup / org create; no password reset / email verify
+5. Billing fail-open (nil → Enterprise); `past_due` still entitled; core routes mostly ungated
+6. GDPR erase shallow and not tenant-scoped on `users`
+7. Prod deploy / secrets / CI / backups still incomplete for public launch
+8. Product honesty gaps (MFA badge, always-green billing, dead onboarding `settings` step)
+9. ~~Unauthenticated `/metrics` on public API mux; WS `InsecureSkipVerify`~~ **(A3–A4 closed)**
+10. ~~No login rate limit / lockout; Login ignores `users.status`~~ **(A5 closed)**
 
 ### Go / no-go
 
@@ -134,7 +134,7 @@ flowchart LR
 | Authentication lifecycle | P0 | PARTIAL | 2 | 2 | 2 | 2 | Partial | No | No reset/MFA/refresh/rate limit |
 | Billing / SaaS lifecycle | P0 | PARTIAL | 2 | 2 | 2 | 2 | Soft | No | Fail-open; past_due; seats |
 | GDPR / privacy | P0 | PARTIAL | 2 | 2 | 2 | 2 | Weak erase | No | Shallow erase; no legal UI |
-| Observability | P0 | PARTIAL | 2 | 3 | 1 | 1 | N/A | No | Public metrics; no API /ready |
+| Observability | P0 | PARTIAL | 2 | 3 | 1 | 1 | N/A | No | Private metrics + API `/ready` (A3); traces still missing |
 
 ---
 
@@ -155,7 +155,7 @@ Positions API + SSE streams + optional WS; `vehicle_current_state`; MapLibre clu
 #### Evidence
 ```text
 ostoul-api/internal/transport/http/v1/handler.go  (positions, stream, ws routes)
-ostoul-api/internal/transport/http/v1/phase4.go:172-183  (WS Accept InsecureSkipVerify)
+ostoul-api/internal/transport/http/v1/phase4.go (WS Accept OriginPatterns; A4 closed)
 ostoul-api/internal/realtime/
 ostoul-web/src/views/MapView.tsx
 ostoul-web/src/lib/api/positionsStream.ts
@@ -501,7 +501,7 @@ OpenAPI I0–I15 stubs for core fleet: **none** remaining per `docs/api/implemen
 | Critical | Seed passwords `password` in migrations | Mitigated by `000040` purge + `cmd/bootstrap`; local only via `make seed` | `migrations/000004_seed.sql` + `000040_purge_dev_seed_logins.sql` | Closed for Pilot-Trust A1 |
 | Critical | JWT in localStorage + query param | XSS → full account takeover | web `client.ts`; `handler.go:447` | HttpOnly cookies or strict CSP; stream-only query auth |
 | High | `/metrics` unauthenticated on API | Info leak / attack surface | handler routes | Private scrape network |
-| High | WS `InsecureSkipVerify: true` | Cross-site WS abuse | `phase4.go:182` | Origin allowlist |
+| High | ~~WS `InsecureSkipVerify: true`~~ | Mitigated by allowlist + `OriginPatterns` | `phase4.go` | Closed for Pilot-Trust A4 |
 | High | No login rate limit / lockout | Credential stuffing | Login path; only PublicTrackLimiter | Rate limit + lockout |
 | High | Login ignores `users.status` | Erased/disabled users may login | `auth.go:223-247` | Reject non-active |
 | High | Billing nil → fake Enterprise | Unpaid/full access | `commercial.go` | Fail closed in prod |
@@ -608,9 +608,9 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 | -- | ----- | -------- | ---- | -------------- | ------- | ------------ | ------ | ------------------- |
 | A1 | A | P0 | Remove/disable prod seed passwords | **Done:** mig `000040` + `cmd/bootstrap` + `make seed` local-only | No default `password` logins | Migrate strategy | S | Security smoke: seed login dead after migrate; bootstrap creates Admin |
 | A2 | A | P0 | Require Traccar webhook secret; remove from public API | **Done:** always-401; ingest-http only; non-dev config guard; prod image omits simulate | Spoof-ingest blocked | Deploy topology | S | Webhook without secret → 401; only ingest-http public |
-| A3 | A | P0 | Private metrics + API `/ready` | Public metrics; always-OK health | Safe scrapes + deploy gates | Network | S | Metrics not world-readable; ready checks DB |
-| A4 | A | P0 | WS origin allowlist + CORS policy | InsecureSkipVerify | Safe realtime | Config | S | Disallowed origin rejected |
-| A5 | A | P0 | Login rate limit + status checks | Absent | Abuse resistance | Redis optional | S–M | 429 after N fails; disabled users blocked |
+| A3 | A | P0 | Private metrics + API `/ready` | **Done:** metrics on `OSTOUL_METRICS_ADDR`; `/ready` DB ping | Safe scrapes + deploy gates | Network | S | Metrics not world-readable; ready checks DB |
+| A4 | A | P0 | WS origin allowlist + CORS policy | **Done:** `OriginPatterns`; CORS middleware; no `InsecureSkipVerify` | Safe realtime | Config | S | Disallowed origin rejected |
+| A5 | A | P0 | Login rate limit + status checks | **Done:** `AuthLoginLimiter` + reject non-active status | Abuse resistance | Redis optional | S–M | 429 after N fails; disabled users blocked |
 | A6 | A | P0 | Restrict `access_token` query auth | Global | Reduce token leakage | Web stream clients | S | Only SSE/WS accept query token |
 | A7 | A | P0 | Billing fail-closed + past_due gate | Fail-open | Paid access only | Stripe webhooks | M | Nil billing denied in prod; past_due blocked |
 | A8 | A | P0 | Tenant-scoped GDPR erase | Shallow global | Safe erase | Legal policy | M | Erase cannot affect other tenants |
@@ -675,7 +675,7 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 **Scope (ordered)**
 
 1. ~~Prod secrets / no seed logins / webhook secret required / simulate stripped from prod image~~ **(A1 + A2 closed; remaining: broader JWT/`sslmode`/`AUTO_MIGRATE` guards)**  
-2. Metrics private, WS origin allowlist, login rate limit, status-aware login  
+2. ~~Metrics private, WS origin allowlist, login rate limit, status-aware login~~ **(A3–A5 closed)**  
 3. Billing fail-closed + `past_due` blocked + honest Billing UI  
 4. Query-token restriction + ErrorBoundary + nginx security headers + Vite prod build args  
 5. Onboarding dead-end + MFA badge honesty + device mapper honesty  

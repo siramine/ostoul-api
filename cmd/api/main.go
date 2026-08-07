@@ -41,6 +41,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/outbox"
 	"github.com/ostoul/ostoul-api/internal/platform/config"
 	"github.com/ostoul/ostoul-api/internal/platform/db"
+	"github.com/ostoul/ostoul-api/internal/platform/httpx"
 	"github.com/ostoul/ostoul-api/internal/platform/logx"
 	"github.com/ostoul/ostoul-api/internal/platform/migrate"
 	"github.com/ostoul/ostoul-api/internal/platform/observ"
@@ -120,9 +121,8 @@ func main() {
 			Fleets: memory.NewFleetService(), Vehicles: memory.NewVehicleService(),
 			Devices: memory.NewDeviceService(), Alerts: memory.NewAlertService(),
 			Storage: blobStore, MaxImageBytes: cfg.Storage.MaxImageBytes, MaxDocumentBytes: cfg.Storage.MaxDocumentBytes,
-			Metrics: metrics.Handler(),
 			Env: cfg.Env, WSAllowedOrigins: cfg.WSAllowedOrigins,
-			AuthLoginLimiter: ratelimit.New(time.Minute, 10),
+			AuthLoginLimiter: ratelimit.New(time.Minute, cfg.AuthLoginRatePerMin),
 		}
 	} else {
 		if cfg.AutoMigrate {
@@ -241,9 +241,12 @@ func main() {
 			Installations: installSvc,
 			LocaleStore:        &authpg.LocaleRepo{Pool: pool},
 			PublicTrackLimiter: ratelimit.New(time.Minute, 60),
-			AuthLoginLimiter:   ratelimit.New(time.Minute, 10),
+			AuthLoginLimiter:   ratelimit.New(time.Minute, cfg.AuthLoginRatePerMin),
 			Env:                cfg.Env,
 			WSAllowedOrigins:   cfg.WSAllowedOrigins,
+			ReadyCheck: func(ctx context.Context) error {
+				return pool.Ping(ctx)
+			},
 			Positions:          stateStore,
 			TripPlay:         &tripspg.Playback{Pool: pool, Positions: posStore},
 			Catalog:          catalogSvc,
@@ -262,7 +265,6 @@ func main() {
 			Idempotency:      &outbox.PoolIdempotency{Pool: pool},
 			MaxImageBytes:    cfg.Storage.MaxImageBytes,
 			MaxDocumentBytes: cfg.Storage.MaxDocumentBytes,
-			Metrics:          metrics.Handler(),
 		}
 
 		go rtHub.RunListen(ctx, pool)
@@ -309,7 +311,18 @@ func main() {
 
 	api := v1.NewHandler(apiDeps)
 	mux := http.NewServeMux()
-	mux.Handle("/", observ.HTTPMiddleware(metrics, api))
+	mux.Handle("/", observ.HTTPMiddleware(metrics, httpx.CORS(cfg.CORSAllowedOrigins, api)))
+
+	if cfg.MetricsAddr != "" {
+		go func() {
+			log.Info("ostoul-api metrics listening", "addr", cfg.MetricsAddr)
+			if err := observ.ServeMetrics(ctx, cfg.MetricsAddr, metrics); err != nil {
+				log.Error("metrics server failed", "err", err)
+			}
+		}()
+	} else {
+		log.Info("ostoul-api metrics disabled (set OSTOUL_METRICS_ADDR for private scrapes)")
+	}
 
 	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {

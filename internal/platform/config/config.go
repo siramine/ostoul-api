@@ -19,7 +19,7 @@ type Config struct {
 	Store         string // memory | postgres
 	MigrationsDir string
 	AutoMigrate   bool
-	MetricsAddr   string // optional /metrics listen addr for ingest/worker
+	MetricsAddr   string // private /metrics listen addr (api/ingest/worker)
 	Traccar       TraccarConfig
 	EventBus      EventBusConfig
 	OIDC          OIDCConfig
@@ -30,7 +30,13 @@ type Config struct {
 	Stripe        StripeConfig
 	OverspeedKmh  float64
 	ShutdownGrace time.Duration
+	// WSAllowedOrigins are browser origins allowed for fleet WebSocket.
 	WSAllowedOrigins []string
+	// CORSAllowedOrigins are browser origins for Access-Control-* headers.
+	// Defaults to WSAllowedOrigins when unset.
+	CORSAllowedOrigins []string
+	// AuthLoginRatePerMin caps login/SSO attempts per IP (and per IP+email) per minute.
+	AuthLoginRatePerMin int
 }
 
 // StripeConfig enables Checkout + Customer Portal when SecretKey is set.
@@ -146,10 +152,12 @@ func Load() (Config, error) {
 		Store:         getenv("OSTOUL_STORE", "postgres"),
 		MigrationsDir: getenv("OSTOUL_MIGRATIONS_DIR", "migrations"),
 		AutoMigrate:   boolEnv("OSTOUL_AUTO_MIGRATE", true),
-		MetricsAddr:   getenv("OSTOUL_METRICS_ADDR", ""),
-		ShutdownGrace:    durationEnv("OSTOUL_SHUTDOWN_GRACE", 15*time.Second),
-		OverspeedKmh:     floatEnv("OSTOUL_OVERSPEED_KMH", 120),
-		WSAllowedOrigins: splitCSV(os.Getenv("OSTOUL_WS_ALLOWED_ORIGINS")),
+		MetricsAddr:         getenv("OSTOUL_METRICS_ADDR", ""),
+		ShutdownGrace:       durationEnv("OSTOUL_SHUTDOWN_GRACE", 15*time.Second),
+		OverspeedKmh:        floatEnv("OSTOUL_OVERSPEED_KMH", 120),
+		WSAllowedOrigins:    splitCSV(os.Getenv("OSTOUL_WS_ALLOWED_ORIGINS")),
+		CORSAllowedOrigins:  splitCSV(os.Getenv("OSTOUL_CORS_ALLOWED_ORIGINS")),
+		AuthLoginRatePerMin: intEnv("OSTOUL_AUTH_LOGIN_RATE_PER_MIN", 10),
 		Traccar: TraccarConfig{
 			BaseURL:          getenv("OSTOUL_TRACCAR_BASE_URL", "http://localhost:8082"),
 			APIToken:         os.Getenv("OSTOUL_TRACCAR_API_TOKEN"),
@@ -226,8 +234,17 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("OSTOUL_TRACCAR_WEBHOOK_SECRET must be set to a non-dev value when Traccar is enabled outside development")
 		}
 	}
+	if cfg.Env == "development" && len(cfg.WSAllowedOrigins) == 0 {
+		cfg.WSAllowedOrigins = []string{"http://localhost:5173", "http://127.0.0.1:5173"}
+	}
 	if cfg.Env == "production" && len(cfg.WSAllowedOrigins) == 0 {
 		return Config{}, fmt.Errorf("OSTOUL_WS_ALLOWED_ORIGINS must be set in production")
+	}
+	if len(cfg.CORSAllowedOrigins) == 0 {
+		cfg.CORSAllowedOrigins = append([]string(nil), cfg.WSAllowedOrigins...)
+	}
+	if cfg.AuthLoginRatePerMin <= 0 {
+		cfg.AuthLoginRatePerMin = 10
 	}
 	if cfg.Store == "postgres" && cfg.DatabaseURL == "" {
 		return Config{}, fmt.Errorf("OSTOUL_DATABASE_URL is required when OSTOUL_STORE=postgres")

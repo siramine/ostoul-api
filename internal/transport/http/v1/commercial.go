@@ -167,6 +167,9 @@ func (h *Handler) ssoDiscover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	email := r.URL.Query().Get("email")
+	if !h.allowAuthAttempt(w, r, email) {
+		return
+	}
 	out, err := h.deps.SsoLogin.Discover(r.Context(), email)
 	if err != nil {
 		httpx.WriteError(w, err)

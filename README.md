@@ -94,8 +94,10 @@ Live GPS (OsmAnd → Traccar): `make simulate` after seed, or `make simulate-hea
 
 ### Health
 
-`GET http://localhost:8080/api/v1/health`  
-`GET http://localhost:8083/health` (liveness) · `GET http://localhost:8083/ready` (Postgres + Kafka)
+`GET http://localhost:8080/api/v1/health` (liveness)  
+`GET http://localhost:8080/ready` (API readiness — Postgres ping)  
+`GET http://localhost:8083/health` (ingest-http liveness) · `GET http://localhost:8083/ready` (Postgres + Kafka)  
+`GET http://localhost:2112/metrics` (API Prometheus; private scrape port)
 
 ## Layout
 

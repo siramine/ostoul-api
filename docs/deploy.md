@@ -448,7 +448,7 @@ Code gaps for multi-replica (shared rate limiter, job leases, force S3) are inve
 | Backup | _TBD_ | |
 | Provider status | VPS / DNS / R2 dashboards | |
 
-Incident starting points: API `/health`, ingest-http `/ready`, Kafka consumer lag metrics (`:2113`–`:2115`), Postgres disk, Traccar forward failures.
+Incident starting points: API `/health` + `/ready`, ingest-http `/ready`, Kafka consumer lag metrics (`:2112`–`:2115`), Postgres disk, Traccar forward failures.
 
 ---
 

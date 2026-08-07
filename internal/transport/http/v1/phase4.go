@@ -183,8 +183,7 @@ func (h *Handler) fleetWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-		// Origin checked via wsOriginAllowed above.
-		InsecureSkipVerify: true,
+		OriginPatterns: httpx.OriginHosts(h.deps.WSAllowedOrigins),
 	})
 	if err != nil {
 		return
@@ -400,19 +399,13 @@ func (h *Handler) createDriverMessage(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) wsOriginAllowed(origin string) bool {
 	allowed := h.deps.WSAllowedOrigins
-	if len(allowed) == 0 {
-		return !strings.EqualFold(h.deps.Env, "production")
-	}
 	origin = strings.TrimSpace(origin)
-	if origin == "" {
-		return false
+	if len(allowed) == 0 {
+		// No allowlist: rely on coder/websocket same-host check (no InsecureSkipVerify).
+		// Empty Origin is allowed for non-browser clients; cross-origin is rejected at Accept.
+		return true
 	}
-	for _, o := range allowed {
-		if strings.EqualFold(strings.TrimSpace(o), origin) {
-			return true
-		}
-	}
-	return false
+	return httpx.OriginAllowed(origin, allowed)
 }
 
 func (h *Handler) markDriverMessageRead(w http.ResponseWriter, r *http.Request) {

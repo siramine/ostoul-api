@@ -118,6 +118,7 @@ func TestLoadTraccarWebhookSecretGuard(t *testing.T) {
 				"OSTOUL_ENV":                    "staging",
 				"OSTOUL_TRACCAR_ENABLED":        "true",
 				"OSTOUL_TRACCAR_WEBHOOK_SECRET": "staging-webhook-secret-value",
+				"OSTOUL_WS_ALLOWED_ORIGINS":     "https://staging.example.com",
 			},
 		},
 		{
@@ -127,6 +128,23 @@ func TestLoadTraccarWebhookSecretGuard(t *testing.T) {
 				"OSTOUL_TRACCAR_ENABLED":        "false",
 				"OSTOUL_TRACCAR_WEBHOOK_SECRET": "",
 				"OSTOUL_WS_ALLOWED_ORIGINS":     "https://fleet.example.com",
+			},
+		},
+		{
+			name: "production requires WS origins",
+			env: map[string]string{
+				"OSTOUL_ENV":                "production",
+				"OSTOUL_TRACCAR_ENABLED":    "false",
+				"OSTOUL_WS_ALLOWED_ORIGINS": "",
+			},
+			wantErr: "OSTOUL_WS_ALLOWED_ORIGINS",
+		},
+		{
+			name: "development defaults WS origins",
+			env: map[string]string{
+				"OSTOUL_ENV":                "development",
+				"OSTOUL_TRACCAR_ENABLED":    "false",
+				"OSTOUL_WS_ALLOWED_ORIGINS": "",
 			},
 		},
 	}
@@ -139,6 +157,8 @@ func TestLoadTraccarWebhookSecretGuard(t *testing.T) {
 		"OSTOUL_TRACCAR_ENABLED",
 		"OSTOUL_TRACCAR_WEBHOOK_SECRET",
 		"OSTOUL_WS_ALLOWED_ORIGINS",
+		"OSTOUL_CORS_ALLOWED_ORIGINS",
+		"OSTOUL_AUTH_LOGIN_RATE_PER_MIN",
 	}
 
 	for _, tc := range cases {
@@ -157,6 +177,15 @@ func TestLoadTraccarWebhookSecretGuard(t *testing.T) {
 			if tc.wantErr == "" {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
+				}
+				if tc.name == "development defaults WS origins" {
+					cfg, _ := config.Load()
+					if len(cfg.WSAllowedOrigins) == 0 {
+						t.Fatal("expected development WS origin defaults")
+					}
+					if len(cfg.CORSAllowedOrigins) == 0 {
+						t.Fatal("expected CORS to inherit WS origins")
+					}
 				}
 				return
 			}

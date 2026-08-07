@@ -90,6 +90,7 @@ Errors/DLQ remained **0** on the 500@5s gates. Position NOTIFY diet: mig `000031
 
 - After switching from plain Postgres, wipe the volume (`make compose-down`) before `compose-up`.
 - Compose must pass `shared_preload_libraries=timescaledb` (included in `docker-compose.yml`).
-- `/health` is liveness-only; `/ready` checks Postgres + Kafka dial.
+- API `/health` is liveness-only; API `/ready` pings Postgres.
+- ingest-http `/health` is liveness-only; `/ready` checks Postgres + Kafka dial.
 - `make prune-telemetry` still cleans audit / outbox / processed_events (and positions as a safety net).
 - Ad-hoc sampler: `tmp/perf-sampler.ps1` prints `sql_total` / `commit` alongside other stage avgs.

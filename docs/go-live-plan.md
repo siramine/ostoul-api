@@ -6,7 +6,7 @@ Related: [roadmap](roadmap.md) · [go-live feature gaps](go-live-feature-gaps.md
 
 **Status of product code:** roadmap iterations **I0–I15** are `done`. This plan is about **shipping safely**, not building missing product surface. Product-vs-ops gap inventory (primary bar: Tier **C — Public SaaS**): [go-live-feature-gaps.md](go-live-feature-gaps.md).
 
-**Current blockers (as of 2026-08-07):** See the prioritized inventory in [go-live-feature-gaps.md](go-live-feature-gaps.md) (Tier **C** primary). Headline: CI red + no prod deploy/config guards; `/metrics` public on API; no login rate limit / WS origin allowlist; no org create / signup / password reset / email verify; JWT in `localStorage` + query string; billing `past_due` still entitled and nil-billing → Enterprise; web missing ErrorBoundary / nginx headers / Vite build args / legal pages; GDPR erase shallow. **A1 seed logins** and **A2 Traccar webhook / simulate strip** closed. Full evidence tables in the gaps doc.
+**Current blockers (as of 2026-08-07):** See the prioritized inventory in [go-live-feature-gaps.md](go-live-feature-gaps.md) (Tier **C** primary). Headline: CI red + no prod deploy/config guards; no org create / signup / password reset / email verify; JWT in `localStorage` + query string; billing `past_due` still entitled and nil-billing → Enterprise; web missing ErrorBoundary / nginx headers / Vite build args / legal pages; GDPR erase shallow. **A1–A5** (seed logins, Traccar webhook/simulate strip, private metrics + API `/ready`, WS/CORS allowlist, login rate limit + status checks) closed. Full evidence tables in the gaps doc.
 
 ---
 
@@ -159,7 +159,7 @@ Production needs the same roles as compose:
 
 | Process | Role | Ports (typical) |
 |---------|------|-----------------|
-| `ostoul-api` | Product HTTP API, SSE/WS, metrics on HTTP addr | `:8080` |
+| `ostoul-api` | Product HTTP API, SSE/WS; metrics on `OSTOUL_METRICS_ADDR` | `:8080`, metrics `:2112` |
 | `ostoul-ingest-http` | Traccar webhook + raw Kafka consumers + Bridge | `:8083`, metrics `:2113` |
 | `ostoul-ingest` | Outbox → Kafka relay | metrics `:2114` |
 | `ostoul-worker` | Domain consumers (scale replicas) | metrics `:2115` |
@@ -206,15 +206,17 @@ Pick one and document it in [`docs/deploy.md`](deploy.md) (VPS runbook exists; f
 | Endpoint | Service | Use |
 |----------|---------|-----|
 | `GET /health` or `GET /api/v1/health` | api | Liveness |
+| `GET /ready` or `GET /api/v1/ready` | api | Postgres ping — **use for API deploy readiness** |
 | `GET /health` | ingest-http | Liveness |
-| `GET /ready` | ingest-http | Postgres + Kafka dial — **use for deploy readiness** |
-| `GET /metrics` | api (on HTTPAddr), ingest-http `:2113`, ingest `:2114`, worker `:2115` | Prometheus scrape (private) |
+| `GET /ready` | ingest-http | Postgres + Kafka dial — **use for ingest readiness** |
+| `GET /metrics` | api `:2112`, ingest-http `:2113`, ingest `:2114`, worker `:2115` | Prometheus scrape (**private** `OSTOUL_METRICS_ADDR`; not on public API mux) |
 
 Gaps to close:
 
-- [ ] Add API `/ready` (DB + optional Kafka) — today readiness is ingest-http only (`docs/features/scale-500.md` notes this).
+- [x] Add API `/ready` (DB) — Pilot-Trust A3.
 - [ ] Configure orchestrator: restart policies, depends_on/healthchecks equivalent to compose.
 - [ ] Do not route public traffic to ingest-http except Traccar (prefer network policy / private DNS).
+- [ ] Keep metrics ports off the public internet (private network / security group).
 
 ### 5.5 Migrations in deploy
 
@@ -230,16 +232,13 @@ Gaps to close:
 
 ### 6.1 API
 
-- [ ] **CORS:** If web and API share origin via nginx, lock CORS to that origin or omit permissive defaults. If split origins, allow only the prod web origin(s).
-- [ ] **WebSocket origin:** `internal/transport/http/v1/phase4.go` uses `InsecureSkipVerify: true`. Replace with an allowlist of prod web origins.
-- [ ] **Rate limits:** Today only public tracking links (`PublicTrackLimiter`: 60/min). Add limits for:
-  - `POST /api/v1/auth/login` (brute-force)
-  - SSO start/callback abuse
-  - Unauthenticated track endpoints (tune existing)
+- [x] **CORS:** Allowlist via `OSTOUL_CORS_ALLOWED_ORIGINS` (defaults to `OSTOUL_WS_ALLOWED_ORIGINS`). Empty list emits no CORS headers (same-origin nginx). Split-origin pilots must set prod web origin(s).
+- [x] **WebSocket origin:** `OriginPatterns` from allowlist; `InsecureSkipVerify` removed. Production requires `OSTOUL_WS_ALLOWED_ORIGINS`.
+- [x] **Rate limits:** Public tracking links (`PublicTrackLimiter`: 60/min) + login/SSO (`AuthLoginLimiter`, default 10/min → 429). Login rejects non-`active` `users.status`.
 - [ ] **JWT denylist** already exists (I13) — verify logout path in smoke tests.
 - [ ] Confirm RBAC: Viewer cannot mutate; Admin/Dispatcher paths match sold roles.
 - [ ] API keys: hashed at rest; rotate procedure documented.
-- [ ] Webhook secret required when `OSTOUL_TRACCAR_ENABLED=true`.
+- [x] Webhook secret required when Traccar enabled outside development (A2).
 
 ### 6.2 Web
 
@@ -396,8 +395,10 @@ For smaller pilots, run a reduced seed and record the observed rate as the accep
 
 - [ ] Seed emails cannot log in with `password`
 - [ ] HTTP→HTTPS redirect; HSTS present
-- [ ] Metrics and DB ports not public
+- [ ] Metrics and DB ports not public (`/metrics` absent on `:8080`; scrape `:2112`+ privately)
 - [ ] Webhook without secret rejected
+- [ ] Disallowed WS/CORS origin rejected; login returns 429 after rate limit; disabled user cannot login
+- [ ] API `/ready` returns 200 when Postgres is up
 
 **Exit:** Signed-off smoke checklist; load gate result attached (or N/A for small Tier A); drills logged.
 
@@ -412,7 +413,7 @@ Ordered runbook (adapt hostnames):
 3. [ ] Deploy infra (Postgres, Kafka, Traccar) — healthy.
 4. [ ] Run `ostoul-migrate`; verify goose version.
 5. [ ] Deploy `ingest-http`, `ingest`, `worker` (n replicas), `api`.
-6. [ ] Confirm ingest-http `/ready` = 200.
+6. [ ] Confirm API `/ready` = 200 and ingest-http `/ready` = 200.
 7. [ ] Point Traccar forward URL + secret at ingest-http; enable forward.
 8. [ ] Deploy web image (built with prod `VITE_*`); TLS live.
 9. [ ] Bootstrap first Admin (Phase 10) if empty DB.
@@ -476,7 +477,7 @@ All must be true for the chosen tier:
 - [ ] Backups verified by a restore drill
 - [ ] Traccar → ingest-http → map path proven with a real or approved pilot device
 - [ ] On-call + runbook (`docs/deploy.md`) + rollback known
-- [ ] Tier B+: WS origin allowlist, login rate limit, monitoring alerts, map tile policy
+- [x] Tier B API: WS origin allowlist, login rate limit, private `/metrics`, API `/ready` (A3–A5). Remaining Tier B+: monitoring alerts, map tile policy, web headers/ErrorBoundary.
 - [ ] Tier C+: public SaaS auth/XSS posture, Stripe live, load gate at marketed scale
 
 ---

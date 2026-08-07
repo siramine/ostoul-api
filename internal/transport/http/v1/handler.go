@@ -80,26 +80,27 @@ type Dependencies struct {
 	AuthLoginLimiter   *ratelimit.Limiter
 	Env                string
 	WSAllowedOrigins   []string
-	Positions          PositionLister
-	VehicleStates      VehicleStateLister
-	TripPlay           TripPlayback
-	Catalog            catalog.Service
-	Dispatch           dispatch.Service
-	Webhooks           webhooks.Store
-	Exports            exports.Store
-	Notifications      notifications.Service
-	Billing            billing.Service
-	Gdpr               GdprStore
-	SsoLogin           SsoLoginAPI
-	Scim               *scim.Service
-	Flags              *flags.Service
-	Realtime           *realtime.Hub
-	DLQ                DLQOperator
-	Storage            storage.Store
-	Idempotency        IdempotencyClaimer
-	MaxImageBytes      int64
-	MaxDocumentBytes   int64
-	Metrics            http.Handler
+	// ReadyCheck probes dependencies for GET /ready (nil = always ready).
+	ReadyCheck func(ctx context.Context) error
+	Positions        PositionLister
+	VehicleStates    VehicleStateLister
+	TripPlay         TripPlayback
+	Catalog          catalog.Service
+	Dispatch         dispatch.Service
+	Webhooks         webhooks.Store
+	Exports          exports.Store
+	Notifications    notifications.Service
+	Billing          billing.Service
+	Gdpr             GdprStore
+	SsoLogin         SsoLoginAPI
+	Scim             *scim.Service
+	Flags            *flags.Service
+	Realtime         *realtime.Hub
+	DLQ              DLQOperator
+	Storage          storage.Store
+	Idempotency      IdempotencyClaimer
+	MaxImageBytes    int64
+	MaxDocumentBytes int64
 }
 
 // LocaleStore persists user UI locale preference.
@@ -143,7 +144,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) routes() {
 	h.mux.HandleFunc("GET /health", h.health)
 	h.mux.HandleFunc("GET /api/v1/health", h.health)
-	h.mux.HandleFunc("GET /metrics", h.metrics)
+	h.mux.HandleFunc("GET /ready", h.ready)
+	h.mux.HandleFunc("GET /api/v1/ready", h.ready)
 
 	h.mux.HandleFunc("POST /api/v1/auth/login", h.login)
 	h.mux.HandleFunc("GET /api/v1/auth/sso/discover", h.ssoDiscover)
@@ -422,6 +424,25 @@ func (h *Handler) routes() {
 func (h *Handler) health(w http.ResponseWriter, _ *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":  "ok",
+		"service": "ostoul-api",
+		"time":    time.Now().UTC().Format(time.RFC3339),
+	})
+}
+
+func (h *Handler) ready(w http.ResponseWriter, r *http.Request) {
+	if h.deps.ReadyCheck != nil {
+		if err := h.deps.ReadyCheck(r.Context()); err != nil {
+			httpx.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{
+				"status":  "not_ready",
+				"service": "ostoul-api",
+				"error":   "database unavailable",
+				"time":    time.Now().UTC().Format(time.RFC3339),
+			})
+			return
+		}
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"status":  "ready",
 		"service": "ostoul-api",
 		"time":    time.Now().UTC().Format(time.RFC3339),
 	})

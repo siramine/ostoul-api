@@ -65,10 +65,10 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | 2 | API CI red (Timescale integration, boundaries, lint) | Ops |
 | 3 | No prod deploy path / weak prod config (`AUTO_MIGRATE` default true, JWT guard only) | Ops |
 | 4 | No org/tenant create + no self-serve signup | Identity / SaaS |
-| 5 | No password reset, email verify, change-password; Login ignores `users.status` | Identity |
+| 5 | No password reset, email verify, change-password | Identity |
 | 6 | JWT in `localStorage` + `?access_token=` on authenticated routes/SSE/WS | Session / XSS |
-| 7 | No login/SSO rate limit or lockout; in-memory public-track limiter only | Abuse |
-| 8 | WS `InsecureSkipVerify`; no CORS middleware; `/metrics` public on API mux | Security |
+| 7 | Public track limiter is in-process only (multi-replica) | Abuse |
+| 8 | ~~WS `InsecureSkipVerify`; no CORS; `/metrics` public~~ **(A3–A5 closed)** | Security |
 | 9 | ~~Traccar webhook on API / skippable secret; simulate in prod image~~ **(A2 closed)** | Ingest |
 | 10 | Billing: `past_due` still entitled; core fleet routes ungated; nil billing → Enterprise | Commercial |
 | 11 | No seats/device limits, no trial/dunning webhooks | Commercial |
@@ -105,7 +105,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | No password reset / forgot-password | No handlers or UI | Blocker | **C** | Tokenized email reset |
 | No email verification | — | Blocker | **C** | Verify-before-activate |
 | No authenticated change-password | — | Hardening | B,C | Account settings API + UI |
-| **`Login` never checks `users.status`** (`erased` / `disabled` / `invited` still password-login if hash set) | `internal/auth/auth.go` `Login` ~223–247 | Blocker | B,C | Reject non-active statuses |
+| **`Login` rejects non-`active` `users.status`** | `internal/auth/auth.go` `Login` | **Closed (A5)** | — | — |
 | Invite = DB row with empty password / `status=invited`; **no invite token, no email** | catalog user create mutations | Blocker | B,C | Invite token lifecycle + accept UI |
 | MFA boolean writable / display-only; no TOTP/WebAuthn challenge | `UpdateOrgUser` mfa; web Users badge | Blocker | **C** if marketed | Real MFA or remove badge |
 | Access token only; TTL **24h**; no refresh tokens | `cmd/api/main.go` `NewJWTManager(..., 24*time.Hour)` | Hardening | C | Refresh rotation or shorter TTL + refresh |
@@ -113,7 +113,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | JWT accepted from **`?access_token=` on every authenticated route** (not SSE-only) | `handler.go` ~445–447 | Blocker | B,C | Restrict to stream endpoints; prefer cookies |
 | Web: JWT (+ email/tenant) in `localStorage` | `ostoul-web/src/lib/api/client.ts` | Blocker | **C** | Same as cookie/CSP work |
 | Web/SSE/WS also put token in query string | `fleetSocket.ts`, `positionsStream.ts`, `alertsStream.ts` | Blocker | B,C | Header/cookie auth for streams |
-| No login rate limit / lockout / failed-attempt tracking | Only `PublicTrackLimiter`; `Login` is bcrypt only | Blocker | B,C | Rate limit + lockout |
+| Login/SSO rate limit (in-process; multi-replica still open) | `AuthLoginLimiter` on login/SSO discover/start/callback | **Closed for Pilot-Trust A5** (shared limiter → Tier C) | C | Redis/shared limiter |
 | Public track limiter is **in-process memory** (broken under multi-replica) | `ratelimit.Limiter` | Hardening | C | Redis/shared limiter |
 | Web 401 clears token but **does not force login shell** (poll toasts “API refresh failed”) | `client.ts` ~86; `OstoulProvider` poll path | Embarrassing / Hardening | B,C | Set `authStatus: 'unauthenticated'` on 401 |
 | Avatar click = instant logout (no account menu) | `App.tsx` `onAvatarClick` → logout | Embarrassing | C | Account menu |
@@ -126,15 +126,15 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 
 | Gap | Evidence | Severity | Blocks | Close via |
 |-----|----------|----------|--------|-----------|
-| WS origin `InsecureSkipVerify: true` | `internal/transport/http/v1/phase4.go` ~182 | Blocker | B,C | Origin allowlist |
-| **No CORS middleware** in API (relies on same-origin nginx only) | no CORS in `internal/transport/http` | Blocker | B,C if split origins | Explicit allowlist or document same-origin-only |
-| **`GET /metrics` on public API mux** (unauthenticated) | `handler.go` `GET /metrics` | Blocker | B,C | Private scrape network / separate listen |
+| WS origin allowlist (`OriginPatterns`; no `InsecureSkipVerify`) | `phase4.go` + `OSTOUL_WS_ALLOWED_ORIGINS` | **Closed (A4)** | — | — |
+| CORS allowlist middleware | `httpx.CORS` + `OSTOUL_CORS_ALLOWED_ORIGINS` | **Closed (A4)** | — | — |
+| **`GET /metrics` on private `OSTOUL_METRICS_ADDR` only** | `cmd/api` ServeMetrics | **Closed (A3)** | — | — |
 | Traccar webhook on API; auth skipped if secret empty | **Closed (A2):** ingest-http only; secret always required (401); non-dev rejects empty/`dev-webhook-secret` | Closed (A2) | A,B,C | Require secret; do not expose on public API |
 | `RoleDriver` has `PermWrite` (same mutation class as Dispatcher for `withWrite`) | `internal/auth/rbac.go` ~53–56 | Hardening | B,C | Narrow driver permissions |
 | API key scopes free-form; empty → read; `admin` → full admin | `apikey.go` | Hardening | B,C | Scope allowlist |
 | Outbound webhooks: no HMAC signature; failed retries re-queue without backoff | `internal/webhooks/worker/worker.go` | Hardening | B,C | Sign + exponential backoff + tenant notify |
 | SSO `client_secret` stored plaintext in DB | `sso_connections` | Hardening | B,C | Encrypt at rest |
-| API `/health` always OK (no DB); `/ready` missing on API | `handler.health`; ingest-http has `/ready` | Hardening | B,C | API `/ready` for deploy gates |
+| API `/health` liveness; `/ready` Postgres ping | `handler.health` / `handler.ready` | **Closed (A3)** | — | — |
 | Audit gaps: no audit on login/logout, billing mutations, device configure/reboot | device handlers ~configure/reboot | Hardening | B,C | Expand audit coverage |
 | i18n `escapeValue: false`; `dangerouslySetInnerHTML` in icons | `ostoul-web/src/i18n/index.ts`; `icons.tsx` | Hardening | C | Escape / CSP |
 | Untrusted `window.location` to SSO/Stripe URLs without domain allowlist | `LoginView.tsx`; `BillingView.tsx` | Hardening | C | Allowlist IdP/Stripe hosts |
@@ -254,7 +254,7 @@ Everything in A, plus: CI green; login/SSO rate limits; CORS + WS allowlist; pri
 Everything in B, plus:
 
 - Self-serve signup **and** tenant/org create (or publish invite-only and drop “public SaaS” claim)
-- Password reset + email verification + SMTP; Login honors `users.status`
+- Password reset + email verification + SMTP
 - Session posture: HttpOnly cookies **or** strict CSP + XSS review; stop query-string JWT on general API; 401 → login shell
 - MFA if marketed; otherwise remove misleading badge
 - Billing: live Stripe, `past_due`/dunning, core route entitlement enforcement, seats if sold, honest Billing UI
@@ -275,8 +275,8 @@ Ostoul is **fleet telematics / dispatch**. No hosts, venues, or guest booking. A
 | Band | Status |
 |------|--------|
 | Fleet Control product (I0–I15) | Done |
-| Ops / safety for any deploy | **Blocked** (CI, deploy, remaining secrets; **A1 seeds + A2 webhook/simulate closed**) |
-| Tier B hardening | **Open** (rate limits, WS/CORS, web headers/ErrorBoundary, Vite args, monitoring) |
+| Ops / safety for any deploy | **Blocked** (CI, deploy, remaining secrets; **A1–A5 closed**: seeds, webhook/simulate, private metrics + `/ready`, WS/CORS, login rate + status) |
+| Tier B hardening | **Partial** (A3–A5 API done; still open: web headers/ErrorBoundary, Vite args, monitoring) |
 | Tier C SaaS product | **Open** (signup/org create, reset/verify, sessions, billing lifecycle, legal, GDPR erase depth, load/SLO) |
 | Deferred roadmap | Non-blocking unless marketed |
 
