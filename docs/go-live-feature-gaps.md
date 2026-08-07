@@ -69,7 +69,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | 6 | JWT in `localStorage` + `?access_token=` on authenticated routes/SSE/WS | Session / XSS |
 | 7 | No login/SSO rate limit or lockout; in-memory public-track limiter only | Abuse |
 | 8 | WS `InsecureSkipVerify`; no CORS middleware; `/metrics` public on API mux | Security |
-| 9 | Traccar webhook on API skips auth when secret empty; simulate in prod image | Ingest |
+| 9 | ~~Traccar webhook on API / skippable secret; simulate in prod image~~ **(A2 closed)** | Ingest |
 | 10 | Billing: `past_due` still entitled; core fleet routes ungated; nil billing → Enterprise | Commercial |
 | 11 | No seats/device limits, no trial/dunning webhooks | Commercial |
 | 12 | Web: no ErrorBoundary, nginx headers, Dockerfile Vite args, legal/privacy/cookies | Web / legal |
@@ -83,12 +83,12 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 
 | Gap | Evidence | Severity | Blocks | Close via |
 |-----|----------|----------|--------|-----------|
-| API CI: integration uses `postgres:16-alpine` vs Timescale migrations; boundaries exclude `cmd/ingest-http`; lint red historically | `.github/workflows/ci.yml`; `scripts/check-traccar-boundary.sh`; go-live §2 | Blocker | A,B,C | go-live §2 |
+| API CI: integration uses `postgres:16-alpine` vs Timescale migrations; lint red historically | `.github/workflows/ci.yml`; go-live §2 | Blocker | A,B,C | go-live §2 |
 | Seeds in schema migrations (`password` bcrypt) | Historic Ups in `000004`/`000011`/`000020`; **purged by `000040`**; local via `make seed` | Closed (A1) | A,B,C | go-live §3 |
 | First Admin bootstrap = migration seeds (no CLI/flag path documented as implemented) | **`cmd/bootstrap` / `make bootstrap`** | Closed (A1) | A,B,C | Phase 10 bootstrap |
 | Prod compose missing; compose = dev secrets (`docs/deploy.md` runbook exists) | [deploy.md](deploy.md); no `docker-compose.prod.yml` yet | Blocker | A,B,C | go-live §5 + finish prod compose / `.env.production.example` |
-| Prod config: only rejects JWT `dev-only-change-me`; **`OSTOUL_AUTO_MIGRATE` defaults `true`** | `internal/platform/config/config.go` (~147, JWT check) | Blocker | A,B,C | Reject short JWT, webhook secret, `sslmode=disable`; force migrate Job |
-| `ostoul-simulate` built into API prod Dockerfile | `deploy/docker/Dockerfile.api` | Blocker | A,B,C | Strip from prod target |
+| Prod config: JWT/`sslmode`/`AUTO_MIGRATE` still weak beyond webhook secret | `internal/platform/config/config.go` | Blocker | A,B,C | Reject short JWT, `sslmode=disable`; force migrate Job |
+| `ostoul-simulate` in API prod Dockerfile | **`Dockerfile.api` `prod` target omits it; `dev` + compose profile `sim` keep it** | Closed (A2) | A,B,C | go-live §5.2 |
 | Kafka UI / Traccar `DATABASE_REGISTER_UNKNOWN` / Keycloak `start-dev` | compose | Blocker | A,B,C | Prod compose profile |
 | Process topology documented; prod compose / topic-init still to wire | [deploy.md](deploy.md) §2.3; go-live §4.3 | Blocker | A,B,C | Ship `docker-compose.prod.yml` matching deploy.md |
 | Backups + restore drill + prune cron + S3 for POD/GDPR | go-live §7 | Blocker | A,B,C | §7 |
@@ -129,7 +129,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | WS origin `InsecureSkipVerify: true` | `internal/transport/http/v1/phase4.go` ~182 | Blocker | B,C | Origin allowlist |
 | **No CORS middleware** in API (relies on same-origin nginx only) | no CORS in `internal/transport/http` | Blocker | B,C if split origins | Explicit allowlist or document same-origin-only |
 | **`GET /metrics` on public API mux** (unauthenticated) | `handler.go` `GET /metrics` | Blocker | B,C | Private scrape network / separate listen |
-| Traccar webhook also on **API** at `/internal/traccar/webhook`; **auth skipped if secret empty** | `cmd/api/main.go`; `traccar/webhook.go` `if h.Secret != ""` | Blocker | A,B,C | Require secret; do not expose on public API |
+| Traccar webhook on API; auth skipped if secret empty | **Closed (A2):** ingest-http only; secret always required (401); non-dev rejects empty/`dev-webhook-secret` | Closed (A2) | A,B,C | Require secret; do not expose on public API |
 | `RoleDriver` has `PermWrite` (same mutation class as Dispatcher for `withWrite`) | `internal/auth/rbac.go` ~53–56 | Hardening | B,C | Narrow driver permissions |
 | API key scopes free-form; empty → read; `admin` → full admin | `apikey.go` | Hardening | B,C | Scope allowlist |
 | Outbound webhooks: no HMAC signature; failed retries re-queue without backoff | `internal/webhooks/worker/worker.go` | Hardening | B,C | Sign + exponential backoff + tenant notify |
@@ -275,7 +275,7 @@ Ostoul is **fleet telematics / dispatch**. No hosts, venues, or guest booking. A
 | Band | Status |
 |------|--------|
 | Fleet Control product (I0–I15) | Done |
-| Ops / safety for any deploy | **Blocked** (CI, seeds, deploy, secrets, webhook/metrics exposure) |
+| Ops / safety for any deploy | **Blocked** (CI, deploy, remaining secrets; **A1 seeds + A2 webhook/simulate closed**) |
 | Tier B hardening | **Open** (rate limits, WS/CORS, web headers/ErrorBoundary, Vite args, monitoring) |
 | Tier C SaaS product | **Open** (signup/org create, reset/verify, sessions, billing lifecycle, legal, GDPR erase depth, load/SLO) |
 | Deferred roadmap | Non-blocking unless marketed |

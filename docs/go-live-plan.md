@@ -6,7 +6,7 @@ Related: [roadmap](roadmap.md) · [go-live feature gaps](go-live-feature-gaps.md
 
 **Status of product code:** roadmap iterations **I0–I15** are `done`. This plan is about **shipping safely**, not building missing product surface. Product-vs-ops gap inventory (primary bar: Tier **C — Public SaaS**): [go-live-feature-gaps.md](go-live-feature-gaps.md).
 
-**Current blockers (as of 2026-08-07):** See the prioritized inventory in [go-live-feature-gaps.md](go-live-feature-gaps.md) (Tier **C** primary). Headline: CI red + no prod deploy/config guards; Traccar webhook auth-skippable and `/metrics` public on API; no login rate limit / WS origin allowlist; no org create / signup / password reset / email verify; JWT in `localStorage` + query string; billing `past_due` still entitled and nil-billing → Enterprise; web missing ErrorBoundary / nginx headers / Vite build args / legal pages; GDPR erase shallow. **A1 seed logins:** closed via `000040` + `cmd/bootstrap` (local `make seed` only). Full evidence tables in the gaps doc.
+**Current blockers (as of 2026-08-07):** See the prioritized inventory in [go-live-feature-gaps.md](go-live-feature-gaps.md) (Tier **C** primary). Headline: CI red + no prod deploy/config guards; `/metrics` public on API; no login rate limit / WS origin allowlist; no org create / signup / password reset / email verify; JWT in `localStorage` + query string; billing `past_due` still entitled and nil-billing → Enterprise; web missing ErrorBoundary / nginx headers / Vite build args / legal pages; GDPR erase shallow. **A1 seed logins** and **A2 Traccar webhook / simulate strip** closed. Full evidence tables in the gaps doc.
 
 ---
 
@@ -55,10 +55,10 @@ API CI on `master` has been failing: **lint**, **integration**, **boundaries** (
 
 ### 2.2 Boundaries — allow `cmd/ingest-http`
 
-`scripts/check-traccar-boundary.sh` allows Traccar imports only from `cmd/api`, `cmd/seed`, `cmd/simulate`. Production webhook path is `cmd/ingest-http`, which legitimately wires `internal/traccar`.
+`scripts/check-traccar-boundary.sh` allows Traccar imports from `cmd/api`, `cmd/ingest-http`, `cmd/seed`, `cmd/simulate`. Production webhook path is `cmd/ingest-http`, which legitimately wires `internal/traccar`. The script also fails if `/internal/traccar/webhook` is mux-registered outside `cmd/ingest-http`.
 
-- [ ] Add `! -path '*/cmd/ingest-http/*'` (and any other approved composition roots) to the cmd exclusion list.
-- [ ] Re-run `make check-boundaries` / CI job until green.
+- [x] Add `! -path '*/cmd/ingest-http/*'` (and any other approved composition roots) to the cmd exclusion list.
+- [ ] Re-run `make check-boundaries` / CI job until green (remaining: Timescale integration / lint).
 
 ### 2.3 Lint
 
@@ -107,7 +107,7 @@ Pick one strategy (prefer A):
 **B — Env-gated seed (acceptable for Tier A if migrate is controlled)**
 
 - [ ] Ensure production never applies seed SQL (separate migrate path / omit seed files from the prod image). *(superseded by A forward purge for Pilot-Trust Gate A1)*
-- [ ] Verify `deploy/docker/Dockerfile.api` does not need `ostoul-simulate` in the **prod** image (currently builds it — strip from prod Dockerfile).
+- [x] Verify `deploy/docker/Dockerfile.api` does not need `ostoul-simulate` in the **prod** image (`prod` target omits it; `dev` target + compose profile `sim` keep it).
 
 ### 3.2 Demo tooling must not run in prod
 
@@ -124,12 +124,12 @@ Pick one strategy (prefer A):
 
 ### 4.1 Strengthen production config guards
 
-Today `internal/platform/config/config.go` only rejects `OSTOUL_JWT_SECRET=dev-only-change-me` when `OSTOUL_ENV=production`.
+Today `config.Load` rejects weak JWT when `OSTOUL_ENV=production`, and rejects empty/`dev-webhook-secret` Traccar webhook secrets when Traccar is enabled and `OSTOUL_ENV != development` (A2). Remaining guards below.
 
 - [ ] Set `OSTOUL_ENV=production` on **all** runtime processes: `api`, `ingest-http`, `ingest`, `worker`.
-- [ ] Extend production guards (recommended):
+- [ ] Extend remaining production guards (recommended):
   - Reject empty / short JWT secret (e.g. &lt; 32 bytes).
-  - Reject `OSTOUL_TRACCAR_WEBHOOK_SECRET` empty or equal to `dev-webhook-secret`.
+  - [x] Reject `OSTOUL_TRACCAR_WEBHOOK_SECRET` empty or equal to `dev-webhook-secret` when Traccar enabled and `OSTOUL_ENV != development`.
   - Reject `sslmode=disable` in `OSTOUL_DATABASE_URL` (or require `OSTOUL_ALLOW_INSECURE_DB=true` break-glass).
   - Prefer `OSTOUL_AUTO_MIGRATE=false` in production; migrate via `ostoul-migrate` / Job before rollout.
   - Default log level `info` (not `debug`).
@@ -188,7 +188,7 @@ Pick one and document it in [`docs/deploy.md`](deploy.md) (VPS runbook exists; f
 
 ### 5.2 Images
 
-- [ ] Prod API Dockerfile target: build `api`, `ingest`, `ingest-http`, `worker`, `migrate` only — **omit** `ostoul-simulate`.
+- [x] Prod API Dockerfile target: build `api`, `ingest`, `ingest-http`, `worker`, `migrate`, `bootstrap` — **omit** `ostoul-simulate` (`prod` default; `dev` target for sim).
 - [ ] Web: existing multi-stage `ostoul-web/Dockerfile` (Node 22 build → `nginx:1.27-alpine`).
 - [ ] Pin image digests / tags for Postgres (`timescale/timescaledb:2.17.2-pg16`), Kafka, Traccar, nginx.
 - [ ] Never bake secrets into images; pass at runtime.

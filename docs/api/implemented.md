@@ -199,9 +199,11 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 
 ## Internal (not in public OpenAPI product surface)
 
+Served by **`cmd/ingest-http`** only (not `cmd/api`).
+
 | Method | Path | Status |
 |--------|------|--------|
-| POST | `/internal/traccar/webhook` | implemented |
+| POST | `/internal/traccar/webhook` | implemented — ingest-http only; requires `X-Ostoul-Webhook-Secret` (401 if missing/wrong) |
 
 ## Planned in OpenAPI (not registered)
 

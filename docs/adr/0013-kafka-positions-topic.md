@@ -17,7 +17,7 @@ Synchronous Traccar → Ostoul webhook processing holds Traccar’s forward queu
 3. Consume with **N same-group readers** (`OSTOUL_RAW_WEBHOOK_CONSUMER_CONCURRENCY`, default 8) across **24 partitions** so per-device order is preserved while cross-device work is parallel. Readers micro-batch Kafka fetches (`OSTOUL_RAW_APPLY_BATCH_SIZE` / `OSTOUL_RAW_APPLY_BATCH_WAIT`) into one positions+VCS+outbox TX to amortize commit wait.
 4. Bounded retries then **durable DLQ** (`ostoul.positions.raw.dlq` + Postgres); **do not commit** the raw offset if DLQ persistence fails.
 5. Traccar `FORWARD_URL` points at ingest-http (`:8083`), not the product API.
-6. Product API may still accept webhooks; set `OSTOUL_TRACCAR_WEBHOOK_ASYNC=true` to enqueue instead of sync process.
+6. Product API does **not** mount `/internal/traccar/webhook` (Pilot-Trust A2); only `cmd/ingest-http` accepts Traccar webhooks.
 
 Domain events remain on `ostoul.events` via transactional outbox (ADR-0005 / ADR-0007).
 

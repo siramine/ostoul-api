@@ -3,6 +3,7 @@
 set -euo pipefail
 
 API_BASE="${OSTOUL_API_BASE:-http://localhost:8080}"
+INGEST_BASE="${OSTOUL_INGEST_HTTP_BASE:-http://localhost:8083}"
 SECRET="${OSTOUL_TRACCAR_WEBHOOK_SECRET:-dev-webhook-secret}"
 EMAIL="${OSTOUL_SMOKE_EMAIL:-dispatcher@atlas-transport.ma}"
 PASSWORD="${OSTOUL_SMOKE_PASSWORD:-password}"
@@ -12,8 +13,8 @@ LAT="33.5801"
 LNG="-7.5912"
 FIX_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
-echo "==> POST /internal/traccar/webhook (deviceId=1001)"
-curl -sfS -X POST "${API_BASE}/internal/traccar/webhook" \
+echo "==> POST ${INGEST_BASE}/internal/traccar/webhook (deviceId=1001)"
+curl -sfS -X POST "${INGEST_BASE}/internal/traccar/webhook" \
   -H "Content-Type: application/json" \
   -H "X-Ostoul-Webhook-Secret: ${SECRET}" \
   -d "{

@@ -5,7 +5,7 @@
 | **Status** | implemented |
 | **Owner** | platform |
 | **Created** | 2026-07-26 |
-| **Updated** | 2026-07-26 |
+| **Updated** | 2026-08-07 |
 | **Related ADRs** | ADR-0001, ADR-0002 |
 
 ## Goal / problem statement
@@ -16,7 +16,7 @@ Devices speak many protocols. Ostoul needs reliable positions without owning pro
 
 ### In scope
 
-- Webhook ingress `/internal/traccar/webhook`
+- Webhook ingress on **ingest-http** `POST /internal/traccar/webhook` (not public API)
 - Device ID mapping (+ `vehicleId` join from `devices`)
 - Normalization to `telemetry.Position`
 - Publish `position.received`, `device.online`, `device.offline`
@@ -38,8 +38,9 @@ Devices speak many protocols. Ostoul needs reliable positions without owning pro
 ## Ingest path
 
 ```
-Device → Traccar → POST JSON forward → /internal/traccar/webhook
-       → Bridge (map + normalize) → positions + outbox → Kafka workers
+Device → Traccar → POST JSON forward → ingest-http:8083/internal/traccar/webhook
+       → (Kafka ostoul.positions.raw when configured) → Bridge (map + normalize)
+       → positions + outbox → Kafka workers
        → GET /api/v1/vehicles/positions | SSE /stream/positions
 ```
 
@@ -55,7 +56,9 @@ Timestamps accept RFC3339 and Traccar’s `+0000` zone.
 
 ### Auth / flag
 
-- Header `X-Ostoul-Webhook-Secret` must match `OSTOUL_TRACCAR_WEBHOOK_SECRET` when set
+- Header `X-Ostoul-Webhook-Secret` must match `OSTOUL_TRACCAR_WEBHOOK_SECRET` (always required; empty/missing/wrong → **401**)
+- Outside `OSTOUL_ENV=development`, empty or `dev-webhook-secret` fail process config load when Traccar is enabled
+- Ingress is **`cmd/ingest-http` only** (`POST /internal/traccar/webhook`); the public API does not mount this route
 - `OSTOUL_TRACCAR_ENABLED=false` → `503 unavailable` (compose sets `true`)
 
 ## Compose forward

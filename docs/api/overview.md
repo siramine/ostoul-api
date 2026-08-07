@@ -76,8 +76,10 @@ Exports, SSO test/sync, OIDC JWKS, OTA lifecycle, SCIM Users, JIT SSO, JWT denyl
 
 ## Internal (non-product)
 
+Served by **`cmd/ingest-http`** (default `:8083`), not the public product API.
+
 | Method | Path | Summary |
 |--------|------|---------|
-| POST | `/internal/traccar/webhook` | Traccar event bridge |
+| POST | `/internal/traccar/webhook` | Traccar event bridge (requires `X-Ostoul-Webhook-Secret`) |
 
 See also: [`examples.md`](examples.md), [`implemented.md`](implemented.md).

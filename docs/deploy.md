@@ -87,6 +87,15 @@ Close these before calling the box production ([feature gaps](go-live-feature-ga
 
 Topics must exist before traffic (compose `kafka-init` or equivalent; local uses 24 partitions for events/raw).
 
+### 2.4 API image targets
+
+[`deploy/docker/Dockerfile.api`](../deploy/docker/Dockerfile.api) has named stages:
+
+- **`prod`** (default) — `api`, `ingest`, `ingest-http`, `worker`, `migrate`, `bootstrap` — **no** `ostoul-simulate`
+- **`dev`** — same plus `ostoul-simulate` (compose profile `sim` only)
+
+Local host sim: `make simulate` / `make simulate-heavy` (`go run ./cmd/simulate`).
+
 ---
 
 ## 3. Buy and harden the VPS

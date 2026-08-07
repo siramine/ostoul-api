@@ -3,6 +3,7 @@ package config_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ostoul/ostoul-api/internal/platform/config"
@@ -30,5 +31,141 @@ func TestLoadReadsDotEnv(t *testing.T) {
 	}
 	if cfg.DatabaseURL == "" {
 		t.Fatal("expected DATABASE_URL from .env")
+	}
+}
+
+func TestLoadTraccarWebhookSecretGuard(t *testing.T) {
+	// Isolate from any repo .env and leftover process env.
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(wd) })
+
+	base := map[string]string{
+		"OSTOUL_STORE":        "memory",
+		"OSTOUL_DATABASE_URL": "",
+		"OSTOUL_JWT_SECRET":   "unit-test-jwt-secret-at-least-32b",
+	}
+
+	cases := []struct {
+		name    string
+		env     map[string]string
+		wantErr string
+	}{
+		{
+			name: "development allows dev-webhook-secret",
+			env: map[string]string{
+				"OSTOUL_ENV":                     "development",
+				"OSTOUL_TRACCAR_ENABLED":         "true",
+				"OSTOUL_TRACCAR_WEBHOOK_SECRET":  "dev-webhook-secret",
+				"OSTOUL_WS_ALLOWED_ORIGINS":      "",
+			},
+		},
+		{
+			name: "development allows empty secret at load",
+			env: map[string]string{
+				"OSTOUL_ENV":                    "development",
+				"OSTOUL_TRACCAR_ENABLED":        "true",
+				"OSTOUL_TRACCAR_WEBHOOK_SECRET": "",
+			},
+		},
+		{
+			name: "production rejects empty secret when Traccar enabled",
+			env: map[string]string{
+				"OSTOUL_ENV":                    "production",
+				"OSTOUL_TRACCAR_ENABLED":        "true",
+				"OSTOUL_TRACCAR_WEBHOOK_SECRET": "",
+				"OSTOUL_WS_ALLOWED_ORIGINS":     "https://fleet.example.com",
+			},
+			wantErr: "OSTOUL_TRACCAR_WEBHOOK_SECRET",
+		},
+		{
+			name: "production rejects dev-webhook-secret",
+			env: map[string]string{
+				"OSTOUL_ENV":                    "production",
+				"OSTOUL_TRACCAR_ENABLED":        "true",
+				"OSTOUL_TRACCAR_WEBHOOK_SECRET": "dev-webhook-secret",
+				"OSTOUL_WS_ALLOWED_ORIGINS":     "https://fleet.example.com",
+			},
+			wantErr: "OSTOUL_TRACCAR_WEBHOOK_SECRET",
+		},
+		{
+			name: "staging rejects empty secret when Traccar enabled",
+			env: map[string]string{
+				"OSTOUL_ENV":                    "staging",
+				"OSTOUL_TRACCAR_ENABLED":        "true",
+				"OSTOUL_TRACCAR_WEBHOOK_SECRET": "",
+			},
+			wantErr: "OSTOUL_TRACCAR_WEBHOOK_SECRET",
+		},
+		{
+			name: "staging rejects dev-webhook-secret",
+			env: map[string]string{
+				"OSTOUL_ENV":                    "staging",
+				"OSTOUL_TRACCAR_ENABLED":        "true",
+				"OSTOUL_TRACCAR_WEBHOOK_SECRET": "dev-webhook-secret",
+			},
+			wantErr: "OSTOUL_TRACCAR_WEBHOOK_SECRET",
+		},
+		{
+			name: "staging accepts strong secret",
+			env: map[string]string{
+				"OSTOUL_ENV":                    "staging",
+				"OSTOUL_TRACCAR_ENABLED":        "true",
+				"OSTOUL_TRACCAR_WEBHOOK_SECRET": "staging-webhook-secret-value",
+			},
+		},
+		{
+			name: "production with Traccar disabled skips webhook secret guard",
+			env: map[string]string{
+				"OSTOUL_ENV":                    "production",
+				"OSTOUL_TRACCAR_ENABLED":        "false",
+				"OSTOUL_TRACCAR_WEBHOOK_SECRET": "",
+				"OSTOUL_WS_ALLOWED_ORIGINS":     "https://fleet.example.com",
+			},
+		},
+	}
+
+	keys := []string{
+		"OSTOUL_ENV",
+		"OSTOUL_STORE",
+		"OSTOUL_DATABASE_URL",
+		"OSTOUL_JWT_SECRET",
+		"OSTOUL_TRACCAR_ENABLED",
+		"OSTOUL_TRACCAR_WEBHOOK_SECRET",
+		"OSTOUL_WS_ALLOWED_ORIGINS",
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, k := range keys {
+				os.Unsetenv(k)
+			}
+			for k, v := range base {
+				t.Setenv(k, v)
+			}
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+
+			_, err := config.Load()
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("expected error, got nil")
+			}
+			if !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("error %q does not contain %q", err.Error(), tc.wantErr)
+			}
+		})
 	}
 }

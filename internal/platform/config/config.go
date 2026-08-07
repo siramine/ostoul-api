@@ -220,10 +220,10 @@ func Load() (Config, error) {
 	if cfg.Env == "production" && cfg.JWTSecret == "dev-only-change-me" {
 		return Config{}, fmt.Errorf("OSTOUL_JWT_SECRET must be set in production")
 	}
-	if cfg.Env == "production" && cfg.Traccar.Enabled {
+	if cfg.Env != "development" && cfg.Traccar.Enabled {
 		sec := strings.TrimSpace(cfg.Traccar.WebhookSecret)
 		if sec == "" || sec == "dev-webhook-secret" {
-			return Config{}, fmt.Errorf("OSTOUL_TRACCAR_WEBHOOK_SECRET must be set to a non-dev value when Traccar is enabled in production")
+			return Config{}, fmt.Errorf("OSTOUL_TRACCAR_WEBHOOK_SECRET must be set to a non-dev value when Traccar is enabled outside development")
 		}
 	}
 	if cfg.Env == "production" && len(cfg.WSAllowedOrigins) == 0 {

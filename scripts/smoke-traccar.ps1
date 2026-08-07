@@ -1,6 +1,7 @@
 # Smoke: Traccar-shaped position → Ostoul webhook → /vehicles/positions
 param(
   [string]$ApiBase = $(if ($env:OSTOUL_API_BASE) { $env:OSTOUL_API_BASE } else { "http://localhost:8080" }),
+  [string]$IngestBase = $(if ($env:OSTOUL_INGEST_HTTP_BASE) { $env:OSTOUL_INGEST_HTTP_BASE } else { "http://localhost:8083" }),
   [string]$Secret = $(if ($env:OSTOUL_TRACCAR_WEBHOOK_SECRET) { $env:OSTOUL_TRACCAR_WEBHOOK_SECRET } else { "dev-webhook-secret" }),
   [string]$Email = $(if ($env:OSTOUL_SMOKE_EMAIL) { $env:OSTOUL_SMOKE_EMAIL } else { "dispatcher@atlas-transport.ma" }),
   [string]$Password = $(if ($env:OSTOUL_SMOKE_PASSWORD) { $env:OSTOUL_SMOKE_PASSWORD } else { "password" })
@@ -12,7 +13,7 @@ $lat = 33.5801
 $lng = -7.5912
 $fixTime = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
 
-Write-Host "==> POST /internal/traccar/webhook (deviceId=1001)"
+Write-Host "==> POST $IngestBase/internal/traccar/webhook (deviceId=1001)"
 $webhookBody = @{
   position = @{
     id         = $posId
@@ -26,7 +27,7 @@ $webhookBody = @{
   }
 } | ConvertTo-Json -Depth 5
 
-Invoke-RestMethod -Method Post -Uri "$ApiBase/internal/traccar/webhook" `
+Invoke-RestMethod -Method Post -Uri "$IngestBase/internal/traccar/webhook" `
   -Headers @{ "X-Ostoul-Webhook-Secret" = $Secret } `
   -ContentType "application/json" `
   -Body $webhookBody | Out-Null

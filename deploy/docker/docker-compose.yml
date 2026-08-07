@@ -136,6 +136,7 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/Dockerfile.api
+      target: prod
     ports:
       - "8080:8080"
     environment:
@@ -169,6 +170,7 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/Dockerfile.api
+      target: prod
     command: ["ostoul-ingest-http"]
     ports:
       - "8083:8083"
@@ -211,6 +213,7 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/Dockerfile.api
+      target: prod
     command: ["ostoul-ingest"]
     ports:
       - "2114:2114"
@@ -238,6 +241,7 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/Dockerfile.api
+      target: prod
     command: ["ostoul-worker"]
     deploy:
       replicas: 3
@@ -295,6 +299,7 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/Dockerfile.api
+      target: dev
     command: ["ostoul-simulate"]
     # Root .env (repo) — compose file lives under deploy/docker/, so ../../.env
     env_file:

@@ -33,7 +33,7 @@ Related brief: [competitive-assessment.md](competitive-assessment.md)
 **Ten largest blockers**
 
 1. ~~Migration seed logins with password `password`~~ **(A1 closed: `000040` + bootstrap CLI)**
-2. Traccar webhook auth optional when secret empty; webhook also on API mux
+2. ~~Traccar webhook auth optional / on API mux; simulate in prod image~~ **(A2 closed)**
 3. Unauthenticated `/metrics` on public API mux; WS `InsecureSkipVerify`
 4. JWT in `localStorage` + `?access_token=` on authenticated routes / streams
 5. No login rate limit / lockout; Login ignores `users.status`
@@ -497,7 +497,7 @@ OpenAPI I0–I15 stubs for core fleet: **none** remaining per `docs/api/implemen
 
 | Severity | Finding | Impact | Evidence | Recommendation |
 | -------- | ------- | ------ | -------- | -------------- |
-| Critical | Traccar webhook auth skipped if secret empty | Spoofed positions / ingest abuse | `internal/traccar/webhook.go`; API mux mount | Require secret; do not expose on public API |
+| Critical | Traccar webhook auth skipped if secret empty | Spoofed positions / ingest abuse | `internal/traccar/webhook.go`; API mux mount | **Closed (A2):** secret required; ingest-http only |
 | Critical | Seed passwords `password` in migrations | Mitigated by `000040` purge + `cmd/bootstrap`; local only via `make seed` | `migrations/000004_seed.sql` + `000040_purge_dev_seed_logins.sql` | Closed for Pilot-Trust A1 |
 | Critical | JWT in localStorage + query param | XSS → full account takeover | web `client.ts`; `handler.go:447` | HttpOnly cookies or strict CSP; stream-only query auth |
 | High | `/metrics` unauthenticated on API | Info leak / attack surface | handler routes | Private scrape network |
@@ -607,7 +607,7 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 | ID | Phase | Priority | Item | Current status | Outcome | Dependencies | Effort | Acceptance criteria |
 | -- | ----- | -------- | ---- | -------------- | ------- | ------------ | ------ | ------------------- |
 | A1 | A | P0 | Remove/disable prod seed passwords | **Done:** mig `000040` + `cmd/bootstrap` + `make seed` local-only | No default `password` logins | Migrate strategy | S | Security smoke: seed login dead after migrate; bootstrap creates Admin |
-| A2 | A | P0 | Require Traccar webhook secret; remove from public API | Optional secret | Spoof-ingest blocked | Deploy topology | S | Webhook without secret → 401; only ingest-http public |
+| A2 | A | P0 | Require Traccar webhook secret; remove from public API | **Done:** always-401; ingest-http only; non-dev config guard; prod image omits simulate | Spoof-ingest blocked | Deploy topology | S | Webhook without secret → 401; only ingest-http public |
 | A3 | A | P0 | Private metrics + API `/ready` | Public metrics; always-OK health | Safe scrapes + deploy gates | Network | S | Metrics not world-readable; ready checks DB |
 | A4 | A | P0 | WS origin allowlist + CORS policy | InsecureSkipVerify | Safe realtime | Config | S | Disallowed origin rejected |
 | A5 | A | P0 | Login rate limit + status checks | Absent | Abuse resistance | Redis optional | S–M | 429 after N fails; disabled users blocked |
@@ -658,7 +658,7 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 | Billing badge reflects real status; handle checkout return query | S | Commercial trust |
 | Hardcode-fix device signal/battery mapper (or hide fields) | XS | Device health honesty |
 | Restrict Help to customer docs URL | XS | Support professionalism |
-| Require webhook secret in non-dev | S | Ingest safety |
+| Require webhook secret in non-dev | S | **Done (A2)** |
 | Fail closed when billing nil if `ENV=production` | S | Stop free Enterprise |
 | Reject login for non-active `users.status` | XS | Identity hygiene |
 | ErrorBoundary on web root | S | No white screen |
@@ -674,7 +674,7 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 
 **Scope (ordered)**
 
-1. Prod secrets / no seed logins / webhook secret required / simulate stripped from prod image  
+1. ~~Prod secrets / no seed logins / webhook secret required / simulate stripped from prod image~~ **(A1 + A2 closed; remaining: broader JWT/`sslmode`/`AUTO_MIGRATE` guards)**  
 2. Metrics private, WS origin allowlist, login rate limit, status-aware login  
 3. Billing fail-closed + `past_due` blocked + honest Billing UI  
 4. Query-token restriction + ErrorBoundary + nginx security headers + Vite prod build args  
