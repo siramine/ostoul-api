@@ -32,7 +32,7 @@ Related brief: [competitive-assessment.md](competitive-assessment.md)
 
 **Ten largest blockers**
 
-1. Migration seed logins with password `password`
+1. ~~Migration seed logins with password `password`~~ **(A1 closed: `000040` + bootstrap CLI)**
 2. Traccar webhook auth optional when secret empty; webhook also on API mux
 3. Unauthenticated `/metrics` on public API mux; WS `InsecureSkipVerify`
 4. JWT in `localStorage` + `?access_token=` on authenticated routes / streams
@@ -498,7 +498,7 @@ OpenAPI I0–I15 stubs for core fleet: **none** remaining per `docs/api/implemen
 | Severity | Finding | Impact | Evidence | Recommendation |
 | -------- | ------- | ------ | -------- | -------------- |
 | Critical | Traccar webhook auth skipped if secret empty | Spoofed positions / ingest abuse | `internal/traccar/webhook.go`; API mux mount | Require secret; do not expose on public API |
-| Critical | Seed passwords `password` in migrations | Trivial account takeover if seeds ship | `migrations/000004_seed.sql` etc. | Remove seeds from prod migrate path; bootstrap CLI |
+| Critical | Seed passwords `password` in migrations | Mitigated by `000040` purge + `cmd/bootstrap`; local only via `make seed` | `migrations/000004_seed.sql` + `000040_purge_dev_seed_logins.sql` | Closed for Pilot-Trust A1 |
 | Critical | JWT in localStorage + query param | XSS → full account takeover | web `client.ts`; `handler.go:447` | HttpOnly cookies or strict CSP; stream-only query auth |
 | High | `/metrics` unauthenticated on API | Info leak / attack surface | handler routes | Private scrape network |
 | High | WS `InsecureSkipVerify: true` | Cross-site WS abuse | `phase4.go:182` | Origin allowlist |
@@ -606,7 +606,7 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 
 | ID | Phase | Priority | Item | Current status | Outcome | Dependencies | Effort | Acceptance criteria |
 | -- | ----- | -------- | ---- | -------------- | ------- | ------------ | ------ | ------------------- |
-| A1 | A | P0 | Remove/disable prod seed passwords | Seeds in migrations | No default `password` logins | Migrate strategy | S | Security smoke: seed login dead in prod image |
+| A1 | A | P0 | Remove/disable prod seed passwords | **Done:** mig `000040` + `cmd/bootstrap` + `make seed` local-only | No default `password` logins | Migrate strategy | S | Security smoke: seed login dead after migrate; bootstrap creates Admin |
 | A2 | A | P0 | Require Traccar webhook secret; remove from public API | Optional secret | Spoof-ingest blocked | Deploy topology | S | Webhook without secret → 401; only ingest-http public |
 | A3 | A | P0 | Private metrics + API `/ready` | Public metrics; always-OK health | Safe scrapes + deploy gates | Network | S | Metrics not world-readable; ready checks DB |
 | A4 | A | P0 | WS origin allowlist + CORS policy | InsecureSkipVerify | Safe realtime | Config | S | Disallowed origin rejected |

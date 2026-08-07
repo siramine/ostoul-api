@@ -84,10 +84,10 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | Gap | Evidence | Severity | Blocks | Close via |
 |-----|----------|----------|--------|-----------|
 | API CI: integration uses `postgres:16-alpine` vs Timescale migrations; boundaries exclude `cmd/ingest-http`; lint red historically | `.github/workflows/ci.yml`; `scripts/check-traccar-boundary.sh`; go-live §2 | Blocker | A,B,C | go-live §2 |
-| Seeds in schema migrations (`password` bcrypt) | `migrations/000004_seed.sql`, `000011_scale_hard_i7.sql`, demo jobs `000020_dispatch_jobs.sql` | Blocker | A,B,C | go-live §3 |
+| Seeds in schema migrations (`password` bcrypt) | Historic Ups in `000004`/`000011`/`000020`; **purged by `000040`**; local via `make seed` | Closed (A1) | A,B,C | go-live §3 |
+| First Admin bootstrap = migration seeds (no CLI/flag path documented as implemented) | **`cmd/bootstrap` / `make bootstrap`** | Closed (A1) | A,B,C | Phase 10 bootstrap |
 | Prod compose missing; compose = dev secrets (`docs/deploy.md` runbook exists) | [deploy.md](deploy.md); no `docker-compose.prod.yml` yet | Blocker | A,B,C | go-live §5 + finish prod compose / `.env.production.example` |
 | Prod config: only rejects JWT `dev-only-change-me`; **`OSTOUL_AUTO_MIGRATE` defaults `true`** | `internal/platform/config/config.go` (~147, JWT check) | Blocker | A,B,C | Reject short JWT, webhook secret, `sslmode=disable`; force migrate Job |
-| First Admin bootstrap = migration seeds (no CLI/flag path documented as implemented) | README seed login; go-live Phase 10 still checklist | Blocker | A,B,C | Phase 10 bootstrap |
 | `ostoul-simulate` built into API prod Dockerfile | `deploy/docker/Dockerfile.api` | Blocker | A,B,C | Strip from prod target |
 | Kafka UI / Traccar `DATABASE_REGISTER_UNKNOWN` / Keycloak `start-dev` | compose | Blocker | A,B,C | Prod compose profile |
 | Process topology documented; prod compose / topic-init still to wire | [deploy.md](deploy.md) §2.3; go-live §4.3 | Blocker | A,B,C | Ship `docker-compose.prod.yml` matching deploy.md |

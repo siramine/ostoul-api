@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/ostoul/ostoul-api/internal/bootstrap"
 	devicespg "github.com/ostoul/ostoul-api/internal/devices/postgres"
 	"github.com/ostoul/ostoul-api/internal/platform/config"
 	"github.com/ostoul/ostoul-api/internal/platform/db"
@@ -70,14 +71,17 @@ func main() {
 	}
 
 	n := seedCount()
-	fmt.Println("seed complete:")
+	fmt.Println("seed complete (local/dev only — never run in production):")
 	fmt.Println("  tenant: org_atlas")
 	fmt.Printf("  vehicles/devices/drivers: %d\n", n)
 	fmt.Println("  fleet/vehicles/devices/positions/trips/alerts/geofences linked")
 	fmt.Println("  catalog domains seeded with matching plates, drivers, sites, models")
 	fmt.Println("  daily ops: jobs, stops, messages, shifts, fuel, hitch, DVIR, gates")
 	fmt.Println("  login: dispatcher@atlas-transport.ma / password")
+	fmt.Println("  login: admin@atlas-transport.ma / password")
+	fmt.Println("  login: viewer@atlas-transport.ma / password")
 	fmt.Println("  login: driver@atlas-transport.ma / password  (My Jobs)")
+	fmt.Println("  production first Admin: go run ./cmd/bootstrap (see docs/deploy.md)")
 }
 
 // clearSeedData removes prior demo rows (seed_* and traccar: positions) in
@@ -120,7 +124,7 @@ func clearSeedData(ctx context.Context, tx pgx.Tx) error {
 		`DELETE FROM ota_campaigns WHERE id LIKE 'seed_%'`,
 		`DELETE FROM firmware_releases WHERE id LIKE 'seed_%'`,
 		`DELETE FROM device_models WHERE id LIKE 'seed_%'`,
-		`DELETE FROM org_users WHERE id LIKE 'seed_%' OR id = 'user_dispatcher' OR id = 'user_driver'`,
+		`DELETE FROM org_users WHERE id LIKE 'seed_%' OR id IN ('user_dispatcher','user_viewer','user_admin','user_driver')`,
 		`DELETE FROM tenant_memberships WHERE user_id = 'user_driver'`,
 		`DELETE FROM users WHERE id = 'user_driver'`,
 		`UPDATE users SET driver_id='' WHERE driver_id LIKE 'seed_%'`,
@@ -142,6 +146,11 @@ func clearSeedData(ctx context.Context, tx pgx.Tx) error {
 func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 	const tenant = "org_atlas"
 	now := time.Now().UTC()
+
+	// Migration 000040 purges seed logins from goose Ups; recreate them for local/dev only.
+	if err := bootstrap.EnsureDevSeedLogins(ctx, tx); err != nil {
+		return fmt.Errorf("dev seed logins: %w", err)
+	}
 
 	// Stable IDs used across tables.
 	const (
@@ -212,10 +221,9 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		return err
 	}
 
-	// --- org catalog (linked to auth users via user_id) ---
+	// --- org catalog (auth-linked dispatcher/viewer/admin come from EnsureDevSeedLogins) ---
 	if err := mustExec(`
 		INSERT INTO org_users (id, tenant_id, user_id, name, email, role, status, mfa, last_active) VALUES
-		('user_dispatcher',$1,'user_dispatcher','Amine Kaabouch','dispatcher@atlas-transport.ma','Dispatcher','active',true,'now'),
 		('seed_ou_2',$1,NULL,'Sara Idrissi','ops@atlas-transport.ma','Fleet Manager','active',true,'1h ago'),
 		('seed_ou_3',$1,NULL,'Younes Benali','finance@atlas-transport.ma','Viewer','invited',false,'—')
 	`, tenant); err != nil {

@@ -314,8 +314,25 @@ sudo systemctl reload caddy
 
 ### Bootstrap first admin
 
-- Do **not** use migration seed users with password `password`
-- Create the first Admin via a controlled one-shot (SQL/CLI/bootstrap path) and store the password in a password manager
+Do **not** use migration seed users with password `password` (purged by `000040_purge_dev_seed_logins.sql`).
+
+```bash
+# After migrate on an empty/prod DB:
+docker compose run --rm api ostoul-bootstrap \
+  -tenant-name "Pilot Co" \
+  -email admin@pilot.ma \
+  -name "Ada Admin" \
+  -password 'choose-a-long-secret'
+
+# Host-side equivalent:
+make bootstrap ARGS='-tenant-name "Pilot Co" -email admin@pilot.ma -name "Ada Admin" -password "…"'
+```
+
+Store the password in a password manager; invite additional operators from the UI; rotate after first login.
+
+**Local/dev only:** `make seed` recreates atlas demo logins (`dispatcher@` / `admin@` / `viewer@` / `driver@` with password `password`). Never run `make seed` against production.
+
+**Existing DBs already past migrate:** `make purge-dev-seed` or `psql "$OSTOUL_DATABASE_URL" -f scripts/purge-dev-seed.sql` (idempotent; same deletes as 000040).
 
 ### Traccar
 
@@ -428,7 +445,7 @@ Incident starting points: API `/health`, ingest-http `/ready`, Kafka consumer la
 
 ## Related deliverables still to add in-repo
 
+- [x] Controlled first-admin bootstrap (replace seed-user path) — `cmd/bootstrap` / `make bootstrap`
 - [ ] `deploy/docker/docker-compose.prod.yml`
 - [ ] `.env.production.example` (committed template; no secrets)
 - [ ] Web Dockerfile build-args for `VITE_*` prod values
-- [ ] Controlled first-admin bootstrap (replace seed-user path)

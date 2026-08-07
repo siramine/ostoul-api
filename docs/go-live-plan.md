@@ -6,7 +6,7 @@ Related: [roadmap](roadmap.md) · [go-live feature gaps](go-live-feature-gaps.md
 
 **Status of product code:** roadmap iterations **I0–I15** are `done`. This plan is about **shipping safely**, not building missing product surface. Product-vs-ops gap inventory (primary bar: Tier **C — Public SaaS**): [go-live-feature-gaps.md](go-live-feature-gaps.md).
 
-**Current blockers (as of 2026-08-07):** See the prioritized inventory in [go-live-feature-gaps.md](go-live-feature-gaps.md) (Tier **C** primary). Headline: CI red + migration seed passwords + no prod deploy/config guards; Traccar webhook auth-skippable and `/metrics` public on API; no login rate limit / WS origin allowlist; no org create / signup / password reset / email verify; JWT in `localStorage` + query string; billing `past_due` still entitled and nil-billing → Enterprise; web missing ErrorBoundary / nginx headers / Vite build args / legal pages; GDPR erase shallow. Full evidence tables in the gaps doc.
+**Current blockers (as of 2026-08-07):** See the prioritized inventory in [go-live-feature-gaps.md](go-live-feature-gaps.md) (Tier **C** primary). Headline: CI red + no prod deploy/config guards; Traccar webhook auth-skippable and `/metrics` public on API; no login rate limit / WS origin allowlist; no org create / signup / password reset / email verify; JWT in `localStorage` + query string; billing `past_due` still entitled and nil-billing → Enterprise; web missing ErrorBoundary / nginx headers / Vite build args / legal pages; GDPR erase shallow. **A1 seed logins:** closed via `000040` + `cmd/bootstrap` (local `make seed` only). Full evidence tables in the gaps doc.
 
 ---
 
@@ -99,13 +99,14 @@ Pick one strategy (prefer A):
 
 **A — Split seeds out of schema migrations (recommended)**
 
-- [ ] New migration (or rewrite strategy for fresh installs): keep schema; move INSERTs for atlas users/demo jobs into `cmd/seed` only (or `migrations/dev/` never applied in prod).
-- [ ] For **already-applied** DBs: ship a forward migration that **deletes** seed users/memberships/demo jobs when `OSTOUL_ENV=production` is not available at migrate time — safer: always delete known seed IDs (`user_dispatcher`, `user_viewer`, `user_admin`, `org_atlas` only if empty/demo) via an explicit `cmd/migrate` flag or one-shot `scripts/purge-dev-seed.sql` run during cutover.
-- [ ] Document: production bootstrap creates the first Admin via a controlled path (see Phase 10), never via migration.
+- [x] New migration (or rewrite strategy for fresh installs): keep schema; move INSERTs for atlas users/demo jobs into `cmd/seed` only (or `migrations/dev/` never applied in prod).
+  - Forward-only: `000040_purge_dev_seed_logins.sql` deletes known seed IDs after historic Ups; `cmd/seed` recreates local demo logins.
+- [x] For **already-applied** DBs: ship a forward migration that **deletes** seed users/memberships/demo jobs — plus one-shot `scripts/purge-dev-seed.sql` / `make purge-dev-seed` / `ostoul-bootstrap -purge-dev-seed`.
+- [x] Document: production bootstrap creates the first Admin via a controlled path (see Phase 10), never via migration.
 
 **B — Env-gated seed (acceptable for Tier A if migrate is controlled)**
 
-- [ ] Ensure production never applies seed SQL (separate migrate path / omit seed files from the prod image).
+- [ ] Ensure production never applies seed SQL (separate migrate path / omit seed files from the prod image). *(superseded by A forward purge for Pilot-Trust Gate A1)*
 - [ ] Verify `deploy/docker/Dockerfile.api` does not need `ostoul-simulate` in the **prod** image (currently builds it — strip from prod Dockerfile).
 
 ### 3.2 Demo tooling must not run in prod
@@ -338,12 +339,12 @@ Complete only what the tier sells.
 
 Replace atlas seed with a controlled bootstrap:
 
-1. [ ] Migrate empty DB (no seed logins).
-2. [ ] Create first tenant + Admin user via agreed path:
-   - one-shot operator CLI/SQL runbook, **or**
+1. [x] Migrate empty DB (no seed logins) — `000040_purge_dev_seed_logins.sql`.
+2. [x] Create first tenant + Admin user via agreed path:
+   - [x] one-shot operator CLI: `cmd/bootstrap` / `make bootstrap` (also `ostoul-bootstrap` in API image),
    - temporary break-glass bootstrap flag removed after first user, **or**
    - SSO JIT with a pre-created tenant row.
-3. [ ] Set plan entitlement (`Enterprise` / sold plan) via admin billing path or Stripe.
+3. [ ] Set plan entitlement (`Enterprise` / sold plan) via admin billing path or Stripe. *(CLI `-plan` sets initial plan)*
 4. [ ] Invite operators (Dispatcher/Viewer) — do not share a shared password.
 5. [ ] Run product **Onboarding** checklist in UI (`OnboardingView` / `GET /api/v1/onboarding`):
    - org profile → vehicles → drivers → devices → assign → verify positions → alert rules → sites/geofences → invite users → reports → go-live score.
@@ -482,13 +483,15 @@ All must be true for the chosen tier:
 
 ## Appendix A — Seed credentials to eliminate
 
-These exist for **local/dev only** (README + migrations). They must not work in production:
+These exist for **local/dev only** via `make seed` (never via production migrate — purged by `000040`). They must not work in production:
 
 | Email | Role | Password |
 |-------|------|----------|
 | `dispatcher@atlas-transport.ma` | Dispatcher | `password` |
 | `viewer@atlas-transport.ma` | Viewer | `password` |
 | `admin@atlas-transport.ma` | Admin | `password` |
+
+Production first Admin: `make bootstrap` / `ostoul-bootstrap` (see §10).
 
 ---
 

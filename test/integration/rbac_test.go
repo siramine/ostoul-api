@@ -38,6 +38,7 @@ func TestViewerForbiddenOnMutations(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
+	ensureDevSeedLogins(t, ctx, pool)
 
 	jwt := auth.NewJWTManager("integration-test-secret", time.Hour)
 	users := &authpg.UserRepo{Pool: pool}

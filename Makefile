@@ -1,4 +1,4 @@
-.PHONY: run run-api run-ingest run-ingest-http run-worker test tidy lint compose-up compose-down compose-logs compose-sim compose-sim-heavy compose-sim-stress fmt vet migrate seed seed-heavy simulate simulate-heavy dlq reset-telemetry prune-telemetry test-integration check-boundaries smoke-traccar load-acceptance
+.PHONY: run run-api run-ingest run-ingest-http run-worker test tidy lint compose-up compose-down compose-logs compose-sim compose-sim-heavy compose-sim-stress fmt vet migrate seed seed-heavy bootstrap purge-dev-seed simulate simulate-heavy dlq reset-telemetry prune-telemetry test-integration check-boundaries smoke-traccar load-acceptance
 
 run: run-api
 
@@ -46,8 +46,19 @@ endif
 migrate:
 	go run ./cmd/migrate
 
+# First tenant + Admin for staging/prod (never use migration seed passwords).
+# Example: make bootstrap ARGS='-tenant-name "Pilot Co" -email admin@pilot.ma -name "Ada" -password "…"'
+bootstrap:
+	go run ./cmd/bootstrap $(ARGS)
+
+# Idempotent cutover helper (same deletes as migration 000040). Prefer `make migrate`.
+purge-dev-seed:
+	go run ./cmd/bootstrap -purge-dev-seed
+
 # Insert demo fleets/vehicles/devices/drivers + related data (default 50 vehicles).
 # Requires Postgres (compose or local) and migrations applied. Idempotent for seed_* rows.
+# Recreates atlas demo logins (dispatcher/admin/viewer/driver) after migration 000040 purge.
+# Local/dev only — do not run in production.
 seed:
 	go run ./cmd/seed
 

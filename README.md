@@ -55,23 +55,36 @@ flowchart LR
 
 ### Auth
 
+Migration seed logins (password `password`) are **purged** by `000040_purge_dev_seed_logins.sql`.
+Production / staging must not rely on them.
+
+**Local demo** (after migrate):
+
 ```bash
+make seed
 curl -s -X POST localhost:8080/api/v1/auth/login \
   -H 'content-type: application/json' \
   -d '{"email":"dispatcher@atlas-transport.ma","password":"password"}'
 ```
 
-Seed user is created by migration `000004_seed.sql`.
+**First Admin (prod / staging)** — never use seed passwords:
+
+```bash
+make migrate
+make bootstrap ARGS='-tenant-name "Pilot Co" -email admin@pilot.ma -name "Ada Admin" -password "choose-a-long-secret"'
+```
+
+See [docs/deploy.md](docs/deploy.md) (Bootstrap first admin) and go-live plan §3 / §10.
 
 ### Demo fleet data
 
 ```bash
-make migrate   # if needed
-make seed      # 50 vehicles + drivers + related demo data
+make migrate   # if needed (includes purge of migration seed logins)
+make seed      # recreates atlas demo users + 50 vehicles (local/dev only)
 # make seed-heavy  # 500 vehicles for load tests
 ```
 
-Login: `dispatcher@atlas-transport.ma` / `password`
+Login (local after `make seed`): `dispatcher@atlas-transport.ma` / `password`
 
 Then open the web UI (`http://localhost:3000` via compose, or `npm run dev` in `ostoul-web` with API on `:8080`). The UI auto-logs in and loads live data.
 
@@ -116,9 +129,11 @@ New feature: `.\scripts\new-feature.ps1 <name>`
 | `make run-api` | API process (host) |
 | `make run-ingest` | Outbox → Kafka relay (host) |
 | `make run-worker` | Domain consumers (host) |
-| `make migrate` | Goose up |
-| `make seed` | Demo fleet: 50 vehicles + drivers + related data |
+| `make migrate` | Goose up (includes purge of migration seed logins) |
+| `make seed` | Demo fleet + atlas demo logins (local/dev only) |
 | `make seed-heavy` | Demo fleet: 500 vehicles (load / pilot) |
+| `make bootstrap` | First tenant Admin (`ARGS='-tenant-name … -email … -password …'`) |
+| `make purge-dev-seed` | One-shot seed-login purge (same as mig 000040) |
 | `make simulate` | OsmAnd → Traccar for seeded devices (pair with `seed`) |
 | `make simulate-heavy` | Concurrent OsmAnd load (pair with `seed-heavy`) |
 | `make test` | Unit tests |

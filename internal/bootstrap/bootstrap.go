@@ -1,0 +1,276 @@
+// Package bootstrap provisions the first tenant Admin without migration seed logins.
+package bootstrap
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/ostoul/ostoul-api/internal/auth"
+	"github.com/ostoul/ostoul-api/internal/billing"
+	"github.com/ostoul/ostoul-api/pkg/ids"
+)
+
+// Known migration seed user IDs (password was historically "password").
+var SeedUserIDs = []string{"user_dispatcher", "user_viewer", "user_admin"}
+
+// DevPasswordHash is bcrypt for the local-only password "password" (same as historic migrations).
+const DevPasswordHash = "$2a$10$TLTrwUuv7FeKDHFE8mQby.CU1I12jarBrpNS2pTfrDAnHfonPZhHu"
+
+const (
+	DevTenantID       = "org_atlas"
+	DevTenantName     = "Atlas Transport"
+	DevDispatcherID   = "user_dispatcher"
+	DevViewerID       = "user_viewer"
+	DevAdminID        = "user_admin"
+	DevDispatcherMail = "dispatcher@atlas-transport.ma"
+	DevViewerMail     = "viewer@atlas-transport.ma"
+	DevAdminMail      = "admin@atlas-transport.ma"
+)
+
+// Options for CreateTenantAdmin.
+type Options struct {
+	TenantID   string
+	TenantName string
+	Plan       string // starter | professional | enterprise (normalized)
+	Email      string
+	Name       string
+	Password   string
+	UserID     string // optional stable id; generated when empty
+}
+
+// Result of a successful bootstrap.
+type Result struct {
+	TenantID string
+	UserID   string
+	Email    string
+	Role     string
+	Plan     string
+}
+
+// Validate checks operator input before touching the database.
+func Validate(opts Options) error {
+	if strings.TrimSpace(opts.TenantName) == "" && strings.TrimSpace(opts.TenantID) == "" {
+		return errors.New("tenant name or tenant id is required")
+	}
+	if strings.TrimSpace(opts.Email) == "" {
+		return errors.New("email is required")
+	}
+	if !strings.Contains(opts.Email, "@") {
+		return errors.New("email looks invalid")
+	}
+	if strings.TrimSpace(opts.Name) == "" {
+		return errors.New("name is required")
+	}
+	if opts.Password == "password" || strings.EqualFold(opts.Password, "password") {
+		return errors.New(`password "password" is never allowed (migration seed credential)`)
+	}
+	if utf8.RuneCountInString(opts.Password) < 12 {
+		return errors.New("password must be at least 12 characters")
+	}
+	plan := billing.NormalizePlan(opts.Plan)
+	if opts.Plan != "" && !billing.ValidPlan(plan) {
+		return fmt.Errorf("invalid plan %q (starter, professional, or enterprise)", opts.Plan)
+	}
+	return nil
+}
+
+// CreateTenantAdmin inserts tenant + Admin user + membership + org_users + subscription.
+// Idempotent on email: refuses if the email already exists.
+func CreateTenantAdmin(ctx context.Context, pool *pgxpool.Pool, opts Options) (Result, error) {
+	if err := Validate(opts); err != nil {
+		return Result{}, err
+	}
+	plan := billing.NormalizePlan(opts.Plan)
+	if plan == "" {
+		plan = "enterprise"
+	}
+	tenantID := strings.TrimSpace(opts.TenantID)
+	if tenantID == "" {
+		tenantID = ids.New("org")
+	}
+	tenantName := strings.TrimSpace(opts.TenantName)
+	if tenantName == "" {
+		tenantName = tenantID
+	}
+	userID := strings.TrimSpace(opts.UserID)
+	if userID == "" {
+		userID = ids.New("usr")
+	}
+	email := strings.ToLower(strings.TrimSpace(opts.Email))
+	name := strings.TrimSpace(opts.Name)
+
+	hash, err := auth.HashPassword(opts.Password)
+	if err != nil {
+		return Result{}, fmt.Errorf("hash password: %w", err)
+	}
+
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	var existing string
+	_ = tx.QueryRow(ctx, `SELECT id FROM users WHERE lower(email)=lower($1)`, email).Scan(&existing)
+	if existing != "" {
+		return Result{}, fmt.Errorf("user with email %s already exists (%s)", email, existing)
+	}
+
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO tenants (id, name, plan) VALUES ($1,$2,$3)
+		ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, plan = EXCLUDED.plan`,
+		tenantID, tenantName, plan); err != nil {
+		return Result{}, fmt.Errorf("tenant: %w", err)
+	}
+
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO subscriptions (tenant_id, plan, status, updated_at)
+		VALUES ($1,$2,'active',now())
+		ON CONFLICT (tenant_id) DO UPDATE SET
+			plan = EXCLUDED.plan, status = 'active', updated_at = now()`,
+		tenantID, plan); err != nil {
+		return Result{}, fmt.Errorf("subscription: %w", err)
+	}
+
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO users (id, email, name, password_hash, status)
+		VALUES ($1,$2,$3,$4,'active')`,
+		userID, email, name, hash); err != nil {
+		return Result{}, fmt.Errorf("user: %w", err)
+	}
+
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO tenant_memberships (tenant_id, user_id, role)
+		VALUES ($1,$2,$3)
+		ON CONFLICT (tenant_id, user_id) DO UPDATE SET role = EXCLUDED.role`,
+		tenantID, userID, auth.RoleAdmin); err != nil {
+		return Result{}, fmt.Errorf("membership: %w", err)
+	}
+
+	orgID := userID
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO org_users (id, tenant_id, user_id, name, email, role, status, mfa, last_active)
+		VALUES ($1,$2,$3,$4,$5,$6,'active',false,'')
+		ON CONFLICT (id) DO UPDATE SET
+			user_id = EXCLUDED.user_id, name = EXCLUDED.name, email = EXCLUDED.email,
+			role = EXCLUDED.role, status = EXCLUDED.status`,
+		orgID, tenantID, userID, name, email, auth.RoleAdmin); err != nil {
+		return Result{}, fmt.Errorf("org_users: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return Result{}, err
+	}
+	return Result{
+		TenantID: tenantID,
+		UserID:   userID,
+		Email:    email,
+		Role:     auth.RoleAdmin,
+		Plan:     plan,
+	}, nil
+}
+
+// EnsureDevSeedLogins recreates atlas demo auth users (password "password") for local/dev.
+// Safe to call from cmd/seed after migration 000040 purged them. Not for production.
+func EnsureDevSeedLogins(ctx context.Context, tx pgx.Tx) error {
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO tenants (id, name, plan) VALUES ($1,$2,'enterprise')
+		ON CONFLICT (id) DO NOTHING`, DevTenantID, DevTenantName); err != nil {
+		return fmt.Errorf("tenant: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO subscriptions (tenant_id, plan, status, updated_at)
+		VALUES ($1,'enterprise','active',now())
+		ON CONFLICT (tenant_id) DO NOTHING`, DevTenantID); err != nil {
+		return fmt.Errorf("subscription: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO alert_rules (id, tenant_id, name, rule_type, threshold, active) VALUES
+		('rule_overspeed',$1,'Default overspeed','overspeed',120,true)
+		ON CONFLICT (id) DO NOTHING`, DevTenantID); err != nil {
+		return fmt.Errorf("alert_rules: %w", err)
+	}
+
+	type row struct {
+		id, email, name, role string
+	}
+	users := []row{
+		{DevDispatcherID, DevDispatcherMail, "Amine Kaabouch", auth.RoleDispatcher},
+		{DevViewerID, DevViewerMail, "Younes Benali", auth.RoleViewer},
+		{DevAdminID, DevAdminMail, "Ostoul Admin", auth.RoleAdmin},
+	}
+	for _, u := range users {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO users (id, email, name, password_hash, status)
+			VALUES ($1,$2,$3,$4,'active')
+			ON CONFLICT (id) DO UPDATE SET
+				email=EXCLUDED.email, name=EXCLUDED.name,
+				password_hash=EXCLUDED.password_hash, status='active'`,
+			u.id, u.email, u.name, DevPasswordHash); err != nil {
+			return fmt.Errorf("user %s: %w", u.id, err)
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO tenant_memberships (tenant_id, user_id, role)
+			VALUES ($1,$2,$3)
+			ON CONFLICT (tenant_id, user_id) DO UPDATE SET role = EXCLUDED.role`,
+			DevTenantID, u.id, u.role); err != nil {
+			return fmt.Errorf("membership %s: %w", u.id, err)
+		}
+		mfa := u.role == auth.RoleAdmin || u.role == auth.RoleDispatcher
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO org_users (id, tenant_id, user_id, name, email, role, status, mfa, last_active)
+			VALUES ($1,$2,$3,$4,$5,$6,'active',$7,'now')
+			ON CONFLICT (id) DO UPDATE SET
+				user_id=EXCLUDED.user_id, name=EXCLUDED.name, email=EXCLUDED.email,
+				role=EXCLUDED.role, status=EXCLUDED.status, mfa=EXCLUDED.mfa`,
+			u.id, DevTenantID, u.id, u.name, u.email, u.role, mfa); err != nil {
+			return fmt.Errorf("org_users %s: %w", u.id, err)
+		}
+	}
+	return nil
+}
+
+// PurgeDevSeedLogins applies the same deletes as migration 000040 / scripts/purge-dev-seed.sql.
+func PurgeDevSeedLogins(ctx context.Context, pool *pgxpool.Pool) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	stmts := []string{
+		`DELETE FROM job_events WHERE id LIKE 'jevt_demo_%' OR job_id LIKE 'job_demo_%'`,
+		`DELETE FROM job_pods WHERE id LIKE 'jpod_demo_%' OR job_id LIKE 'job_demo_%' OR stop_id LIKE 'jstop_demo_%'`,
+		`DELETE FROM job_stops WHERE id LIKE 'jstop_demo_%' OR job_id LIKE 'job_demo_%'`,
+		`DELETE FROM jobs WHERE id LIKE 'job_demo_%'`,
+		`DELETE FROM dvir_templates WHERE id = 'dvir_tpl_demo'`,
+		`DELETE FROM org_users WHERE id IN ('user_dispatcher', 'user_viewer', 'user_admin')
+		   OR user_id IN ('user_dispatcher', 'user_viewer', 'user_admin')`,
+		`DELETE FROM tenant_memberships WHERE user_id IN ('user_dispatcher', 'user_viewer', 'user_admin')`,
+		`DELETE FROM users WHERE id IN ('user_dispatcher', 'user_viewer', 'user_admin')`,
+		`DELETE FROM tenant_memberships WHERE tenant_id = 'org_demo'`,
+		`DELETE FROM subscriptions WHERE tenant_id = 'org_demo'`,
+		`DELETE FROM onboarding_states WHERE tenant_id = 'org_demo'`,
+		`DELETE FROM tenants WHERE id = 'org_demo'`,
+	}
+	for _, q := range stmts {
+		if _, err := tx.Exec(ctx, q); err != nil {
+			return fmt.Errorf("%s: %w", q, err)
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+// CountSeedLogins returns how many known seed user IDs still exist (for smoke checks).
+func CountSeedLogins(ctx context.Context, pool *pgxpool.Pool) (int, error) {
+	var n int
+	err := pool.QueryRow(ctx, `
+		SELECT count(*) FROM users
+		WHERE id = ANY($1)`, SeedUserIDs).Scan(&n)
+	return n, err
+}
