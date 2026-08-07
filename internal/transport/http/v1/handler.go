@@ -77,6 +77,9 @@ type Dependencies struct {
 	Installations      installations.Service
 	LocaleStore        LocaleStore
 	PublicTrackLimiter *ratelimit.Limiter
+	AuthLoginLimiter   *ratelimit.Limiter
+	Env                string
+	WSAllowedOrigins   []string
 	Positions          PositionLister
 	VehicleStates      VehicleStateLister
 	TripPlay           TripPlayback
@@ -443,8 +446,10 @@ func (h *Handler) require(perm auth.Permission, next http.HandlerFunc) http.Hand
 			token = bearer(r.Header.Get("Authorization"))
 		}
 		if token == "" {
-			// EventSource cannot set Authorization; allow query token for SSE.
-			token = strings.TrimSpace(r.URL.Query().Get("access_token"))
+			// EventSource/WebSocket cannot set Authorization; allow query token only on streams/WS.
+			if allowsQueryAccessToken(r.URL.Path) {
+				token = strings.TrimSpace(r.URL.Query().Get("access_token"))
+			}
 		}
 		p, err := h.deps.Auth.Authenticate(r.Context(), token)
 		if err != nil {
@@ -514,6 +519,10 @@ func bearer(h string) string {
 	return ""
 }
 
+func allowsQueryAccessToken(path string) bool {
+	return strings.HasPrefix(path, "/api/v1/stream/") || path == "/api/v1/ws/fleet"
+}
+
 func tenant(r *http.Request) (string, error) {
 	return tenants.Require(r.Context())
 }
@@ -531,6 +540,9 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	if !h.allowAuthAttempt(w, r, body.Email) {
+		return
+	}
 	tok, user, err := h.deps.AuthSvc.Login(r.Context(), body.Email, body.Password)
 	if err != nil {
 		httpx.WriteError(w, err)
@@ -541,6 +553,30 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		"tokenType":   tok.TokenType,
 		"expiresIn":   tok.ExpiresIn,
 		"user":        user,
+	})
+}
+
+// allowAuthAttempt enforces login/SSO rate limits (IP and optional IP+email).
+func (h *Handler) allowAuthAttempt(w http.ResponseWriter, r *http.Request, email string) bool {
+	if h.deps.AuthLoginLimiter == nil {
+		return true
+	}
+	ip := clientIP(r)
+	if !h.deps.AuthLoginLimiter.Allow("ip:"+ip) {
+		writeRateLimited(w)
+		return false
+	}
+	email = strings.ToLower(strings.TrimSpace(email))
+	if email != "" && !h.deps.AuthLoginLimiter.Allow("ipemail:"+ip+":"+email) {
+		writeRateLimited(w)
+		return false
+	}
+	return true
+}
+
+func writeRateLimited(w http.ResponseWriter) {
+	httpx.WriteJSON(w, http.StatusTooManyRequests, apperr.Envelope{
+		Error: apperr.New(apperr.CodeUnavailable, "rate limit exceeded", true),
 	})
 }
 

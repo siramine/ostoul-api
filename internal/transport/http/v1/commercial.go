@@ -21,6 +21,10 @@ type SsoLoginAPI interface {
 
 func (h *Handler) requireEntitlement(w http.ResponseWriter, r *http.Request, flag string) bool {
 	if h.deps.Billing == nil {
+		if strings.EqualFold(h.deps.Env, "production") {
+			httpx.WriteError(w, apperr.Unavailable("billing unavailable"))
+			return false
+		}
 		return true
 	}
 	tid, err := tenant(r)
@@ -42,6 +46,10 @@ func (h *Handler) getBillingSubscription(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if h.deps.Billing == nil {
+		if strings.EqualFold(h.deps.Env, "production") {
+			httpx.WriteError(w, apperr.Unavailable("billing unavailable"))
+			return
+		}
 		httpx.WriteJSON(w, http.StatusOK, billing.Subscription{
 			TenantID:           tid,
 			Plan:               "enterprise",
@@ -181,6 +189,9 @@ func (h *Handler) ssoStart(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	if !h.allowAuthAttempt(w, r, body.Email) {
+		return
+	}
 	if body.ConnectionID == "" && body.Email != "" {
 		disc, err := h.deps.SsoLogin.Discover(r.Context(), body.Email)
 		if err != nil {
@@ -204,6 +215,9 @@ func (h *Handler) ssoStart(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) ssoCallback(w http.ResponseWriter, r *http.Request) {
 	if h.deps.SsoLogin == nil {
 		httpx.WriteError(w, apperr.Unavailable("sso login unavailable"))
+		return
+	}
+	if !h.allowAuthAttempt(w, r, "") {
 		return
 	}
 	var body struct {

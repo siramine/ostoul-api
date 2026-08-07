@@ -76,7 +76,7 @@ func (s *Service) Require(ctx context.Context, tenantID, entitlement string) err
 	if err != nil {
 		return err
 	}
-	if strings.EqualFold(sub.Status, "canceled") || strings.EqualFold(sub.Status, "suspended") {
+	if strings.EqualFold(sub.Status, "canceled") || strings.EqualFold(sub.Status, "suspended") || strings.EqualFold(sub.Status, "past_due") {
 		ae := apperr.Forbidden("subscription " + sub.Status)
 		ae.Meta = map[string]string{"plan": sub.Plan, "status": sub.Status, "reason": "subscription_inactive"}
 		return ae

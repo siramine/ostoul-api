@@ -22,7 +22,6 @@ import (
 	"github.com/ostoul/ostoul-api/internal/devices"
 	devicespg "github.com/ostoul/ostoul-api/internal/devices/postgres"
 	dispatchpg "github.com/ostoul/ostoul-api/internal/dispatch/postgres"
-	kafkabus "github.com/ostoul/ostoul-api/internal/eventbus/kafka"
 	membus "github.com/ostoul/ostoul-api/internal/eventbus/memory"
 	exportspg "github.com/ostoul/ostoul-api/internal/exports/postgres"
 	exportworker "github.com/ostoul/ostoul-api/internal/exports/worker"
@@ -98,7 +97,6 @@ func main() {
 	var (
 		apiDeps v1.Dependencies
 		bridge  *traccar.Bridge
-		whAudit traccar.AuditStore
 	)
 
 	jwtMgr := auth.NewJWTManager(cfg.JWTSecret, 24*time.Hour)
@@ -123,6 +121,8 @@ func main() {
 			Devices: memory.NewDeviceService(), Alerts: memory.NewAlertService(),
 			Storage: blobStore, MaxImageBytes: cfg.Storage.MaxImageBytes, MaxDocumentBytes: cfg.Storage.MaxDocumentBytes,
 			Metrics: metrics.Handler(),
+			Env: cfg.Env, WSAllowedOrigins: cfg.WSAllowedOrigins,
+			AuthLoginLimiter: ratelimit.New(time.Minute, 10),
 		}
 	} else {
 		if cfg.AutoMigrate {
@@ -179,13 +179,6 @@ func main() {
 		}
 		bridge = &traccar.Bridge{
 			Mapper: mapper, Normalizer: traccar.DefaultNormalizer{}, Pipeline: pipeline, Commands: cmds,
-		}
-		whAudit = &traccar.SamplingAuditor{
-			Inner: traccar.PoolAuditor{Exec: func(ctx context.Context, sql string, args ...any) error {
-				_, err := pool.Exec(ctx, sql, args...)
-				return err
-			}},
-			Rate: cfg.Traccar.WebhookAuditRate,
 		}
 
 		catalogRepo := &catalogpg.CatalogRepo{Pool: pool}
@@ -246,9 +239,12 @@ func main() {
 				Pool: pool, Fuel: dispatchSvc, Storage: blobStore,
 			},
 			Installations: installSvc,
-			LocaleStore:      &authpg.LocaleRepo{Pool: pool},
+			LocaleStore:        &authpg.LocaleRepo{Pool: pool},
 			PublicTrackLimiter: ratelimit.New(time.Minute, 60),
-			Positions:        stateStore,
+			AuthLoginLimiter:   ratelimit.New(time.Minute, 10),
+			Env:                cfg.Env,
+			WSAllowedOrigins:   cfg.WSAllowedOrigins,
+			Positions:          stateStore,
 			TripPlay:         &tripspg.Playback{Pool: pool, Positions: posStore},
 			Catalog:          catalogSvc,
 			Dispatch:         dispatchSvc,
@@ -314,21 +310,6 @@ func main() {
 	api := v1.NewHandler(apiDeps)
 	mux := http.NewServeMux()
 	mux.Handle("/", observ.HTTPMiddleware(metrics, api))
-	whHandler := &traccar.WebhookHandler{
-		Bridge: bridge, Secret: cfg.Traccar.WebhookSecret, Audit: whAudit, Enabled: cfg.Traccar.Enabled,
-		Metrics: metrics,
-	}
-	var rawPub *kafkabus.RawWebhookPublisher
-	if cfg.Traccar.WebhookAsync && cfg.EventBus.Driver == "kafka" && bridge != nil {
-		topic := cfg.EventBus.PositionsRawTopic
-		if topic == "" {
-			topic = "ostoul.positions.raw"
-		}
-		rawPub = kafkabus.NewRawWebhookPublisherWithTimeout(cfg.EventBus.Brokers, topic, cfg.EventBus.WriteTimeout)
-		whHandler.AsyncPublisher = rawPub
-		log.Info("traccar webhook async enqueue enabled", "topic", topic)
-	}
-	mux.Handle("/internal/traccar/webhook", observ.HTTPMiddleware(metrics, whHandler))
 
 	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
@@ -343,8 +324,5 @@ func main() {
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), cfg.ShutdownGrace)
 	defer cancelShutdown()
 	_ = srv.Shutdown(shutdownCtx)
-	if rawPub != nil {
-		_ = rawPub.Close()
-	}
 	log.Info("shutdown complete")
 }

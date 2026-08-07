@@ -36,6 +36,42 @@ func testBridge(t *testing.T) (*traccar.Bridge, *telemetry.MemoryStore) {
 	return bridge, store
 }
 
+func TestWebhook_RequiresSecret(t *testing.T) {
+	bridge, _ := testBridge(t)
+	body := `{"position":{"id":1,"deviceId":1001,"latitude":33.5,"longitude":-7.5,"fixTime":"2026-07-26T12:00:00.000+0000"}}`
+
+	t.Run("empty secret", func(t *testing.T) {
+		h := &traccar.WebhookHandler{Bridge: bridge, Enabled: true, Secret: ""}
+		req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader([]byte(body)))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("status %d", rec.Code)
+		}
+	})
+
+	t.Run("missing header", func(t *testing.T) {
+		h := &traccar.WebhookHandler{Bridge: bridge, Enabled: true, Secret: "sec"}
+		req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader([]byte(body)))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("status %d", rec.Code)
+		}
+	})
+
+	t.Run("wrong secret", func(t *testing.T) {
+		h := &traccar.WebhookHandler{Bridge: bridge, Enabled: true, Secret: "sec"}
+		req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader([]byte(body)))
+		req.Header.Set("X-Ostoul-Webhook-Secret", "nope")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("status %d", rec.Code)
+		}
+	})
+}
+
 func TestWebhook_Disabled(t *testing.T) {
 	bridge, _ := testBridge(t)
 	h := &traccar.WebhookHandler{Bridge: bridge, Enabled: false}
@@ -83,7 +119,7 @@ func TestWebhook_ModernPositionData(t *testing.T) {
 
 func TestWebhook_LegacyFlatPosition(t *testing.T) {
 	bridge, store := testBridge(t)
-	h := &traccar.WebhookHandler{Bridge: bridge, Enabled: true}
+	h := &traccar.WebhookHandler{Bridge: bridge, Enabled: true, Secret: "sec"}
 	body := `{
 		"id": 9,
 		"deviceId": 1001,
@@ -93,6 +129,7 @@ func TestWebhook_LegacyFlatPosition(t *testing.T) {
 		"fixTime": "2026-07-26T12:00:00Z"
 	}`
 	req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader([]byte(body)))
+	req.Header.Set("X-Ostoul-Webhook-Secret", "sec")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusAccepted {
@@ -111,7 +148,7 @@ func TestWebhook_EventDataOnline(t *testing.T) {
 	bridge, _ := testBridge(t)
 	bus := membus.New()
 	bridge.Pipeline.Bus = bus
-	h := &traccar.WebhookHandler{Bridge: bridge, Enabled: true}
+	h := &traccar.WebhookHandler{Bridge: bridge, Enabled: true, Secret: "sec"}
 	body := `{
 		"event": {
 			"type": "deviceOnline",
@@ -121,6 +158,7 @@ func TestWebhook_EventDataOnline(t *testing.T) {
 		"device": {"id": 1001, "status": "online", "uniqueId": "x"}
 	}`
 	req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader([]byte(body)))
+	req.Header.Set("X-Ostoul-Webhook-Secret", "sec")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusAccepted {
@@ -155,7 +193,7 @@ func TestWebhook_CommandResult(t *testing.T) {
 	bridge, _ := testBridge(t)
 	sink := &otaSink{}
 	bridge.OTA = sink
-	h := &traccar.WebhookHandler{Bridge: bridge, Enabled: true}
+	h := &traccar.WebhookHandler{Bridge: bridge, Enabled: true, Secret: "sec"}
 	body := `{
 		"event": {
 			"type": "commandResult",
@@ -164,6 +202,7 @@ func TestWebhook_CommandResult(t *testing.T) {
 		}
 	}`
 	req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader([]byte(body)))
+	req.Header.Set("X-Ostoul-Webhook-Secret", "sec")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusAccepted {
@@ -206,9 +245,10 @@ func (p *stubPublisher) PublishWebhook(_ context.Context, partitionKey string, _
 func TestWebhook_AsyncEnqueue_Returns202BeforeBridge(t *testing.T) {
 	bridge, store := testBridge(t)
 	pub := &stubPublisher{}
-	h := &traccar.WebhookHandler{Bridge: bridge, Enabled: true, AsyncPublisher: pub}
+	h := &traccar.WebhookHandler{Bridge: bridge, Enabled: true, Secret: "sec", AsyncPublisher: pub}
 	body := `{"position":{"id":99,"deviceId":1001,"latitude":33.5,"longitude":-7.6,"fixTime":"2026-08-02T12:00:00.000+0000","speed":10}}`
 	req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader([]byte(body)))
+	req.Header.Set("X-Ostoul-Webhook-Secret", "sec")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusAccepted {
@@ -225,9 +265,10 @@ func TestWebhook_AsyncEnqueue_Returns202BeforeBridge(t *testing.T) {
 func TestWebhook_EnqueueError_Returns500(t *testing.T) {
 	bridge, _ := testBridge(t)
 	pub := &stubPublisher{err: errors.New("kafka down")}
-	h := &traccar.WebhookHandler{Bridge: bridge, Enabled: true, AsyncPublisher: pub}
+	h := &traccar.WebhookHandler{Bridge: bridge, Enabled: true, Secret: "sec", AsyncPublisher: pub}
 	body := `{"position":{"id":1,"deviceId":1001,"latitude":1,"longitude":2,"fixTime":"2026-08-02T12:00:00.000+0000"}}`
 	req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader([]byte(body)))
+	req.Header.Set("X-Ostoul-Webhook-Secret", "sec")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusInternalServerError {

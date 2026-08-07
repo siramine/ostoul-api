@@ -53,7 +53,7 @@ func (h *WebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, apperr.Unavailable("traccar webhook disabled"))
 		return
 	}
-	if h.Secret != "" && r.Header.Get("X-Ostoul-Webhook-Secret") != h.Secret {
+	if strings.TrimSpace(h.Secret) == "" || r.Header.Get("X-Ostoul-Webhook-Secret") != h.Secret {
 		status = "unauthorized"
 		httpx.WriteError(w, apperr.Unauthorized("invalid webhook secret"))
 		return

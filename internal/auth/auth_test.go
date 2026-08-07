@@ -127,6 +127,7 @@ func TestLoginNoMembership(t *testing.T) {
 				ID:           "user_orphan",
 				Email:        "orphan@example.com",
 				PasswordHash: string(hash),
+				Status:       "active",
 			},
 		},
 	}
@@ -154,6 +155,7 @@ func TestLoginInvalidPassword(t *testing.T) {
 				ID:           "user_dispatcher",
 				Email:        "dispatcher@atlas-transport.ma",
 				PasswordHash: string(hash),
+				Status:       "active",
 			},
 		},
 	}
@@ -167,6 +169,41 @@ func TestLoginInvalidPassword(t *testing.T) {
 	}
 	if !auth.IsUnauthorized(err) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestLoginRejectsNonActiveStatus(t *testing.T) {
+	hash, err := bcrypt.GenerateFromPassword([]byte("password"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{"disabled", "erased", "invited", ""} {
+		t.Run(status, func(t *testing.T) {
+			users := fakeUsers{
+				byEmail: map[string]auth.UserRecord{
+					"u@example.com": {
+						ID:           "user_x",
+						Email:        "u@example.com",
+						PasswordHash: string(hash),
+						Status:       status,
+					},
+				},
+				primary: map[string]struct{ tenant, role string }{
+					"user_x": {tenant: "org_atlas", role: "Viewer"},
+				},
+			}
+			svc := &auth.AppService{
+				Users: users,
+				JWT:   auth.NewJWTManager("test-secret", 0),
+			}
+			_, _, err := svc.Login(context.Background(), "u@example.com", "password")
+			if err == nil {
+				t.Fatal("expected unauthorized")
+			}
+			if !auth.IsUnauthorized(err) {
+				t.Fatalf("got %v", err)
+			}
+		})
 	}
 }
 

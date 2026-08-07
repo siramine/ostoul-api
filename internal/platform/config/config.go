@@ -30,6 +30,7 @@ type Config struct {
 	Stripe        StripeConfig
 	OverspeedKmh  float64
 	ShutdownGrace time.Duration
+	WSAllowedOrigins []string
 }
 
 // StripeConfig enables Checkout + Customer Portal when SecretKey is set.
@@ -146,8 +147,9 @@ func Load() (Config, error) {
 		MigrationsDir: getenv("OSTOUL_MIGRATIONS_DIR", "migrations"),
 		AutoMigrate:   boolEnv("OSTOUL_AUTO_MIGRATE", true),
 		MetricsAddr:   getenv("OSTOUL_METRICS_ADDR", ""),
-		ShutdownGrace: durationEnv("OSTOUL_SHUTDOWN_GRACE", 15*time.Second),
-		OverspeedKmh:  floatEnv("OSTOUL_OVERSPEED_KMH", 120),
+		ShutdownGrace:    durationEnv("OSTOUL_SHUTDOWN_GRACE", 15*time.Second),
+		OverspeedKmh:     floatEnv("OSTOUL_OVERSPEED_KMH", 120),
+		WSAllowedOrigins: splitCSV(os.Getenv("OSTOUL_WS_ALLOWED_ORIGINS")),
 		Traccar: TraccarConfig{
 			BaseURL:          getenv("OSTOUL_TRACCAR_BASE_URL", "http://localhost:8082"),
 			APIToken:         os.Getenv("OSTOUL_TRACCAR_API_TOKEN"),
@@ -217,6 +219,15 @@ func Load() (Config, error) {
 
 	if cfg.Env == "production" && cfg.JWTSecret == "dev-only-change-me" {
 		return Config{}, fmt.Errorf("OSTOUL_JWT_SECRET must be set in production")
+	}
+	if cfg.Env == "production" && cfg.Traccar.Enabled {
+		sec := strings.TrimSpace(cfg.Traccar.WebhookSecret)
+		if sec == "" || sec == "dev-webhook-secret" {
+			return Config{}, fmt.Errorf("OSTOUL_TRACCAR_WEBHOOK_SECRET must be set to a non-dev value when Traccar is enabled in production")
+		}
+	}
+	if cfg.Env == "production" && len(cfg.WSAllowedOrigins) == 0 {
+		return Config{}, fmt.Errorf("OSTOUL_WS_ALLOWED_ORIGINS must be set in production")
 	}
 	if cfg.Store == "postgres" && cfg.DatabaseURL == "" {
 		return Config{}, fmt.Errorf("OSTOUL_DATABASE_URL is required when OSTOUL_STORE=postgres")

@@ -231,6 +231,9 @@ func (s *AppService) Login(ctx context.Context, email, password string) (TokenPa
 	if err := bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(password)); err != nil {
 		return TokenPair{}, Principal{}, apperr.Unauthorized("invalid credentials")
 	}
+	if !strings.EqualFold(strings.TrimSpace(u.Status), "active") {
+		return TokenPair{}, Principal{}, apperr.Unauthorized("invalid credentials")
+	}
 	tenantID, role, err := s.Users.PrimaryMembership(ctx, u.ID)
 	if err != nil || tenantID == "" {
 		return TokenPair{}, Principal{}, apperr.Forbidden("no organization membership")
