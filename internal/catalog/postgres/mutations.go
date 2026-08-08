@@ -530,7 +530,7 @@ func (r *CatalogRepo) CreateOtaCampaign(ctx context.Context, c catalog.OtaCampai
 	if err != nil {
 		return catalog.OtaCampaign{}, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	_, err = tx.Exec(ctx, `
 		INSERT INTO ota_campaigns (id, tenant_id, name, model, firmware, targets, progress, success, failed, status, created_by)
@@ -602,7 +602,7 @@ func (r *CatalogRepo) EnsureOtaDevices(ctx context.Context, tenantID, campaignID
 	if err != nil {
 		return 0, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	n, err := r.seedOtaDevices(ctx, tx, tenantID, campaignID, model)
 	if err != nil {
 		return 0, err
@@ -668,7 +668,7 @@ func (r *CatalogRepo) CreateOrgUser(ctx context.Context, u catalog.OrgUser) (cat
 	if err != nil {
 		return catalog.OrgUser{}, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	authID := u.UserID
 	if authID == "" {
@@ -712,7 +712,7 @@ func (r *CatalogRepo) UpdateOrgUser(ctx context.Context, u catalog.OrgUser) (cat
 	if err != nil {
 		return catalog.OrgUser{}, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	var linkedUserID string
 	err = tx.QueryRow(ctx, `
@@ -1155,7 +1155,7 @@ func (s *CatalogService) AssignVehicle(ctx context.Context, tenantID, driverID, 
 	if err != nil {
 		return catalog.Driver{}, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	// Clear this driver from any other vehicle.
 	_, err = tx.Exec(ctx, `

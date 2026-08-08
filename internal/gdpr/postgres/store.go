@@ -27,7 +27,7 @@ func (s *Store) ClaimQueued(ctx context.Context, limit int) ([]gdpr.Request, err
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	rows, err := tx.Query(ctx, `
 		SELECT id, tenant_id, type, subject, status, requested, due,
@@ -320,7 +320,7 @@ func (p *Processor) eraseUser(ctx context.Context, tenantID, ref string) (string
 	if err != nil {
 		return "", err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	if _, err := tx.Exec(ctx, `
 		UPDATE org_users

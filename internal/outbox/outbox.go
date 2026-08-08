@@ -329,7 +329,7 @@ func (d *DLQStore) Replay(ctx context.Context, tenantID, id string) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	var e DLQEntry
 	err = tx.QueryRow(ctx, `

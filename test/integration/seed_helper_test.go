@@ -18,7 +18,7 @@ func ensureDevSeedLogins(t *testing.T, ctx context.Context, pool *pgxpool.Pool) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if err := bootstrap.EnsureDevSeedLogins(ctx, tx); err != nil {
 		t.Fatal(err)
 	}

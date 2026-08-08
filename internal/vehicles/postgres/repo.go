@@ -248,7 +248,7 @@ func (s *VehicleService) AssignDriver(ctx context.Context, tenantID, vehicleID, 
 	if err != nil {
 		return vehicles.Vehicle{}, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	if driverID != "" {
 		var exists string

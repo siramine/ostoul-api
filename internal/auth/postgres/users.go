@@ -87,7 +87,7 @@ func (r *UserRepo) ProvisionSSOUser(ctx context.Context, tenantID, email, name, 
 	if err != nil {
 		return auth.UserRecord{}, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	var existingID string
 	_ = tx.QueryRow(ctx, `SELECT id FROM users WHERE email=$1`, email).Scan(&existingID)

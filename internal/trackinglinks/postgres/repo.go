@@ -245,11 +245,9 @@ func (s *Service) PublicPOD(ctx context.Context, rawToken, kind string) (string,
 	if err != nil {
 		return "", "", err
 	}
-	ct := "application/octet-stream"
+	ct := "image/png"
 	if kind == "photo" {
 		ct = "image/jpeg"
-	} else {
-		ct = "image/png"
 	}
 	return key, ct, nil
 }

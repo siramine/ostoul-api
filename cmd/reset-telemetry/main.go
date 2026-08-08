@@ -43,7 +43,7 @@ func main() {
 		log.Error("begin", "err", err)
 		os.Exit(1)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	_, err = tx.Exec(ctx, `
 		TRUNCATE TABLE

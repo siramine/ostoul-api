@@ -45,8 +45,8 @@ func (h *Handler) importOnboardingCSV(w http.ResponseWriter, r *http.Request) {
 			httpx.WriteError(w, apperr.Validation("invalid multipart CSV"))
 			return
 		}
-		file, _, err := r.FormFile("file")
-		if err != nil {
+		file, _, ferr := r.FormFile("file")
+		if ferr != nil {
 			httpx.WriteError(w, apperr.Validation("CSV file field required"))
 			return
 		}

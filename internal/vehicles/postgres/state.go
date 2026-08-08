@@ -141,7 +141,7 @@ func (s *StateStore) UpsertFromPosition(ctx context.Context, in PositionUpdate) 
 	if err != nil {
 		return "", "", err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	prev, next, err = s.ApplyPositionInTx(ctx, tx, in)
 	if err != nil {
@@ -372,7 +372,7 @@ func (s *StateStore) UpsertPresence(ctx context.Context, tenantID, vehicleID str
 	if err != nil {
 		return "", "", err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	var prevPresence vehicles.Presence
 	var deviceID string
@@ -455,7 +455,7 @@ func (s *StateStore) SetOverride(ctx context.Context, tenantID, vehicleID string
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	_, err = tx.Exec(ctx, `
 		INSERT INTO vehicle_current_state (vehicle_id, tenant_id, override_status, updated_at)
@@ -529,7 +529,7 @@ func (s *StateStore) MarkStale(ctx context.Context) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	rows, err := tx.Query(ctx, `
 		UPDATE vehicle_current_state

@@ -372,7 +372,7 @@ func formatFuelLabel(liters, cost float64, notes string) string {
 }
 
 func humanizeJobEvent(typ, ref, stopID string) string {
-	base := typ
+	var base string
 	switch typ {
 	case "job.created":
 		base = "Job created"

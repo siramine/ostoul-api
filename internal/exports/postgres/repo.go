@@ -85,7 +85,7 @@ func (r *JobRepo) ClaimQueued(ctx context.Context, limit int) ([]exports.Job, er
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	rows, err := tx.Query(ctx, `
 		SELECT id, tenant_id, resource, format, filters, status, created_at

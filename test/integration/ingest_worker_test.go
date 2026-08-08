@@ -30,11 +30,7 @@ func TestIngestToWorkerPath(t *testing.T) {
 		t.Skip("OSTOUL_DATABASE_URL not set")
 	}
 	ctx := context.Background()
-	dir := os.Getenv("OSTOUL_MIGRATIONS_DIR")
-	if dir == "" {
-		dir = "migrations"
-	}
-	if err := migrate.Up(url, dir); err != nil {
+	if err := migrate.Up(url, migrationsDir(t)); err != nil {
 		t.Fatal(err)
 	}
 	pool, err := db.Connect(ctx, url)

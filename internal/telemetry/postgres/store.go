@@ -72,7 +72,7 @@ func (s *Store) InsertBatchWithEvents(ctx context.Context, positions []telemetry
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	stage := time.Now()
 	inserted, err := insertPositionsBulk(ctx, tx, prepared)
@@ -330,4 +330,3 @@ func nullTime(t time.Time) any {
 type TxalStore interface {
 	InsertWithEvent(ctx context.Context, p telemetry.Position, evt *eventbus.Envelope) error
 }
-

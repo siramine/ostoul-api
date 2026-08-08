@@ -289,7 +289,7 @@ func (s *DeviceService) Assign(ctx context.Context, tenantID, id, vehicleID, act
 	if err != nil {
 		return devices.Device{}, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	var vehExists string
 	if err := tx.QueryRow(ctx, `SELECT id FROM vehicles WHERE id=$1 AND tenant_id=$2`, vehicleID, tenantID).Scan(&vehExists); err != nil {
@@ -357,7 +357,7 @@ func (s *DeviceService) Unassign(ctx context.Context, tenantID, id, actorID, rea
 	if err != nil {
 		return devices.Device{}, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	now := time.Now().UTC()
 	if err := closeOpenAssignments(ctx, tx, tenantID, id, "", now, actorID, reason); err != nil {

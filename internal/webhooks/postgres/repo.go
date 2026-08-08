@@ -20,7 +20,7 @@ func (r *DeliveryRepo) ClaimPending(ctx context.Context, limit int) ([]webhooks.
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	rows, err := tx.Query(ctx, `
 		SELECT d.id, d.tenant_id, d.webhook_id, d.event_type, d.payload, d.status, d.attempts, d.created_at,

@@ -47,7 +47,7 @@ func main() {
 		logger.Error("begin", "err", err)
 		os.Exit(1)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	if err := clearSeedData(ctx, tx); err != nil {
 		logger.Error("cleanup", "err", err)
@@ -426,7 +426,7 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		}
 		ignition := v.status == "moving" || v.status == "idling" || v.status == "critical"
 		city := cityFromLatLng(v.lat, v.lng)
-		fuel := 35.0 + float64(i%6)*10 // 35–85
+		fuel := 35.0 + float64(i%6)*10  // 35–85
 		odo := 40000.0 + float64(i)*175 // ~40k–127k across 500
 		attrs, err := json.Marshal(map[string]any{
 			"city":     city,
@@ -537,12 +537,12 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		byID[v.id] = v
 	}
 	routes := []struct {
-		tripID       string
-		v            veh
-		from, to     time.Time
-		n            int
-		path         [][2]float64
-		syncLivePos  bool
+		tripID      string
+		v           veh
+		from, to    time.Time
+		n           int
+		path        [][2]float64
+		syncLivePos bool
 	}{
 		{"seed_trip_1", byID[veh1], tripStart, now, 10, [][2]float64{
 			{33.5731, -7.5898}, {33.65, -7.40}, {33.80, -7.20}, {33.95, -7.00}, {34.02, -6.84},
@@ -1163,4 +1163,3 @@ func syncTraccarDevices(ctx context.Context, pool *pgxpool.Pool, cfg config.Conf
 	wg.Wait()
 	return int(synced.Load()), firstErr
 }
-

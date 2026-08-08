@@ -113,7 +113,7 @@ func CreateTenantAdmin(ctx context.Context, pool *pgxpool.Pool, opts Options) (R
 	if err != nil {
 		return Result{}, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	var existing string
 	_ = tx.QueryRow(ctx, `SELECT id FROM users WHERE lower(email)=lower($1)`, email).Scan(&existing)
@@ -241,7 +241,7 @@ func PurgeDevSeedLogins(ctx context.Context, pool *pgxpool.Pool) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	stmts := []string{
 		`DELETE FROM job_events WHERE id LIKE 'jevt_demo_%' OR job_id LIKE 'job_demo_%'`,
