@@ -27,7 +27,7 @@ Core fleet product (I0–I15) is **feature-complete for Fleet Control**. Public 
 
 1. **Must close for any internet deployment** — CI, seed passwords, secrets/deploy, Traccar/webhook exposure, WS origin, login abuse controls, backups.
 2. **Must close for Tier C specifically** — signup + org create, password reset/verify, session posture (cookies or CSP), billing lifecycle (`past_due`, seats), legal/consent, Stripe live, load/SLO drills.
-3. **Looks done but is incomplete or dishonest** — MFA badge, invite without email token, billing always-green UI, onboarding `org_profile` → dead `settings`, GDPR erase shallow, Help → engineering roadmap.
+3. **Looks done but is incomplete or dishonest** — invite without email token, Help → engineering roadmap, GDPR erase shallow. *(MFA badge hidden; billing status honest; onboarding `org_profile` remapped.)*
 
 OpenAPI remaining stubs for I0–I15: **none**. Risk is behavioral / ops / SaaS product surface, not missing CRUD handlers.
 
@@ -66,16 +66,16 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | 3 | No prod deploy path / weak prod config (`AUTO_MIGRATE` default true, JWT guard only) | Ops |
 | 4 | No org/tenant create + no self-serve signup | Identity / SaaS |
 | 5 | No password reset, email verify, change-password | Identity |
-| 6 | JWT in `localStorage` + `?access_token=` on authenticated routes/SSE/WS | Session / XSS |
+| 6 | JWT in `localStorage` (+ SSE/WS query token only) | Session / XSS |
 | 7 | Public track limiter is in-process only (multi-replica) | Abuse |
 | 8 | ~~WS `InsecureSkipVerify`; no CORS; `/metrics` public~~ **(A3–A5 closed)** | Security |
 | 9 | ~~Traccar webhook on API / skippable secret; simulate in prod image~~ **(A2 closed)** | Ingest |
-| 10 | Billing: `past_due` still entitled; core fleet routes ungated; nil billing → Enterprise | Commercial |
+| 10 | ~~Billing: `past_due` still entitled; nil billing → Enterprise~~ **(A7 closed)** | Commercial |
 | 11 | No seats/device limits, no trial/dunning webhooks | Commercial |
-| 12 | Web: no ErrorBoundary, nginx headers, Dockerfile Vite args, legal/privacy/cookies | Web / legal |
+| 12 | ~~Web: ErrorBoundary, nginx headers, Dockerfile Vite args~~ **(closed)**; legal/privacy/cookies still open | Web / legal |
 | 13 | GDPR erase shallow + user update without tenant scope; no org deletion | Compliance |
 | 14 | Load gate, SLO alerts, restore/JWT-rotate drills not done | Validation |
-| 15 | Invite/MFA/onboarding/billing UI dishonest or broken paths | Product honesty |
+| 15 | Invite email token still missing; MFA/onboarding/billing honesty largely closed | Product honesty |
 
 ---
 
@@ -102,17 +102,17 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 |-----|----------|----------|--------|-----------|
 | No self-serve signup / register (API or web) | No routes; `LoginView.tsx` only | Blocker | **C** | Signup + tenant provisioning |
 | **No `POST` org/tenant create** — only `GET /orgs`; tenants from SQL/seed | handler routes; no create-tenant | Blocker | **C** | Tenant bootstrap API or controlled CLI |
-| No password reset / forgot-password | No handlers or UI | Blocker | **C** | Tokenized email reset |
+| No password reset / forgot-password | No handlers or UI — **Tier A pilots: Admin-provisioned** (`make bootstrap` / invite); Tier C still needs tokenized email reset | Blocker | **C** | Tokenized email reset |
 | No email verification | — | Blocker | **C** | Verify-before-activate |
 | No authenticated change-password | — | Hardening | B,C | Account settings API + UI |
 | **`Login` rejects non-`active` `users.status`** | `internal/auth/auth.go` `Login` | **Closed (A5)** | — | — |
 | Invite = DB row with empty password / `status=invited`; **no invite token, no email** | catalog user create mutations | Blocker | B,C | Invite token lifecycle + accept UI |
-| MFA boolean writable / display-only; no TOTP/WebAuthn challenge | `UpdateOrgUser` mfa; web Users badge | Blocker | **C** if marketed | Real MFA or remove badge |
+| MFA boolean writable / display-only; no TOTP/WebAuthn challenge | Badge **hidden** in Users list until real MFA | Closed (honesty) | **C** if marketed | Real MFA or keep badge hidden |
 | Access token only; TTL **24h**; no refresh tokens | `cmd/api/main.go` `NewJWTManager(..., 24*time.Hour)` | Hardening | C | Refresh rotation or shorter TTL + refresh |
 | No HttpOnly cookie session / CSRF on API — Bearer / API key only | `handler.require` | Blocker | **C** (with localStorage) | Cookie session **or** strict CSP + XSS review |
-| JWT accepted from **`?access_token=` on every authenticated route** (not SSE-only) | `handler.go` ~445–447 | Blocker | B,C | Restrict to stream endpoints; prefer cookies |
+| JWT accepted from **`?access_token=` on SSE/WS only** | `allowsQueryAccessToken` in `handler.go` | **Closed (A6)** | — | — |
 | Web: JWT (+ email/tenant) in `localStorage` | `ostoul-web/src/lib/api/client.ts` | Blocker | **C** | Same as cookie/CSP work |
-| Web/SSE/WS also put token in query string | `fleetSocket.ts`, `positionsStream.ts`, `alertsStream.ts` | Blocker | B,C | Header/cookie auth for streams |
+| Web/SSE/WS also put token in query string | `fleetSocket.ts`, `positionsStream.ts`, `alertsStream.ts` | Hardening | B,C | Header/cookie auth for streams (EventSource limitation) |
 | Login/SSO rate limit (in-process; multi-replica still open) | `AuthLoginLimiter` on login/SSO discover/start/callback | **Closed for Pilot-Trust A5** (shared limiter → Tier C) | C | Redis/shared limiter |
 | Public track limiter is **in-process memory** (broken under multi-replica) | `ratelimit.Limiter` | Hardening | C | Redis/shared limiter |
 | Web 401 clears token but **does not force login shell** (poll toasts “API refresh failed”) | `client.ts` ~86; `OstoulProvider` poll path | Embarrassing / Hardening | B,C | Set `authStatus: 'unauthenticated'` on 401 |
@@ -145,9 +145,9 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 
 | Gap | Evidence | Severity | Blocks | Close via |
 |-----|----------|----------|--------|-----------|
-| `Require` blocks only `canceled` / `suspended` — **`past_due` still entitled** | `internal/billing/postgres/service.go` ~79–83 | Blocker | **C** | Gate unpaid states |
-| Core entitlements (`fleet`, alerts, trips, dispatch, analytics) **defined but unused** on routes — canceled tenant can still hit vehicles/jobs if status not checked everywhere | `billing.go` entitlements vs handlers | Blocker | **C** | Enforce on core routes |
-| Billing nil / unset → **fake Enterprise** entitlements | `commercial.go` `requireEntitlement` / `getBillingSubscription` ~22–53 | Blocker | A,B,C | Fail closed in production |
+| `Require` blocks `canceled` / `suspended` / **`past_due`**; core routes gated via `requireActiveSubscription` | `billing/postgres/service.go`; `handler.require` | **Closed (A7)** | — | — |
+| Core entitlements still soft on plan features (fleet/alerts/… flags unused for plan tiers on every route) — status gate is global | handlers + `requireEntitlement` for add-ons | Hardening | C | Enforce plan entitlements on premium routes |
+| Billing nil / unset → **503 in production**; Enterprise fake only in non-prod | `commercial.go` | **Closed (A7)** | — | — |
 | `PATCH /billing/plan` always available to Admin (Stripe bypass) | `patchBillingPlan` | Hardening | C | Disable when Stripe live, or audit + break-glass only |
 | No seat / device / user limits | no max_* checks | Blocker | **C** if priced by seats | Enforce quotas |
 | No trial / `trialing` product logic | — | Sold-feature | C if trials sold | Trial fields + gating |
@@ -176,11 +176,11 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 
 | Gap | Evidence | Severity | Blocks | Close via |
 |-----|----------|----------|--------|-----------|
-| No ErrorBoundary → white screen on render errors | `main.tsx` | Blocker | B,C | Recovery UI |
-| nginx: no CSP / HSTS / frame / referrer headers | `nginx.conf` | Blocker | B,C | go-live §6.2 |
-| Dockerfile: **no Vite build args** → forever default map/`/api/v1` | `ostoul-web/Dockerfile` | Blocker | B,C | `ARG VITE_*` |
-| `VITE_API_BASE_URL` localhost fallback (SCIM) | `App.tsx` ~4380 | Blocker | B,C | Fail build in production mode |
-| Onboarding **`org_profile` → view `settings`** which is **not a built view** → Placeholder titled like Overview | `OnboardingView.tsx` `STEP_VIEWS`; `routing.ts` / `BUILT_VIEWS` | Embarrassing | B,C | Org profile editor or remap step |
+| No ErrorBoundary → white screen on render errors | `ErrorBoundary` in `main.tsx` | **Closed** | — | — |
+| nginx: no CSP / HSTS / frame / referrer headers | `nginx.conf` security headers (+ HSTS at TLS edge) | **Closed** | — | — |
+| Dockerfile: **no Vite build args** → forever default map/`/api/v1` | Dockerfile `ARG VITE_*` + vite prod fail-closed | **Closed** | — | — |
+| `VITE_API_BASE_URL` localhost fallback (SCIM) | prod build requires env; SCIM copy still needs polish | Hardening | B,C | Fail build in production mode |
+| Onboarding **`org_profile` → `users`** (built view; was dead `settings`) | `OnboardingView.tsx` `STEP_VIEWS` | **Closed** | — | — |
 | No org profile PATCH UI (`listOrgs` only) | client | Embarrassing | C | Profile editor |
 | Help button opens **internal GitHub roadmap** | `App.tsx` ~4616 | Embarrassing | C | Docs/support URL |
 | Prod error copy still mentions `make seed` | `OstoulProvider.tsx` | Embarrassing | B,C | Customer-safe copy |
@@ -276,7 +276,7 @@ Ostoul is **fleet telematics / dispatch**. No hosts, venues, or guest booking. A
 |------|--------|
 | Fleet Control product (I0–I15) | Done |
 | Ops / safety for any deploy | **Blocked** (CI, deploy, remaining secrets; **A1–A5 closed**: seeds, webhook/simulate, private metrics + `/ready`, WS/CORS, login rate + status) |
-| Tier B hardening | **Partial** (A3–A5 API done; still open: web headers/ErrorBoundary, Vite args, monitoring) |
+| Tier B hardening | **Partial** (A3–A7 + web ErrorBoundary/nginx/Vite args done; still open: monitoring alerts, map tile policy) |
 | Tier C SaaS product | **Open** (signup/org create, reset/verify, sessions, billing lifecycle, legal, GDPR erase depth, load/SLO) |
 | Deferred roadmap | Non-blocking unless marketed |
 

@@ -34,12 +34,12 @@ Related brief: [competitive-assessment.md](competitive-assessment.md)
 
 1. ~~Migration seed logins with password `password`~~ **(A1 closed: `000040` + bootstrap CLI)**
 2. ~~Traccar webhook auth optional / on API mux; simulate in prod image~~ **(A2 closed)**
-3. JWT in `localStorage` + `?access_token=` on authenticated routes / streams
-4. No self-serve signup / org create; no password reset / email verify
-5. Billing fail-open (nil → Enterprise); `past_due` still entitled; core routes mostly ungated
+3. ~~JWT in `localStorage` + `?access_token=` on authenticated routes / streams~~ **(A6: query token SSE/WS only; localStorage remains Tier C)**
+4. No self-serve signup / org create; no password reset / email verify *(password reset deferred for Admin-provisioned pilots)*
+5. ~~Billing fail-open (nil → Enterprise); `past_due` still entitled; core routes mostly ungated~~ **(A7 closed)**
 6. GDPR erase shallow and not tenant-scoped on `users`
 7. Prod deploy / secrets / CI / backups still incomplete for public launch
-8. Product honesty gaps (MFA badge, always-green billing, dead onboarding `settings` step)
+8. ~~Product honesty gaps (MFA badge, always-green billing, dead onboarding `settings` step)~~ **(MFA hidden; billing status badge; org_profile remapped)**
 9. ~~Unauthenticated `/metrics` on public API mux; WS `InsecureSkipVerify`~~ **(A3–A4 closed)**
 10. ~~No login rate limit / lockout; Login ignores `users.status`~~ **(A5 closed)**
 
@@ -77,7 +77,7 @@ Core Fleet Control (map, trips, alerts, geofences, devices, dispatch/PoD, basic 
 ### Auth and tenant model
 
 - Login → bcrypt → JWT (24h access-only; denylist on logout/revoke-all)
-- Auth: Bearer, `X-Api-Key`, or `?access_token=`
+- Auth: Bearer, `X-Api-Key`, or `?access_token=` on SSE/WS only
 - Tenant from JWT; switch via `X-Org-Id` / `?org=` with membership check
 - Roles: Admin, Dispatcher, Manager, Viewer, Driver — coarse `PermRead` / `PermWrite` / `PermAdmin`
 
@@ -611,10 +611,10 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 | A3 | A | P0 | Private metrics + API `/ready` | **Done:** metrics on `OSTOUL_METRICS_ADDR`; `/ready` DB ping | Safe scrapes + deploy gates | Network | S | Metrics not world-readable; ready checks DB |
 | A4 | A | P0 | WS origin allowlist + CORS policy | **Done:** `OriginPatterns`; CORS middleware; no `InsecureSkipVerify` | Safe realtime | Config | S | Disallowed origin rejected |
 | A5 | A | P0 | Login rate limit + status checks | **Done:** `AuthLoginLimiter` + reject non-active status | Abuse resistance | Redis optional | S–M | 429 after N fails; disabled users blocked |
-| A6 | A | P0 | Restrict `access_token` query auth | Global | Reduce token leakage | Web stream clients | S | Only SSE/WS accept query token |
-| A7 | A | P0 | Billing fail-closed + past_due gate | Fail-open | Paid access only | Stripe webhooks | M | Nil billing denied in prod; past_due blocked |
+| A6 | A | P0 | Restrict `access_token` query auth | **Done:** SSE `/stream/*` + `/ws/fleet` only | Reduce token leakage | Web stream clients | S | Only SSE/WS accept query token |
+| A7 | A | P0 | Billing fail-closed + past_due gate | **Done:** nil billing → 503 in prod; `past_due`/canceled/suspended blocked on core APIs; billing routes exempt; honest Billing UI | Paid access only | Stripe webhooks | M | Nil billing denied in prod; past_due blocked |
 | A8 | A | P0 | Tenant-scoped GDPR erase | Shallow global | Safe erase | Legal policy | M | Erase cannot affect other tenants |
-| A9 | A | P0 | Backups + restore drill | Documented only | Recoverability | S3/ops | M | Documented successful restore |
+| A9 | A | P0 | Backups + restore drill | **Documented** drill in go-live §7.1 + deploy §9; execute on staging before cutover | Recoverability | S3/ops | M | Documented successful restore |
 | A10 | A | P0 | Staging load gate | Script exists | Proven scale | Staging env | M | `load-acceptance` green at marketed N |
 
 ### Phase B: Financial value
@@ -633,16 +633,16 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 | C1 | C | P1 | Driver mobile hardening | Role SPA | Field execution | Auth | M | Driver-only UX; stable PoD offline-tolerant |
 | C2 | C | P1 | Public tracking polish | Exists | Customer ETA trust | — | S | noindex, i18n, backoff |
 | C3 | C | P2 | Route optimization | Missing | Planning edge | Solver vendor | XL | Optimize stops with measurable ETA gain |
-| C4 | C | P1 | Fix onboarding settings dead end | Broken | Faster onboard | Org profile API | S | org_profile opens real editor |
+| C4 | C | P1 | Fix onboarding settings dead end | **Done:** `org_profile` → `users` (built view) | Faster onboard | Org profile API | S | org_profile opens real editor |
 
 ### Phase D: Enterprise readiness
 
 | ID | Phase | Priority | Item | Current status | Outcome | Dependencies | Effort | Acceptance criteria |
 | -- | ----- | -------- | ---- | -------------- | ------- | ------------ | ------ | ------------------- |
 | D1 | D | P0 | Signup + org create **or** invite-only positioning | Missing | Honest GTM | Email | M–L | Documented path provisions tenant |
-| D2 | D | P0 | Password reset + verify | Missing | Self-serve identity | SMTP | M | Tokenized reset works E2E |
-| D3 | D | P0 | Session posture (cookies/CSP) | localStorage JWT | XSS resilience | Web+API | L | XSS cannot exfiltrate session easily |
-| D4 | D | P1 | Real MFA or remove badge | Cosmetic | Honest security | — | XS or L | No false MFA claim |
+| D2 | D | P0 | Password reset + verify | **Deferred for pilots:** Admin-provisioned via bootstrap/invite (go-live §10); Tier C still needs tokenized reset | Self-serve identity | SMTP | M | Tokenized reset works E2E |
+| D3 | D | P0 | Session posture (cookies/CSP) | localStorage JWT; query token SSE/WS-only (A6) | XSS resilience | Web+API | L | XSS cannot exfiltrate session easily |
+| D4 | D | P1 | Real MFA or remove badge | **Done (honesty):** MFA column/badge hidden until real challenge | Honest security | — | XS or L | No false MFA claim |
 | D5 | D | P1 | Webhook HMAC + seats/quotas | Missing | Enterprise API trust | Billing | M | Signed deliveries; device caps enforced |
 | D6 | D | P0 | Legal pages + consent | Missing | Tier C legal | Copy | S | Terms/Privacy on login + track |
 | D7 | D | P1 | Narrow Driver RBAC | Broad write | Least privilege | Handlers | M | Driver cannot hit admin mutations |
@@ -653,15 +653,15 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 
 | Win | Effort | Value |
 | --- | ------ | ----- |
-| Remap onboarding `org_profile` away from dead `settings` | XS | Unblocks onboarding demo |
-| Remove or hide MFA badge until real | XS | Product honesty |
-| Billing badge reflects real status; handle checkout return query | S | Commercial trust |
-| Hardcode-fix device signal/battery mapper (or hide fields) | XS | Device health honesty |
+| Remap onboarding `org_profile` away from dead `settings` | XS | **Done** |
+| Remove or hide MFA badge until real | XS | **Done** |
+| Billing badge reflects real status; handle checkout return query | S | **Done** |
+| Hardcode-fix device signal/battery mapper (or hide fields) | XS | **Done** (null + hide) |
 | Restrict Help to customer docs URL | XS | Support professionalism |
 | Require webhook secret in non-dev | S | **Done (A2)** |
-| Fail closed when billing nil if `ENV=production` | S | Stop free Enterprise |
-| Reject login for non-active `users.status` | XS | Identity hygiene |
-| ErrorBoundary on web root | S | No white screen |
+| Fail closed when billing nil if `ENV=production` | S | **Done (A7)** |
+| Reject login for non-active `users.status` | XS | **Done (A5)** |
+| ErrorBoundary on web root | S | **Done** |
 | i18n remaining English toasts (batch) | M | FR/AR polish |
 
 ---
@@ -676,11 +676,11 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 
 1. ~~Prod secrets / no seed logins / webhook secret required / simulate stripped from prod image~~ **(A1 + A2 closed; remaining: broader JWT/`sslmode`/`AUTO_MIGRATE` guards)**  
 2. ~~Metrics private, WS origin allowlist, login rate limit, status-aware login~~ **(A3–A5 closed)**  
-3. Billing fail-closed + `past_due` blocked + honest Billing UI  
-4. Query-token restriction + ErrorBoundary + nginx security headers + Vite prod build args  
-5. Onboarding dead-end + MFA badge honesty + device mapper honesty  
-6. Backup/restore drill + staging smoke (login → live position → trip → alert → job PoD)  
-7. Optional: password reset if pilots will not be fully Admin-provisioned  
+3. ~~Billing fail-closed + `past_due` blocked + honest Billing UI~~ **(A7 closed)**  
+4. ~~Query-token restriction + ErrorBoundary + nginx security headers + Vite prod build args~~ **(A6 + web hardening closed)**  
+5. ~~Onboarding dead-end + MFA badge honesty + device mapper honesty~~ **(closed: org_profile→users; MFA badge hidden; signal/battery null until API reports)**  
+6. ~~Backup/restore drill notes + staging smoke checklist~~ **(documented in go-live §7.1 / §11.1; execute restore on staging host before cutover)**  
+7. ~~Optional password reset~~ **(skipped for Admin-provisioned pilots; documented in go-live §10)**  
 
 **Out of scope for this milestone:** route optimization, cold-chain, immobilization, driver scoring engine, vertical packs, public self-serve signup.
 

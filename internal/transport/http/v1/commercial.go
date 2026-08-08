@@ -39,6 +39,49 @@ func (h *Handler) requireEntitlement(w http.ResponseWriter, r *http.Request, fla
 	return true
 }
 
+// requireActiveSubscription blocks unpaid/canceled tenants on core APIs.
+// Billing routes stay reachable so operators can recover (checkout/portal/admin plan).
+func (h *Handler) requireActiveSubscription(w http.ResponseWriter, r *http.Request) bool {
+	if subscriptionExempt(r.URL.Path) {
+		return true
+	}
+	if h.deps.Billing == nil {
+		if strings.EqualFold(h.deps.Env, "production") {
+			httpx.WriteError(w, apperr.Unavailable("billing unavailable"))
+			return false
+		}
+		return true
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return false
+	}
+	sub, err := h.deps.Billing.GetSubscription(r.Context(), tid)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return false
+	}
+	if billing.InactiveSubscription(sub.Status) {
+		httpx.WriteError(w, billing.SubscriptionInactive(sub.Plan, sub.Status))
+		return false
+	}
+	return true
+}
+
+func subscriptionExempt(path string) bool {
+	switch {
+	case strings.HasPrefix(path, "/api/v1/billing/"):
+		return true
+	case strings.HasPrefix(path, "/api/v1/auth/"):
+		return true
+	case path == "/api/v1/orgs":
+		return true
+	default:
+		return false
+	}
+}
+
 func (h *Handler) getBillingSubscription(w http.ResponseWriter, r *http.Request) {
 	tid, err := tenant(r)
 	if err != nil {

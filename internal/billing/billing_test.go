@@ -57,6 +57,19 @@ func TestPlanEntitlements(t *testing.T) {
 	}
 }
 
+func TestInactiveSubscription(t *testing.T) {
+	for _, status := range []string{"past_due", "canceled", "cancelled", "suspended", "PAST_DUE"} {
+		if !billing.InactiveSubscription(status) {
+			t.Fatalf("%q should be inactive", status)
+		}
+	}
+	for _, status := range []string{"active", "trialing", ""} {
+		if billing.InactiveSubscription(status) {
+			t.Fatalf("%q should be active", status)
+		}
+	}
+}
+
 func TestNormalizePlan(t *testing.T) {
 	if got := billing.NormalizePlan("Enterprise"); got != "enterprise" {
 		t.Fatalf("got %q", got)

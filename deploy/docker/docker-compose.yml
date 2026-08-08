@@ -272,6 +272,11 @@ services:
     build:
       context: ../../../ostoul-web
       dockerfile: Dockerfile
+      args:
+        VITE_API_BASE: ${VITE_API_BASE:-/api/v1}
+        # Same-origin via nginx on :3000; override for split-origin deploys.
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:3000/api/v1}
+        VITE_MAP_STYLE_URL: ${VITE_MAP_STYLE_URL:-}
     ports:
       - "3000:80"
     depends_on:

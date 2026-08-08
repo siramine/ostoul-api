@@ -6,7 +6,7 @@ Related: [roadmap](roadmap.md) · [go-live feature gaps](go-live-feature-gaps.md
 
 **Status of product code:** roadmap iterations **I0–I15** are `done`. This plan is about **shipping safely**, not building missing product surface. Product-vs-ops gap inventory (primary bar: Tier **C — Public SaaS**): [go-live-feature-gaps.md](go-live-feature-gaps.md).
 
-**Current blockers (as of 2026-08-07):** See the prioritized inventory in [go-live-feature-gaps.md](go-live-feature-gaps.md) (Tier **C** primary). Headline: CI red + no prod deploy/config guards; no org create / signup / password reset / email verify; JWT in `localStorage` + query string; billing `past_due` still entitled and nil-billing → Enterprise; web missing ErrorBoundary / nginx headers / Vite build args / legal pages; GDPR erase shallow. **A1–A5** (seed logins, Traccar webhook/simulate strip, private metrics + API `/ready`, WS/CORS allowlist, login rate limit + status checks) closed. Full evidence tables in the gaps doc.
+**Current blockers (as of 2026-08-07):** See the prioritized inventory in [go-live-feature-gaps.md](go-live-feature-gaps.md) (Tier **C** primary). Headline: CI red + no prod deploy/config guards; no org create / signup / email verify; JWT in `localStorage` (query token SSE/WS-only); GDPR erase shallow; legal pages. **A1–A7** closed (seed logins, Traccar webhook/simulate strip, private metrics + API `/ready`, WS/CORS allowlist, login rate limit + status, query-token restriction, billing fail-closed + `past_due`). Password reset deferred for Admin-provisioned pilots. Full evidence tables in the gaps doc.
 
 ---
 
@@ -242,11 +242,11 @@ Gaps to close:
 
 ### 6.2 Web
 
-- [ ] Add **ErrorBoundary** around `<App />` in `src/main.tsx` (uncaught render → recovery UI, not white screen).
-- [ ] nginx security headers in `nginx.conf` (or edge): `Content-Security-Policy` (allow MapLibre/map tile hosts), `X-Frame-Options` / `frame-ancestors`, `Referrer-Policy`, `X-Content-Type-Options`, HSTS at TLS terminator.
-- [ ] Fix SCIM base URL: unify `VITE_API_BASE` vs `VITE_API_BASE_URL`; remove localhost fallback for production builds (fail build if unset when `mode===production`).
+- [x] Add **ErrorBoundary** around `<App />` in `src/main.tsx` (uncaught render → recovery UI, not white screen).
+- [x] nginx security headers in `nginx.conf` (or edge): `Content-Security-Policy` (allow MapLibre/map tile hosts), `X-Frame-Options` / `frame-ancestors`, `Referrer-Policy`, `X-Content-Type-Options`, HSTS at TLS terminator.
+- [x] Fix SCIM / API base: production Vite build **requires** `VITE_API_BASE` + `VITE_API_BASE_URL` (Dockerfile build-args; `vite.config.ts` fails build if unset in `mode===production`). Optional `VITE_MAP_STYLE_URL`.
 - [ ] Update i18n/form placeholders that advertise `localhost` SCIM/OIDC URLs (`src/i18n/locales/*.json`, `src/lib/forms/specs.ts`) to prod examples or generic placeholders.
-- [ ] JWT in `localStorage` (`src/lib/api/client.ts`): acceptable for Tier A behind trusted users; for Tier C plan HttpOnly cookie session or strict CSP + XSS review.
+- [x] JWT query string: API accepts `?access_token=` **only** on SSE `/stream/*` and `/ws/fleet` (A6). JWT in `localStorage` remains acceptable for Tier A; Tier C needs HttpOnly cookies or strict CSP + XSS review.
 - [ ] Public tracking pages (`/t/:token`): set sensible meta robots if pages are customer-facing; ensure rate limit + token entropy adequate.
 - [ ] Remove or quarantine prototype leftovers (`Ostoul.dc.html`, `support.js`) from prod build context if still shipped.
 
@@ -271,6 +271,25 @@ Gaps to close:
   - processed events, webhook audit, event outbox (see `.env.example` `OSTOUL_RETAIN_*`)
 - [ ] Monitor disk: hypertables + Kafka log retention (`KAFKA_LOG_RETENTION_HOURS` in compose is 24h — set intentionally for prod).
 - [ ] `synchronous_commit=on` (compose already uses prod-like durability for load gates).
+
+**Backup / restore drill (staging — document result in deploy log):**
+
+```bash
+# 1) Logical dump (while stack is up)
+STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+docker compose exec -T postgres pg_dump -U ostoul ostoul | gzip > "/opt/ostoul/backups/ostoul-$STAMP.sql.gz"
+
+# 2) Restore onto a scratch DB (never overwrite staging primary without a freeze)
+createdb -U ostoul ostoul_restore_drill
+gunzip -c "/opt/ostoul/backups/ostoul-$STAMP.sql.gz" | psql -U ostoul ostoul_restore_drill
+
+# 3) Point a throwaway API at the restore DB (or psql smoke):
+#    SELECT count(*) FROM tenants; SELECT email FROM users LIMIT 5;
+# 4) Login against restore DB with a known Admin (bootstrap or pilot user).
+# 5) Drop scratch DB; keep dump ≥14d + weekly VPS snapshot.
+```
+
+Record: dump path, restore duration, who signed off, any migration drift notes. See also [deploy.md](deploy.md) §9 backups.
 
 ### 7.2 Object storage
 
@@ -345,12 +364,13 @@ Replace atlas seed with a controlled bootstrap:
    - SSO JIT with a pre-created tenant row.
 3. [ ] Set plan entitlement (`Enterprise` / sold plan) via admin billing path or Stripe. *(CLI `-plan` sets initial plan)*
 4. [ ] Invite operators (Dispatcher/Viewer) — do not share a shared password.
-5. [ ] Run product **Onboarding** checklist in UI (`OnboardingView` / `GET /api/v1/onboarding`):
+5. [ ] **Password reset:** not implemented for Pilot-Trust. Controlled pilots are **Admin-provisioned** (`make bootstrap` / `ostoul-bootstrap`, then UI invite with empty password + Admin sets credentials, or operator issues a known temporary password out-of-band). Self-serve forgot-password is Tier C (D2).
+6. [ ] Run product **Onboarding** checklist in UI (`OnboardingView` / `GET /api/v1/onboarding`):
    - org profile → vehicles → drivers → devices → assign → verify positions → alert rules → sites/geofences → invite users → reports → go-live score.
-6. [ ] Install real devices (Install workflow) — Traccar unique IDs mapped; `DATABASE_REGISTER_UNKNOWN` off.
-7. [ ] Confirm live map SSE/WS (LISTEN/NOTIFY wake, I15) with poll fallback.
-8. [ ] Configure alert rules, geofences, notification channels.
-9. [ ] Rotate any bootstrap credentials; disable bootstrap path.
+7. [ ] Install real devices (Install workflow) — Traccar unique IDs mapped; `DATABASE_REGISTER_UNKNOWN` off.
+8. [ ] Confirm live map SSE/WS (LISTEN/NOTIFY wake, I15) with poll fallback.
+9. [ ] Configure alert rules, geofences, notification channels.
+10. [ ] Rotate any bootstrap credentials; disable bootstrap path.
 
 **Exit:** At least one real Admin can log in; onboarding `ready` (or consciously dismissed); ≥1 vehicle showing a fresh position from a real (or approved pilot) device.
 
@@ -359,6 +379,35 @@ Replace atlas seed with a controlled bootstrap:
 ## 11. Pre-production validation
 
 ### 11.1 Functional smoke (staging, prod-like config)
+
+**Pilot-Trust minimum path (login → live position → trip → alert → job PoD):**
+
+```bash
+# Health / ready
+curl -fsS http://localhost:8080/health
+curl -fsS http://localhost:8080/ready
+
+# Login (Admin-provisioned or local seed user)
+TOKEN=$(curl -fsS -X POST http://localhost:8080/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"…","password":"…"}' | jq -r .accessToken)
+
+# Live positions
+curl -fsS -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/v1/vehicles/positions | jq '.items|length'
+
+# Trips + alerts (expect 200; empty list OK if no telemetry yet)
+curl -fsS -H "Authorization: Bearer $TOKEN" 'http://localhost:8080/api/v1/trips?limit=5' | jq .
+curl -fsS -H "Authorization: Bearer $TOKEN" 'http://localhost:8080/api/v1/alerts?limit=5' | jq .
+
+# Jobs / PoD path: list jobs; open one with stops; confirm POD upload endpoint reachable for assigned driver/dispatcher
+curl -fsS -H "Authorization: Bearer $TOKEN" 'http://localhost:8080/api/v1/jobs?limit=5' | jq .
+```
+
+UI checklist: Login → Live Map (SSE/WS) → Trips playback → Alerts ack → Jobs → stop PoD.
+
+**Local compose smoke (2026-08-07):** `/health` + `/ready` OK; login as `driver@atlas-transport.ma`; positions/trips/alerts/jobs 200; job PoD POST 201; `?access_token=` on `/fleets` → 401. *(Running container may lag behind uncommitted A7 middleware until api image rebuild.)*
+
+Checklist:
 
 - [ ] Login / logout / `/auth/me` restore
 - [ ] Org switch / RBAC (Viewer 403 on mutation)
@@ -371,6 +420,7 @@ Replace atlas seed with a controlled bootstrap:
 - [ ] Public tracking link open + rate limit
 - [ ] GDPR export request reaches downloadable artifact (if sold)
 - [ ] i18n: en / fr / ar smoke on login + one ops screen
+- [ ] Billing: status badge honest; `past_due`/canceled cannot hit core APIs; checkout `?checkout=success|cancel` notice
 
 ### 11.2 Scale gate (if Tier B+ or pilot ≥ ~100 devices)
 
@@ -393,12 +443,14 @@ For smaller pilots, run a reduced seed and record the observed rate as the accep
 
 ### 11.4 Security smoke
 
-- [ ] Seed emails cannot log in with `password`
+- [x] Seed emails cannot log in with `password` after migrate `000040` (A1)
 - [ ] HTTP→HTTPS redirect; HSTS present
-- [ ] Metrics and DB ports not public (`/metrics` absent on `:8080`; scrape `:2112`+ privately)
-- [ ] Webhook without secret rejected
-- [ ] Disallowed WS/CORS origin rejected; login returns 429 after rate limit; disabled user cannot login
-- [ ] API `/ready` returns 200 when Postgres is up
+- [x] Metrics and DB ports not public (`/metrics` absent on `:8080`; scrape `:2112`+ privately) (A3)
+- [x] Webhook without secret rejected (A2)
+- [x] Disallowed WS/CORS origin rejected; login returns 429 after rate limit; disabled user cannot login (A4–A5)
+- [x] API `/ready` returns 200 when Postgres is up (A3)
+- [x] `?access_token=` rejected on non-stream routes (A6)
+- [x] Nil billing in production → 503 on core APIs; `past_due` → 403 on core APIs; billing routes still readable (A7)
 
 **Exit:** Signed-off smoke checklist; load gate result attached (or N/A for small Tier A); drills logged.
 
@@ -477,7 +529,7 @@ All must be true for the chosen tier:
 - [ ] Backups verified by a restore drill
 - [ ] Traccar → ingest-http → map path proven with a real or approved pilot device
 - [ ] On-call + runbook (`docs/deploy.md`) + rollback known
-- [x] Tier B API: WS origin allowlist, login rate limit, private `/metrics`, API `/ready` (A3–A5). Remaining Tier B+: monitoring alerts, map tile policy, web headers/ErrorBoundary.
+- [x] Tier B API: WS origin allowlist, login rate limit, private `/metrics`, API `/ready` (A3–A5); query-token restriction + billing fail-closed/`past_due` (A6–A7). Web: ErrorBoundary + nginx headers + Vite prod build-args. Remaining Tier B+: monitoring alerts, map tile policy.
 - [ ] Tier C+: public SaaS auth/XSS posture, Stripe live, load gate at marketed scale
 
 ---

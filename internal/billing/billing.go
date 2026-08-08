@@ -122,6 +122,27 @@ func HasEntitlement(plan, entitlement string) bool {
 	return false
 }
 
+// InactiveSubscription reports whether status must block core product APIs.
+func InactiveSubscription(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "canceled", "cancelled", "suspended", "past_due":
+		return true
+	default:
+		return false
+	}
+}
+
+// SubscriptionInactive returns a forbidden error for unpaid/canceled status.
+func SubscriptionInactive(plan, status string) *apperr.Error {
+	ae := apperr.Forbidden("subscription " + strings.ToLower(strings.TrimSpace(status)))
+	ae.Meta = map[string]string{
+		"plan":   NormalizePlan(plan),
+		"status": strings.ToLower(strings.TrimSpace(status)),
+		"reason": "subscription_inactive",
+	}
+	return ae
+}
+
 // PlanRequired returns a forbidden error with plan meta.
 func PlanRequired(plan, entitlement string) *apperr.Error {
 	ae := apperr.Forbidden("plan does not include " + entitlement)

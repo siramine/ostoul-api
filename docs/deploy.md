@@ -354,10 +354,21 @@ Store the password in a password manager; invite additional operators from the U
 
 ```bash
 curl -fsS https://fleet.example.com/health
+curl -fsS https://fleet.example.com/ready
 curl -fsS https://fleet.example.com/api/v1/health
-# UI login → live map → one test position via Traccar / OsmAnd
+
+# Pilot-Trust path: login → positions → trips → alerts → jobs
+TOKEN=$(curl -fsS -X POST https://fleet.example.com/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"admin@pilot.ma","password":"…"}' | jq -r .accessToken)
+curl -fsS -H "Authorization: Bearer $TOKEN" https://fleet.example.com/api/v1/vehicles/positions
+curl -fsS -H "Authorization: Bearer $TOKEN" 'https://fleet.example.com/api/v1/trips?limit=5'
+curl -fsS -H "Authorization: Bearer $TOKEN" 'https://fleet.example.com/api/v1/alerts?limit=5'
+curl -fsS -H "Authorization: Bearer $TOKEN" 'https://fleet.example.com/api/v1/jobs?limit=5'
+# UI: live map SSE/WS → trip playback → alert ack → job PoD upload
 ```
 
+Full checklist: [go-live-plan.md](go-live-plan.md) §11.1.
 ---
 
 ## 9. Backups and retention
@@ -374,7 +385,16 @@ find /opt/ostoul/backups -mtime +14 -delete
 # Also copy to R2/S3 (rclone / aws cli)
 ```
 
-Plus provider **weekly snapshot**. Once: restore a dump onto a throwaway DB and confirm login.
+Plus provider **weekly snapshot**. **Restore drill (once per staging/prod before cutover):**
+
+1. Take `pg_dump` as above into `/opt/ostoul/backups/`.
+2. Create scratch DB `ostoul_restore_drill`; restore dump into it.
+3. Confirm `tenants` / `users` rows and that a known Admin password hash is present.
+4. Optionally point a throwaway API at the restore URL and complete login.
+5. Drop scratch DB; keep dumps ≥14 days + weekly VPS snapshot.
+6. Log stamp, duration, and operator in the deploy notes.
+
+See go-live-plan §7.1 for the same checklist.
 
 ### 9.2 Retention
 

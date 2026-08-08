@@ -24,7 +24,7 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET | `/overview/active-trips` | implemented | Enriched active trip strip |
 | GET | `/overview/recent-alerts` | implemented | Enriched recent alerts |
 | GET | `/vehicles/positions` | implemented | Latest positions |
-| GET | `/stream/positions` | implemented | SSE; LISTEN/NOTIFY wake + 45s reconcile (I15); auth Bearer or `access_token` |
+| GET | `/stream/positions` | implemented | SSE; LISTEN/NOTIFY wake + 45s reconcile (I15); auth Bearer or `access_token` (**streams/WS only**) |
 | GET | `/stream/alerts` | implemented | SSE; LISTEN/NOTIFY wake + 45s reconcile (I15) |
 | GET | `/ws/fleet` | implemented | WebSocket; LISTEN/NOTIFY multiplex (I15); flag `experimental.ws_fleet` |
 | GET | `/map/cities` | implemented | Unique cities from sites (Morocco XY→lat/lng) |
@@ -240,7 +240,7 @@ I15 scale-realtime: Postgres LISTEN/NOTIFY → SSE/WS; optional Traccar position
 - SSO login: `GET /auth/sso/discover`, `POST /auth/sso/start`, `POST /auth/sso/callback` issue Ostoul JWTs after IdP code exchange. Discover/start/callback require Enterprise `sso` entitlement. Missing local users are JIT-provisioned on Enterprise.
 - Logout denylists JWT `jti`; `POST /auth/revoke-all` invalidates all tokens for the user.
 - SCIM: Bearer `scim_…` from `POST /sso/connections/{id}/scim-token` against `/scim/v2/Users`.
-- Billing: `GET /billing/subscription`; Stripe checkout/portal when configured; admin `PATCH /billing/plan` otherwise. Starter tenants get **403** (`meta.reason=plan_required`) on SSO/OTA/exports/API-key/GDPR create and SSO login.
+- Billing: `GET /billing/subscription`; Stripe checkout/portal when configured; admin `PATCH /billing/plan` otherwise. Starter tenants get **403** (`meta.reason=plan_required`) on SSO/OTA/exports/API-key/GDPR create and SSO login. Inactive subscription statuses (`past_due`, `canceled`, `suspended`) return **403** (`meta.reason=subscription_inactive`) on core product APIs; billing routes remain reachable. In `OSTOUL_ENV=production`, a missing billing service returns **503**.
 - Machine clients: create an API key, then call protected routes with `X-Api-Key: ost_…` (or `Authorization: Bearer ost_…`). Secret is returned once; hash is stored.
 - RBAC: `Viewer` / `apikey:read` → read; `Dispatcher`/`Manager`/`apikey:write` → fleet mutations; `Admin`/`apikey:admin` → administration + DLQ. Mutations by unauthorized roles return **403**.
 - Seed logins (password `password`): `dispatcher@atlas-transport.ma`, `driver@atlas-transport.ma` (Driver → My Jobs), `viewer@atlas-transport.ma`, `admin@atlas-transport.ma`.

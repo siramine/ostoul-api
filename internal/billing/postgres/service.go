@@ -76,10 +76,8 @@ func (s *Service) Require(ctx context.Context, tenantID, entitlement string) err
 	if err != nil {
 		return err
 	}
-	if strings.EqualFold(sub.Status, "canceled") || strings.EqualFold(sub.Status, "suspended") || strings.EqualFold(sub.Status, "past_due") {
-		ae := apperr.Forbidden("subscription " + sub.Status)
-		ae.Meta = map[string]string{"plan": sub.Plan, "status": sub.Status, "reason": "subscription_inactive"}
-		return ae
+	if billing.InactiveSubscription(sub.Status) {
+		return billing.SubscriptionInactive(sub.Plan, sub.Status)
 	}
 	if !billing.HasEntitlement(sub.Plan, entitlement) {
 		return billing.PlanRequired(sub.Plan, entitlement)
@@ -204,9 +202,33 @@ func (s *Service) HandleStripeWebhook(ctx context.Context, payload []byte, sigHe
 		return s.applySubscription(ctx, obj, false)
 	case "customer.subscription.deleted":
 		return s.applySubscription(ctx, obj, true)
+	case "invoice.payment_failed":
+		return s.applyInvoicePaymentFailed(ctx, obj)
 	default:
 		return nil
 	}
+}
+
+func (s *Service) applyInvoicePaymentFailed(ctx context.Context, raw json.RawMessage) error {
+	var inv struct {
+		Customer     string `json:"customer"`
+		Subscription string `json:"subscription"`
+	}
+	if err := json.Unmarshal(raw, &inv); err != nil {
+		return err
+	}
+	var tenantID string
+	_ = s.Pool.QueryRow(ctx, `
+		SELECT tenant_id FROM subscriptions
+		WHERE provider_subscription_id=$1 OR provider_customer_id=$2
+		LIMIT 1`, inv.Subscription, inv.Customer).Scan(&tenantID)
+	if tenantID == "" {
+		return nil
+	}
+	_, err := s.Pool.Exec(ctx, `
+		UPDATE subscriptions SET status='past_due', updated_at=now()
+		WHERE tenant_id=$1`, tenantID)
+	return err
 }
 
 func (s *Service) applyCheckoutCompleted(ctx context.Context, raw json.RawMessage) error {

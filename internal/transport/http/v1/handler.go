@@ -501,7 +501,11 @@ func (h *Handler) require(perm auth.Permission, next http.HandlerFunc) http.Hand
 			return
 		}
 		ctx := auth.WithPrincipal(r.Context(), p)
-		next(w, r.WithContext(ctx))
+		r = r.WithContext(ctx)
+		if !h.requireActiveSubscription(w, r) {
+			return
+		}
+		next(w, r)
 	})
 }
 
