@@ -6,7 +6,7 @@ Related: [go-live-plan](go-live-plan.md) · [go-live-feature-gaps](go-live-featu
 
 **Hosting shape (v1):** Hardened Docker Compose on a VM. Same process split as local (`api`, `ingest-http`, `ingest`, `worker`, Timescale, Kafka, Traccar, web). Do **not** collapse binaries into one process.
 
-**Status:** This guide is the deploy runbook. Prod compose (`deploy/docker/docker-compose.prod.yml`) and `.env.production.example` should live beside it — until those land, treat local compose as a template and strip sim / kafka-ui / public DB ports / seed paths before go-live.
+**Status:** Production path is `deploy/docker/docker-compose.prod.yml` + `.env.production.example`. Copy the example to `/opt/ostoul/.env`, fill secrets, then follow §8.
 
 ---
 
@@ -168,72 +168,30 @@ openssl rand -base64 24   # DB password
 
 ### Example production env
 
+Prefer copying [`.env.production.example`](../.env.production.example) and filling secrets. Summary:
+
 ```bash
 # --- core ---
 OSTOUL_ENV=production
 OSTOUL_LOG_LEVEL=info
-OSTOUL_JWT_SECRET=<paste-48+-byte-secret>
+OSTOUL_JWT_SECRET=<paste-48+-byte-secret>   # ≥32 chars required
 OSTOUL_STORE=postgres
-OSTOUL_AUTO_MIGRATE=false
+OSTOUL_AUTO_MIGRATE=false                   # migrate Job only; rejected if true
 OSTOUL_MIGRATIONS_DIR=/app/migrations
 
 # Same Docker network: do not publish 5432 to the internet.
-# sslmode=disable is acceptable only on the private docker network.
+# sslmode=disable requires OSTOUL_ALLOW_INSECURE_DB=true (private-network break-glass).
 POSTGRES_USER=ostoul
 POSTGRES_PASSWORD=<strong-db-password>
 POSTGRES_DB=ostoul
+OSTOUL_ALLOW_INSECURE_DB=true
 OSTOUL_DATABASE_URL=postgres://ostoul:<strong-db-password>@postgres:5432/ostoul?sslmode=disable
 
-OSTOUL_EVENTBUS_DRIVER=kafka
-OSTOUL_KAFKA_BROKERS=kafka:29092
-OSTOUL_KAFKA_TOPIC=ostoul.events
-OSTOUL_KAFKA_DLQ_TOPIC=ostoul.events.dlq
-OSTOUL_KAFKA_POSITIONS_RAW_TOPIC=ostoul.positions.raw
-OSTOUL_KAFKA_POSITIONS_RAW_DLQ_TOPIC=ostoul.positions.raw.dlq
-
-# --- Traccar ---
-OSTOUL_TRACCAR_ENABLED=true
-OSTOUL_TRACCAR_BASE_URL=http://traccar:8082
-OSTOUL_TRACCAR_WEBHOOK_SECRET=<same-as-FORWARD_HEADER>
-OSTOUL_TRACCAR_EMAIL=admin@yourdomain.com
-OSTOUL_TRACCAR_PASSWORD=<strong-traccar-admin>
-# After first Traccar login, mint token and set:
-OSTOUL_TRACCAR_API_TOKEN=
-
-# --- storage (prefer object storage) ---
-OSTOUL_S3_BUCKET=ostoul-prod
-OSTOUL_S3_REGION=auto
-OSTOUL_S3_ACCESS_KEY_ID=
-OSTOUL_S3_SECRET_ACCESS_KEY=
-OSTOUL_S3_ENDPOINT=https://<accountid>.r2.cloudflarestorage.com
-OSTOUL_S3_FORCE_PATH_STYLE=true
-
-# --- email ---
-OSTOUL_EMAIL_SMTP_HOST=smtp.resend.com
-OSTOUL_EMAIL_SMTP_PORT=587
-OSTOUL_EMAIL_SMTP_USER=resend
-OSTOUL_EMAIL_SMTP_PASSWORD=<api-key>
-OSTOUL_EMAIL_FROM=Ostoul <noreply@yourdomain.com>
-
-# --- optional SMS ---
-# OSTOUL_SMS_TWILIO_ACCOUNT_SID=
-# OSTOUL_SMS_TWILIO_AUTH_TOKEN=
-# OSTOUL_SMS_FROM=
-
-# --- Stripe (live only if charging) ---
-# OSTOUL_STRIPE_SECRET_KEY=sk_live_...
-# OSTOUL_STRIPE_WEBHOOK_SECRET=whsec_...
-# OSTOUL_STRIPE_PRICE_STARTER=price_...
-# OSTOUL_STRIPE_PRICE_PROFESSIONAL=price_...
-# OSTOUL_STRIPE_PRICE_ENTERPRISE=price_...
-# OSTOUL_STRIPE_SUCCESS_URL=https://fleet.example.com/billing?checkout=success
-# OSTOUL_STRIPE_CANCEL_URL=https://fleet.example.com/billing?checkout=cancel
-# OSTOUL_STRIPE_PORTAL_RETURN_URL=https://fleet.example.com/billing
-
-# --- OIDC (empty = local JWT only) ---
-OSTOUL_OIDC_ISSUER=
-OSTOUL_OIDC_AUDIENCE=
+OSTOUL_WS_ALLOWED_ORIGINS=https://fleet.example.com
+OSTOUL_CORS_ALLOWED_ORIGINS=https://fleet.example.com
 ```
+
+Full template (Stripe, S3, email, Traccar): `.env.production.example`.
 
 Keep `POSTGRES_PASSWORD` and the password inside `OSTOUL_DATABASE_URL` identical.
 
@@ -245,6 +203,12 @@ services:
     env_file: [/opt/ostoul/.env]
     environment:
       OSTOUL_HTTP_ADDR: ":8080"
+```
+
+Or use the checked-in file:
+
+```bash
+docker compose --env-file /opt/ostoul/.env -f api/deploy/docker/docker-compose.prod.yml up -d
 ```
 
 ---
@@ -296,28 +260,28 @@ Caddy obtains Let’s Encrypt certificates automatically. Keep Postgres, Kafka, 
 
 ## 8. First deploy sequence
 
-From `/opt/ostoul`:
+From `/opt/ostoul` (using checked-in prod compose):
 
 ```bash
 # 1) Pin release tags
 cd api && git fetch && git checkout <release-tag>
 cd ../web && git fetch && git checkout <release-tag>
 
+COMPOSE="docker compose --env-file /opt/ostoul/.env -f /opt/ostoul/api/deploy/docker/docker-compose.prod.yml"
+# If web checkout is not sibling of api, set OSTOUL_WEB_CONTEXT=/opt/ostoul/web
+
 # 2) Build images
-docker compose -f /opt/ostoul/docker-compose.yml build
+$COMPOSE build
 
-# 3) Start data plane
-docker compose up -d postgres kafka
-# wait until healthy
-docker compose run --rm kafka-init
+# 3) Start data plane + topics + migrate-before-start (compose depends_on migrate)
+$COMPOSE up -d postgres kafka
+$COMPOSE run --rm kafka-init
+$COMPOSE run --rm migrate
 
-# 4) Migrate ONCE (never AUTO_MIGRATE on long-running processes)
-docker compose run --rm migrate
+# 4) App processes (migrate dependency also runs on up if not yet completed)
+$COMPOSE up -d
 
-# 5) App processes
-docker compose up -d ingest-http ingest worker api traccar web
-
-# 6) Edge
+# 5) Edge
 sudo systemctl reload caddy
 ```
 
@@ -379,22 +343,36 @@ Full checklist: [go-live-plan.md](go-live-plan.md) §11.1.
 #!/bin/bash
 set -euo pipefail
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
-docker compose -f /opt/ostoul/docker-compose.yml exec -T postgres \
-  pg_dump -U ostoul ostoul | gzip > /opt/ostoul/backups/ostoul-$STAMP.sql.gz
+docker compose --env-file /opt/ostoul/.env -f /opt/ostoul/api/deploy/docker/docker-compose.prod.yml \
+  exec -T postgres pg_dump -U ostoul ostoul | gzip > /opt/ostoul/backups/ostoul-$STAMP.sql.gz
 find /opt/ostoul/backups -mtime +14 -delete
 # Also copy to R2/S3 (rclone / aws cli)
 ```
 
+**Runnable drill (preferred):** from ostoul-api repo root with any compose stack whose `postgres` is healthy:
+
+```bash
+make backup-restore-drill
+# or: bash scripts/backup-restore-drill.sh
+# Windows: powershell -ExecutionPolicy Bypass -File .\scripts\backup-restore-drill.ps1
+```
+
 Plus provider **weekly snapshot**. **Restore drill (once per staging/prod before cutover):**
 
-1. Take `pg_dump` as above into `/opt/ostoul/backups/`.
+1. Take `pg_dump` as above into `/opt/ostoul/backups/` (or let `make backup-restore-drill` write `data/backups/`).
 2. Create scratch DB `ostoul_restore_drill`; restore dump into it.
-3. Confirm `tenants` / `users` rows and that a known Admin password hash is present.
+3. Confirm `tenants` / `users` / `tenant_memberships` row counts.
 4. Optionally point a throwaway API at the restore URL and complete login.
 5. Drop scratch DB; keep dumps ≥14 days + weekly VPS snapshot.
-6. Log stamp, duration, and operator in the deploy notes.
+6. Log stamp, duration, and operator below.
 
 See go-live-plan §7.1 for the same checklist.
+
+#### Restore drill log
+
+| Date (UTC) | Env | Stamp | Dump path | Dump sec | Restore sec | Operator | Result |
+|------------|-----|-------|-----------|----------|-------------|----------|--------|
+| 2026-08-08 | local compose (`docker-compose.yml`) | `20260808T140134Z` | `data/backups/ostoul-20260808T140134Z.sql.gz` (76 223 bytes) | 1 | 4 | agent (Pilot-Trust A9) | **PASS** — scratch restore; counts tenants=4 users=3 memberships=2; scratch dropped. Note: `pg_dump` emits Timescale circular-FK warnings (hypertable/chunk); restore still succeeded. |
 
 ### 9.2 Retention
 
@@ -475,6 +453,7 @@ Incident starting points: API `/health` + `/ready`, ingest-http `/ready`, Kafka 
 ## Related deliverables still to add in-repo
 
 - [x] Controlled first-admin bootstrap (replace seed-user path) — `cmd/bootstrap` / `make bootstrap`
-- [ ] `deploy/docker/docker-compose.prod.yml`
-- [ ] `.env.production.example` (committed template; no secrets)
-- [ ] Web Dockerfile build-args for `VITE_*` prod values
+- [x] `deploy/docker/docker-compose.prod.yml`
+- [x] `.env.production.example` (committed template; no secrets)
+- [x] Web Dockerfile build-args for `VITE_*` prod values
+- [x] Backup/restore drill script — `make backup-restore-drill`

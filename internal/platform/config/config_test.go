@@ -47,9 +47,10 @@ func TestLoadTraccarWebhookSecretGuard(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chdir(wd) })
 
 	base := map[string]string{
-		"OSTOUL_STORE":        "memory",
-		"OSTOUL_DATABASE_URL": "",
-		"OSTOUL_JWT_SECRET":   "unit-test-jwt-secret-at-least-32b",
+		"OSTOUL_STORE":         "memory",
+		"OSTOUL_DATABASE_URL":  "",
+		"OSTOUL_JWT_SECRET":    "unit-test-jwt-secret-at-least-32b",
+		"OSTOUL_AUTO_MIGRATE":  "false",
 	}
 
 	cases := []struct {
@@ -140,6 +141,48 @@ func TestLoadTraccarWebhookSecretGuard(t *testing.T) {
 			wantErr: "OSTOUL_WS_ALLOWED_ORIGINS",
 		},
 		{
+			name: "production rejects short JWT secret",
+			env: map[string]string{
+				"OSTOUL_ENV":                "production",
+				"OSTOUL_JWT_SECRET":         "too-short",
+				"OSTOUL_TRACCAR_ENABLED":    "false",
+				"OSTOUL_WS_ALLOWED_ORIGINS": "https://fleet.example.com",
+			},
+			wantErr: "OSTOUL_JWT_SECRET must be at least 32",
+		},
+		{
+			name: "production rejects sslmode=disable without break-glass",
+			env: map[string]string{
+				"OSTOUL_ENV":                "production",
+				"OSTOUL_STORE":              "postgres",
+				"OSTOUL_DATABASE_URL":       "postgres://ostoul:x@postgres:5432/ostoul?sslmode=disable",
+				"OSTOUL_TRACCAR_ENABLED":    "false",
+				"OSTOUL_WS_ALLOWED_ORIGINS": "https://fleet.example.com",
+			},
+			wantErr: "sslmode=disable",
+		},
+		{
+			name: "production allows sslmode=disable with break-glass",
+			env: map[string]string{
+				"OSTOUL_ENV":                "production",
+				"OSTOUL_STORE":              "postgres",
+				"OSTOUL_DATABASE_URL":       "postgres://ostoul:x@postgres:5432/ostoul?sslmode=disable",
+				"OSTOUL_ALLOW_INSECURE_DB":  "true",
+				"OSTOUL_TRACCAR_ENABLED":    "false",
+				"OSTOUL_WS_ALLOWED_ORIGINS": "https://fleet.example.com",
+			},
+		},
+		{
+			name: "production rejects AUTO_MIGRATE=true without break-glass",
+			env: map[string]string{
+				"OSTOUL_ENV":                "production",
+				"OSTOUL_AUTO_MIGRATE":       "true",
+				"OSTOUL_TRACCAR_ENABLED":    "false",
+				"OSTOUL_WS_ALLOWED_ORIGINS": "https://fleet.example.com",
+			},
+			wantErr: "OSTOUL_AUTO_MIGRATE",
+		},
+		{
 			name: "development defaults WS origins",
 			env: map[string]string{
 				"OSTOUL_ENV":                "development",
@@ -154,6 +197,9 @@ func TestLoadTraccarWebhookSecretGuard(t *testing.T) {
 		"OSTOUL_STORE",
 		"OSTOUL_DATABASE_URL",
 		"OSTOUL_JWT_SECRET",
+		"OSTOUL_AUTO_MIGRATE",
+		"OSTOUL_ALLOW_INSECURE_DB",
+		"OSTOUL_ALLOW_AUTO_MIGRATE",
 		"OSTOUL_TRACCAR_ENABLED",
 		"OSTOUL_TRACCAR_WEBHOOK_SECRET",
 		"OSTOUL_WS_ALLOWED_ORIGINS",

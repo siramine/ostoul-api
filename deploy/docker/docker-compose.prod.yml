@@ -1,0 +1,293 @@
+# Production / private-pilot compose (Tier A+).
+# Usage (from repo root or /opt/ostoul with adjusted paths):
+#   cp .env.production.example /opt/ostoul/.env   # fill secrets
+#   docker compose --env-file /opt/ostoul/.env -f deploy/docker/docker-compose.prod.yml up -d postgres kafka
+#   docker compose --env-file /opt/ostoul/.env -f deploy/docker/docker-compose.prod.yml run --rm kafka-init
+#   docker compose --env-file /opt/ostoul/.env -f deploy/docker/docker-compose.prod.yml run --rm migrate
+#   docker compose --env-file /opt/ostoul/.env -f deploy/docker/docker-compose.prod.yml up -d
+#
+# Hardening vs local compose:
+# - no kafka-ui, no sim profile, no Keycloak
+# - Postgres/Kafka ports not published to the host
+# - OSTOUL_ENV=production, AUTO_MIGRATE=false, migrate one-shot before apps
+# - Traccar DATABASE_REGISTER_UNKNOWN=false
+# - web bound to 127.0.0.1 (TLS edge proxies in)
+#
+# See docs/deploy.md
+
+name: ostoul-prod
+
+services:
+  postgres:
+    image: timescale/timescaledb:2.17.2-pg16
+    env_file: ${OSTOUL_ENV_FILE:-../../.env}
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ostoul}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+      POSTGRES_DB: ${POSTGRES_DB:-ostoul}
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=timescaledb
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - effective_cache_size=768MB
+      - -c
+      - wal_buffers=16MB
+      - -c
+      - max_connections=200
+      - -c
+      - synchronous_commit=on
+      - -c
+      - autovacuum_vacuum_scale_factor=0.05
+      - -c
+      - autovacuum_analyze_scale_factor=0.02
+    # No host ports — private docker network only.
+    volumes:
+      - ostoul_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ostoul}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  kafka:
+    image: apache/kafka:3.8.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT_INTERNAL://0.0.0.0:29092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT_INTERNAL://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT_INTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT_INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 24
+      KAFKA_HEAP_OPTS: "-Xmx1g -Xms1g"
+      KAFKA_LOG_RETENTION_HOURS: "168"
+      KAFKA_LOG_SEGMENT_BYTES: "104857600"
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+    volumes:
+      - ostoul_kafka:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server kafka:29092 >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
+    mem_limit: 2g
+    mem_reservation: 1g
+    restart: unless-stopped
+
+  kafka-init:
+    image: apache/kafka:3.8.0
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: "no"
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -e
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists \
+          --topic ostoul.events --partitions 24 --replication-factor 1
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists \
+          --topic ostoul.events.dlq --partitions 6 --replication-factor 1
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists \
+          --topic ostoul.positions.raw --partitions 24 --replication-factor 1
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists \
+          --topic ostoul.positions.raw.dlq --partitions 6 --replication-factor 1
+        echo "kafka topics ready"
+
+  migrate:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.api
+      target: prod
+    command: ["ostoul-migrate"]
+    env_file: ${OSTOUL_ENV_FILE:-../../.env}
+    environment:
+      OSTOUL_ENV: production
+      OSTOUL_STORE: postgres
+      OSTOUL_AUTO_MIGRATE: "false"
+      OSTOUL_MIGRATIONS_DIR: /app/migrations
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.api
+      target: prod
+    env_file: ${OSTOUL_ENV_FILE:-../../.env}
+    environment:
+      OSTOUL_ENV: production
+      OSTOUL_HTTP_ADDR: ":8080"
+      OSTOUL_LOG_LEVEL: ${OSTOUL_LOG_LEVEL:-info}
+      OSTOUL_STORE: postgres
+      OSTOUL_AUTO_MIGRATE: "false"
+      OSTOUL_MIGRATIONS_DIR: /app/migrations
+      OSTOUL_EVENTBUS_DRIVER: kafka
+      OSTOUL_KAFKA_BROKERS: kafka:29092
+      OSTOUL_DB_MAX_CONNS: "20"
+      OSTOUL_METRICS_ADDR: ":2112"
+    # API stays on docker network; web nginx proxies. Bind localhost only if split-origin.
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ready >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  ingest-http:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.api
+      target: prod
+    command: ["ostoul-ingest-http"]
+    env_file: ${OSTOUL_ENV_FILE:-../../.env}
+    environment:
+      OSTOUL_ENV: production
+      OSTOUL_INGEST_HTTP_ADDR: ":8083"
+      OSTOUL_LOG_LEVEL: ${OSTOUL_LOG_LEVEL:-info}
+      OSTOUL_STORE: postgres
+      OSTOUL_AUTO_MIGRATE: "false"
+      OSTOUL_EVENTBUS_DRIVER: kafka
+      OSTOUL_KAFKA_BROKERS: kafka:29092
+      OSTOUL_DB_MAX_CONNS: "32"
+      OSTOUL_METRICS_ADDR: ":2113"
+      OSTOUL_SHUTDOWN_GRACE: 20s
+    # Private — Traccar reaches it on the docker network; do not publish publicly.
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  ingest:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.api
+      target: prod
+    command: ["ostoul-ingest"]
+    env_file: ${OSTOUL_ENV_FILE:-../../.env}
+    environment:
+      OSTOUL_ENV: production
+      OSTOUL_LOG_LEVEL: ${OSTOUL_LOG_LEVEL:-info}
+      OSTOUL_STORE: postgres
+      OSTOUL_AUTO_MIGRATE: "false"
+      OSTOUL_EVENTBUS_DRIVER: kafka
+      OSTOUL_KAFKA_BROKERS: kafka:29092
+      OSTOUL_DB_MAX_CONNS: "10"
+      OSTOUL_METRICS_ADDR: ":2114"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.api
+      target: prod
+    command: ["ostoul-worker"]
+    deploy:
+      replicas: 2
+    env_file: ${OSTOUL_ENV_FILE:-../../.env}
+    environment:
+      OSTOUL_ENV: production
+      OSTOUL_LOG_LEVEL: ${OSTOUL_LOG_LEVEL:-info}
+      OSTOUL_STORE: postgres
+      OSTOUL_AUTO_MIGRATE: "false"
+      OSTOUL_EVENTBUS_DRIVER: kafka
+      OSTOUL_KAFKA_BROKERS: kafka:29092
+      OSTOUL_DB_MAX_CONNS: "8"
+      OSTOUL_OVERSPEED_KMH: "120"
+      OSTOUL_METRICS_ADDR: ":2115"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  traccar:
+    image: traccar/traccar:6.6
+    environment:
+      CONFIG_USE_ENVIRONMENT_VARIABLES: "true"
+      DATABASE_REGISTER_UNKNOWN: "false"
+      FORWARD_TYPE: json
+      FORWARD_URL: http://ingest-http:8083/internal/traccar/webhook
+      FORWARD_HEADER: "X-Ostoul-Webhook-Secret: ${OSTOUL_TRACCAR_WEBHOOK_SECRET:?OSTOUL_TRACCAR_WEBHOOK_SECRET required}"
+      FORWARD_RETRY_ENABLE: "true"
+      FORWARD_RETRY_DELAY: "250"
+      FORWARD_RETRY_COUNT: "5"
+      FORWARD_RETRY_LIMIT: "3000"
+      EVENT_FORWARD_TYPE: json
+      EVENT_FORWARD_URL: http://ingest-http:8083/internal/traccar/webhook
+      EVENT_FORWARD_HEADER: "X-Ostoul-Webhook-Secret: ${OSTOUL_TRACCAR_WEBHOOK_SECRET}"
+    volumes:
+      - ostoul_traccar:/opt/traccar/data
+    # Device protocol ports only if trackers dial this host; admin UI via SSH tunnel.
+    ports:
+      - "127.0.0.1:8082:8082"
+      # Uncomment protocol ports you need, e.g. OsmAnd:
+      # - "5055:5055"
+    depends_on:
+      - ingest-http
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ${OSTOUL_WEB_CONTEXT:-../../../ostoul-web}
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE: ${VITE_API_BASE:-/api/v1}
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-https://fleet.example.com/api/v1}
+        VITE_MAP_STYLE_URL: ${VITE_MAP_STYLE_URL:-}
+    ports:
+      - "127.0.0.1:3000:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  ostoul_pg:
+  ostoul_traccar:
+  ostoul_kafka:

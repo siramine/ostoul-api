@@ -1,4 +1,4 @@
-.PHONY: run run-api run-ingest run-ingest-http run-worker test tidy lint compose-up compose-down compose-logs compose-sim compose-sim-heavy compose-sim-stress fmt vet migrate seed seed-heavy bootstrap purge-dev-seed simulate simulate-heavy dlq reset-telemetry prune-telemetry test-integration check-boundaries smoke-traccar load-acceptance
+.PHONY: run run-api run-ingest run-ingest-http run-worker test tidy lint compose-up compose-down compose-logs compose-sim compose-sim-heavy compose-sim-stress compose-prod-config fmt vet migrate seed seed-heavy bootstrap purge-dev-seed simulate simulate-heavy dlq reset-telemetry prune-telemetry test-integration check-boundaries smoke-traccar load-acceptance backup-restore-drill
 
 run: run-api
 
@@ -130,12 +130,25 @@ endif
 
 # 15m steady-state gate after seed-heavy + compose-sim-heavy (override with OSTOUL_LOAD_WINDOW_SEC).
 # Optional Kafka interruption: OSTOUL_LOAD_KAFKA_PAUSE=1
+# Staging notes: docs/features/scale-500.md; A10 is not closed until this passes on staging.
 load-acceptance:
 ifeq ($(OS),Windows_NT)
 	powershell -ExecutionPolicy Bypass -File ./scripts/load-acceptance.ps1
 else
 	bash ./scripts/load-acceptance.sh
 endif
+
+# A9: pg_dump → restore to scratch DB → smoke counts → drop scratch (stack must be up).
+backup-restore-drill:
+ifeq ($(OS),Windows_NT)
+	powershell -ExecutionPolicy Bypass -File ./scripts/backup-restore-drill.ps1
+else
+	bash ./scripts/backup-restore-drill.sh
+endif
+
+# Validate prod compose file parses (does not start the stack).
+compose-prod-config:
+	docker compose --env-file .env.production.example -f deploy/docker/docker-compose.prod.yml config >/dev/null
 
 compose-down:
 	docker compose --env-file .env -f deploy/docker/docker-compose.yml --profile sim down -v

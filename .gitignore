@@ -10,3 +10,4 @@ vendor/
 
 # Local object storage fallback
 data/uploads/
+data/backups/

@@ -37,8 +37,8 @@ Related brief: [competitive-assessment.md](competitive-assessment.md)
 3. ~~JWT in `localStorage` + `?access_token=` on authenticated routes / streams~~ **(A6: query token SSE/WS only; localStorage remains Tier C)**
 4. No self-serve signup / org create; no password reset / email verify *(password reset deferred for Admin-provisioned pilots)*
 5. ~~Billing fail-open (nil → Enterprise); `past_due` still entitled; core routes mostly ungated~~ **(A7 closed)**
-6. GDPR erase shallow and not tenant-scoped on `users`
-7. Prod deploy / secrets / CI / backups still incomplete for public launch
+6. ~~GDPR erase shallow and not tenant-scoped on `users`~~ **(A8 closed)**
+7. ~~Prod deploy / secrets / backups incomplete~~ **(prod compose + config guards + restore drill closed; CI + A10 load still open)**
 8. ~~Product honesty gaps (MFA badge, always-green billing, dead onboarding `settings` step)~~ **(MFA hidden; billing status badge; org_profile remapped)**
 9. ~~Unauthenticated `/metrics` on public API mux; WS `InsecureSkipVerify`~~ **(A3–A4 closed)**
 10. ~~No login rate limit / lockout; Login ignores `users.status`~~ **(A5 closed)**
@@ -133,7 +133,7 @@ flowchart LR
 | Inventory / warranty / RMA | P1 | SCAFFOLDED | 1 | 1 | 0 | 0 | N/A | No | No warranty/support tickets |
 | Authentication lifecycle | P0 | PARTIAL | 2 | 2 | 2 | 2 | Partial | No | No reset/MFA/refresh/rate limit |
 | Billing / SaaS lifecycle | P0 | PARTIAL | 2 | 2 | 2 | 2 | Soft | No | Fail-open; past_due; seats |
-| GDPR / privacy | P0 | PARTIAL | 2 | 2 | 2 | 2 | Weak erase | No | Shallow erase; no legal UI |
+| GDPR / privacy | P0 | PARTIAL | 3 | 3 | 3 | 2 | Tenant erase (A8) | No | A8 done; no legal UI / org offboarding |
 | Observability | P0 | PARTIAL | 2 | 3 | 1 | 1 | N/A | No | Private metrics + API `/ready` (A3); traces still missing |
 
 ---
@@ -483,7 +483,7 @@ OpenAPI I0–I15 stubs for core fleet: **none** remaining per `docs/api/implemen
 
 | Severity | Resource | Endpoint / worker | Scenario | Evidence | Required fix | Regression test |
 | -------- | -------- | ----------------- | -------- | -------- | ------------ | --------------- |
-| Critical | `users` (global) | GDPR erase | Tenant erase updates user by email/id without tenant scope; can wipe shared login | `internal/gdpr/postgres/store.go` eraseSubject | Tenant-scoped erase; clear only membership PII | Extend GDPR tests |
+| Critical | `users` (global) | GDPR erase | **Closed (A8):** tenant-scoped resolve; membership wipe; login wiped only when no other memberships | `internal/gdpr/postgres/store.go` eraseUser | — | Tests in erase_tenant_test.go |
 | High | Core fleet routes | Many `/vehicles` etc. | Canceled/past_due tenants may retain access if status not checked + entitlements unused | billing Require + commercial.go | Enforce entitlements + unpaid states on core routes | Billing gate integration test |
 | Medium | Driver role | `withWrite` | Driver shares PermWrite with Dispatcher | `internal/auth/rbac.go` | Narrow driver mutations | RBAC matrix test |
 | Medium | Streams | `?access_token=` | Token leakage / log Referer | `handler.go` require | Restrict query auth | Auth regression |
@@ -556,7 +556,7 @@ OpenAPI I0–I15 stubs for core fleet: **none** remaining per `docs/api/implemen
 | Support tickets / SLA tooling | Missing (Help → roadmap) |
 | Incident / on-call / SLO alerts | Not wired per go-live plan |
 | Monitoring | Prometheus text; public metrics risk; no Sentry |
-| Backups / restore drills | Documented as required; not verified done |
+| Backups / restore drills | **Runnable** via `make backup-restore-drill`; record in deploy §9 |
 | Disaster recovery | Incomplete |
 | French / Arabic product UI | Strong catalogs + RTL |
 | French / Arabic support materials | Weak (Help not customer docs) |
@@ -613,9 +613,9 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 | A5 | A | P0 | Login rate limit + status checks | **Done:** `AuthLoginLimiter` + reject non-active status | Abuse resistance | Redis optional | S–M | 429 after N fails; disabled users blocked |
 | A6 | A | P0 | Restrict `access_token` query auth | **Done:** SSE `/stream/*` + `/ws/fleet` only | Reduce token leakage | Web stream clients | S | Only SSE/WS accept query token |
 | A7 | A | P0 | Billing fail-closed + past_due gate | **Done:** nil billing → 503 in prod; `past_due`/canceled/suspended blocked on core APIs; billing routes exempt; honest Billing UI | Paid access only | Stripe webhooks | M | Nil billing denied in prod; past_due blocked |
-| A8 | A | P0 | Tenant-scoped GDPR erase | Shallow global | Safe erase | Legal policy | M | Erase cannot affect other tenants |
-| A9 | A | P0 | Backups + restore drill | **Documented** drill in go-live §7.1 + deploy §9; execute on staging before cutover | Recoverability | S3/ops | M | Documented successful restore |
-| A10 | A | P0 | Staging load gate | Script exists | Proven scale | Staging env | M | `load-acceptance` green at marketed N |
+| A8 | A | P0 | Tenant-scoped GDPR erase | **Done:** resolve via membership; erase org_users/membership/notifications/audit for one tenant; wipe login only when no remaining memberships; tests | Safe erase | Legal policy | M | Erase cannot affect other tenants |
+| A9 | A | P0 | Backups + restore drill | **Done:** `make backup-restore-drill`; local compose smoke recorded in deploy §9 (2026-08-08 PASS); re-run on staging VPS before cutover | Recoverability | S3/ops | M | Documented successful restore |
+| A10 | A | P0 | Staging load gate | Script + `make load-acceptance` wired; **not closed** until staging green | Proven scale | Staging env | M | `load-acceptance` green at marketed N |
 
 ### Phase B: Financial value
 
@@ -674,13 +674,15 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 
 **Scope (ordered)**
 
-1. ~~Prod secrets / no seed logins / webhook secret required / simulate stripped from prod image~~ **(A1 + A2 closed; remaining: broader JWT/`sslmode`/`AUTO_MIGRATE` guards)**  
+1. ~~Prod secrets / no seed logins / webhook secret required / simulate stripped from prod image~~ **(A1 + A2 closed)**  
+1b. ~~JWT ≥32 / `sslmode=disable` reject / `AUTO_MIGRATE=false` + `.env.production.example` + `docker-compose.prod.yml`~~ **(closed)**  
 2. ~~Metrics private, WS origin allowlist, login rate limit, status-aware login~~ **(A3–A5 closed)**  
 3. ~~Billing fail-closed + `past_due` blocked + honest Billing UI~~ **(A7 closed)**  
 4. ~~Query-token restriction + ErrorBoundary + nginx security headers + Vite prod build args~~ **(A6 + web hardening closed)**  
 5. ~~Onboarding dead-end + MFA badge honesty + device mapper honesty~~ **(closed: org_profile→users; MFA badge hidden; signal/battery null until API reports)**  
-6. ~~Backup/restore drill notes + staging smoke checklist~~ **(documented in go-live §7.1 / §11.1; execute restore on staging host before cutover)**  
+6. ~~Backup/restore drill notes + staging smoke checklist~~ **(A9: `make backup-restore-drill`; record result in deploy §9)**  
 7. ~~Optional password reset~~ **(skipped for Admin-provisioned pilots; documented in go-live §10)**  
+8. ~~Tenant-scoped GDPR erase~~ **(A8 closed)**  
 
 **Out of scope for this milestone:** route optimization, cold-chain, immobilization, driver scoring engine, vertical packs, public self-serve signup.
 
@@ -691,7 +693,7 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 - Subscription inactive states cannot use core APIs  
 - Written go/no-go for first paid pilot customer  
 
-**Then:** Tier C SaaS milestone (signup, reset/verify, session posture, legal, GDPR depth, Stripe dunning, load/SLO).
+**Then:** Tier C SaaS milestone (signup, reset/verify, session posture, legal, GDPR depth, Stripe dunning, load/SLO). **A10** load-acceptance remains a staging ops gate (`make load-acceptance` after seed-heavy + compose-sim-heavy; see [scale-500](features/scale-500.md)).
 
 ---
 
@@ -702,7 +704,7 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 | Backend completeness (fleet core) | 4 | Strong I0–I15 |
 | Frontend completeness (fleet core) | 4 | Broad API-wired UI |
 | Data-model completeness | 4 | 39 migrations; Timescale |
-| Tenant isolation | 3 | Good filters; GDPR erase exception |
+| Tenant isolation | 4 | Good filters; GDPR erase tenant-scoped (A8) |
 | Authorization | 3 | Works; coarse Driver write |
 | Test coverage | 3 | Good unit/integration presence; thin web E2E |
 | Reliability | 3 | Solid workers; ops gaps |

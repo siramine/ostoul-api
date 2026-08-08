@@ -183,25 +183,23 @@ func (p *Processor) exportSubject(ctx context.Context, req gdpr.Request) (gdpr.P
 func (p *Processor) buildExport(ctx context.Context, req gdpr.Request) (map[string]any, string, error) {
 	kind, ref := splitSubject(req.Subject)
 	out := map[string]any{
-		"requestId": req.ID,
-		"tenantId":  req.TenantID,
-		"subject":   req.Subject,
+		"requestId":  req.ID,
+		"tenantId":   req.TenantID,
+		"subject":    req.Subject,
 		"exportedAt": time.Now().UTC().Format(time.RFC3339),
 	}
 	switch kind {
 	case "user":
-		var id, email, name, status string
-		err := p.Pool.QueryRow(ctx, `
-			SELECT id, email, name, status FROM users WHERE email=$1 OR id=$1`, ref).
-			Scan(&id, &email, &name, &status)
+		userID, email, name, status, err := p.resolveTenantUser(ctx, req.TenantID, ref)
 		if err != nil {
-			return nil, "", fmt.Errorf("user subject not found: %s", ref)
+			return nil, "", err
 		}
-		out["user"] = map[string]any{"id": id, "email": email, "name": name, "status": status}
+		out["user"] = map[string]any{"id": userID, "email": email, "name": name, "status": status}
 		var orgEmail, orgRole, orgStatus string
 		_ = p.Pool.QueryRow(ctx, `
-			SELECT email, role, status FROM org_users WHERE tenant_id=$1 AND (user_id=$2 OR email=$3) LIMIT 1`,
-			req.TenantID, id, email).Scan(&orgEmail, &orgRole, &orgStatus)
+			SELECT email, role, status FROM org_users
+			WHERE tenant_id=$1 AND (user_id=$2 OR email=$3)
+			LIMIT 1`, req.TenantID, userID, email).Scan(&orgEmail, &orgRole, &orgStatus)
 		if orgEmail != "" {
 			out["orgUser"] = map[string]any{"email": orgEmail, "role": orgRole, "status": orgStatus}
 		}
@@ -255,31 +253,7 @@ func (p *Processor) eraseSubject(ctx context.Context, req gdpr.Request) (string,
 	kind, ref := splitSubject(req.Subject)
 	switch kind {
 	case "user":
-		var userID, email string
-		err := p.Pool.QueryRow(ctx, `SELECT id, email FROM users WHERE email=$1 OR id=$1`, ref).Scan(&userID, &email)
-		if err != nil {
-			return "", fmt.Errorf("user subject not found: %s", ref)
-		}
-		tag, err := p.Pool.Exec(ctx, `
-			UPDATE users
-			SET name = 'erased',
-			    email = 'erased_' || id || '@invalid.local',
-			    password_hash = '',
-			    status = 'erased'
-			WHERE id=$1`, userID)
-		if err != nil {
-			return "", err
-		}
-		if tag.RowsAffected() == 0 {
-			return "", fmt.Errorf("user subject not found: %s", ref)
-		}
-		_, _ = p.Pool.Exec(ctx, `
-			UPDATE org_users
-			SET name = 'erased',
-			    email = 'erased_' || id || '@invalid.local',
-			    status = 'erased'
-			WHERE tenant_id=$1 AND (user_id=$2 OR email=$3)`, req.TenantID, userID, email)
-		return fmt.Sprintf("erased user %s (+ org_users)", userID), nil
+		return p.eraseUser(ctx, req.TenantID, ref)
 	case "driver":
 		tag, err := p.Pool.Exec(ctx, `
 			UPDATE drivers
@@ -307,6 +281,115 @@ func (p *Processor) eraseSubject(ctx context.Context, req gdpr.Request) (string,
 	default:
 		return "", fmt.Errorf("unsupported erase subject %q (use user:… or driver:…)", req.Subject)
 	}
+}
+
+// resolveTenantUser finds a login only when the subject belongs to tenantID
+// (tenant_memberships and/or org_users). Prevents cross-tenant GDPR lookups.
+func (p *Processor) resolveTenantUser(ctx context.Context, tenantID, ref string) (id, email, name, status string, err error) {
+	err = p.Pool.QueryRow(ctx, `
+		SELECT u.id, u.email, u.name, u.status
+		FROM users u
+		WHERE (u.email = $2 OR u.id = $2)
+		  AND (
+		    EXISTS (
+		      SELECT 1 FROM tenant_memberships m
+		      WHERE m.user_id = u.id AND m.tenant_id = $1
+		    )
+		    OR EXISTS (
+		      SELECT 1 FROM org_users ou
+		      WHERE ou.tenant_id = $1
+		        AND (ou.user_id = u.id OR ou.email = u.email)
+		    )
+		  )
+		LIMIT 1`, tenantID, ref).Scan(&id, &email, &name, &status)
+	if err != nil {
+		return "", "", "", "", fmt.Errorf("user subject not found in tenant: %s", ref)
+	}
+	return id, email, name, status, nil
+}
+
+// eraseUser anonymizes membership PII for one tenant only. The global users row
+// is erased only when the subject has no remaining memberships in other tenants.
+func (p *Processor) eraseUser(ctx context.Context, tenantID, ref string) (string, error) {
+	userID, email, _, _, err := p.resolveTenantUser(ctx, tenantID, ref)
+	if err != nil {
+		return "", err
+	}
+
+	tx, err := p.Pool.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback(ctx)
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE org_users
+		SET name = 'erased',
+		    email = 'erased_' || id || '@invalid.local',
+		    status = 'erased',
+		    user_id = NULL
+		WHERE tenant_id = $1 AND (user_id = $2 OR email = $3)`, tenantID, userID, email); err != nil {
+		return "", err
+	}
+
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM tenant_memberships WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID); err != nil {
+		return "", err
+	}
+
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM notifications WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID); err != nil {
+		return "", err
+	}
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE audit_entries
+		SET actor = 'erased'
+		WHERE tenant_id = $1 AND (actor = $2 OR actor = $3)`, tenantID, userID, email); err != nil {
+		return "", err
+	}
+
+	var remaining int
+	if err := tx.QueryRow(ctx, `
+		SELECT COUNT(*) FROM tenant_memberships WHERE user_id = $1`, userID).Scan(&remaining); err != nil {
+		return "", err
+	}
+	var remainingOrg int
+	if err := tx.QueryRow(ctx, `
+		SELECT COUNT(*) FROM org_users WHERE user_id = $1`, userID).Scan(&remainingOrg); err != nil {
+		return "", err
+	}
+
+	wipedLogin := false
+	if remaining == 0 && remainingOrg == 0 {
+		tag, err := tx.Exec(ctx, `
+			UPDATE users
+			SET name = 'erased',
+			    email = 'erased_' || id || '@invalid.local',
+			    password_hash = '',
+			    status = 'erased'
+			WHERE id = $1`, userID)
+		if err != nil {
+			return "", err
+		}
+		if tag.RowsAffected() == 0 {
+			return "", fmt.Errorf("user subject not found in tenant: %s", ref)
+		}
+		_, _ = tx.Exec(ctx, `
+			INSERT INTO jwt_user_revocations (user_id, revoked_before)
+			VALUES ($1, now())
+			ON CONFLICT (user_id) DO UPDATE
+			SET revoked_before = GREATEST(jwt_user_revocations.revoked_before, EXCLUDED.revoked_before)`, userID)
+		wipedLogin = true
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return "", err
+	}
+	if wipedLogin {
+		return fmt.Sprintf("erased user %s in tenant %s (login wiped; no remaining memberships)", userID, tenantID), nil
+	}
+	return fmt.Sprintf("erased user %s membership in tenant %s (login retained for other tenants)", userID, tenantID), nil
 }
 
 func splitSubject(subject string) (kind, ref string) {

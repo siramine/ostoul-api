@@ -6,7 +6,7 @@ Related: [roadmap](roadmap.md) · [go-live feature gaps](go-live-feature-gaps.md
 
 **Status of product code:** roadmap iterations **I0–I15** are `done`. This plan is about **shipping safely**, not building missing product surface. Product-vs-ops gap inventory (primary bar: Tier **C — Public SaaS**): [go-live-feature-gaps.md](go-live-feature-gaps.md).
 
-**Current blockers (as of 2026-08-07):** See the prioritized inventory in [go-live-feature-gaps.md](go-live-feature-gaps.md) (Tier **C** primary). Headline: CI red + no prod deploy/config guards; no org create / signup / email verify; JWT in `localStorage` (query token SSE/WS-only); GDPR erase shallow; legal pages. **A1–A7** closed (seed logins, Traccar webhook/simulate strip, private metrics + API `/ready`, WS/CORS allowlist, login rate limit + status, query-token restriction, billing fail-closed + `past_due`). Password reset deferred for Admin-provisioned pilots. Full evidence tables in the gaps doc.
+**Current blockers (as of 2026-08-08):** See the prioritized inventory in [go-live-feature-gaps.md](go-live-feature-gaps.md) (Tier **C** primary). Headline: CI may still be red; no org create / signup / email verify; JWT in `localStorage` (query token SSE/WS-only); legal pages; Tier C GDPR depth beyond tenant-scoped erase. **A1–A9** closed for Pilot-Trust (seeds, webhook/simulate, metrics/`/ready`, WS/CORS, login rate+status, query-token, billing fail-closed, tenant-scoped GDPR erase, prod config guards + prod compose + backup/restore drill). **A10** load gate remains staging ops. Password reset deferred for Admin-provisioned pilots. Full evidence tables in the gaps doc.
 
 ---
 
@@ -126,14 +126,14 @@ Pick one strategy (prefer A):
 
 Today `config.Load` rejects weak JWT when `OSTOUL_ENV=production`, and rejects empty/`dev-webhook-secret` Traccar webhook secrets when Traccar is enabled and `OSTOUL_ENV != development` (A2). Remaining guards below.
 
-- [ ] Set `OSTOUL_ENV=production` on **all** runtime processes: `api`, `ingest-http`, `ingest`, `worker`.
-- [ ] Extend remaining production guards (recommended):
-  - Reject empty / short JWT secret (e.g. &lt; 32 bytes).
+- [x] Set `OSTOUL_ENV=production` on **all** runtime processes: `api`, `ingest-http`, `ingest`, `worker` (prod compose).
+- [x] Extend remaining production guards (recommended):
+  - [x] Reject empty / short JWT secret (e.g. &lt; 32 bytes).
   - [x] Reject `OSTOUL_TRACCAR_WEBHOOK_SECRET` empty or equal to `dev-webhook-secret` when Traccar enabled and `OSTOUL_ENV != development`.
-  - Reject `sslmode=disable` in `OSTOUL_DATABASE_URL` (or require `OSTOUL_ALLOW_INSECURE_DB=true` break-glass).
-  - Prefer `OSTOUL_AUTO_MIGRATE=false` in production; migrate via `ostoul-migrate` / Job before rollout.
-  - Default log level `info` (not `debug`).
-- [ ] Document every env var in a **prod** `.env.production.example` (do not commit secrets). Sync gaps from `.env.example` (Stripe vars exist in code but are missing from `.env.example`).
+  - [x] Reject `sslmode=disable` in `OSTOUL_DATABASE_URL` (or require `OSTOUL_ALLOW_INSECURE_DB=true` break-glass).
+  - [x] Prefer `OSTOUL_AUTO_MIGRATE=false` in production; migrate via `ostoul-migrate` / Job before rollout (rejects `true` unless `OSTOUL_ALLOW_AUTO_MIGRATE=true`).
+  - [x] Default log level `info` (not `debug`) in production (debug coerced to info).
+- [x] Document every env var in a **prod** `.env.production.example` (do not commit secrets). Sync gaps from `.env.example` (Stripe vars exist in code but are missing from `.env.example`).
 
 ### 4.2 Required secrets checklist (generate unique values)
 
@@ -183,7 +183,7 @@ There is **no** k8s/Helm/Terraform and no `DEPLOY.md` today — only `deploy/doc
 
 Pick one and document it in [`docs/deploy.md`](deploy.md) (VPS runbook exists; finish prod compose + `.env.production.example`):
 
-1. **Hardened Docker Compose on a VM** (fastest for Tier A; **chosen default** in [deploy.md](deploy.md)) — fork compose into `deploy/docker/docker-compose.prod.yml`: no seed/sim/kafka-ui, prod env files, no published DB/Kafka ports to public internet, Traefik/Caddy/nginx TLS terminator in front of `web`.
+1. **Hardened Docker Compose on a VM** (fastest for Tier A; **chosen default** in [deploy.md](deploy.md)) — `deploy/docker/docker-compose.prod.yml`: no seed/sim/kafka-ui, prod env files, no published DB/Kafka ports to public internet, Traefik/Caddy/nginx TLS terminator in front of `web`.
 2. **Container platform** (ECS/Cloud Run/Fly/K8s) — same images, managed Postgres (Timescale-compatible), managed Kafka or Redpanda, object storage for uploads.
 
 ### 5.2 Images
@@ -220,8 +220,8 @@ Gaps to close:
 
 ### 5.5 Migrations in deploy
 
-- [ ] Job/init container: `ostoul-migrate` (or `make migrate`) **before** starting api/workers.
-- [ ] `OSTOUL_AUTO_MIGRATE=false` on long-running processes.
+- [x] Job/init container: `ostoul-migrate` (or `make migrate`) **before** starting api/workers (`migrate` service + `depends_on` in prod compose).
+- [x] `OSTOUL_AUTO_MIGRATE=false` on long-running processes.
 - [ ] Backup DB **before** migrate on existing environments.
 
 **Exit:** `docs/deploy.md` exists with exact commands; `docker-compose.prod.yml` (or platform manifests) reviewed; TLS cert issued; private ports not world-reachable; migrate-before-start verified on a staging VM.
@@ -265,31 +265,31 @@ Gaps to close:
 
 ### 7.1 Postgres / Timescale
 
-- [ ] Automated backups (snapshots + logical) with tested restore.
+- [x] Automated backups (snapshots + logical) with tested restore — **script + local compose drill recorded** in [deploy.md](deploy.md) §9; keep provider weekly snapshots + cron on VPS.
 - [ ] Retention: positions hypertable retains **90d** (mig `000030`) — confirm product/compliance needs; adjust if contracts differ.
 - [ ] Schedule `make prune-telemetry` / `cmd/prune-telemetry` (or cron Job) for:
   - processed events, webhook audit, event outbox (see `.env.example` `OSTOUL_RETAIN_*`)
 - [ ] Monitor disk: hypertables + Kafka log retention (`KAFKA_LOG_RETENTION_HOURS` in compose is 24h — set intentionally for prod).
-- [ ] `synchronous_commit=on` (compose already uses prod-like durability for load gates).
+- [x] `synchronous_commit=on` (compose already uses prod-like durability for load gates).
 
 **Backup / restore drill (staging — document result in deploy log):**
 
 ```bash
-# 1) Logical dump (while stack is up)
+# Preferred: runnable script (local compose or prod compose)
+make backup-restore-drill
+# COMPOSE_FILE=deploy/docker/docker-compose.prod.yml COMPOSE_ENV_FILE=/opt/ostoul/.env \
+#   bash scripts/backup-restore-drill.sh
+
+# Manual equivalent:
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 docker compose exec -T postgres pg_dump -U ostoul ostoul | gzip > "/opt/ostoul/backups/ostoul-$STAMP.sql.gz"
-
-# 2) Restore onto a scratch DB (never overwrite staging primary without a freeze)
 createdb -U ostoul ostoul_restore_drill
 gunzip -c "/opt/ostoul/backups/ostoul-$STAMP.sql.gz" | psql -U ostoul ostoul_restore_drill
-
-# 3) Point a throwaway API at the restore DB (or psql smoke):
-#    SELECT count(*) FROM tenants; SELECT email FROM users LIMIT 5;
-# 4) Login against restore DB with a known Admin (bootstrap or pilot user).
-# 5) Drop scratch DB; keep dump ≥14d + weekly VPS snapshot.
+# Smoke: SELECT count(*) FROM tenants; SELECT email FROM users LIMIT 5;
+# Drop scratch; keep dump ≥14d + weekly VPS snapshot.
 ```
 
-Record: dump path, restore duration, who signed off, any migration drift notes. See also [deploy.md](deploy.md) §9 backups.
+Record: dump path, restore duration, who signed off, any migration drift notes. See also [deploy.md](deploy.md) §9 backups (restore drill log table).
 
 ### 7.2 Object storage
 
@@ -303,7 +303,7 @@ Record: dump path, restore duration, who signed off, any migration drift notes. 
 - [ ] DLQ operator path known: Admin API `GET/POST /api/v1/admin/dlq` and `cmd/dlq` (`list|replay|discard`) — document who may replay.
 - [ ] Replication: single-node KRaft is OK for Tier A only; Tier B+ needs multi-broker or managed Kafka.
 
-**Exit:** Backup + restore drill completed once on staging; prune job scheduled; retention numbers written into `docs/deploy.md`.
+**Exit:** Backup + restore drill completed once (local compose recorded 2026-08-08; re-run on staging VPS before cutover); prune job scheduled; retention numbers written into `docs/deploy.md`.
 
 ---
 

@@ -27,7 +27,7 @@ Core fleet product (I0–I15) is **feature-complete for Fleet Control**. Public 
 
 1. **Must close for any internet deployment** — CI, seed passwords, secrets/deploy, Traccar/webhook exposure, WS origin, login abuse controls, backups.
 2. **Must close for Tier C specifically** — signup + org create, password reset/verify, session posture (cookies or CSP), billing lifecycle (`past_due`, seats), legal/consent, Stripe live, load/SLO drills.
-3. **Looks done but is incomplete or dishonest** — invite without email token, Help → engineering roadmap, GDPR erase shallow. *(MFA badge hidden; billing status honest; onboarding `org_profile` remapped.)*
+3. **Looks done but is incomplete or dishonest** — invite without email token, Help → engineering roadmap. *(MFA badge hidden; billing status honest; onboarding `org_profile` remapped; GDPR erase tenant-scoped for Pilot-Trust A8.)*
 
 OpenAPI remaining stubs for I0–I15: **none**. Risk is behavioral / ops / SaaS product surface, not missing CRUD handlers.
 
@@ -63,7 +63,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 |---|-----|------|
 | 1 | Migration seed users with password `password` | Ops / safety |
 | 2 | API CI red (Timescale integration, boundaries, lint) | Ops |
-| 3 | No prod deploy path / weak prod config (`AUTO_MIGRATE` default true, JWT guard only) | Ops |
+| 3 | ~~No prod deploy path / weak prod config~~ **(prod compose + JWT/sslmode/AUTO_MIGRATE guards closed)** | Ops |
 | 4 | No org/tenant create + no self-serve signup | Identity / SaaS |
 | 5 | No password reset, email verify, change-password | Identity |
 | 6 | JWT in `localStorage` (+ SSE/WS query token only) | Session / XSS |
@@ -73,8 +73,8 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | 10 | ~~Billing: `past_due` still entitled; nil billing → Enterprise~~ **(A7 closed)** | Commercial |
 | 11 | No seats/device limits, no trial/dunning webhooks | Commercial |
 | 12 | ~~Web: ErrorBoundary, nginx headers, Dockerfile Vite args~~ **(closed)**; legal/privacy/cookies still open | Web / legal |
-| 13 | GDPR erase shallow + user update without tenant scope; no org deletion | Compliance |
-| 14 | Load gate, SLO alerts, restore/JWT-rotate drills not done | Validation |
+| 13 | ~~GDPR erase without tenant scope~~ **(A8 closed)**; no org deletion; deep erase still Tier C | Compliance |
+| 14 | Load gate (A10), SLO alerts, JWT-rotate drills not done; ~~restore drill runnable (A9)~~ | Validation |
 | 15 | Invite email token still missing; MFA/onboarding/billing honesty largely closed | Product honesty |
 
 ---
@@ -86,12 +86,12 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | API CI: integration uses `postgres:16-alpine` vs Timescale migrations; lint red historically | `.github/workflows/ci.yml`; go-live §2 | Blocker | A,B,C | go-live §2 |
 | Seeds in schema migrations (`password` bcrypt) | Historic Ups in `000004`/`000011`/`000020`; **purged by `000040`**; local via `make seed` | Closed (A1) | A,B,C | go-live §3 |
 | First Admin bootstrap = migration seeds (no CLI/flag path documented as implemented) | **`cmd/bootstrap` / `make bootstrap`** | Closed (A1) | A,B,C | Phase 10 bootstrap |
-| Prod compose missing; compose = dev secrets (`docs/deploy.md` runbook exists) | [deploy.md](deploy.md); no `docker-compose.prod.yml` yet | Blocker | A,B,C | go-live §5 + finish prod compose / `.env.production.example` |
-| Prod config: JWT/`sslmode`/`AUTO_MIGRATE` still weak beyond webhook secret | `internal/platform/config/config.go` | Blocker | A,B,C | Reject short JWT, `sslmode=disable`; force migrate Job |
+| Prod compose missing; compose = dev secrets (`docs/deploy.md` runbook exists) | [deploy.md](deploy.md); **`deploy/docker/docker-compose.prod.yml`** + `.env.production.example` | Closed | A,B,C | go-live §5 |
+| Prod config: JWT/`sslmode`/`AUTO_MIGRATE` still weak beyond webhook secret | **Closed:** short JWT, `sslmode=disable`, `AUTO_MIGRATE=true` rejected in production (break-glass flags) | Closed | A,B,C | go-live §4 |
 | `ostoul-simulate` in API prod Dockerfile | **`Dockerfile.api` `prod` target omits it; `dev` + compose profile `sim` keep it** | Closed (A2) | A,B,C | go-live §5.2 |
-| Kafka UI / Traccar `DATABASE_REGISTER_UNKNOWN` / Keycloak `start-dev` | compose | Blocker | A,B,C | Prod compose profile |
-| Process topology documented; prod compose / topic-init still to wire | [deploy.md](deploy.md) §2.3; go-live §4.3 | Blocker | A,B,C | Ship `docker-compose.prod.yml` matching deploy.md |
-| Backups + restore drill + prune cron + S3 for POD/GDPR | go-live §7 | Blocker | A,B,C | §7 |
+| Kafka UI / Traccar `DATABASE_REGISTER_UNKNOWN` / Keycloak `start-dev` | **prod compose:** no kafka-ui/sim/keycloak; Traccar `REGISTER_UNKNOWN=false` | Closed (prod path) | A,B,C | Prod compose |
+| Process topology documented; prod compose / topic-init still to wire | [deploy.md](deploy.md) §2.3; **`docker-compose.prod.yml`** with kafka-init + migrate | Closed | A,B,C | Ship prod compose |
+| Backups + restore drill + prune cron + S3 for POD/GDPR | **`make backup-restore-drill`**; cron + S3 still ops | Partial (A9 drill) | A,B,C | §7 |
 | Stripe/OIDC/S3 vars incomplete in `.env.example`; Stripe URL **defaults** `localhost:5173` | `config.go` Stripe URL defaults | Blocker | C (Hardening B) | `.env.production.example` |
 
 ---
@@ -162,7 +162,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 
 | Gap | Evidence | Severity | Blocks | Close via |
 |-----|----------|----------|--------|-----------|
-| GDPR **erase** shallow: user update **without `tenant_id`**; does not clear audit/notifications/denylist/trips/positions | `internal/gdpr/postgres/store.go` `eraseSubject` | Blocker | **C** (GDPR marketed) | Tenant-scoped full erase |
+| GDPR **erase** shallow: user update **without `tenant_id`**; does not clear audit/notifications/denylist/trips/positions | **Closed (A8):** tenant-scoped resolve; membership-only wipe; login wiped only when no remaining memberships; clears tenant notifications + audit actor | Closed (A8) for Pilot-Trust; trips/positions deep erase still Tier C | **C** (full erase) | Tenant-scoped full erase |
 | No whole-org / account deletion | — | Blocker | **C** | Tenant offboarding |
 | Export of unknown subject can still “complete” | `gdpr/postgres/store_test.go` | Hardening | C | Fail closed |
 | No consent / terms acceptance records | no consent tables/handlers | Blocker | **C** | Terms + privacy accept at signup |
@@ -270,14 +270,14 @@ Ostoul is **fleet telematics / dispatch**. No hosts, venues, or guest booking. A
 
 ---
 
-## Snapshot (2026-08-07)
+## Snapshot (2026-08-08)
 
 | Band | Status |
 |------|--------|
 | Fleet Control product (I0–I15) | Done |
-| Ops / safety for any deploy | **Blocked** (CI, deploy, remaining secrets; **A1–A5 closed**: seeds, webhook/simulate, private metrics + `/ready`, WS/CORS, login rate + status) |
-| Tier B hardening | **Partial** (A3–A7 + web ErrorBoundary/nginx/Vite args done; still open: monitoring alerts, map tile policy) |
-| Tier C SaaS product | **Open** (signup/org create, reset/verify, sessions, billing lifecycle, legal, GDPR erase depth, load/SLO) |
+| Ops / safety for any deploy | **Partial** (**A1–A9** closed: seeds, webhook/simulate, metrics/`/ready`, WS/CORS, login rate+status, query-token, billing, tenant GDPR erase, prod guards/compose, restore drill; still open: CI, A10 load gate on staging) |
+| Tier B hardening | **Partial** (A3–A9 + web ErrorBoundary/nginx/Vite args done; still open: monitoring alerts, map tile policy) |
+| Tier C SaaS product | **Open** (signup/org create, reset/verify, sessions, billing lifecycle, legal, deep GDPR/org offboarding, load/SLO) |
 | Deferred roadmap | Non-blocking unless marketed |
 
 Remediation order: follow [go-live-plan.md](go-live-plan.md) §14, with this file as the acceptance inventory for “is the gap actually closed?”

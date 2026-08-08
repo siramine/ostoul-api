@@ -225,8 +225,23 @@ func Load() (Config, error) {
 		},
 	}
 
-	if cfg.Env == "production" && cfg.JWTSecret == "dev-only-change-me" {
-		return Config{}, fmt.Errorf("OSTOUL_JWT_SECRET must be set in production")
+	if cfg.Env == "production" {
+		if cfg.JWTSecret == "dev-only-change-me" {
+			return Config{}, fmt.Errorf("OSTOUL_JWT_SECRET must be set in production")
+		}
+		if len(cfg.JWTSecret) < 32 {
+			return Config{}, fmt.Errorf("OSTOUL_JWT_SECRET must be at least 32 characters in production")
+		}
+		if strings.Contains(strings.ToLower(cfg.DatabaseURL), "sslmode=disable") &&
+			!boolEnv("OSTOUL_ALLOW_INSECURE_DB", false) {
+			return Config{}, fmt.Errorf("OSTOUL_DATABASE_URL must not use sslmode=disable in production (set OSTOUL_ALLOW_INSECURE_DB=true only for private-network break-glass)")
+		}
+		if cfg.AutoMigrate && !boolEnv("OSTOUL_ALLOW_AUTO_MIGRATE", false) {
+			return Config{}, fmt.Errorf("OSTOUL_AUTO_MIGRATE must be false in production (run ostoul-migrate before start; set OSTOUL_ALLOW_AUTO_MIGRATE=true only as break-glass)")
+		}
+		if cfg.LogLevel == "debug" {
+			cfg.LogLevel = "info"
+		}
 	}
 	if cfg.Env != "development" && cfg.Traccar.Enabled {
 		sec := strings.TrimSpace(cfg.Traccar.WebhookSecret)
