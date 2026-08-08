@@ -3,7 +3,9 @@ package v1
 import (
 	"net/http"
 	"strings"
+	"time"
 
+	"github.com/ostoul/ostoul-api/internal/auth"
 	"github.com/ostoul/ostoul-api/internal/billing"
 	"github.com/ostoul/ostoul-api/internal/catalog"
 	"github.com/ostoul/ostoul-api/internal/flags"
@@ -567,7 +569,27 @@ func (h *Handler) createOrgUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.catalogCreate(w, r, "user.create", func(tid string) (any, error) {
-		return h.deps.Catalog.CreateOrgUser(r.Context(), tid, body)
+		if h.deps.Billing != nil {
+			if err := h.deps.Billing.EnsureQuota(r.Context(), tid, billing.QuotaSeats); err != nil {
+				return nil, err
+			}
+		}
+		created, err := h.deps.Catalog.CreateOrgUser(r.Context(), tid, body)
+		if err != nil {
+			return nil, err
+		}
+		if h.deps.Identity != nil && strings.EqualFold(created.Status, "invited") && created.UserID != "" {
+			orgName := tid
+			inviter := ""
+			if p, ok := auth.FromContext(r.Context()); ok {
+				inviter = p.Name
+				if inviter == "" {
+					inviter = p.Email
+				}
+			}
+			_ = h.deps.Identity.IssueInvite(r.Context(), created.UserID, created.Email, orgName, inviter)
+		}
+		return created, nil
 	})
 }
 
@@ -649,6 +671,21 @@ func (h *Handler) createGdprRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	h.catalogCreate(w, r, "gdpr.create", func(tid string) (any, error) {
 		return h.deps.Catalog.CreateGdprRequest(r.Context(), tid, body)
+	})
+}
+
+// offboardOrg queues a tenant-scoped GDPR deletion (subject tenant:{tid}).
+func (h *Handler) offboardOrg(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementGDPR) {
+		return
+	}
+	h.catalogCreate(w, r, "org.offboard", func(tid string) (any, error) {
+		due := time.Now().UTC().Add(7 * 24 * time.Hour).Format(time.RFC3339)
+		return h.deps.Catalog.CreateGdprRequest(r.Context(), tid, catalog.GdprRequest{
+			Type:    "deletion",
+			Subject: "tenant:" + tid,
+			Due:     due,
+		})
 	})
 }
 

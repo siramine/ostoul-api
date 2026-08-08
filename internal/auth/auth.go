@@ -79,12 +79,13 @@ type Org struct {
 }
 
 type UserRecord struct {
-	ID           string
-	Email        string
-	Name         string
-	PasswordHash string
-	Status       string
-	DriverID     string
+	ID            string
+	Email         string
+	Name          string
+	PasswordHash  string
+	Status        string
+	DriverID      string
+	EmailVerified bool
 }
 
 type TokenPair struct {
@@ -233,6 +234,9 @@ func (s *AppService) Login(ctx context.Context, email, password string) (TokenPa
 	}
 	if !strings.EqualFold(strings.TrimSpace(u.Status), "active") {
 		return TokenPair{}, Principal{}, apperr.Unauthorized("invalid credentials")
+	}
+	if !u.EmailVerified {
+		return TokenPair{}, Principal{}, apperr.Forbidden("email not verified")
 	}
 	tenantID, role, err := s.Users.PrimaryMembership(ctx, u.ID)
 	if err != nil || tenantID == "" {

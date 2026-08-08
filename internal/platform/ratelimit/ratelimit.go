@@ -5,12 +5,17 @@ import (
 	"time"
 )
 
+// KeyLimiter is the shared allow/deny surface for login and public track limits.
+type KeyLimiter interface {
+	Allow(key string) bool
+}
+
 // Limiter is a simple in-process token bucket per key.
 type Limiter struct {
-	mu       sync.Mutex
-	window   time.Duration
-	max      int
-	hits     map[string][]time.Time
+	mu     sync.Mutex
+	window time.Duration
+	max    int
+	hits   map[string][]time.Time
 }
 
 func New(window time.Duration, max int) *Limiter {

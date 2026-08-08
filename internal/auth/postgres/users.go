@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ostoul/ostoul-api/internal/auth"
@@ -13,14 +14,81 @@ type UserRepo struct{ Pool *pgxpool.Pool }
 
 func (r *UserRepo) FindByEmail(ctx context.Context, email string) (auth.UserRecord, error) {
 	var u auth.UserRecord
+	var verifiedAt *time.Time
 	err := r.Pool.QueryRow(ctx, `
-		SELECT id, email, name, password_hash, status, COALESCE(driver_id,'')
+		SELECT id, email, name, password_hash, status, COALESCE(driver_id,''), email_verified_at
 		FROM users WHERE email=$1`, email).
-		Scan(&u.ID, &u.Email, &u.Name, &u.PasswordHash, &u.Status, &u.DriverID)
+		Scan(&u.ID, &u.Email, &u.Name, &u.PasswordHash, &u.Status, &u.DriverID, &verifiedAt)
 	if err != nil {
 		return auth.UserRecord{}, apperr.NotFound("user")
 	}
+	u.EmailVerified = verifiedAt != nil
 	return u, nil
+}
+
+func (r *UserRepo) FindByID(ctx context.Context, userID string) (auth.UserRecord, error) {
+	var u auth.UserRecord
+	var verifiedAt *time.Time
+	err := r.Pool.QueryRow(ctx, `
+		SELECT id, email, name, password_hash, status, COALESCE(driver_id,''), email_verified_at
+		FROM users WHERE id=$1`, userID).
+		Scan(&u.ID, &u.Email, &u.Name, &u.PasswordHash, &u.Status, &u.DriverID, &verifiedAt)
+	if err != nil {
+		return auth.UserRecord{}, apperr.NotFound("user")
+	}
+	u.EmailVerified = verifiedAt != nil
+	return u, nil
+}
+
+func (r *UserRepo) UpdatePasswordHash(ctx context.Context, userID, passwordHash string) error {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE users SET password_hash=$2 WHERE id=$1`, userID, passwordHash)
+	if err != nil {
+		return apperr.Internal("update password", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("user")
+	}
+	return nil
+}
+
+func (r *UserRepo) MarkEmailVerified(ctx context.Context, userID string) error {
+	_, err := r.Pool.Exec(ctx, `
+		UPDATE users SET email_verified_at=COALESCE(email_verified_at, now()) WHERE id=$1`, userID)
+	if err != nil {
+		return apperr.Internal("mark email verified", err)
+	}
+	return nil
+}
+
+func (r *UserRepo) ActivateInvitedUser(ctx context.Context, userID, name string) error {
+	tx, err := r.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if name != "" {
+		if _, err := tx.Exec(ctx, `
+			UPDATE users SET name=$2, status='active', email_verified_at=COALESCE(email_verified_at, now())
+			WHERE id=$1`, userID, name); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE org_users SET name=$2, status='active' WHERE user_id=$1`, userID, name); err != nil {
+			return err
+		}
+	} else {
+		if _, err := tx.Exec(ctx, `
+			UPDATE users SET status='active', email_verified_at=COALESCE(email_verified_at, now())
+			WHERE id=$1`, userID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE org_users SET status='active' WHERE user_id=$1`, userID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 func (r *UserRepo) HasMembership(ctx context.Context, userID, tenantID string) (string, bool, error) {
@@ -95,13 +163,13 @@ func (r *UserRepo) ProvisionSSOUser(ctx context.Context, tenantID, email, name, 
 	if userID == "" {
 		userID = ids.New("usr")
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO users (id, email, name, password_hash, status)
-			VALUES ($1,$2,$3,'','active')`, userID, email, name); err != nil {
+			INSERT INTO users (id, email, name, password_hash, status, email_verified_at)
+			VALUES ($1,$2,$3,'','active',now())`, userID, email, name); err != nil {
 			return auth.UserRecord{}, err
 		}
 	} else {
 		if _, err := tx.Exec(ctx, `
-			UPDATE users SET name=$2, status='active' WHERE id=$1`, userID, name); err != nil {
+			UPDATE users SET name=$2, status='active', email_verified_at=COALESCE(email_verified_at, now()) WHERE id=$1`, userID, name); err != nil {
 			return auth.UserRecord{}, err
 		}
 	}
@@ -137,5 +205,5 @@ func (r *UserRepo) ProvisionSSOUser(ctx context.Context, tenantID, email, name, 
 	if err := tx.Commit(ctx); err != nil {
 		return auth.UserRecord{}, err
 	}
-	return auth.UserRecord{ID: userID, Email: email, Name: name, Status: "active"}, nil
+	return auth.UserRecord{ID: userID, Email: email, Name: name, Status: "active", EmailVerified: true}, nil
 }

@@ -51,6 +51,7 @@ func (b planBilling) CreatePortalSession(context.Context, string, string) (billi
 	return billing.PortalSession{}, apperr.Unavailable("not configured")
 }
 func (b planBilling) HandleStripeWebhook(context.Context, []byte, string) error { return nil }
+func (b planBilling) EnsureQuota(context.Context, string, string) error         { return nil }
 func (b planBilling) SetPlan(context.Context, string, string) (billing.Subscription, error) {
 	return billing.Subscription{}, apperr.Unavailable("not configured")
 }

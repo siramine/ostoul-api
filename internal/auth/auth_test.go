@@ -91,6 +91,7 @@ func TestLoginSuccess(t *testing.T) {
 				Name:         "Amine Kaabouch",
 				PasswordHash: string(hash),
 				Status:       "active",
+				EmailVerified: true,
 			},
 		},
 		primary: map[string]struct{ tenant, role string }{
@@ -124,10 +125,11 @@ func TestLoginNoMembership(t *testing.T) {
 	users := fakeUsers{
 		byEmail: map[string]auth.UserRecord{
 			"orphan@example.com": {
-				ID:           "user_orphan",
-				Email:        "orphan@example.com",
-				PasswordHash: string(hash),
-				Status:       "active",
+				ID:            "user_orphan",
+				Email:         "orphan@example.com",
+				PasswordHash:  string(hash),
+				Status:        "active",
+				EmailVerified: true,
 			},
 		},
 	}
@@ -204,6 +206,29 @@ func TestLoginRejectsNonActiveStatus(t *testing.T) {
 				t.Fatalf("got %v", err)
 			}
 		})
+	}
+}
+
+func TestLoginRejectsUnverifiedEmail(t *testing.T) {
+	hash, err := bcrypt.GenerateFromPassword([]byte("password"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	users := fakeUsers{
+		byEmail: map[string]auth.UserRecord{
+			"u@example.com": {
+				ID: "user_x", Email: "u@example.com", PasswordHash: string(hash),
+				Status: "active", EmailVerified: false,
+			},
+		},
+		primary: map[string]struct{ tenant, role string }{
+			"user_x": {tenant: "org_atlas", role: "Admin"},
+		},
+	}
+	svc := &auth.AppService{Users: users, JWT: auth.NewJWTManager("test-secret", 0)}
+	_, _, err = svc.Login(context.Background(), "u@example.com", "password")
+	if err == nil || !auth.IsForbidden(err) {
+		t.Fatalf("expected forbidden, got %v", err)
 	}
 }
 

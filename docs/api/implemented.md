@@ -14,7 +14,14 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 |--------|------|--------|-------|
 | GET | `/health`, `/api/v1/health` | implemented | Liveness (no DB) |
 | GET | `/ready`, `/api/v1/ready` | implemented | Readiness; Postgres ping when store=postgres |
-| POST | `/auth/login` | implemented | Local JWT; rejects non-`active` `users.status`; rate-limited |
+| POST | `/auth/login` | implemented | Local JWT; rejects non-`active` / unverified email; rate-limited |
+| POST | `/auth/signup` | implemented | Self-serve tenant + Admin (starter); `OSTOUL_SIGNUP_ENABLED`; email verify when SMTP set |
+| POST | `/auth/verify-email` | implemented | One-time token confirm |
+| POST | `/auth/resend-verification` | implemented | Always 200 (no enumeration) |
+| POST | `/auth/forgot-password` | implemented | Always 200; email when SMTP set |
+| POST | `/auth/reset-password` | implemented | Token + new password (≥12) |
+| POST | `/auth/change-password` | implemented | Authenticated current→new |
+| POST | `/auth/accept-invite` | implemented | Invite token → active + JWT |
 | GET | `/auth/me` | implemented | |
 | POST | `/auth/logout` | implemented | Denylists JWT `jti` (I13) |
 | POST | `/auth/revoke-all` | implemented | User-wide JWT revoke watermark |
@@ -108,6 +115,7 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET/POST | `/feature-flags` | implemented | |
 | PATCH/DELETE | `/feature-flags/{id}` | implemented | |
 | GET/POST | `/gdpr/requests` | implemented | Worker completes/holds; export stores artifact (I14) |
+| POST | `/orgs/offboard` | implemented | Admin+GDPR; queues tenant erase (`tenant:{id}`) |
 | GET | `/gdpr/requests/{id}/download` | implemented | Completed export artifact stream (I14) |
 | GET | `/billing/subscription` | implemented | Plan + entitlements + period/checkout flags |
 | POST | `/billing/checkout-session` | implemented | Stripe Checkout when configured (I14) |
@@ -236,7 +244,7 @@ I15 scale-realtime: Postgres LISTEN/NOTIFY → SSE/WS; optional Traccar position
 
 ## Auth notes
 
-- Local JWT login is real (`POST /auth/login`). OIDC JWKS verifier parses RSA keys when `OSTOUL_OIDC_ISSUER` is set. Keycloak: compose profile `oidc` (ADR-0009).
+- Local JWT login is real (`POST /auth/login`). Self-serve signup (`POST /auth/signup`) creates a starter tenant + Admin and returns a JWT (`OSTOUL_SIGNUP_ENABLED`, default true). OIDC JWKS verifier parses RSA keys when `OSTOUL_OIDC_ISSUER` is set. Keycloak: compose profile `oidc` (ADR-0009).
 - SSO login: `GET /auth/sso/discover`, `POST /auth/sso/start`, `POST /auth/sso/callback` issue Ostoul JWTs after IdP code exchange. Discover/start/callback require Enterprise `sso` entitlement. Missing local users are JIT-provisioned on Enterprise.
 - Logout denylists JWT `jti`; `POST /auth/revoke-all` invalidates all tokens for the user.
 - SCIM: Bearer `scim_…` from `POST /sso/connections/{id}/scim-token` against `/scim/v2/Users`.

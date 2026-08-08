@@ -12,6 +12,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/analytics"
 	"github.com/ostoul/ostoul-api/internal/auth"
 	"github.com/ostoul/ostoul-api/internal/billing"
+	"github.com/ostoul/ostoul-api/internal/bootstrap"
 	"github.com/ostoul/ostoul-api/internal/catalog"
 	"github.com/ostoul/ostoul-api/internal/devices"
 	"github.com/ostoul/ostoul-api/internal/dispatch"
@@ -76,10 +77,16 @@ type Dependencies struct {
 	FuelAnalytics      fuelanalytics.Service
 	Installations      installations.Service
 	LocaleStore        LocaleStore
-	PublicTrackLimiter *ratelimit.Limiter
-	AuthLoginLimiter   *ratelimit.Limiter
+	PublicTrackLimiter ratelimit.KeyLimiter
+	AuthLoginLimiter   ratelimit.KeyLimiter
 	Env                string
 	WSAllowedOrigins   []string
+	// SignupEnabled gates public self-serve signup (Tier C). False when Signup is nil.
+	SignupEnabled bool
+	// Signup provisions tenant + Admin; typically bootstrap.HTTPSignup.
+	Signup func(ctx context.Context, tenantName, email, name, password string) (bootstrap.SignupResult, error)
+	// Identity handles verify / reset / change-password / invite accept.
+	Identity *auth.IdentityService
 	// ReadyCheck probes dependencies for GET /ready (nil = always ready).
 	ReadyCheck func(ctx context.Context) error
 	Positions        PositionLister
@@ -148,6 +155,13 @@ func (h *Handler) routes() {
 	h.mux.HandleFunc("GET /api/v1/ready", h.ready)
 
 	h.mux.HandleFunc("POST /api/v1/auth/login", h.login)
+	h.mux.HandleFunc("POST /api/v1/auth/signup", h.signup)
+	h.mux.HandleFunc("POST /api/v1/auth/verify-email", h.verifyEmail)
+	h.mux.HandleFunc("POST /api/v1/auth/resend-verification", h.resendVerification)
+	h.mux.HandleFunc("POST /api/v1/auth/forgot-password", h.forgotPassword)
+	h.mux.HandleFunc("POST /api/v1/auth/reset-password", h.resetPassword)
+	h.mux.Handle("POST /api/v1/auth/change-password", h.withAuth(h.changePassword))
+	h.mux.HandleFunc("POST /api/v1/auth/accept-invite", h.acceptInvite)
 	h.mux.HandleFunc("GET /api/v1/auth/sso/discover", h.ssoDiscover)
 	h.mux.HandleFunc("POST /api/v1/auth/sso/start", h.ssoStart)
 	h.mux.HandleFunc("POST /api/v1/auth/sso/callback", h.ssoCallback)
@@ -156,6 +170,7 @@ func (h *Handler) routes() {
 	h.mux.Handle("POST /api/v1/auth/logout", h.withAuth(h.logout))
 	h.mux.Handle("POST /api/v1/auth/revoke-all", h.withAuth(h.revokeAllTokens))
 	h.mux.Handle("GET /api/v1/orgs", h.withAuth(h.listOrgs))
+	h.mux.Handle("POST /api/v1/orgs/offboard", h.withAdmin(h.offboardOrg))
 	h.mux.Handle("GET /api/v1/billing/subscription", h.withAuth(h.getBillingSubscription))
 	h.mux.Handle("POST /api/v1/billing/checkout-session", h.withAdmin(h.createBillingCheckout))
 	h.mux.Handle("POST /api/v1/billing/portal-session", h.withAdmin(h.createBillingPortal))
@@ -581,6 +596,73 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (h *Handler) signup(w http.ResponseWriter, r *http.Request) {
+	if !h.deps.SignupEnabled || h.deps.Signup == nil {
+		httpx.WriteError(w, apperr.Forbidden("signup is disabled"))
+		return
+	}
+	var body struct {
+		OrgName  string `json:"orgName"`
+		Email    string `json:"email"`
+		Name     string `json:"name"`
+		Password string `json:"password"`
+	}
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if !h.allowAuthAttempt(w, r, body.Email) {
+		return
+	}
+	res, err := h.deps.Signup(r.Context(), body.OrgName, body.Email, body.Name, body.Password)
+	if err != nil {
+		// Account may exist with verification pending — still surface the error.
+		if res.RequiresEmailVerification && res.UserID != "" && apperr.IsUnavailable(err) {
+			httpx.WriteJSON(w, http.StatusCreated, map[string]any{
+				"requiresEmailVerification": true,
+				"email":                     res.Email,
+				"user": map[string]any{
+					"userId":   res.UserID,
+					"tenantId": res.TenantID,
+					"email":    res.Email,
+				},
+				"warning": err.Error(),
+			})
+			return
+		}
+		httpx.WriteError(w, err)
+		return
+	}
+	if res.RequiresEmailVerification {
+		httpx.WriteJSON(w, http.StatusCreated, map[string]any{
+			"requiresEmailVerification": true,
+			"email":                     res.Email,
+			"user": map[string]any{
+				"userId":   res.UserID,
+				"tenantId": res.TenantID,
+				"email":    res.Email,
+			},
+		})
+		return
+	}
+	if h.deps.AuthSvc == nil {
+		httpx.WriteError(w, apperr.Internal("auth service unavailable", nil))
+		return
+	}
+	tok, user, err := h.deps.AuthSvc.Login(r.Context(), body.Email, body.Password)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, map[string]any{
+		"accessToken":               tok.AccessToken,
+		"tokenType":                 tok.TokenType,
+		"expiresIn":                 tok.ExpiresIn,
+		"user":                      user,
+		"requiresEmailVerification": false,
+	})
+}
+
 // allowAuthAttempt enforces login/SSO rate limits (IP and optional IP+email).
 func (h *Handler) allowAuthAttempt(w http.ResponseWriter, r *http.Request, email string) bool {
 	if h.deps.AuthLoginLimiter == nil {
@@ -876,6 +958,9 @@ func (h *Handler) createVehicle(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	if !h.ensureQuota(w, r, tid, billing.QuotaVehicles) {
+		return
+	}
 	var body struct {
 		FleetID  string `json:"fleetId"`
 		Plate    string `json:"plate"`
@@ -1028,6 +1113,9 @@ func (h *Handler) createDevice(w http.ResponseWriter, r *http.Request) {
 	tid, err := tenant(r)
 	if err != nil {
 		httpx.WriteError(w, err)
+		return
+	}
+	if !h.ensureQuota(w, r, tid, billing.QuotaDevices) {
 		return
 	}
 	var body struct {

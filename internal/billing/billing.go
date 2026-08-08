@@ -2,6 +2,7 @@ package billing
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	"github.com/ostoul/ostoul-api/pkg/apperr"
@@ -51,10 +52,53 @@ type PortalSession struct {
 	URL string `json:"url"`
 }
 
+// Resource names for plan quota checks.
+const (
+	QuotaVehicles = "vehicles"
+	QuotaDevices  = "devices"
+	QuotaSeats    = "seats"
+)
+
+// PlanLimits is the commercial cap set for a plan. Zero means unlimited.
+type PlanLimits struct {
+	MaxVehicles int `json:"maxVehicles"`
+	MaxDevices  int `json:"maxDevices"`
+	MaxSeats    int `json:"maxSeats"`
+}
+
+// LimitsForPlan returns seat/device/vehicle caps for a plan.
+func LimitsForPlan(plan string) PlanLimits {
+	switch NormalizePlan(plan) {
+	case "starter":
+		return PlanLimits{MaxVehicles: 25, MaxDevices: 25, MaxSeats: 5}
+	case "professional":
+		return PlanLimits{MaxVehicles: 100, MaxDevices: 100, MaxSeats: 25}
+	case "enterprise":
+		return PlanLimits{MaxVehicles: 0, MaxDevices: 0, MaxSeats: 0}
+	default:
+		return PlanLimits{MaxVehicles: 25, MaxDevices: 25, MaxSeats: 5}
+	}
+}
+
+// QuotaExceeded returns a forbidden error when a plan cap is hit.
+func QuotaExceeded(resource string, limit, used int) *apperr.Error {
+	ae := apperr.Forbidden(resource + " quota exceeded for plan")
+	ae.Meta = map[string]string{
+		"resource": resource,
+		"limit":    strconv.Itoa(limit),
+		"used":     strconv.Itoa(used),
+		"reason":   "quota_exceeded",
+	}
+	return ae
+}
+
 // Service is the billing application boundary.
 type Service interface {
 	GetSubscription(ctx context.Context, tenantID string) (Subscription, error)
 	Require(ctx context.Context, tenantID, entitlement string) error
+	// EnsureQuota rejects create when the tenant is at/over the plan cap for resource
+	// (vehicles, devices, or seats). Enterprise (0) is unlimited.
+	EnsureQuota(ctx context.Context, tenantID, resource string) error
 	CreateCheckoutSession(ctx context.Context, tenantID, plan, successURL, cancelURL string) (CheckoutSession, error)
 	CreatePortalSession(ctx context.Context, tenantID, returnURL string) (PortalSession, error)
 	HandleStripeWebhook(ctx context.Context, payload []byte, sigHeader string) error
@@ -141,6 +185,18 @@ func SubscriptionInactive(plan, status string) *apperr.Error {
 		"reason": "subscription_inactive",
 	}
 	return ae
+}
+
+// SubscriptionStatusForInvoiceEvent maps Stripe invoice webhooks onto local status.
+func SubscriptionStatusForInvoiceEvent(eventType string) (status string, ok bool) {
+	switch eventType {
+	case "invoice.payment_succeeded":
+		return "active", true
+	case "invoice.payment_failed":
+		return "past_due", true
+	default:
+		return "", false
+	}
 }
 
 // PlanRequired returns a forbidden error with plan meta.

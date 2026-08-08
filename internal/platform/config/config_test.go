@@ -47,10 +47,11 @@ func TestLoadTraccarWebhookSecretGuard(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chdir(wd) })
 
 	base := map[string]string{
-		"OSTOUL_STORE":         "memory",
-		"OSTOUL_DATABASE_URL":  "",
-		"OSTOUL_JWT_SECRET":    "unit-test-jwt-secret-at-least-32b",
-		"OSTOUL_AUTO_MIGRATE":  "false",
+		"OSTOUL_STORE":          "memory",
+		"OSTOUL_DATABASE_URL":   "",
+		"OSTOUL_JWT_SECRET":     "unit-test-jwt-secret-at-least-32b",
+		"OSTOUL_AUTO_MIGRATE":   "false",
+		"OSTOUL_WEB_BASE_URL":   "https://fleet.example.com",
 	}
 
 	cases := []struct {
@@ -183,6 +184,31 @@ func TestLoadTraccarWebhookSecretGuard(t *testing.T) {
 			wantErr: "OSTOUL_AUTO_MIGRATE",
 		},
 		{
+			name: "production rejects Stripe localhost URLs when configured",
+			env: map[string]string{
+				"OSTOUL_ENV":                       "production",
+				"OSTOUL_TRACCAR_ENABLED":           "false",
+				"OSTOUL_WS_ALLOWED_ORIGINS":        "https://fleet.example.com",
+				"OSTOUL_STRIPE_SECRET_KEY":         "sk_test_unit",
+				"OSTOUL_STRIPE_SUCCESS_URL":        "http://localhost:5173/billing?checkout=success",
+				"OSTOUL_STRIPE_CANCEL_URL":         "https://fleet.example.com/billing?checkout=cancel",
+				"OSTOUL_STRIPE_PORTAL_RETURN_URL":  "https://fleet.example.com/billing",
+			},
+			wantErr: "OSTOUL_STRIPE_SUCCESS_URL",
+		},
+		{
+			name: "production accepts public Stripe URLs",
+			env: map[string]string{
+				"OSTOUL_ENV":                       "production",
+				"OSTOUL_TRACCAR_ENABLED":           "false",
+				"OSTOUL_WS_ALLOWED_ORIGINS":        "https://fleet.example.com",
+				"OSTOUL_STRIPE_SECRET_KEY":         "sk_test_unit",
+				"OSTOUL_STRIPE_SUCCESS_URL":        "https://fleet.example.com/billing?checkout=success",
+				"OSTOUL_STRIPE_CANCEL_URL":         "https://fleet.example.com/billing?checkout=cancel",
+				"OSTOUL_STRIPE_PORTAL_RETURN_URL":  "https://fleet.example.com/billing",
+			},
+		},
+		{
 			name: "development defaults WS origins",
 			env: map[string]string{
 				"OSTOUL_ENV":                "development",
@@ -205,6 +231,10 @@ func TestLoadTraccarWebhookSecretGuard(t *testing.T) {
 		"OSTOUL_WS_ALLOWED_ORIGINS",
 		"OSTOUL_CORS_ALLOWED_ORIGINS",
 		"OSTOUL_AUTH_LOGIN_RATE_PER_MIN",
+		"OSTOUL_STRIPE_SECRET_KEY",
+		"OSTOUL_STRIPE_SUCCESS_URL",
+		"OSTOUL_STRIPE_CANCEL_URL",
+		"OSTOUL_STRIPE_PORTAL_RETURN_URL",
 	}
 
 	for _, tc := range cases {

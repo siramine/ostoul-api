@@ -278,9 +278,128 @@ func (p *Processor) eraseSubject(ctx context.Context, req gdpr.Request) (string,
 			    SELECT id FROM vehicles WHERE tenant_id=$1 AND driver_id=$2
 			  )`, req.TenantID, ref)
 		return fmt.Sprintf("erased driver %s (+ messages + position attrs)", ref), nil
+	case "tenant", "org":
+		return p.eraseTenant(ctx, req.TenantID, ref)
 	default:
-		return "", fmt.Errorf("unsupported erase subject %q (use user:… or driver:…)", req.Subject)
+		return "", fmt.Errorf("unsupported erase subject %q (use user:…, driver:…, or tenant:…)", req.Subject)
 	}
+}
+
+// eraseTenant anonymizes org-wide PII for offboarding. Prefer DELETE/anonymize over
+// breaking Timescale constraints on positions.
+func (p *Processor) eraseTenant(ctx context.Context, tenantID, ref string) (string, error) {
+	ref = strings.TrimSpace(ref)
+	if ref != "" && ref != tenantID {
+		return "", fmt.Errorf("tenant subject %q does not match request tenant %s", ref, tenantID)
+	}
+
+	tag, err := p.Pool.Exec(ctx, `
+		UPDATE tenants
+		SET name = CASE
+		      WHEN name LIKE 'erased-%' THEN name
+		      ELSE 'erased-' || id
+		    END,
+		    plan = 'starter'
+		WHERE id = $1`, tenantID)
+	if err != nil {
+		return "", err
+	}
+	if tag.RowsAffected() == 0 {
+		return "", fmt.Errorf("tenant not found: %s", tenantID)
+	}
+	_, _ = p.Pool.Exec(ctx, `
+		INSERT INTO subscriptions (tenant_id, plan, status, updated_at)
+		VALUES ($1, 'starter', 'suspended', now())
+		ON CONFLICT (tenant_id) DO UPDATE
+		SET status = 'suspended', plan = 'starter', updated_at = now()`, tenantID)
+
+	rows, err := p.Pool.Query(ctx, `
+		SELECT COALESCE(user_id, ''), email FROM org_users
+		WHERE tenant_id = $1 AND lower(status) <> 'erased'`, tenantID)
+	if err != nil {
+		return "", err
+	}
+	type seat struct{ userID, email string }
+	var seats []seat
+	for rows.Next() {
+		var s seat
+		if err := rows.Scan(&s.userID, &s.email); err != nil {
+			rows.Close()
+			return "", err
+		}
+		seats = append(seats, s)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+
+	erasedUsers := 0
+	for _, s := range seats {
+		ref := s.email
+		if ref == "" {
+			ref = s.userID
+		}
+		if ref == "" {
+			continue
+		}
+		if _, err := p.eraseUser(ctx, tenantID, ref); err != nil {
+			// Membership-only rows may already be gone; continue.
+			if !strings.Contains(err.Error(), "not found") {
+				return "", err
+			}
+		} else {
+			erasedUsers++
+		}
+	}
+
+	// Membership rows without org_users catalog entry.
+	memRows, err := p.Pool.Query(ctx, `
+		SELECT user_id FROM tenant_memberships WHERE tenant_id = $1`, tenantID)
+	if err != nil {
+		return "", err
+	}
+	var memIDs []string
+	for memRows.Next() {
+		var uid string
+		if err := memRows.Scan(&uid); err != nil {
+			memRows.Close()
+			return "", err
+		}
+		memIDs = append(memIDs, uid)
+	}
+	memRows.Close()
+	for _, uid := range memIDs {
+		if _, err := p.eraseUser(ctx, tenantID, uid); err != nil && !strings.Contains(err.Error(), "not found") {
+			return "", err
+		}
+	}
+
+	_, _ = p.Pool.Exec(ctx, `
+		UPDATE drivers SET name = 'erased', phone = '', status = 'erased'
+		WHERE tenant_id = $1 AND status <> 'erased'`, tenantID)
+	_, _ = p.Pool.Exec(ctx, `
+		UPDATE driver_messages SET body = '[erased]' WHERE tenant_id = $1`, tenantID)
+
+	tripTag, _ := p.Pool.Exec(ctx, `DELETE FROM trips WHERE tenant_id = $1`, tenantID)
+	_, _ = p.Pool.Exec(ctx, `
+		UPDATE positions
+		SET attributes = COALESCE(attributes, '{}'::jsonb)
+		  - 'driverName' - 'driverPhone' - 'phone' - 'email' - 'driver'
+		WHERE tenant_id = $1`, tenantID)
+	jobTag, _ := p.Pool.Exec(ctx, `
+		UPDATE jobs
+		SET status = 'cancelled',
+		    customer_name = CASE WHEN customer_name = '' THEN '' ELSE 'erased' END,
+		    notes = CASE WHEN notes = '' THEN notes ELSE '[erased]' END,
+		    updated_at = now()
+		WHERE tenant_id = $1
+		  AND lower(status) NOT IN ('cancelled', 'canceled', 'completed')`, tenantID)
+
+	return fmt.Sprintf(
+		"erased tenant %s (users≈%d, trips=%d, jobs_soft=%d)",
+		tenantID, erasedUsers, tripTag.RowsAffected(), jobTag.RowsAffected(),
+	), nil
 }
 
 // resolveTenantUser finds a login only when the subject belongs to tenantID

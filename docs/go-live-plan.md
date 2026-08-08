@@ -6,7 +6,7 @@ Related: [roadmap](roadmap.md) · [go-live feature gaps](go-live-feature-gaps.md
 
 **Status of product code:** roadmap iterations **I0–I15** are `done`. This plan is about **shipping safely**, not building missing product surface. Product-vs-ops gap inventory (primary bar: Tier **C — Public SaaS**): [go-live-feature-gaps.md](go-live-feature-gaps.md).
 
-**Current blockers (as of 2026-08-08):** See the prioritized inventory in [go-live-feature-gaps.md](go-live-feature-gaps.md) (Tier **C** primary). Headline: no org create / signup / email verify; JWT in `localStorage` (query token SSE/WS-only); legal pages; Tier C GDPR depth beyond tenant-scoped erase. **A1–A10** closed for Pilot-Trust on **local compose**. **API + web CI green** on master (2026-08-08: lint/integration/test/boundaries + web build). **Staging / VPS still open:** TLS/HSTS evidence, `smoke-security`/`smoke-pilot` against public HTTPS origin, A10 staging PASS (`make staging-a10`), on-call contacts, Prometheus scrape wired (stubs in `deploy/prometheus/alerts.yml`). Password reset deferred for Admin-provisioned pilots. Re-run A10 on staging VPS before Tier B ≥100 devices. Full evidence tables in the gaps doc.
+**Current blockers (as of 2026-08-08):** **Public-SaaS Foundation (Tier C product) largely closed in code** — see [go-live-feature-gaps.md](go-live-feature-gaps.md) and [assessment §18.14](OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md#1814-recommended-next-implementation-milestone). Remaining for **public launch go/no-go**: staging VPS TLS/HSTS + smokes, live Stripe keys/ops, SLO scrape/on-call, optional HttpOnly cookie migration (CSP + 401→login accepted interim). Pilot-Trust **A1–A10** closed on **local compose**; **API + web CI green**.
 
 ---
 
@@ -529,6 +529,22 @@ Use this as the engineering backlog order — do not parallelize past dependenci
 | 12 | 11 Staging smoke + load + drills | Eng | Yes |
 | 13 | 12 Cutover | Ops | — |
 | 14 | 13 Day-2 | On-call | — |
+| 15 | **Public-SaaS Foundation (D1–D6 + gaps)** | API + web | Yes for Tier C public claim |
+
+### 14.1 Public-SaaS Foundation checklist (Tier C product)
+
+Evidence as of 2026-08-08 code closeout (staging/ops still parallel):
+
+- [x] **D1** Self-serve signup + tenant/Admin create — `POST /api/v1/auth/signup`, `LoginView` signup mode, `OSTOUL_SIGNUP_ENABLED`, starter plan (`bootstrap.PublicSignup`)
+- [x] **D2** Email verify + forgot/reset + change-password — migration `000041`, SMTP via `OSTOUL_EMAIL_*`, `OSTOUL_WEB_BASE_URL`; verify required when SMTP configured
+- [x] **D6** Terms / Privacy / consent links — `/legal/terms`, `/legal/privacy`, footers on login + `/t/:token` + auth actions
+- [x] **D3** Session posture (accepted interim) — tightened CSP in `nginx.conf`; `onUnauthorized` → login shell; JWT remains localStorage (HttpOnly cookies deferred); query JWT SSE/WS-only (A6)
+- [x] **Gap #15** Invite accept tokens — `auth_tokens` purpose `invite`; email on user create when SMTP set; `/auth/accept-invite`
+- [x] **D5 / gap #11** Billing lifecycle — plan seats/vehicle/device caps; `invoice.payment_succeeded` → active; prod rejects localhost Stripe URLs
+- [x] **Gap #13** GDPR depth — `tenant:` erase + `POST /api/v1/orgs/offboard`
+- [x] **Gap #7** Shared rate limits — Postgres `rate_limit_hits` (`000042`) for login + public track (no Redis)
+
+**Still ops-parallel (do not block feature merge):** staging VPS TLS/HSTS, live Stripe keys, Prometheus scrape+alerts, public launch go/no-go writeup.
 
 ---
 

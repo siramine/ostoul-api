@@ -1,6 +1,9 @@
 package apperr
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
 
 // Code is a stable machine-readable error code for API clients.
 type Code string
@@ -97,6 +100,11 @@ func Unavailable(msg string) *Error {
 		msg = "service unavailable"
 	}
 	return New(CodeUnavailable, msg, true)
+}
+
+func IsUnavailable(err error) bool {
+	var ae *Error
+	return errors.As(err, &ae) && ae.Code == CodeUnavailable
 }
 
 // Envelope is the JSON error response body.

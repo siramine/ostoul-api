@@ -15,6 +15,9 @@ import (
 	"github.com/ostoul/ostoul-api/pkg/ids"
 )
 
+// ErrEmailExists is returned when CreateTenantAdmin / PublicSignup finds a duplicate email.
+var ErrEmailExists = errors.New("email already exists")
+
 // Known migration seed user IDs (password was historically "password").
 var SeedUserIDs = []string{"user_dispatcher", "user_viewer", "user_admin"}
 
@@ -41,6 +44,8 @@ type Options struct {
 	Name       string
 	Password   string
 	UserID     string // optional stable id; generated when empty
+	// SkipEmailVerified leaves email_verified_at NULL (public signup with SMTP).
+	SkipEmailVerified bool
 }
 
 // Result of a successful bootstrap.
@@ -118,7 +123,7 @@ func CreateTenantAdmin(ctx context.Context, pool *pgxpool.Pool, opts Options) (R
 	var existing string
 	_ = tx.QueryRow(ctx, `SELECT id FROM users WHERE lower(email)=lower($1)`, email).Scan(&existing)
 	if existing != "" {
-		return Result{}, fmt.Errorf("user with email %s already exists (%s)", email, existing)
+		return Result{}, fmt.Errorf("%w: %s", ErrEmailExists, email)
 	}
 
 	if _, err := tx.Exec(ctx, `
@@ -137,11 +142,20 @@ func CreateTenantAdmin(ctx context.Context, pool *pgxpool.Pool, opts Options) (R
 		return Result{}, fmt.Errorf("subscription: %w", err)
 	}
 
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO users (id, email, name, password_hash, status)
-		VALUES ($1,$2,$3,$4,'active')`,
-		userID, email, name, hash); err != nil {
-		return Result{}, fmt.Errorf("user: %w", err)
+	if opts.SkipEmailVerified {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO users (id, email, name, password_hash, status)
+			VALUES ($1,$2,$3,$4,'active')`,
+			userID, email, name, hash); err != nil {
+			return Result{}, fmt.Errorf("user: %w", err)
+		}
+	} else {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO users (id, email, name, password_hash, status, email_verified_at)
+			VALUES ($1,$2,$3,$4,'active',now())`,
+			userID, email, name, hash); err != nil {
+			return Result{}, fmt.Errorf("user: %w", err)
+		}
 	}
 
 	if _, err := tx.Exec(ctx, `
@@ -175,6 +189,15 @@ func CreateTenantAdmin(ctx context.Context, pool *pgxpool.Pool, opts Options) (R
 	}, nil
 }
 
+// PublicSignup provisions a self-serve SaaS tenant Admin on the starter plan.
+// Ops bootstrap (CreateTenantAdmin) may still choose enterprise or a custom plan.
+func PublicSignup(ctx context.Context, pool *pgxpool.Pool, opts Options) (Result, error) {
+	if strings.TrimSpace(opts.Plan) == "" {
+		opts.Plan = "starter"
+	}
+	return CreateTenantAdmin(ctx, pool, opts)
+}
+
 // EnsureDevSeedLogins recreates atlas demo auth users (password "password") for local/dev.
 // Safe to call from cmd/seed after migration 000040 purged them. Not for production.
 func EnsureDevSeedLogins(ctx context.Context, tx pgx.Tx) error {
@@ -206,11 +229,12 @@ func EnsureDevSeedLogins(ctx context.Context, tx pgx.Tx) error {
 	}
 	for _, u := range users {
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO users (id, email, name, password_hash, status)
-			VALUES ($1,$2,$3,$4,'active')
+			INSERT INTO users (id, email, name, password_hash, status, email_verified_at)
+			VALUES ($1,$2,$3,$4,'active',now())
 			ON CONFLICT (id) DO UPDATE SET
 				email=EXCLUDED.email, name=EXCLUDED.name,
-				password_hash=EXCLUDED.password_hash, status='active'`,
+				password_hash=EXCLUDED.password_hash, status='active',
+				email_verified_at=COALESCE(users.email_verified_at, now())`,
 			u.id, u.email, u.name, DevPasswordHash); err != nil {
 			return fmt.Errorf("user %s: %w", u.id, err)
 		}

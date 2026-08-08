@@ -668,61 +668,49 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 
 ## 18.14 Recommended next implementation milestone
 
-**Milestone name:** Pilot-Trust Gate (Tier A → B) — **local exit complete**; **staging VPS phase in progress**
+**Product intent:** Ostoul is a **public SaaS by design** (Tier C). Admin-provisioned pilots are a *go-to-market ramp*, not the end state.
 
-**Goal:** Make Ostoul safe to sell as a **controlled paid pilot** without claiming public SaaS.
+**Milestone name:** Public-SaaS Foundation (Tier C identity + legal + billing lifecycle)
 
-**Scope (ordered)**
+**Status (2026-08-08):** **Done in code** (see evidence below). Remaining for marketing a **public** launch: staging VPS TLS/HSTS + smokes, live Stripe, SLO scrape/on-call, written public go/no-go.
 
-1. ~~Prod secrets / no seed logins / webhook secret required / simulate stripped from prod image~~ **(A1 + A2 closed)**  
-1b. ~~JWT ≥32 / `sslmode=disable` reject / `AUTO_MIGRATE=false` + `.env.production.example` + `docker-compose.prod.yml`~~ **(closed)**  
-2. ~~Metrics private, WS origin allowlist, login rate limit, status-aware login~~ **(A3–A5 closed)**  
-3. ~~Billing fail-closed + `past_due` blocked + honest Billing UI~~ **(A7 closed)**  
-4. ~~Query-token restriction + ErrorBoundary + nginx security headers + Vite prod build args~~ **(A6 + web hardening closed)**  
-5. ~~Onboarding dead-end + MFA badge honesty + device mapper honesty~~ **(closed: org_profile→users; MFA badge hidden; signal/battery null until API reports)**  
-6. ~~Backup/restore drill notes + staging smoke checklist~~ **(A9: `make backup-restore-drill`; record result in deploy §9)**  
-7. ~~Optional password reset~~ **(skipped for Admin-provisioned pilots; documented in go-live §10)**  
-8. ~~Tenant-scoped GDPR erase~~ **(A8 closed)**  
-9. ~~Load gate A10~~ **(local compose PASS 2026-08-08; see [scale-500](features/scale-500.md))**  
-10. ~~Security + pilot smoke scripts~~ **(`make smoke-security` / `make smoke-pilot`)**  
-11. ~~Honesty: Help URL + prod-safe fleet error copy; CI Timescale image~~ **(closed)**  
-12. ~~Staging deploy runbook exact commands + Caddy HSTS + JWT rotate notes + Prometheus alert stubs + `make staging-a10`~~ **(docs/scripts closed 2026-08-08; VPS evidence still open)**  
+**Scope (ordered for Tier C) — evidence**
 
-**Still VPS-only (do not mark Done without evidence):**
+1. **Tenant provisioning (D1)** — **Done:** `POST /api/v1/auth/signup` → starter tenant + Admin; web signup on `LoginView`; `OSTOUL_SIGNUP_ENABLED`; ops `make bootstrap` retained.
+2. **Password reset + email verification + change-password (D2)** — **Done:** migration `000041` (`email_verified_at`, `auth_tokens`); SMTP `OSTOUL_EMAIL_*`; `OSTOUL_WEB_BASE_URL`; login rejects unverified when verify required (SMTP configured).
+3. **Legal (D6)** — **Done:** `/legal/terms`, `/legal/privacy`; consent footer on login + `/t/:token` + auth actions (en/fr/ar).
+4. **Session posture (D3)** — **Done (interim):** tightened CSP (`nginx.conf`); authenticated 401 → login shell via `onUnauthorized`. **Deferred:** HttpOnly cookie session (JWT still localStorage). Query JWT SSE/WS-only remains (A6).
+5. **Invite token email (gap #15)** — **Done:** invite tokens + email on Admin user create; `POST /auth/accept-invite` + `/auth/accept-invite` UI.
+6. **Billing lifecycle (D5 / gap #11)** — **Done:** plan seats/vehicle/device caps; `invoice.payment_failed`/`payment_succeeded`; prod rejects localhost Stripe URLs when Stripe configured.
+7. **GDPR depth (gap #13)** — **Done:** `tenant:` erase + `POST /api/v1/orgs/offboard`.
+8. **Abuse at multi-replica (gap #7)** — **Done:** Postgres shared rate limiter (`000042`) for login + public track (Redis not in stack).
 
-| Item | Status |
-|------|--------|
-| `make compose-prod-config` / bootstrap usage | **PASS locally** (2026-08-08) |
-| Bring-up on real VPS (`docs/deploy.md` §8) | **Blocked** — needs host + secrets |
-| `smoke-security` / `smoke-pilot` on `https://…` | **Blocked** — TLS/HSTS gate |
-| A10 staging PASS | **OPEN** — runbook ready (`make staging-a10`) |
-| Prometheus scrape + chaos alert fire | **OPEN** — stubs in `deploy/prometheus/alerts.yml` |
-| CI lint green on pushed HEAD | **PASS** (2026-08-08) — ostoul-api run success (test/lint/integration/boundaries); ostoul-web build success |
-| On-call contacts filled | **OPEN** |
+**Parallel (does not replace Tier C):** staging VPS evidence (TLS/HSTS, smokes, A10 if marketing ≥100 devices), Prometheus scrape+alerts.
 
-**Out of scope for this milestone:** route optimization, cold-chain, immobilization, driver scoring engine, vertical packs, public self-serve signup.
+**Defer until after SaaS foundation (differentiation, not blockers):** driver scoring (B2), route optimization (C3), native driver PWA / push; optional HttpOnly cookie migration.
 
 **Exit criteria**
 
-- ~~Security smoke checklist in go-live plan §11.4 passes on staging~~ **(local PASS 2026-08-08; TLS/HSTS SKIP until VPS edge; https bases now FAIL without HSTS)**  
-- ~~Pilot tenant can complete map → trip → alert → job path~~ **(bootstrap Admin API path PASS; empty fleet until devices provisioned; atlas seed path has full data)**  
-- ~~Subscription inactive states cannot use core APIs~~ **(A7)**  
-- Written go/no-go for first paid pilot customer — **see below**  
+- [x] Stranger can sign up → verify email (when SMTP set) → use core fleet APIs
+- [x] Forgot-password works E2E (API + `/auth/reset` UI); Terms/Privacy linked on login
+- [x] Inactive / `past_due` / seat-exceeded states cannot silently use the product
+- [x] Session not trivially left in authenticated shell after 401; CSP reviewed (cookies deferred, accepted)
+- [ ] Written go/no-go for **public** launch (ops + live Stripe + staging evidence)
 
 ### Go / no-go — first paid pilot (2026-08-08)
 
 **GO for a controlled, Admin-provisioned paid pilot (Tier A / small Tier B &lt;100 devices)** when:
 
-- Deploy uses prod compose + real secrets; no `make seed` on the customer DB; first Admin via `make bootstrap`
+- Deploy uses prod compose + real secrets; no `make seed` on the customer DB; first Admin via `make bootstrap` **or** self-serve signup
 - Security smoke (`make smoke-security` without `OSTOUL_SMOKE_ALLOW_SEED`) + pilot smoke (`make smoke-pilot` with bootstrap creds) pass on the staging/prod URL
 - TLS + HSTS at the edge (Caddy) are configured — **still VPS-only; not verified on local http**
-- Customer is told: invite-only (no self-serve signup), no password reset self-serve, JWT in localStorage, no immobilization/cold-chain/route-opt marketing claims
+- Customer is told honestly about residual localStorage JWT (CSP interim) and sold feature set (no immobilization/cold-chain/route-opt)
 
-**NO-GO for public SaaS (Tier C)** until signup/verify/reset, session posture, legal pages, deeper GDPR/org offboarding, Stripe dunning, and monitoring/SLO close.
+**CONDITIONAL for public SaaS marketing** until staging TLS/smokes + live Stripe + public go/no-go writeup; product foundation items above are closed in code.
 
 **CONDITIONAL for marketing ≥100 devices / 500@5s:** local A10 **PASS** (100.0/s, 0 errors). Re-run `make load-acceptance` / `make staging-a10` on the staging VPS before promising that capacity in a contract.
 
-**Then:** Tier C SaaS milestone (signup, reset/verify, session posture, legal, GDPR depth, Stripe dunning, load/SLO on staging VPS).
+**Then (after foundation):** differentiation — driver scoring, cost rollups, driver mobile polish — without marketing route-opt/immobilization/cold-chain until built.
 
 ---
 
@@ -762,10 +750,10 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 1. **Compete with Moroccan fleet platforms on core tracking + dispatch?** Yes, for feature depth of map/trips/alerts/jobs.  
 2. **Charge ~200 MAD/vehicle broadly today?** Not yet.  
 3. **Charge ~200 MAD/vehicle in controlled pilots?** **Yes** for Admin-provisioned Tier A / small fleets after Pilot-Trust Gate (A1–A10 local). Re-run load gate on staging VPS before contracting ≥100 devices.  
-4. **Public SaaS Tier C?** No-go until identity, session, billing, legal, and ops gates close.  
+4. **Public SaaS Tier C?** Foundation **closed in code**; public marketing still needs staging TLS/smokes + live Stripe + written go/no-go.  
 5. **Largest product differentiator already in code?** Dispatch + PoD + tracking links + reliability center + FR/AR — not bare GPS.  
-6. **Largest false differentiator?** MFA badge, safety score number, IFTA filing appearance, always-green billing.  
-7. **Must not market yet:** immobilization, cold-chain, route optimization, warranty program, native driver app, public self-serve.  
+6. **Largest false differentiator?** MFA badge, safety score number, IFTA filing appearance (billing honesty improved).  
+7. **Must not market yet:** immobilization, cold-chain, route optimization, warranty program, native driver app. Self-serve signup is implemented (SMTP + `OSTOUL_WEB_BASE_URL` for verify/reset).  
 
 ---
 

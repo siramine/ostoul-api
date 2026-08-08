@@ -87,3 +87,39 @@ func TestValidPlan(t *testing.T) {
 		t.Fatal("gold invalid")
 	}
 }
+
+func TestLimitsForPlan(t *testing.T) {
+	s := billing.LimitsForPlan("starter")
+	if s.MaxVehicles != 25 || s.MaxDevices != 25 || s.MaxSeats != 5 {
+		t.Fatalf("starter limits=%+v", s)
+	}
+	p := billing.LimitsForPlan("pro")
+	if p.MaxVehicles != 100 || p.MaxDevices != 100 || p.MaxSeats != 25 {
+		t.Fatalf("professional limits=%+v", p)
+	}
+	e := billing.LimitsForPlan("enterprise")
+	if e.MaxVehicles != 0 || e.MaxDevices != 0 || e.MaxSeats != 0 {
+		t.Fatalf("enterprise must be unlimited (0), got %+v", e)
+	}
+}
+
+func TestQuotaExceededMeta(t *testing.T) {
+	ae := billing.QuotaExceeded(billing.QuotaVehicles, 25, 25)
+	if ae == nil || ae.Meta["reason"] != "quota_exceeded" {
+		t.Fatalf("meta=%v", ae)
+	}
+}
+
+func TestSubscriptionStatusForInvoiceEvent(t *testing.T) {
+	st, ok := billing.SubscriptionStatusForInvoiceEvent("invoice.payment_succeeded")
+	if !ok || st != "active" {
+		t.Fatalf("succeeded: %q %v", st, ok)
+	}
+	st, ok = billing.SubscriptionStatusForInvoiceEvent("invoice.payment_failed")
+	if !ok || st != "past_due" {
+		t.Fatalf("failed: %q %v", st, ok)
+	}
+	if _, ok := billing.SubscriptionStatusForInvoiceEvent("invoice.created"); ok {
+		t.Fatal("unknown event should not map")
+	}
+}

@@ -28,3 +28,19 @@ func TestLimiterNilAllows(t *testing.T) {
 		t.Fatal("nil limiter should allow")
 	}
 }
+
+func TestKeyLimiterImplemented(t *testing.T) {
+	var _ ratelimit.KeyLimiter = ratelimit.New(time.Minute, 1)
+	var _ ratelimit.KeyLimiter = (*ratelimit.Shared)(nil)
+}
+
+func TestSharedNilAllows(t *testing.T) {
+	var s *ratelimit.Shared
+	if !s.Allow("k") {
+		t.Fatal("nil shared should allow")
+	}
+	s = &ratelimit.Shared{} // no pool
+	if !s.Allow("k") {
+		t.Fatal("shared without pool should allow")
+	}
+}

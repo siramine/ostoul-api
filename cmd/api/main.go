@@ -17,6 +17,7 @@ import (
 	authpg "github.com/ostoul/ostoul-api/internal/auth/postgres"
 	"github.com/ostoul/ostoul-api/internal/billing"
 	billingpg "github.com/ostoul/ostoul-api/internal/billing/postgres"
+	"github.com/ostoul/ostoul-api/internal/bootstrap"
 	catalogpg "github.com/ostoul/ostoul-api/internal/catalog/postgres"
 	otaworker "github.com/ostoul/ostoul-api/internal/catalog/worker"
 	"github.com/ostoul/ostoul-api/internal/devices"
@@ -123,6 +124,7 @@ func main() {
 			Storage: blobStore, MaxImageBytes: cfg.Storage.MaxImageBytes, MaxDocumentBytes: cfg.Storage.MaxDocumentBytes,
 			Env: cfg.Env, WSAllowedOrigins: cfg.WSAllowedOrigins,
 			AuthLoginLimiter: ratelimit.New(time.Minute, cfg.AuthLoginRatePerMin),
+			SignupEnabled:    false,
 		}
 	} else {
 		if cfg.AutoMigrate {
@@ -188,9 +190,20 @@ func main() {
 		composite := auth.Composite{Authns: composers}
 
 		users := &authpg.UserRepo{Pool: pool}
+		tokenRepo := &authpg.TokenRepo{Pool: pool}
 		authSvc := &auth.AppService{Users: users, JWT: jwtMgr, Authn: composite, Denylist: denylist}
 		billingSvc := &billingpg.Service{Pool: pool, Stripe: cfg.Stripe}
 		notifySender := notifications.NewSenderFromConfig(cfg)
+		var identityMail auth.Mailer
+		if cfg.Email.Configured() {
+			identityMail = &smtpmail.Sender{
+				Host: cfg.Email.SMTPHost, Port: cfg.Email.SMTPPort,
+				Username: cfg.Email.SMTPUser, Password: cfg.Email.SMTPPassword, From: cfg.Email.From,
+			}
+		}
+		identitySvc := &auth.IdentityService{
+			Users: users, Passwords: users, Tokens: tokenRepo, Mail: identityMail, WebBase: cfg.WebBaseURL,
+		}
 		notifyRepo := &notifypg.NotificationRepo{Pool: pool}
 		notifySvc := &notifypg.Service{Store: notifyRepo, Sender: notifySender}
 		dispatchSvc := &dispatchpg.Service{Repo: &dispatchpg.JobRepo{Pool: pool}, Bus: outBus}
@@ -240,8 +253,15 @@ func main() {
 			},
 			Installations: installSvc,
 			LocaleStore:        &authpg.LocaleRepo{Pool: pool},
-			PublicTrackLimiter: ratelimit.New(time.Minute, 60),
-			AuthLoginLimiter:   ratelimit.New(time.Minute, cfg.AuthLoginRatePerMin),
+			PublicTrackLimiter: ratelimit.NewShared(pool, time.Minute, 60, "track:"),
+			AuthLoginLimiter:   ratelimit.NewShared(pool, time.Minute, cfg.AuthLoginRatePerMin, "login:"),
+			SignupEnabled:      cfg.SignupEnabled,
+			Signup: bootstrap.HTTPSignup(bootstrap.SignupDeps{
+				Pool:                pool,
+				Identity:            identitySvc,
+				RequireVerification: cfg.Email.Configured(),
+			}),
+			Identity:           identitySvc,
 			Env:                cfg.Env,
 			WSAllowedOrigins:   cfg.WSAllowedOrigins,
 			ReadyCheck: func(ctx context.Context) error {

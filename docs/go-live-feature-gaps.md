@@ -64,18 +64,18 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | 1 | Migration seed users with password `password` | Ops / safety |
 | 2 | ~~API CI red (Timescale integration, boundaries, lint)~~ **(green 2026-08-08)** | Ops |
 | 3 | ~~No prod deploy path / weak prod config~~ **(prod compose + JWT/sslmode/AUTO_MIGRATE guards closed)** | Ops |
-| 4 | No org/tenant create + no self-serve signup | Identity / SaaS |
-| 5 | No password reset, email verify, change-password | Identity |
-| 6 | JWT in `localStorage` (+ SSE/WS query token only) | Session / XSS |
-| 7 | Public track limiter is in-process only (multi-replica) | Abuse |
+| 4 | ~~No org/tenant create + no self-serve signup~~ **(D1 closed)** | Identity / SaaS |
+| 5 | ~~No password reset, email verify, change-password~~ **(D2 closed)** | Identity |
+| 6 | JWT in `localStorage` — **CSP + 401→login closed (D3 interim)**; HttpOnly cookies deferred | Session / XSS |
+| 7 | ~~Public track / login limiter in-process only~~ **(Postgres shared limiter, 000042)** | Abuse |
 | 8 | ~~WS `InsecureSkipVerify`; no CORS; `/metrics` public~~ **(A3–A5 closed)** | Security |
 | 9 | ~~Traccar webhook on API / skippable secret; simulate in prod image~~ **(A2 closed)** | Ingest |
 | 10 | ~~Billing: `past_due` still entitled; nil billing → Enterprise~~ **(A7 closed)** | Commercial |
-| 11 | No seats/device limits, no trial/dunning webhooks | Commercial |
-| 12 | ~~Web: ErrorBoundary, nginx headers, Dockerfile Vite args~~ **(closed)**; legal/privacy/cookies still open | Web / legal |
-| 13 | ~~GDPR erase without tenant scope~~ **(A8 closed)**; no org deletion; deep erase still Tier C | Compliance |
+| 11 | ~~No seats/device limits, no trial/dunning webhooks~~ **(D5: plan caps + payment_succeeded/failed)** | Commercial |
+| 12 | ~~Web: ErrorBoundary, nginx headers, Dockerfile Vite args~~ **(closed)**; ~~legal/privacy/cookies~~ **(D6 closed)** | Web / legal |
+| 13 | ~~GDPR erase without tenant scope~~ **(A8)**; ~~org offboarding / deeper erase~~ **(tenant: + `/orgs/offboard`)** | Compliance |
 | 14 | ~~Load gate (A10) local PASS~~; ~~JWT-rotate procedure documented (deploy §10.1)~~; ~~Prometheus alert stubs~~; SLO scrape/chaos + A10 staging still open; ~~restore drill runnable (A9)~~ | Validation |
-| 15 | Invite email token still missing; MFA/onboarding/billing honesty largely closed | Product honesty |
+| 15 | ~~Invite email token still missing~~ **(accept-invite + SMTP invite)**; MFA/onboarding/billing honesty largely closed | Product honesty |
 
 ---
 
@@ -92,7 +92,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | Kafka UI / Traccar `DATABASE_REGISTER_UNKNOWN` / Keycloak `start-dev` | **prod compose:** no kafka-ui/sim/keycloak; Traccar `REGISTER_UNKNOWN=false` | Closed (prod path) | A,B,C | Prod compose |
 | Process topology documented; prod compose / topic-init still to wire | [deploy.md](deploy.md) §2.3; **`docker-compose.prod.yml`** with kafka-init + migrate | Closed | A,B,C | Ship prod compose |
 | Backups + restore drill + prune cron + S3 for POD/GDPR | **`make backup-restore-drill`**; cron + S3 still ops | Partial (A9 drill) | A,B,C | §7 |
-| Stripe/OIDC/S3 vars incomplete in `.env.example`; Stripe URL **defaults** `localhost:5173` | `config.go` Stripe URL defaults | Blocker | C (Hardening B) | `.env.production.example` |
+| Stripe/OIDC/S3 vars incomplete in `.env.example`; Stripe URL **defaults** `localhost:5173` | Dev defaults OK; **prod + Stripe configured rejects localhost URLs** | **Closed (prod guard)** | — | Live keys still ops |
 
 ---
 
@@ -100,22 +100,21 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 
 | Gap | Evidence | Severity | Blocks | Close via |
 |-----|----------|----------|--------|-----------|
-| No self-serve signup / register (API or web) | No routes; `LoginView.tsx` only | Blocker | **C** | Signup + tenant provisioning |
-| **No `POST` org/tenant create** — only `GET /orgs`; tenants from SQL/seed | handler routes; no create-tenant | Blocker | **C** | Tenant bootstrap API or controlled CLI |
-| No password reset / forgot-password | No handlers or UI — **Tier A pilots: Admin-provisioned** (`make bootstrap` / invite); Tier C still needs tokenized email reset | Blocker | **C** | Tokenized email reset |
-| No email verification | — | Blocker | **C** | Verify-before-activate |
-| No authenticated change-password | — | Hardening | B,C | Account settings API + UI |
+| ~~No self-serve signup / register~~ | `POST /auth/signup` + `LoginView` signup | **Closed (D1)** | — | — |
+| ~~No `POST` org/tenant create~~ | Signup creates tenant + Admin (`bootstrap.PublicSignup`) | **Closed (D1)** | — | Ops `make bootstrap` retained |
+| ~~No password reset / forgot-password~~ | `POST /auth/forgot-password` + `/auth/reset-password` + `/auth/reset` UI | **Closed (D2)** | — | SMTP required for mail |
+| ~~No email verification~~ | `email_verified_at` + verify token; login rejects unverified | **Closed (D2)** | — | Auto-verify when SMTP unset (dev) |
+| ~~No authenticated change-password~~ | `POST /auth/change-password` + App Settings | **Closed (D2)** | — | — |
 | **`Login` rejects non-`active` `users.status`** | `internal/auth/auth.go` `Login` | **Closed (A5)** | — | — |
-| Invite = DB row with empty password / `status=invited`; **no invite token, no email** | catalog user create mutations | Blocker | B,C | Invite token lifecycle + accept UI |
+| ~~Invite empty password / no token~~ | `auth_tokens` invite + email on create; `/auth/accept-invite` | **Closed (gap #15)** | — | SMTP for mail |
 | MFA boolean writable / display-only; no TOTP/WebAuthn challenge | Badge **hidden** in Users list until real MFA | Closed (honesty) | **C** if marketed | Real MFA or keep badge hidden |
 | Access token only; TTL **24h**; no refresh tokens | `cmd/api/main.go` `NewJWTManager(..., 24*time.Hour)` | Hardening | C | Refresh rotation or shorter TTL + refresh |
-| No HttpOnly cookie session / CSRF on API — Bearer / API key only | `handler.require` | Blocker | **C** (with localStorage) | Cookie session **or** strict CSP + XSS review |
+| No HttpOnly cookie session — **CSP + 401→login accepted** | `nginx.conf` CSP; `onUnauthorized` → login shell | **Closed (D3 interim)** | — | HttpOnly cookies still optional hardening |
 | JWT accepted from **`?access_token=` on SSE/WS only** | `allowsQueryAccessToken` in `handler.go` | **Closed (A6)** | — | — |
-| Web: JWT (+ email/tenant) in `localStorage` | `ostoul-web/src/lib/api/client.ts` | Blocker | **C** | Same as cookie/CSP work |
+| Web: JWT in `localStorage` (residual XSS) | `client.ts` | Hardening | C | Cookie session later |
 | Web/SSE/WS also put token in query string | `fleetSocket.ts`, `positionsStream.ts`, `alertsStream.ts` | Hardening | B,C | Header/cookie auth for streams (EventSource limitation) |
-| Login/SSO rate limit (in-process; multi-replica still open) | `AuthLoginLimiter` on login/SSO discover/start/callback | **Closed for Pilot-Trust A5** (shared limiter → Tier C) | C | Redis/shared limiter |
-| Public track limiter is **in-process memory** (broken under multi-replica) | `ratelimit.Limiter` | Hardening | C | Redis/shared limiter |
-| Web 401 clears token but **does not force login shell** (poll toasts “API refresh failed”) | `client.ts` ~86; `OstoulProvider` poll path | Embarrassing / Hardening | B,C | Set `authStatus: 'unauthenticated'` on 401 |
+| ~~Login/SSO + public track in-process only~~ | Postgres `rate_limit_hits` shared limiter (`000042`) | **Closed (gap #7)** | — | — |
+| ~~Web 401 does not force login shell~~ | `onUnauthorized` in `OstoulProvider` | **Closed (D3)** | — | — |
 | Avatar click = instant logout (no account menu) | `App.tsx` `onAvatarClick` → logout | Embarrassing | C | Account menu |
 | SSO return only handled on `/`; no deep-link restore | `LoginView.tsx` | Hardening | B,C | Return URL allowlist |
 | Cross-tenant break-glass | roadmap Deferred | Deferred | — | Out |
@@ -149,12 +148,12 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | Core entitlements still soft on plan features (fleet/alerts/… flags unused for plan tiers on every route) — status gate is global | handlers + `requireEntitlement` for add-ons | Hardening | C | Enforce plan entitlements on premium routes |
 | Billing nil / unset → **503 in production**; Enterprise fake only in non-prod | `commercial.go` | **Closed (A7)** | — | — |
 | `PATCH /billing/plan` always available to Admin (Stripe bypass) | `patchBillingPlan` | Hardening | C | Disable when Stripe live, or audit + break-glass only |
-| No seat / device / user limits | no max_* checks | Blocker | **C** if priced by seats | Enforce quotas |
-| No trial / `trialing` product logic | — | Sold-feature | C if trials sold | Trial fields + gating |
-| Stripe webhook ignores `invoice.payment_failed` / dunning (unknown types → success) | Stripe webhook switch | Blocker | **C** if charging | Handle payment_failed → past_due |
-| Web Billing: status badge **always green**; checkout `?success|cancel` ignored | `BillingView.tsx` | Embarrassing | B,C | Status-aware UI + return handling |
+| No seat / device / user limits | `billing.PlanLimits` + createVehicle/Device/OrgUser quotas | **Closed (D5)** | — | — |
+| No trial / `trialing` product logic | `trialing` treated as active via subscription status | Partial | C if trials sold | Explicit trial UX |
+| ~~Stripe webhook ignores payment_failed~~ | `invoice.payment_failed` → `past_due`; `invoice.payment_succeeded` → `active` | **Closed (D5)** | — | — |
+| Web Billing: status badge **always green**; checkout `?success|cancel` ignored | Status-aware + return handling | **Closed** (earlier honesty) | — | — |
 | Entitlements shown as raw API strings | `BillingView.tsx` | Embarrassing | C | Human labels |
-| Stripe live keys + prod portal URLs | env | Blocker | **C** if charging | go-live §9 |
+| Stripe live keys + prod portal URLs | env; **prod rejects localhost Stripe URLs** when Stripe configured | **Closed (config guard)** | Live keys still ops | go-live §9 |
 
 ---
 
@@ -162,11 +161,11 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 
 | Gap | Evidence | Severity | Blocks | Close via |
 |-----|----------|----------|--------|-----------|
-| GDPR **erase** shallow: user update **without `tenant_id`**; does not clear audit/notifications/denylist/trips/positions | **Closed (A8):** tenant-scoped resolve; membership-only wipe; login wiped only when no remaining memberships; clears tenant notifications + audit actor | Closed (A8) for Pilot-Trust; trips/positions deep erase still Tier C | **C** (full erase) | Tenant-scoped full erase |
-| No whole-org / account deletion | — | Blocker | **C** | Tenant offboarding |
+| GDPR **erase** shallow… | **Closed (A8)** + deeper tenant erase (`tenant:` subject) | **Closed (gap #13 deep)** | — | Positions rows retained (attrs scrubbed); trips deleted on tenant erase |
+| ~~No whole-org / account deletion~~ | `POST /api/v1/orgs/offboard` → GDPR `tenant:{id}` | **Closed (gap #13)** | — | — |
 | Export of unknown subject can still “complete” | `gdpr/postgres/store_test.go` | Hardening | C | Fail closed |
-| No consent / terms acceptance records | no consent tables/handlers | Blocker | **C** | Terms + privacy accept at signup |
-| Web: **no Terms, Privacy, cookie banner** on login or `/t/:token` | `LoginView.tsx`; `PublicTrackingPage.tsx` | Blocker | **C** | Legal pages + CMP |
+| No consent / terms acceptance **records** | Legal pages + consent footer; no DB accept log yet | Hardening | C | Optional accept-at-signup table |
+| ~~Web: no Terms, Privacy, cookie links~~ | `/legal/terms`, `/legal/privacy`, footers on login + `/t/:token` | **Closed (D6)** | — | — |
 | Google Fonts CDN in `index.html` (third-party without consent/CSP) | `ostoul-web/index.html` | Hardening | C | Self-host fonts |
 | Retention: 90d hypertable + prune CLI; **no per-tenant retention / legal hold** | mig `000030`; `cmd/prune-telemetry` | Hardening | C | Policy + hold |
 
@@ -277,7 +276,7 @@ Ostoul is **fleet telematics / dispatch**. No hosts, venues, or guest booking. A
 | Fleet Control product (I0–I15) | Done |
 | Ops / safety for any deploy | **Ready for controlled pilot** (**A1–A10** local + **API/web CI green** 2026-08-08). **VPS-only remaining:** TLS/HSTS smoke PASS, staging `smoke-*` against public origin, staging A10 PASS, on-call contacts, Prometheus scrape wired (alert stubs shipped). |
 | Tier B hardening | **Partial** (A3–A9 + web ErrorBoundary/nginx/Vite args + JWT rotate notes + alert stubs; still open: live monitoring, map tile policy, staging A10) |
-| Tier C SaaS product | **Open** (signup/org create, reset/verify, sessions, billing lifecycle, legal, deep GDPR/org offboarding, load/SLO) |
+| Tier C SaaS product | **Foundation closed in code (D1–D6 + gaps 7/11/13/15)**; public launch still needs staging TLS/smokes, live Stripe ops, SLO/on-call |
 | Deferred roadmap | Non-blocking unless marketed |
 
 Remediation order: follow [go-live-plan.md](go-live-plan.md) §14, with this file as the acceptance inventory for “is the gap actually closed?”

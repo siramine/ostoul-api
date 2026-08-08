@@ -37,6 +37,11 @@ type Config struct {
 	CORSAllowedOrigins []string
 	// AuthLoginRatePerMin caps login/SSO attempts per IP (and per IP+email) per minute.
 	AuthLoginRatePerMin int
+	// SignupEnabled allows public POST /auth/signup (self-serve tenant create).
+	// Disable for invite-only / Admin-provisioned pilots.
+	SignupEnabled bool
+	// WebBaseURL is the ostoul-web origin used in identity email links.
+	WebBaseURL string
 }
 
 // StripeConfig enables Checkout + Customer Portal when SecretKey is set.
@@ -158,6 +163,8 @@ func Load() (Config, error) {
 		WSAllowedOrigins:    splitCSV(os.Getenv("OSTOUL_WS_ALLOWED_ORIGINS")),
 		CORSAllowedOrigins:  splitCSV(os.Getenv("OSTOUL_CORS_ALLOWED_ORIGINS")),
 		AuthLoginRatePerMin: intEnv("OSTOUL_AUTH_LOGIN_RATE_PER_MIN", 10),
+		SignupEnabled:       boolEnv("OSTOUL_SIGNUP_ENABLED", true),
+		WebBaseURL:          getenv("OSTOUL_WEB_BASE_URL", ""),
 		Traccar: TraccarConfig{
 			BaseURL:          getenv("OSTOUL_TRACCAR_BASE_URL", "http://localhost:8082"),
 			APIToken:         os.Getenv("OSTOUL_TRACCAR_API_TOKEN"),
@@ -242,6 +249,17 @@ func Load() (Config, error) {
 		if cfg.LogLevel == "debug" {
 			cfg.LogLevel = "info"
 		}
+		if cfg.Stripe.Configured() {
+			if err := rejectLocalhostStripeURL("OSTOUL_STRIPE_SUCCESS_URL", cfg.Stripe.SuccessURL); err != nil {
+				return Config{}, err
+			}
+			if err := rejectLocalhostStripeURL("OSTOUL_STRIPE_CANCEL_URL", cfg.Stripe.CancelURL); err != nil {
+				return Config{}, err
+			}
+			if err := rejectLocalhostStripeURL("OSTOUL_STRIPE_PORTAL_RETURN_URL", cfg.Stripe.PortalReturnURL); err != nil {
+				return Config{}, err
+			}
+		}
 	}
 	if cfg.Env != "development" && cfg.Traccar.Enabled {
 		sec := strings.TrimSpace(cfg.Traccar.WebhookSecret)
@@ -260,6 +278,12 @@ func Load() (Config, error) {
 	}
 	if cfg.AuthLoginRatePerMin <= 0 {
 		cfg.AuthLoginRatePerMin = 10
+	}
+	if strings.TrimSpace(cfg.WebBaseURL) == "" {
+		if cfg.Env == "production" {
+			return Config{}, fmt.Errorf("OSTOUL_WEB_BASE_URL must be set in production")
+		}
+		cfg.WebBaseURL = "http://localhost:5173"
 	}
 	if cfg.Store == "postgres" && cfg.DatabaseURL == "" {
 		return Config{}, fmt.Errorf("OSTOUL_DATABASE_URL is required when OSTOUL_STORE=postgres")
@@ -381,4 +405,15 @@ func splitCSV(s string) []string {
 		}
 	}
 	return out
+}
+
+func rejectLocalhostStripeURL(name, raw string) error {
+	u := strings.ToLower(strings.TrimSpace(raw))
+	if u == "" {
+		return nil
+	}
+	if strings.Contains(u, "localhost") || strings.Contains(u, "127.0.0.1") {
+		return fmt.Errorf("%s must not use localhost/127.0.0.1 in production when Stripe is configured", name)
+	}
+	return nil
 }

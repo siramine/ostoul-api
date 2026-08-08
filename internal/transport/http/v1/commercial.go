@@ -39,6 +39,17 @@ func (h *Handler) requireEntitlement(w http.ResponseWriter, r *http.Request, fla
 	return true
 }
 
+func (h *Handler) ensureQuota(w http.ResponseWriter, r *http.Request, tid, resource string) bool {
+	if h.deps.Billing == nil {
+		return true
+	}
+	if err := h.deps.Billing.EnsureQuota(r.Context(), tid, resource); err != nil {
+		httpx.WriteError(w, err)
+		return false
+	}
+	return true
+}
+
 // requireActiveSubscription blocks unpaid/canceled tenants on core APIs.
 // Billing routes stay reachable so operators can recover (checkout/portal/admin plan).
 func (h *Handler) requireActiveSubscription(w http.ResponseWriter, r *http.Request) bool {

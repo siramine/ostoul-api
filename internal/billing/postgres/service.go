@@ -85,6 +85,48 @@ func (s *Service) Require(ctx context.Context, tenantID, entitlement string) err
 	return nil
 }
 
+// EnsureQuota rejects creates when the tenant is at or over the plan cap.
+func (s *Service) EnsureQuota(ctx context.Context, tenantID, resource string) error {
+	sub, err := s.GetSubscription(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	limits := billing.LimitsForPlan(sub.Plan)
+	var limit int
+	var count int
+	switch strings.ToLower(strings.TrimSpace(resource)) {
+	case billing.QuotaVehicles:
+		limit = limits.MaxVehicles
+		if limit == 0 {
+			return nil
+		}
+		err = s.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM vehicles WHERE tenant_id=$1`, tenantID).Scan(&count)
+	case billing.QuotaDevices:
+		limit = limits.MaxDevices
+		if limit == 0 {
+			return nil
+		}
+		err = s.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM devices WHERE tenant_id=$1`, tenantID).Scan(&count)
+	case billing.QuotaSeats:
+		limit = limits.MaxSeats
+		if limit == 0 {
+			return nil
+		}
+		err = s.Pool.QueryRow(ctx, `
+			SELECT COUNT(*) FROM org_users
+			WHERE tenant_id=$1 AND lower(status) NOT IN ('erased','disabled')`, tenantID).Scan(&count)
+	default:
+		return apperr.Validation("unknown quota resource", apperr.FieldIssue{Field: "resource", Issue: "must be vehicles, devices, or seats"})
+	}
+	if err != nil {
+		return err
+	}
+	if count >= limit {
+		return billing.QuotaExceeded(resource, limit, count)
+	}
+	return nil
+}
+
 func (s *Service) SetPlan(ctx context.Context, tenantID, plan string) (billing.Subscription, error) {
 	plan = billing.NormalizePlan(plan)
 	if !billing.ValidPlan(plan) {
@@ -202,14 +244,18 @@ func (s *Service) HandleStripeWebhook(ctx context.Context, payload []byte, sigHe
 		return s.applySubscription(ctx, obj, false)
 	case "customer.subscription.deleted":
 		return s.applySubscription(ctx, obj, true)
-	case "invoice.payment_failed":
-		return s.applyInvoicePaymentFailed(ctx, obj)
+	case "invoice.payment_failed", "invoice.payment_succeeded":
+		status, ok := billing.SubscriptionStatusForInvoiceEvent(ev.Type)
+		if !ok {
+			return nil
+		}
+		return s.applyInvoiceStatus(ctx, obj, status)
 	default:
 		return nil
 	}
 }
 
-func (s *Service) applyInvoicePaymentFailed(ctx context.Context, raw json.RawMessage) error {
+func (s *Service) applyInvoiceStatus(ctx context.Context, raw json.RawMessage, status string) error {
 	var inv struct {
 		Customer     string `json:"customer"`
 		Subscription string `json:"subscription"`
@@ -226,8 +272,8 @@ func (s *Service) applyInvoicePaymentFailed(ctx context.Context, raw json.RawMes
 		return nil
 	}
 	_, err := s.Pool.Exec(ctx, `
-		UPDATE subscriptions SET status='past_due', updated_at=now()
-		WHERE tenant_id=$1`, tenantID)
+		UPDATE subscriptions SET status=$2, updated_at=now()
+		WHERE tenant_id=$1`, tenantID, status)
 	return err
 }
 
