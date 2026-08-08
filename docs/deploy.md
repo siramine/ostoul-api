@@ -243,91 +243,137 @@ Prefer this over `OSTOUL_STORAGE_LOCAL_DIR` so uploads survive VPS rebuilds and 
 
 ## 7. Edge TLS (Caddy)
 
-Install Caddy on the host (or as a Compose service). Example Caddyfile:
+Install Caddy on the host (or as a Compose service). Example Caddyfile with HSTS (required for staging/prod security smoke when `OSTOUL_API_BASE` is `https://…`):
 
 ```caddy
 fleet.example.com {
     encode gzip
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        # nginx already sets CSP/XFO on the SPA; edge HSTS is the VPS gate.
+    }
     reverse_proxy 127.0.0.1:3000
 }
 ```
 
 Bind web in Compose as `"127.0.0.1:3000:80"` — not `0.0.0.0:3000`.
 
-Caddy obtains Let’s Encrypt certificates automatically. Keep Postgres, Kafka, Traccar UI, metrics, and ingest-http off the public internet. Publish Traccar **device** ports only if trackers dial your public IP.
+Caddy obtains Let’s Encrypt certificates automatically and redirects HTTP→HTTPS by default. Keep Postgres, Kafka, Traccar UI, metrics, and ingest-http off the public internet. Publish Traccar **device** ports only if trackers dial your public IP.
+
+**VPS gate:** `make smoke-security` with `OSTOUL_API_BASE=https://fleet.example.com` must **PASS** `http-https-redirect` and `hsts` (FAIL if missing — not SKIP).
 
 ---
 
-## 8. First deploy sequence
+## 8. First deploy sequence (staging / private pilot VPS)
 
-From `/opt/ostoul` (using checked-in prod compose):
+Exact bring-up from a fresh hardened VPS (after §3–§5). Substitute `fleet.example.com` and paths as needed.
+
+### 8.0 Laptop preflight (no VPS required)
 
 ```bash
-# 1) Pin release tags
+# From ostoul-api repo root — proves prod compose YAML + example env substitute.
+make compose-prod-config
+# Expect: compose-prod-config: OK
+
+# Bootstrap CLI usage (no DB write):
+go run ./cmd/bootstrap
+# Expect: usage text, exit 2
+```
+
+### 8.1 On the VPS — clone + secrets
+
+```bash
+sudo mkdir -p /opt/ostoul /opt/ostoul/backups
+sudo chown ostoul:ostoul /opt/ostoul /opt/ostoul/backups
+cd /opt/ostoul
+
+git clone git@github.com:YOU/ostoul-api.git api
+git clone git@github.com:YOU/ostoul-web.git web
+
+cp /opt/ostoul/api/.env.production.example /opt/ostoul/.env
+chmod 600 /opt/ostoul/.env
+# Fill REPLACE_* secrets; set OSTOUL_WS_ALLOWED_ORIGINS / CORS to https://fleet.example.com
+# Keep POSTGRES_PASSWORD identical inside OSTOUL_DATABASE_URL
+
+# Optional: absolute env_file for compose services
+# export OSTOUL_ENV_FILE=/opt/ostoul/.env
+# export OSTOUL_WEB_CONTEXT=/opt/ostoul/web
+```
+
+### 8.2 Build + data plane + migrate + apps
+
+```bash
+cd /opt/ostoul
+COMPOSE="docker compose --env-file /opt/ostoul/.env -f /opt/ostoul/api/deploy/docker/docker-compose.prod.yml"
+
+# Pin release tags (recommended)
 cd api && git fetch && git checkout <release-tag>
 cd ../web && git fetch && git checkout <release-tag>
+cd /opt/ostoul
 
-COMPOSE="docker compose --env-file /opt/ostoul/.env -f /opt/ostoul/api/deploy/docker/docker-compose.prod.yml"
-# If web checkout is not sibling of api, set OSTOUL_WEB_CONTEXT=/opt/ostoul/web
-
-# 2) Build images
 $COMPOSE build
-
-# 3) Start data plane + topics + migrate-before-start (compose depends_on migrate)
 $COMPOSE up -d postgres kafka
 $COMPOSE run --rm kafka-init
 $COMPOSE run --rm migrate
-
-# 4) App processes (migrate dependency also runs on up if not yet completed)
 $COMPOSE up -d
-
-# 5) Edge
-sudo systemctl reload caddy
 ```
 
-### Bootstrap first admin
+### 8.3 Caddy TLS
+
+```bash
+# Install Caddy (distro packages or official repo), place Caddyfile from §7 at
+# /etc/caddy/Caddyfile (or /opt/ostoul/Caddyfile), then:
+sudo systemctl enable --now caddy
+sudo systemctl reload caddy
+# Confirm: curl -fsSI https://fleet.example.com | grep -i strict-transport
+```
+
+### 8.4 Bootstrap first Admin
 
 Do **not** use migration seed users with password `password` (purged by `000040_purge_dev_seed_logins.sql`).
 
 ```bash
-# After migrate on an empty/prod DB:
-docker compose run --rm api ostoul-bootstrap \
+$COMPOSE run --rm api ostoul-bootstrap \
   -tenant-name "Pilot Co" \
   -email admin@pilot.ma \
   -name "Ada Admin" \
   -password 'choose-a-long-secret'
 
-# Host-side equivalent:
-make bootstrap ARGS='-tenant-name "Pilot Co" -email admin@pilot.ma -name "Ada Admin" -password "…"'
+# Host-side equivalent (needs OSTOUL_DATABASE_URL reachable from laptop/SSH tunnel):
+# make bootstrap ARGS='-tenant-name "Pilot Co" -email admin@pilot.ma -name "Ada Admin" -password "…"'
 ```
 
 Store the password in a password manager; invite additional operators from the UI; rotate after first login.
 
-**Local/dev only:** `make seed` recreates atlas demo logins (`dispatcher@` / `admin@` / `viewer@` / `driver@` with password `password`). Never run `make seed` against production.
+**Local/dev only:** `make seed` recreates atlas demo logins. Never run `make seed` / `make seed-heavy` against a customer production DB.
 
-**Existing DBs already past migrate:** `make purge-dev-seed` or `psql "$OSTOUL_DATABASE_URL" -f scripts/purge-dev-seed.sql` (idempotent; same deletes as 000040).
+**Existing DBs already past migrate:** `make purge-dev-seed` or `psql "$OSTOUL_DATABASE_URL" -f scripts/purge-dev-seed.sql`.
 
-### Traccar
+### 8.5 Traccar
 
 1. Admin UI only via SSH tunnel: `ssh -L 8082:127.0.0.1:8082 ostoul@VPS`
-2. Change admin password; `DATABASE_REGISTER_UNKNOWN=false`
-3. `FORWARD_URL=http://ingest-http:8083/internal/traccar/webhook` with header secret matching `.env`
-4. Mint API token → `OSTOUL_TRACCAR_API_TOKEN` → restart api / worker as needed
+2. Change admin password; `DATABASE_REGISTER_UNKNOWN=false` (prod compose already sets this)
+3. Forward URL is wired in compose to `http://ingest-http:8083/internal/traccar/webhook` with `OSTOUL_TRACCAR_WEBHOOK_SECRET`
+4. Mint API token → `OSTOUL_TRACCAR_API_TOKEN` in `.env` → `$COMPOSE up -d api worker`
 
-### Smoke
+### 8.6 Smoke (point scripts at the public origin)
 
 ```bash
 curl -fsS https://fleet.example.com/health
 curl -fsS https://fleet.example.com/ready
 curl -fsS https://fleet.example.com/api/v1/health
 
-# Automated checklists (from ostoul-api repo; point at staging/prod URL):
-# OSTOUL_API_BASE=https://fleet.example.com OSTOUL_INGEST_HTTP_BASE=https://ingest.example.com \
-#   make smoke-security   # omit OSTOUL_SMOKE_ALLOW_SEED on staging
-# OSTOUL_API_BASE=https://fleet.example.com \
-#   OSTOUL_SMOKE_EMAIL=admin@pilot.ma OSTOUL_SMOKE_PASSWORD='…' make smoke-pilot
+# From a machine that can reach the public URL (and ingest-http privately or via tunnel):
+# Staging: omit OSTOUL_SMOKE_ALLOW_SEED so atlas password login must fail.
+OSTOUL_API_BASE=https://fleet.example.com \
+  OSTOUL_INGEST_HTTP_BASE=http://127.0.0.1:8083 \
+  make smoke-security
 
-# Pilot-Trust path: login → positions → trips → alerts → jobs
+OSTOUL_API_BASE=https://fleet.example.com \
+  OSTOUL_SMOKE_EMAIL=admin@pilot.ma OSTOUL_SMOKE_PASSWORD='…' \
+  make smoke-pilot
+
+# Manual Pilot-Trust path:
 TOKEN=$(curl -fsS -X POST https://fleet.example.com/api/v1/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"email":"admin@pilot.ma","password":"…"}' | jq -r .accessToken)
@@ -335,10 +381,12 @@ curl -fsS -H "Authorization: Bearer $TOKEN" https://fleet.example.com/api/v1/veh
 curl -fsS -H "Authorization: Bearer $TOKEN" 'https://fleet.example.com/api/v1/trips?limit=5'
 curl -fsS -H "Authorization: Bearer $TOKEN" 'https://fleet.example.com/api/v1/alerts?limit=5'
 curl -fsS -H "Authorization: Bearer $TOKEN" 'https://fleet.example.com/api/v1/jobs?limit=5'
-# UI: live map SSE/WS → trip playback → alert ack → job PoD upload
 ```
 
-Full checklist: [go-live-plan.md](go-live-plan.md) §11.1. Security: §11.4. Scale: [scale-500](features/scale-500.md) (A10 local PASS 2026-08-08).
+Full checklist: [go-live-plan.md](go-live-plan.md) §11.1. Security: §11.4. Scale: [scale-500](features/scale-500.md) (A10 local PASS 2026-08-08; staging A10 via `make staging-a10`).
+
+**Blocked without VPS:** TLS/HSTS PASS, staging `smoke-security`/`smoke-pilot` against the real hostname, staging A10 Done, cutover §12.
+
 ---
 
 ## 9. Backups and retention
@@ -405,6 +453,28 @@ docker compose up -d
 
 Config-only change: edit `/opt/ostoul/.env` → `docker compose up -d <service>`.
 
+### 10.1 JWT secret rotate drill (go-live §11.3)
+
+Ostoul verifies HS256 with a **single** `OSTOUL_JWT_SECRET` — no dual-secret grace window. Rotation is a hard cutover: every existing access token becomes invalid immediately.
+
+```bash
+# 1) Announce short maintenance / force re-login for operators
+# 2) Generate and set the new secret (≥32 chars; prefer 48+ base64)
+openssl rand -base64 48
+# edit /opt/ostoul/.env → OSTOUL_JWT_SECRET=<new>
+
+# 3) Recreate every process that verifies JWTs (api is mandatory)
+COMPOSE="docker compose --env-file /opt/ostoul/.env -f /opt/ostoul/api/deploy/docker/docker-compose.prod.yml"
+$COMPOSE up -d --force-recreate api
+
+# 4) Expect: old Bearer tokens → 401; fresh login → 200 + new token
+# 5) Optional: POST /api/v1/auth/revoke-all before rotate is belt-and-suspenders
+#    (denylist/revocation watermark); rotate still invalidates all signatures.
+# 6) Log date, operator, and that re-login succeeded
+```
+
+Also rotate `OSTOUL_TRACCAR_WEBHOOK_SECRET` the same way (update `.env` **and** Traccar `FORWARD_HEADER` via compose recreate of `traccar` + `ingest-http`). Schedule both on the day-2 calendar (go-live §13).
+
 ### Rollback
 
 1. `git checkout` previous release tags on api/web
@@ -454,6 +524,19 @@ Code gaps for multi-replica (shared rate limiter, job leases, force S3) are inve
 
 Incident starting points: API `/health` + `/ready`, ingest-http `/ready`, Kafka consumer lag metrics (`:2112`–`:2115`), Postgres disk, Traccar forward failures.
 
+### 13.1 Prometheus scrape + alert stubs (go-live §8)
+
+Metrics stay on the **private** Docker network (`OSTOUL_METRICS_ADDR`):
+
+| Job | Port | Notes |
+|-----|------|-------|
+| `ostoul-api` | `:2112` | Not on public API mux |
+| `ostoul-ingest-http` | `:2113` | Scale-500 primary |
+| `ostoul-ingest` | `:2114` | Outbox |
+| `ostoul-worker` | `:2115` | Domain consumers |
+
+Alert rule stubs (lag, DLQ, `/ready`/up, disk, cert): [`deploy/prometheus/alerts.yml`](../deploy/prometheus/alerts.yml). Wire into Prometheus / Grafana Alloy on the VPS; do not publish scrape ports. Chaos check: stop Kafka briefly → expect lag alert → recover.
+
 ---
 
 ## Related deliverables still to add in-repo
@@ -463,3 +546,9 @@ Incident starting points: API `/health` + `/ready`, ingest-http `/ready`, Kafka 
 - [x] `.env.production.example` (committed template; no secrets)
 - [x] Web Dockerfile build-args for `VITE_*` prod values
 - [x] Backup/restore drill script — `make backup-restore-drill`
+- [x] Staging bring-up commands + Caddy HSTS — this file §7–§8
+- [x] `make smoke-security` / `make smoke-pilot` with `OSTOUL_API_BASE`
+- [x] `make staging-a10` runbook driver (A10 staging Done only after real PASS)
+- [x] Prometheus alert stubs — `deploy/prometheus/alerts.yml`
+- [x] JWT rotate drill — §10.1
+- [ ] Staging VPS evidence: TLS/HSTS smoke PASS, staging A10 PASS, on-call contacts

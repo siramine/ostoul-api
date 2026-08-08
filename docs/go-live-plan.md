@@ -6,7 +6,7 @@ Related: [roadmap](roadmap.md) · [go-live feature gaps](go-live-feature-gaps.md
 
 **Status of product code:** roadmap iterations **I0–I15** are `done`. This plan is about **shipping safely**, not building missing product surface. Product-vs-ops gap inventory (primary bar: Tier **C — Public SaaS**): [go-live-feature-gaps.md](go-live-feature-gaps.md).
 
-**Current blockers (as of 2026-08-08):** See the prioritized inventory in [go-live-feature-gaps.md](go-live-feature-gaps.md) (Tier **C** primary). Headline: CI may still be red (lint); no org create / signup / email verify; JWT in `localStorage` (query token SSE/WS-only); legal pages; Tier C GDPR depth beyond tenant-scoped erase. **A1–A10** closed for Pilot-Trust (seeds, webhook/simulate, metrics/`/ready`, WS/CORS, login rate+status, query-token, billing fail-closed, tenant-scoped GDPR erase, prod config guards + prod compose + backup/restore drill, **local load-acceptance PASS**). Password reset deferred for Admin-provisioned pilots. Re-run A10 on staging VPS before Tier B ≥100 devices. Full evidence tables in the gaps doc.
+**Current blockers (as of 2026-08-08):** See the prioritized inventory in [go-live-feature-gaps.md](go-live-feature-gaps.md) (Tier **C** primary). Headline: CI lint not verified green on current (unpushed) HEAD; no org create / signup / email verify; JWT in `localStorage` (query token SSE/WS-only); legal pages; Tier C GDPR depth beyond tenant-scoped erase. **A1–A10** closed for Pilot-Trust on **local compose**. **Staging / VPS still open:** TLS/HSTS evidence, `smoke-security`/`smoke-pilot` against public HTTPS origin, A10 staging PASS (`make staging-a10`), on-call contacts, Prometheus scrape wired (stubs in `deploy/prometheus/alerts.yml`). Password reset deferred for Admin-provisioned pilots. Re-run A10 on staging VPS before Tier B ≥100 devices. Full evidence tables in the gaps doc.
 
 ---
 
@@ -318,7 +318,7 @@ Record: dump path, restore duration, who signed off, any migration drift notes. 
   - `ostoul_ingest_outbox_pending`
   - `ostoul_worker_consumer_lag`
   - stage durations `ostoul_ingest_stage_duration`
-- [ ] Alerts (minimum):
+- [x] Alerts (minimum) — **stubs shipped:** [`deploy/prometheus/alerts.yml`](../deploy/prometheus/alerts.yml) (ready/up, lag, outbox, DLQ/errors, disk, cert). Wire + fire in chaos test still open (VPS).
   - ingest-http `/ready` failing
   - consumer lag above gate thresholds for N minutes
   - DLQ depth growing
@@ -329,7 +329,7 @@ Record: dump path, restore duration, who signed off, any migration drift notes. 
 - [ ] Error monitoring on web (Sentry or equivalent) — recommended Tier B+.
 - [ ] Uptime check on public HTTPS + `/health`.
 
-**Exit:** Staging scrape works; at least one alert fires in a chaos test (stop Kafka briefly, confirm lag alert); on-call contact listed in `docs/deploy.md`.
+**Exit:** Staging scrape works; at least one alert fires in a chaos test (stop Kafka briefly, confirm lag alert); on-call contact listed in `docs/deploy.md`. Stub rules + runbook pointers: [deploy.md](deploy.md) §13.1.
 
 ---
 
@@ -429,12 +429,18 @@ Checklist:
 Follow [scale-500](features/scale-500.md) on **staging** (never against prod customer DB with `seed-heavy`):
 
 ```text
-compose-down → compose-up → seed-heavy → compose-sim-heavy → make load-acceptance
+make staging-a10
+# or EXECUTE on staging host:
+# OSTOUL_STAGING_A10_EXECUTE=1 make staging-a10
+# = compose-down → compose-up → seed-heavy → compose-sim-heavy → make load-acceptance
+# Uses local/dev compose + sim profile (prod compose has no simulate binary).
 ```
 
 Gates (steady state): ≥100 pos/s processed, 0 process/DLQ/enqueue errors, lag/outbox under documented thresholds, pipeline delay avg &lt; 5s.
 
-**Local A10 (2026-08-08):** **PASS** — 900s window, rate **100.0/s**, errors/dlq **0**, enqueue_avg **42.2ms**, lag **0**, outbox **0**, worker_lag **2**, pipeline_delay_avg **4172.8ms**. Evidence: [scale-500](features/scale-500.md). Re-run on staging VPS before cutover for Tier B ≥100 devices.
+**Local A10 (2026-08-08):** **PASS** — 900s window, rate **100.0/s**, errors/dlq **0**, enqueue_avg **42.2ms**, lag **0**, outbox **0**, worker_lag **2**, pipeline_delay_avg **4172.8ms**. Evidence: [scale-500](features/scale-500.md).
+
+**Staging A10:** **OPEN** — runbook + `make staging-a10` shipped; mark Done only after a real PASS on a disposable staging stack (append snapshot to scale-500.md). Required before cutover for Tier B ≥100 devices.
 
 For smaller pilots, run a reduced seed and record the observed rate as the accepted capacity.
 
@@ -443,16 +449,18 @@ For smaller pilots, run a reduced seed and record the observed rate as the accep
 - [ ] Stop Kafka 2–5 minutes → Traccar retries / lag recovers → DLQ empty or operable
 - [ ] Restart `worker` replicas → consumers resume
 - [ ] Restore DB from backup to a scratch instance
-- [ ] Rotate `OSTOUL_JWT_SECRET` procedure (expect all sessions invalid) documented
+- [x] Rotate `OSTOUL_JWT_SECRET` procedure (expect all sessions invalid) documented — [deploy.md](deploy.md) §10.1 (hard cutover; no dual-secret). Execute once on staging and log result before Tier B+.
 
 ### 11.4 Security smoke
 
-Automated: `make smoke-security` (`scripts/smoke-security.ps1` / `.sh`). Staging without seed: omit `OSTOUL_SMOKE_ALLOW_SEED` so atlas `password` login must fail. Local harness: `OSTOUL_SMOKE_ALLOW_SEED=1`.
+Automated: `make smoke-security` (`scripts/smoke-security.ps1` / `.sh`). Staging without seed: omit `OSTOUL_SMOKE_ALLOW_SEED` so atlas `password` login must fail. Local harness: `OSTOUL_SMOKE_ALLOW_SEED=1`. Point at any host via `OSTOUL_API_BASE` / `OSTOUL_INGEST_HTTP_BASE`.
 
 **Local compose (2026-08-08):** `/ready` PASS; `/metrics` → 404; webhook without secret → 401; CORS evil origin no ACAO; WS evil Origin → 401; seed login SKIP (ALLOW_SEED=1); HTTP→HTTPS / HSTS **SKIP** (TLS edge is staging VPS only).
 
+**Staging VPS gate:** with `OSTOUL_API_BASE=https://…`, `http-https-redirect` and `hsts` must **PASS** (FAIL if missing — Caddyfile in [deploy.md](deploy.md) §7). Not marked Done until run against a real HTTPS origin.
+
 - [x] Seed emails cannot log in with `password` after migrate `000040` (A1) — unit/migrate path; staging: run smoke without ALLOW_SEED
-- [ ] HTTP→HTTPS redirect; HSTS present *(staging VPS / Caddy only)*
+- [ ] HTTP→HTTPS redirect; HSTS present *(staging VPS / Caddy only — script enforces PASS on https bases)*
 - [x] Metrics and DB ports not public (`/metrics` absent on `:8080`; scrape `:2112`+ privately) (A3)
 - [x] Webhook without secret rejected (A2)
 - [x] Disallowed WS/CORS origin rejected; login returns 429 after rate limit; disabled user cannot login (A4–A5)

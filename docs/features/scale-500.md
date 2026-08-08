@@ -70,6 +70,26 @@ Clean run after `compose-up` → `seed-heavy` (500) → `compose-sim-heavy` → 
 
 Earlier disrupted attempt (mid-window `make seed` reset fleet to 50): rate **77.8/s**, errors/dlq **84** — **FAIL**; not counted toward A10. Re-run on staging VPS before marketing Tier B ≥100 devices in production.
 
+### Staging A10 (VPS) — OPEN until real PASS
+
+**Never** run `seed-heavy` / sim against a customer production database. Use a disposable staging box (or wipeable staging volumes).
+
+Prod compose (`docker-compose.prod.yml`) **omits** `ostoul-simulate`. For the load gate, use the **local/dev** compose + `sim` profile on that staging host (same path as local A10):
+
+```bash
+# Print runbook only:
+make staging-a10
+
+# On the staging host (destructive to that stack's volumes):
+OSTOUL_STAGING_A10_EXECUTE=1 make staging-a10
+# Equivalent manual sequence:
+#   make compose-down && make compose-up && make seed-heavy && make compose-sim-heavy
+#   # wait for steady ~≥100/s, then:
+#   make load-acceptance
+```
+
+Scripts: `scripts/staging-a10.ps1` / `.sh`. After a real PASS, append a **Validation snapshot (staging)** table here with the same metrics columns as the local PASS above, then mark A10 staging Done in go-live docs. Until then status remains **OPEN**.
+
 ### Validation snapshot (2026-08-02 / 08-03)
 
 | Scenario | Rate | Lag | commit | tx_total | Notes |

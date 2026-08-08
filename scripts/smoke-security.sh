@@ -63,11 +63,20 @@ else
 fi
 
 if [[ "$API_BASE" == https://* ]]; then
+  http_probe="${API_BASE/https:/http:}"
+  redir_headers=$(curl -sS -D - -o /dev/null --max-time 10 --max-redirs 0 "$http_probe" || true)
+  redir_code=$(printf '%s' "$redir_headers" | awk 'NR==1{print $2}')
+  location=$(printf '%s' "$redir_headers" | awk -F': ' 'tolower($1)=="location"{gsub(/\r/,"",$2); print $2}')
+  if [[ "$redir_code" =~ ^3 && "$location" == https://* ]]; then
+    pass "http-https-redirect" "HTTP ${redir_code} -> ${location}"
+  else
+    fail "http-https-redirect" "expected 3xx to https, got ${redir_code} loc=${location} (Caddy/edge gate)"
+  fi
   hsts=$(curl -sS -D - -o /dev/null --max-time 10 "$API_BASE" | awk -F': ' 'tolower($1)=="strict-transport-security"{gsub(/\r/,"",$2); print $2}')
-  if [[ -n "$hsts" ]]; then pass "hsts" "$hsts"; else skip "hsts" "no HSTS header (configure at TLS edge)"; fi
+  if [[ -n "$hsts" ]]; then pass "hsts" "$hsts"; else fail "hsts" "no Strict-Transport-Security (configure Caddy HSTS — deploy.md §7)"; fi
 else
-  skip "http-https-redirect" "API base is http (TLS edge is staging/VPS-only)"
-  skip "hsts" "API base is http (TLS edge is staging/VPS-only)"
+  skip "http-https-redirect" "API base is http (TLS/HSTS is staging VPS gate — set OSTOUL_API_BASE=https://…)"
+  skip "hsts" "API base is http (TLS/HSTS is staging VPS gate — set OSTOUL_API_BASE=https://…)"
 fi
 
 echo ""

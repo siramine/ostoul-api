@@ -38,7 +38,7 @@ Related brief: [competitive-assessment.md](competitive-assessment.md)
 4. No self-serve signup / org create; no password reset / email verify *(password reset deferred for Admin-provisioned pilots)*
 5. ~~Billing fail-open (nil → Enterprise); `past_due` still entitled; core routes mostly ungated~~ **(A7 closed)**
 6. ~~GDPR erase shallow and not tenant-scoped on `users`~~ **(A8 closed)**
-7. ~~Prod deploy / secrets / backups incomplete~~ **(prod compose + config guards + restore drill closed; A10 local load PASS; CI lint may still be open)**
+7. ~~Prod deploy / secrets / backups incomplete~~ **(prod compose + config guards + restore drill closed; A10 local load PASS; staging runbook + alert stubs + JWT rotate notes shipped; CI lint / VPS evidence still open)**
 8. ~~Product honesty gaps (MFA badge, always-green billing, dead onboarding `settings` step)~~ **(MFA hidden; billing status badge; org_profile remapped)**
 9. ~~Unauthenticated `/metrics` on public API mux; WS `InsecureSkipVerify`~~ **(A3–A4 closed)**
 10. ~~No login rate limit / lockout; Login ignores `users.status`~~ **(A5 closed)**
@@ -615,7 +615,7 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 | A7 | A | P0 | Billing fail-closed + past_due gate | **Done:** nil billing → 503 in prod; `past_due`/canceled/suspended blocked on core APIs; billing routes exempt; honest Billing UI | Paid access only | Stripe webhooks | M | Nil billing denied in prod; past_due blocked |
 | A8 | A | P0 | Tenant-scoped GDPR erase | **Done:** resolve via membership; erase org_users/membership/notifications/audit for one tenant; wipe login only when no remaining memberships; tests | Safe erase | Legal policy | M | Erase cannot affect other tenants |
 | A9 | A | P0 | Backups + restore drill | **Done:** `make backup-restore-drill`; local compose smoke recorded in deploy §9 (2026-08-08 PASS); re-run on staging VPS before cutover | Recoverability | S3/ops | M | Documented successful restore |
-| A10 | A | P0 | Staging load gate | **Done (local 2026-08-08):** `make load-acceptance` 900s PASS at 100.0/s, 0 errors/dlq; re-run on staging VPS before Tier B ≥100 | Proven scale | Staging env | M | `load-acceptance` green at marketed N |
+| A10 | A | P0 | Staging load gate | **Done (local 2026-08-08):** `make load-acceptance` 900s PASS at 100.0/s, 0 errors/dlq. **Staging OPEN:** `make staging-a10` runbook; mark Done only after real staging PASS | Proven scale | Staging env | M | `load-acceptance` green at marketed N |
 
 ### Phase B: Financial value
 
@@ -668,7 +668,7 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 
 ## 18.14 Recommended next implementation milestone
 
-**Milestone name:** Pilot-Trust Gate (Tier A → B)
+**Milestone name:** Pilot-Trust Gate (Tier A → B) — **local exit complete**; **staging VPS phase in progress**
 
 **Goal:** Make Ostoul safe to sell as a **controlled paid pilot** without claiming public SaaS.
 
@@ -686,12 +686,25 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 9. ~~Load gate A10~~ **(local compose PASS 2026-08-08; see [scale-500](features/scale-500.md))**  
 10. ~~Security + pilot smoke scripts~~ **(`make smoke-security` / `make smoke-pilot`)**  
 11. ~~Honesty: Help URL + prod-safe fleet error copy; CI Timescale image~~ **(closed)**  
+12. ~~Staging deploy runbook exact commands + Caddy HSTS + JWT rotate notes + Prometheus alert stubs + `make staging-a10`~~ **(docs/scripts closed 2026-08-08; VPS evidence still open)**  
+
+**Still VPS-only (do not mark Done without evidence):**
+
+| Item | Status |
+|------|--------|
+| `make compose-prod-config` / bootstrap usage | **PASS locally** (2026-08-08) |
+| Bring-up on real VPS (`docs/deploy.md` §8) | **Blocked** — needs host + secrets |
+| `smoke-security` / `smoke-pilot` on `https://…` | **Blocked** — TLS/HSTS gate |
+| A10 staging PASS | **OPEN** — runbook ready (`make staging-a10`) |
+| Prometheus scrape + chaos alert fire | **OPEN** — stubs in `deploy/prometheus/alerts.yml` |
+| CI lint green on pushed HEAD | **OPEN** — local golangci may be uninstalled; last remote CI red on older commits |
+| On-call contacts filled | **OPEN** |
 
 **Out of scope for this milestone:** route optimization, cold-chain, immobilization, driver scoring engine, vertical packs, public self-serve signup.
 
 **Exit criteria**
 
-- ~~Security smoke checklist in go-live plan §11.4 passes on staging~~ **(local PASS 2026-08-08; TLS/HSTS SKIP until VPS edge)**  
+- ~~Security smoke checklist in go-live plan §11.4 passes on staging~~ **(local PASS 2026-08-08; TLS/HSTS SKIP until VPS edge; https bases now FAIL without HSTS)**  
 - ~~Pilot tenant can complete map → trip → alert → job path~~ **(bootstrap Admin API path PASS; empty fleet until devices provisioned; atlas seed path has full data)**  
 - ~~Subscription inactive states cannot use core APIs~~ **(A7)**  
 - Written go/no-go for first paid pilot customer — **see below**  
@@ -707,7 +720,7 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 
 **NO-GO for public SaaS (Tier C)** until signup/verify/reset, session posture, legal pages, deeper GDPR/org offboarding, Stripe dunning, and monitoring/SLO close.
 
-**CONDITIONAL for marketing ≥100 devices / 500@5s:** local A10 **PASS** (100.0/s, 0 errors). Re-run `make load-acceptance` on the staging VPS before promising that capacity in a contract.
+**CONDITIONAL for marketing ≥100 devices / 500@5s:** local A10 **PASS** (100.0/s, 0 errors). Re-run `make load-acceptance` / `make staging-a10` on the staging VPS before promising that capacity in a contract.
 
 **Then:** Tier C SaaS milestone (signup, reset/verify, session posture, legal, GDPR depth, Stripe dunning, load/SLO on staging VPS).
 

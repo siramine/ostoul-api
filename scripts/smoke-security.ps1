@@ -162,21 +162,43 @@ try {
   Add-Result "ws-origin-reject" "SKIP" $_.Exception.Message
 }
 
-# 7) TLS/HSTS - only meaningful on https
+# 7) TLS/HSTS — required when OSTOUL_API_BASE is https (staging/prod VPS gate)
 if ($ApiBase -match '^https://') {
+  $httpProbe = $ApiBase -replace '^https://', 'http://'
   try {
-    $r = Invoke-WebRequest -UseBasicParsing -Uri $ApiBase -TimeoutSec 10 -MaximumRedirection 0 -ErrorAction SilentlyContinue
+    $redir = Invoke-WebRequest -UseBasicParsing -Uri $httpProbe -TimeoutSec 10 -MaximumRedirection 0 -ErrorAction SilentlyContinue
+    $code = [int]$redir.StatusCode
+    $loc = $redir.Headers["Location"]
+    if ($code -ge 300 -and $code -lt 400 -and $loc -match '^https://') {
+      Add-Result "http-https-redirect" "PASS" "HTTP $code -> $loc"
+    } else {
+      Add-Result "http-https-redirect" "FAIL" "expected 3xx to https, got $code loc=$loc (Caddy/edge gate)"
+    }
   } catch [System.Net.WebException] {
-    $r = $_.Exception.Response
+    $resp = $_.Exception.Response
+    if ($null -ne $resp) {
+      $code = [int]$resp.StatusCode
+      $loc = $resp.Headers["Location"]
+      if ($code -ge 300 -and $code -lt 400 -and $loc -match '^https://') {
+        Add-Result "http-https-redirect" "PASS" "HTTP $code -> $loc"
+      } else {
+        Add-Result "http-https-redirect" "FAIL" "expected 3xx to https, got $code loc=$loc"
+      }
+    } else {
+      Add-Result "http-https-redirect" "FAIL" $_.Exception.Message
+    }
   }
-  if ($null -ne $r -and $r.Headers["Strict-Transport-Security"]) {
-    Add-Result "hsts" "PASS" $r.Headers["Strict-Transport-Security"]
-  } else {
-    Add-Result "hsts" "SKIP" "no HSTS header (configure at TLS edge / staging VPS)"
+  try {
+    $r = Invoke-WebRequest -UseBasicParsing -Uri $ApiBase -TimeoutSec 10
+    $hsts = $r.Headers["Strict-Transport-Security"]
+    if ($hsts) { Add-Result "hsts" "PASS" $hsts }
+    else { Add-Result "hsts" "FAIL" "no Strict-Transport-Security (configure Caddy HSTS — deploy.md §7)" }
+  } catch {
+    Add-Result "hsts" "FAIL" $_.Exception.Message
   }
 } else {
-  Add-Result "http-https-redirect" "SKIP" "API base is http (TLS edge is staging/VPS-only)"
-  Add-Result "hsts" "SKIP" "API base is http (TLS edge is staging/VPS-only)"
+  Add-Result "http-https-redirect" "SKIP" "API base is http (TLS/HSTS is staging VPS gate — set OSTOUL_API_BASE=https://…)"
+  Add-Result "hsts" "SKIP" "API base is http (TLS/HSTS is staging VPS gate — set OSTOUL_API_BASE=https://…)"
 }
 
 Write-Host ""

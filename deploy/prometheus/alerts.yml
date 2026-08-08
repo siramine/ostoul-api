@@ -1,0 +1,94 @@
+# Ostoul Prometheus alert stubs (go-live-plan §8).
+# Wire into your Prometheus / Grafana Alloy / managed scrape config on the
+# private metrics network (:2112 api, :2113 ingest-http, :2114 ingest, :2115 worker).
+# These are starting points — tune forEach and thresholds after staging scrape works.
+#
+# Related: docs/features/scale-500.md · docs/go-live-plan.md §8 · docs/deploy.md §14
+
+groups:
+  - name: ostoul-readiness
+    rules:
+      - alert: OstoulAPIReadyDown
+        expr: up{job="ostoul-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Ostoul API scrape target down"
+          runbook: "docs/deploy.md §13 — check /ready via private network; compose logs api"
+
+      - alert: OstoulIngestHTTPReadyDown
+        expr: up{job="ostoul-ingest-http"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Ostoul ingest-http scrape target down"
+          runbook: "docs/deploy.md §13 — check ingest-http /ready (Postgres + Kafka)"
+
+  - name: ostoul-pipeline
+    rules:
+      - alert: OstoulRawConsumerLagHigh
+        expr: ostoul_raw_webhook_consumer_lag > 500
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Raw webhook consumer lag above scale-500 gate"
+          description: "lag={{ $value }} (gate < 500 steady-state)"
+
+      - alert: OstoulOutboxPendingHigh
+        expr: ostoul_ingest_outbox_pending > 1000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Outbox pending above scale-500 gate"
+          description: "pending={{ $value }} (gate < 1000)"
+
+      - alert: OstoulWorkerLagHigh
+        expr: ostoul_worker_consumer_lag > 5000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Worker consumer lag above scale-500 gate"
+
+      - alert: OstoulRawProcessErrors
+        expr: increase(ostoul_raw_webhook_processed_total{status="error"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Raw webhook process errors in the last 5m"
+          runbook: "Check ingest-http logs + ostoul.positions.raw.dlq; Admin DLQ API / cmd/dlq"
+
+      - alert: OstoulRawDLQGrowing
+        expr: increase(ostoul_raw_webhook_dlq_total[10m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Positions raw DLQ receiving messages"
+
+  - name: ostoul-ops
+    rules:
+      # Prefer blackbox / cert-exporter for public HTTPS; stub for documentation.
+      - alert: OstoulCertExpirySoon
+        expr: probe_ssl_earliest_cert_expiry - time() < 86400 * 14
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "TLS certificate expires within 14 days"
+          runbook: "docs/deploy.md §7 Caddy / Let's Encrypt"
+
+      # Requires node_exporter or managed disk metrics on the VPS.
+      - alert: OstoulPostgresDiskLow
+        expr: (node_filesystem_avail_bytes{mountpoint="/var/lib/docker"} / node_filesystem_size_bytes{mountpoint="/var/lib/docker"}) < 0.15
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Docker filesystem <15% free (Timescale + Kafka risk)"
+          runbook: "docs/deploy.md §9 — prune, expand disk, check Kafka retention"

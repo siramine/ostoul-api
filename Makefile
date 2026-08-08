@@ -1,4 +1,4 @@
-.PHONY: run run-api run-ingest run-ingest-http run-worker test tidy lint compose-up compose-down compose-logs compose-sim compose-sim-heavy compose-sim-stress compose-prod-config fmt vet migrate seed seed-heavy bootstrap purge-dev-seed simulate simulate-heavy dlq reset-telemetry prune-telemetry test-integration check-boundaries smoke-traccar smoke-security smoke-pilot load-acceptance backup-restore-drill
+.PHONY: run run-api run-ingest run-ingest-http run-worker test tidy lint compose-up compose-down compose-logs compose-sim compose-sim-heavy compose-sim-stress compose-prod-config fmt vet migrate seed seed-heavy bootstrap purge-dev-seed simulate simulate-heavy dlq reset-telemetry prune-telemetry test-integration check-boundaries smoke-traccar smoke-security smoke-pilot load-acceptance backup-restore-drill staging-a10
 
 run: run-api
 
@@ -166,8 +166,22 @@ else
 endif
 
 # Validate prod compose file parses (does not start the stack).
+# OSTOUL_ENV_FILE points env_file at the example so local .env secrets are not required.
 compose-prod-config:
-	docker compose --env-file .env.production.example -f deploy/docker/docker-compose.prod.yml config >/dev/null
+ifeq ($(OS),Windows_NT)
+	powershell -NoProfile -Command "$$env:OSTOUL_ENV_FILE='../../.env.production.example'; docker compose --env-file .env.production.example -f deploy/docker/docker-compose.prod.yml config | Out-Null; if ($$LASTEXITCODE -ne 0) { exit $$LASTEXITCODE }; Write-Host 'compose-prod-config: OK'"
+else
+	OSTOUL_ENV_FILE=../../.env.production.example docker compose --env-file .env.production.example -f deploy/docker/docker-compose.prod.yml config >/dev/null && echo "compose-prod-config: OK"
+endif
+
+# Staging A10 runbook driver (never customer prod DB). See docs/features/scale-500.md §Staging.
+# Print-only by default; set OSTOUL_STAGING_A10_EXECUTE=1 to run the sequence on the staging host.
+staging-a10:
+ifeq ($(OS),Windows_NT)
+	powershell -ExecutionPolicy Bypass -File ./scripts/staging-a10.ps1
+else
+	bash ./scripts/staging-a10.sh
+endif
 
 compose-down:
 	docker compose --env-file .env -f deploy/docker/docker-compose.yml --profile sim down -v

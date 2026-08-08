@@ -74,7 +74,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | 11 | No seats/device limits, no trial/dunning webhooks | Commercial |
 | 12 | ~~Web: ErrorBoundary, nginx headers, Dockerfile Vite args~~ **(closed)**; legal/privacy/cookies still open | Web / legal |
 | 13 | ~~GDPR erase without tenant scope~~ **(A8 closed)**; no org deletion; deep erase still Tier C | Compliance |
-| 14 | ~~Load gate (A10) local PASS~~; SLO alerts, JWT-rotate drills not done; ~~restore drill runnable (A9)~~ | Validation |
+| 14 | ~~Load gate (A10) local PASS~~; ~~JWT-rotate procedure documented (deploy §10.1)~~; ~~Prometheus alert stubs~~; SLO scrape/chaos + A10 staging still open; ~~restore drill runnable (A9)~~ | Validation |
 | 15 | Invite email token still missing; MFA/onboarding/billing honesty largely closed | Product honesty |
 
 ---
@@ -213,12 +213,12 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 
 | Gap | Evidence | Severity | Blocks | Close via |
 |-----|----------|----------|--------|-----------|
-| Prometheus alert set not wired (lag, DLQ, 5xx, disk, cert, `/ready`) | go-live §8 | Blocker | B,C | §8 |
+| Prometheus alert set not wired (lag, DLQ, 5xx, disk, cert, `/ready`) | go-live §8; **stubs:** `deploy/prometheus/alerts.yml` + deploy §13.1 | Partial (stubs); wire+chaos still open | B,C | §8 |
 | Web error monitoring missing | — | Hardening | B,C | Sentry |
-| Load / scale-500 gate on staging | go-live §11.2; [scale-500](features/scale-500.md) | **Closed (local A10 PASS 2026-08-08)**; re-run on staging VPS before Tier B ≥100 | **C** (and B if ≥~100 devices) | `make load-acceptance` green |
-| Failure drills: Kafka stop, worker restart, DB restore, **JWT secret rotate** | go-live §11.3 | Blocker | B,C | Documented drills |
-| Security smoke: seed login dead, metrics not public, webhook without secret rejected | go-live §11.4; `make smoke-security` | **Closed (local 2026-08-08)**; TLS/HSTS still VPS | A,B,C | Checklist sign-off |
-| JWT/webhook rotation calendar | go-live §13 | Hardening | C | Day-2 runbook |
+| Load / scale-500 gate on staging | go-live §11.2; [scale-500](features/scale-500.md); `make staging-a10` | **Closed (local A10 PASS 2026-08-08)**; **staging OPEN** until real PASS | **C** (and B if ≥~100 devices) | `load-acceptance` green on staging |
+| Failure drills: Kafka stop, worker restart, DB restore, **JWT secret rotate** | go-live §11.3; JWT procedure in [deploy.md](deploy.md) §10.1 | Partial (JWT rotate **documented**; execute on staging still open) | B,C | Documented drills + staged execution |
+| Security smoke: seed login dead, metrics not public, webhook without secret rejected | go-live §11.4; `make smoke-security` | **Closed (local 2026-08-08)**; TLS/HSTS **FAIL-or-PASS** on https bases (VPS gate) | A,B,C | Checklist sign-off |
+| JWT/webhook rotation calendar | go-live §13; deploy §10.1 | Hardening | C | Day-2 runbook |
 
 ---
 
@@ -275,8 +275,8 @@ Ostoul is **fleet telematics / dispatch**. No hosts, venues, or guest booking. A
 | Band | Status |
 |------|--------|
 | Fleet Control product (I0–I15) | Done |
-| Ops / safety for any deploy | **Ready for controlled pilot** (**A1–A10** closed on local compose: seeds, webhook/simulate, metrics/`/ready`, WS/CORS, login rate+status, query-token, billing, tenant GDPR erase, prod guards/compose, restore drill, load-acceptance; still open: CI lint, TLS/HSTS on VPS, staging re-run of A10) |
-| Tier B hardening | **Partial** (A3–A9 + web ErrorBoundary/nginx/Vite args done; still open: monitoring alerts, map tile policy) |
+| Ops / safety for any deploy | **Ready for controlled pilot** (**A1–A10** closed on local compose). **VPS-only remaining:** TLS/HSTS smoke PASS, staging `smoke-*` against public origin, staging A10 PASS, on-call contacts, Prometheus scrape wired (alert stubs shipped). CI lint green on pushed HEAD still open. |
+| Tier B hardening | **Partial** (A3–A9 + web ErrorBoundary/nginx/Vite args + JWT rotate notes + alert stubs; still open: live monitoring, map tile policy, staging A10) |
 | Tier C SaaS product | **Open** (signup/org create, reset/verify, sessions, billing lifecycle, legal, deep GDPR/org offboarding, load/SLO) |
 | Deferred roadmap | Non-blocking unless marketed |
 
