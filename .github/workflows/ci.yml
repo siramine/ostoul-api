@@ -17,7 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16-alpine
+        # Migrations require Timescale (000030 hypertable); match compose image.
+        image: timescale/timescaledb:2.17.2-pg16
         env:
           POSTGRES_USER: ostoul
           POSTGRES_PASSWORD: ostoul

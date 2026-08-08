@@ -1,4 +1,4 @@
-.PHONY: run run-api run-ingest run-ingest-http run-worker test tidy lint compose-up compose-down compose-logs compose-sim compose-sim-heavy compose-sim-stress compose-prod-config fmt vet migrate seed seed-heavy bootstrap purge-dev-seed simulate simulate-heavy dlq reset-telemetry prune-telemetry test-integration check-boundaries smoke-traccar load-acceptance backup-restore-drill
+.PHONY: run run-api run-ingest run-ingest-http run-worker test tidy lint compose-up compose-down compose-logs compose-sim compose-sim-heavy compose-sim-stress compose-prod-config fmt vet migrate seed seed-heavy bootstrap purge-dev-seed simulate simulate-heavy dlq reset-telemetry prune-telemetry test-integration check-boundaries smoke-traccar smoke-security smoke-pilot load-acceptance backup-restore-drill
 
 run: run-api
 
@@ -102,6 +102,25 @@ ifeq ($(OS),Windows_NT)
 	powershell -ExecutionPolicy Bypass -File ./scripts/smoke-traccar.ps1
 else
 	bash ./scripts/smoke-traccar.sh
+endif
+
+# go-live §11.4 security smoke. Local seed harness: OSTOUL_SMOKE_ALLOW_SEED=1.
+# Staging (no make seed): omit ALLOW_SEED so atlas password login must fail.
+smoke-security:
+ifeq ($(OS),Windows_NT)
+	powershell -ExecutionPolicy Bypass -File ./scripts/smoke-security.ps1
+else
+	bash ./scripts/smoke-security.sh
+endif
+
+# go-live §11.1 pilot path. Prefer bootstrap Admin:
+#   OSTOUL_SMOKE_EMAIL=… OSTOUL_SMOKE_PASSWORD=… make smoke-pilot
+# Local only: OSTOUL_SMOKE_ALLOW_SEED=1 make smoke-pilot
+smoke-pilot:
+ifeq ($(OS),Windows_NT)
+	powershell -ExecutionPolicy Bypass -File ./scripts/smoke-pilot.ps1
+else
+	bash ./scripts/smoke-pilot.sh
 endif
 
 compose-up:

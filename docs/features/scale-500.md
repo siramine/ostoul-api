@@ -5,7 +5,7 @@
 | **Status** | implemented (validated: heavy sim ≥100 pos/s) |
 | **Owner** | platform |
 | **Created** | 2026-08-02 |
-| **Updated** | 2026-08-02 |
+| **Updated** | 2026-08-08 |
 | **Related ADRs** | [0013](../adr/0013-kafka-positions-topic.md), [0014](../adr/0014-timescale-position-history.md), [0015](../adr/0015-redis-webhook-caches.md) |
 
 ## Goal
@@ -51,6 +51,24 @@ Metrics ports: ingest-http `:2113`, outbox ingest `:2114`, worker `:2115`.
 | `ostoul_worker_consumer_lag` | **&lt; 5000** |
 
 Mark scale support **validated** only after `make load-acceptance` passes on a clean heavy seed run.
+
+### Validation snapshot (2026-08-08) — A10 local compose PASS
+
+Clean run after `compose-up` → `seed-heavy` (500) → `compose-sim-heavy` → wait for steady (~115/s precheck) → `OSTOUL_LOAD_WINDOW_SEC=900 make load-acceptance`:
+
+| Metric | Result | Gate |
+|--------|--------|------|
+| Window | **900s** | full gate (not smoke) |
+| `processed_ok` / rate | **90,000** / **100.0/s** | ≥100/s |
+| errors / dlq / enqueue_errors | **0 / 0 / 0** | 0 |
+| enqueue_avg_ms | **42.2** | &lt;200 |
+| raw consumer lag | **0** | &lt;500 |
+| outbox_pending | **0** | &lt;1000 |
+| worker_lag | **2** | &lt;5000 |
+| pipeline_delay_avg_ms | **4,172.8** | &lt;5000 |
+| Verdict | **PASS** | A10 closed on local compose |
+
+Earlier disrupted attempt (mid-window `make seed` reset fleet to 50): rate **77.8/s**, errors/dlq **84** — **FAIL**; not counted toward A10. Re-run on staging VPS before marketing Tier B ≥100 devices in production.
 
 ### Validation snapshot (2026-08-02 / 08-03)
 

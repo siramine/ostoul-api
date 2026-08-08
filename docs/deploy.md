@@ -321,6 +321,12 @@ curl -fsS https://fleet.example.com/health
 curl -fsS https://fleet.example.com/ready
 curl -fsS https://fleet.example.com/api/v1/health
 
+# Automated checklists (from ostoul-api repo; point at staging/prod URL):
+# OSTOUL_API_BASE=https://fleet.example.com OSTOUL_INGEST_HTTP_BASE=https://ingest.example.com \
+#   make smoke-security   # omit OSTOUL_SMOKE_ALLOW_SEED on staging
+# OSTOUL_API_BASE=https://fleet.example.com \
+#   OSTOUL_SMOKE_EMAIL=admin@pilot.ma OSTOUL_SMOKE_PASSWORD='…' make smoke-pilot
+
 # Pilot-Trust path: login → positions → trips → alerts → jobs
 TOKEN=$(curl -fsS -X POST https://fleet.example.com/api/v1/auth/login \
   -H 'Content-Type: application/json' \
@@ -332,7 +338,7 @@ curl -fsS -H "Authorization: Bearer $TOKEN" 'https://fleet.example.com/api/v1/jo
 # UI: live map SSE/WS → trip playback → alert ack → job PoD upload
 ```
 
-Full checklist: [go-live-plan.md](go-live-plan.md) §11.1.
+Full checklist: [go-live-plan.md](go-live-plan.md) §11.1. Security: §11.4. Scale: [scale-500](features/scale-500.md) (A10 local PASS 2026-08-08).
 ---
 
 ## 9. Backups and retention

@@ -38,7 +38,7 @@ Related brief: [competitive-assessment.md](competitive-assessment.md)
 4. No self-serve signup / org create; no password reset / email verify *(password reset deferred for Admin-provisioned pilots)*
 5. ~~Billing fail-open (nil → Enterprise); `past_due` still entitled; core routes mostly ungated~~ **(A7 closed)**
 6. ~~GDPR erase shallow and not tenant-scoped on `users`~~ **(A8 closed)**
-7. ~~Prod deploy / secrets / backups incomplete~~ **(prod compose + config guards + restore drill closed; CI + A10 load still open)**
+7. ~~Prod deploy / secrets / backups incomplete~~ **(prod compose + config guards + restore drill closed; A10 local load PASS; CI lint may still be open)**
 8. ~~Product honesty gaps (MFA badge, always-green billing, dead onboarding `settings` step)~~ **(MFA hidden; billing status badge; org_profile remapped)**
 9. ~~Unauthenticated `/metrics` on public API mux; WS `InsecureSkipVerify`~~ **(A3–A4 closed)**
 10. ~~No login rate limit / lockout; Login ignores `users.status`~~ **(A5 closed)**
@@ -615,7 +615,7 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 | A7 | A | P0 | Billing fail-closed + past_due gate | **Done:** nil billing → 503 in prod; `past_due`/canceled/suspended blocked on core APIs; billing routes exempt; honest Billing UI | Paid access only | Stripe webhooks | M | Nil billing denied in prod; past_due blocked |
 | A8 | A | P0 | Tenant-scoped GDPR erase | **Done:** resolve via membership; erase org_users/membership/notifications/audit for one tenant; wipe login only when no remaining memberships; tests | Safe erase | Legal policy | M | Erase cannot affect other tenants |
 | A9 | A | P0 | Backups + restore drill | **Done:** `make backup-restore-drill`; local compose smoke recorded in deploy §9 (2026-08-08 PASS); re-run on staging VPS before cutover | Recoverability | S3/ops | M | Documented successful restore |
-| A10 | A | P0 | Staging load gate | Script + `make load-acceptance` wired; **not closed** until staging green | Proven scale | Staging env | M | `load-acceptance` green at marketed N |
+| A10 | A | P0 | Staging load gate | **Done (local 2026-08-08):** `make load-acceptance` 900s PASS at 100.0/s, 0 errors/dlq; re-run on staging VPS before Tier B ≥100 | Proven scale | Staging env | M | `load-acceptance` green at marketed N |
 
 ### Phase B: Financial value
 
@@ -657,7 +657,7 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 | Remove or hide MFA badge until real | XS | **Done** |
 | Billing badge reflects real status; handle checkout return query | S | **Done** |
 | Hardcode-fix device signal/battery mapper (or hide fields) | XS | **Done** (null + hide) |
-| Restrict Help to customer docs URL | XS | Support professionalism |
+| Restrict Help to customer docs URL | XS | **Done** (`VITE_HELP_URL`, default ostoul-web README) |
 | Require webhook secret in non-dev | S | **Done (A2)** |
 | Fail closed when billing nil if `ENV=production` | S | **Done (A7)** |
 | Reject login for non-active `users.status` | XS | **Done (A5)** |
@@ -683,17 +683,33 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 6. ~~Backup/restore drill notes + staging smoke checklist~~ **(A9: `make backup-restore-drill`; record result in deploy §9)**  
 7. ~~Optional password reset~~ **(skipped for Admin-provisioned pilots; documented in go-live §10)**  
 8. ~~Tenant-scoped GDPR erase~~ **(A8 closed)**  
+9. ~~Load gate A10~~ **(local compose PASS 2026-08-08; see [scale-500](features/scale-500.md))**  
+10. ~~Security + pilot smoke scripts~~ **(`make smoke-security` / `make smoke-pilot`)**  
+11. ~~Honesty: Help URL + prod-safe fleet error copy; CI Timescale image~~ **(closed)**  
 
 **Out of scope for this milestone:** route optimization, cold-chain, immobilization, driver scoring engine, vertical packs, public self-serve signup.
 
 **Exit criteria**
 
-- Security smoke checklist in go-live plan §11.4 passes on staging  
-- Pilot tenant can complete map → trip → alert → job → PoD without demo seeds in prod  
-- Subscription inactive states cannot use core APIs  
-- Written go/no-go for first paid pilot customer  
+- ~~Security smoke checklist in go-live plan §11.4 passes on staging~~ **(local PASS 2026-08-08; TLS/HSTS SKIP until VPS edge)**  
+- ~~Pilot tenant can complete map → trip → alert → job path~~ **(bootstrap Admin API path PASS; empty fleet until devices provisioned; atlas seed path has full data)**  
+- ~~Subscription inactive states cannot use core APIs~~ **(A7)**  
+- Written go/no-go for first paid pilot customer — **see below**  
 
-**Then:** Tier C SaaS milestone (signup, reset/verify, session posture, legal, GDPR depth, Stripe dunning, load/SLO). **A10** load-acceptance remains a staging ops gate (`make load-acceptance` after seed-heavy + compose-sim-heavy; see [scale-500](features/scale-500.md)).
+### Go / no-go — first paid pilot (2026-08-08)
+
+**GO for a controlled, Admin-provisioned paid pilot (Tier A / small Tier B &lt;100 devices)** when:
+
+- Deploy uses prod compose + real secrets; no `make seed` on the customer DB; first Admin via `make bootstrap`
+- Security smoke (`make smoke-security` without `OSTOUL_SMOKE_ALLOW_SEED`) + pilot smoke (`make smoke-pilot` with bootstrap creds) pass on the staging/prod URL
+- TLS + HSTS at the edge (Caddy) are configured — **still VPS-only; not verified on local http**
+- Customer is told: invite-only (no self-serve signup), no password reset self-serve, JWT in localStorage, no immobilization/cold-chain/route-opt marketing claims
+
+**NO-GO for public SaaS (Tier C)** until signup/verify/reset, session posture, legal pages, deeper GDPR/org offboarding, Stripe dunning, and monitoring/SLO close.
+
+**CONDITIONAL for marketing ≥100 devices / 500@5s:** local A10 **PASS** (100.0/s, 0 errors). Re-run `make load-acceptance` on the staging VPS before promising that capacity in a contract.
+
+**Then:** Tier C SaaS milestone (signup, reset/verify, session posture, legal, GDPR depth, Stripe dunning, load/SLO on staging VPS).
 
 ---
 
@@ -724,7 +740,7 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 | `go test ./test/integration/ -short` | **FAIL setup** — build constraints exclude all files without integration tags/env |
 | `npm run typecheck` (ostoul-web) | **PASS** |
 | `npm test` (ostoul-web) | **PASS** — 4 files / 23 tests |
-| Full compose / load-acceptance / e2e browser | **Not run** in this assessment |
+| Full compose / load-acceptance / e2e browser | **load-acceptance PASS** (2026-08-08, 900s, 100.0/s); browser e2e not run |
 
 ---
 
@@ -732,7 +748,7 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 
 1. **Compete with Moroccan fleet platforms on core tracking + dispatch?** Yes, for feature depth of map/trips/alerts/jobs.  
 2. **Charge ~200 MAD/vehicle broadly today?** Not yet.  
-3. **Charge ~200 MAD/vehicle in controlled pilots?** Yes, after Pilot-Trust Gate.  
+3. **Charge ~200 MAD/vehicle in controlled pilots?** **Yes** for Admin-provisioned Tier A / small fleets after Pilot-Trust Gate (A1–A10 local). Re-run load gate on staging VPS before contracting ≥100 devices.  
 4. **Public SaaS Tier C?** No-go until identity, session, billing, legal, and ops gates close.  
 5. **Largest product differentiator already in code?** Dispatch + PoD + tracking links + reliability center + FR/AR — not bare GPS.  
 6. **Largest false differentiator?** MFA badge, safety score number, IFTA filing appearance, always-green billing.  

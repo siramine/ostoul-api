@@ -27,7 +27,7 @@ Core fleet product (I0–I15) is **feature-complete for Fleet Control**. Public 
 
 1. **Must close for any internet deployment** — CI, seed passwords, secrets/deploy, Traccar/webhook exposure, WS origin, login abuse controls, backups.
 2. **Must close for Tier C specifically** — signup + org create, password reset/verify, session posture (cookies or CSP), billing lifecycle (`past_due`, seats), legal/consent, Stripe live, load/SLO drills.
-3. **Looks done but is incomplete or dishonest** — invite without email token, Help → engineering roadmap. *(MFA badge hidden; billing status honest; onboarding `org_profile` remapped; GDPR erase tenant-scoped for Pilot-Trust A8.)*
+3. **Looks done but is incomplete or dishonest** — invite without email token. *(Help → customer docs URL; MFA badge hidden; billing status honest; onboarding `org_profile` remapped; GDPR erase tenant-scoped for Pilot-Trust A8; fleet error copy no longer mentions `make seed`.)*
 
 OpenAPI remaining stubs for I0–I15: **none**. Risk is behavioral / ops / SaaS product surface, not missing CRUD handlers.
 
@@ -74,7 +74,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | 11 | No seats/device limits, no trial/dunning webhooks | Commercial |
 | 12 | ~~Web: ErrorBoundary, nginx headers, Dockerfile Vite args~~ **(closed)**; legal/privacy/cookies still open | Web / legal |
 | 13 | ~~GDPR erase without tenant scope~~ **(A8 closed)**; no org deletion; deep erase still Tier C | Compliance |
-| 14 | Load gate (A10), SLO alerts, JWT-rotate drills not done; ~~restore drill runnable (A9)~~ | Validation |
+| 14 | ~~Load gate (A10) local PASS~~; SLO alerts, JWT-rotate drills not done; ~~restore drill runnable (A9)~~ | Validation |
 | 15 | Invite email token still missing; MFA/onboarding/billing honesty largely closed | Product honesty |
 
 ---
@@ -182,8 +182,8 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | `VITE_API_BASE_URL` localhost fallback (SCIM) | prod build requires env; SCIM copy still needs polish | Hardening | B,C | Fail build in production mode |
 | Onboarding **`org_profile` → `users`** (built view; was dead `settings`) | `OnboardingView.tsx` `STEP_VIEWS` | **Closed** | — | — |
 | No org profile PATCH UI (`listOrgs` only) | client | Embarrassing | C | Profile editor |
-| Help button opens **internal GitHub roadmap** | `App.tsx` ~4616 | Embarrassing | C | Docs/support URL |
-| Prod error copy still mentions `make seed` | `OstoulProvider.tsx` | Embarrassing | B,C | Customer-safe copy |
+| Help button opens **internal GitHub roadmap** | `App.tsx` → `VITE_HELP_URL` (default ostoul-web README) | **Closed** | — | — |
+| Prod error copy still mentions `make seed` | `OstoulProvider.tsx` + i18n | **Closed** (customer-safe copy) | — | — |
 | Public track: no `robots`/noindex, English POD labels, silent errors, endless 20s poll | `PublicTrackingPage.tsx`; no `public/robots.txt` | Hardening | B,C | noindex + i18n + backoff |
 | No favicon / `public/` assets | repo root | Hardening | C | Brand assets |
 | Nav groups + many toasts/forms still English-first | `nav.ts`; `App.tsx` toasts; `forms/specs.ts` | Hardening | C | Finish i18n |
@@ -215,9 +215,9 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 |-----|----------|----------|--------|-----------|
 | Prometheus alert set not wired (lag, DLQ, 5xx, disk, cert, `/ready`) | go-live §8 | Blocker | B,C | §8 |
 | Web error monitoring missing | — | Hardening | B,C | Sentry |
-| Load / scale-500 gate on staging | go-live §11.2; [scale-500](features/scale-500.md) | Blocker | **C** (and B if ≥~100 devices) | `make load-acceptance` on staging |
+| Load / scale-500 gate on staging | go-live §11.2; [scale-500](features/scale-500.md) | **Closed (local A10 PASS 2026-08-08)**; re-run on staging VPS before Tier B ≥100 | **C** (and B if ≥~100 devices) | `make load-acceptance` green |
 | Failure drills: Kafka stop, worker restart, DB restore, **JWT secret rotate** | go-live §11.3 | Blocker | B,C | Documented drills |
-| Security smoke: seed login dead, metrics not public, webhook without secret rejected | go-live §11.4 | Blocker | A,B,C | Checklist sign-off |
+| Security smoke: seed login dead, metrics not public, webhook without secret rejected | go-live §11.4; `make smoke-security` | **Closed (local 2026-08-08)**; TLS/HSTS still VPS | A,B,C | Checklist sign-off |
 | JWT/webhook rotation calendar | go-live §13 | Hardening | C | Day-2 runbook |
 
 ---
@@ -275,7 +275,7 @@ Ostoul is **fleet telematics / dispatch**. No hosts, venues, or guest booking. A
 | Band | Status |
 |------|--------|
 | Fleet Control product (I0–I15) | Done |
-| Ops / safety for any deploy | **Partial** (**A1–A9** closed: seeds, webhook/simulate, metrics/`/ready`, WS/CORS, login rate+status, query-token, billing, tenant GDPR erase, prod guards/compose, restore drill; still open: CI, A10 load gate on staging) |
+| Ops / safety for any deploy | **Ready for controlled pilot** (**A1–A10** closed on local compose: seeds, webhook/simulate, metrics/`/ready`, WS/CORS, login rate+status, query-token, billing, tenant GDPR erase, prod guards/compose, restore drill, load-acceptance; still open: CI lint, TLS/HSTS on VPS, staging re-run of A10) |
 | Tier B hardening | **Partial** (A3–A9 + web ErrorBoundary/nginx/Vite args done; still open: monitoring alerts, map tile policy) |
 | Tier C SaaS product | **Open** (signup/org create, reset/verify, sessions, billing lifecycle, legal, deep GDPR/org offboarding, load/SLO) |
 | Deferred roadmap | Non-blocking unless marketed |

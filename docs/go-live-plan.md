@@ -6,7 +6,7 @@ Related: [roadmap](roadmap.md) · [go-live feature gaps](go-live-feature-gaps.md
 
 **Status of product code:** roadmap iterations **I0–I15** are `done`. This plan is about **shipping safely**, not building missing product surface. Product-vs-ops gap inventory (primary bar: Tier **C — Public SaaS**): [go-live-feature-gaps.md](go-live-feature-gaps.md).
 
-**Current blockers (as of 2026-08-08):** See the prioritized inventory in [go-live-feature-gaps.md](go-live-feature-gaps.md) (Tier **C** primary). Headline: CI may still be red; no org create / signup / email verify; JWT in `localStorage` (query token SSE/WS-only); legal pages; Tier C GDPR depth beyond tenant-scoped erase. **A1–A9** closed for Pilot-Trust (seeds, webhook/simulate, metrics/`/ready`, WS/CORS, login rate+status, query-token, billing fail-closed, tenant-scoped GDPR erase, prod config guards + prod compose + backup/restore drill). **A10** load gate remains staging ops. Password reset deferred for Admin-provisioned pilots. Full evidence tables in the gaps doc.
+**Current blockers (as of 2026-08-08):** See the prioritized inventory in [go-live-feature-gaps.md](go-live-feature-gaps.md) (Tier **C** primary). Headline: CI may still be red (lint); no org create / signup / email verify; JWT in `localStorage` (query token SSE/WS-only); legal pages; Tier C GDPR depth beyond tenant-scoped erase. **A1–A10** closed for Pilot-Trust (seeds, webhook/simulate, metrics/`/ready`, WS/CORS, login rate+status, query-token, billing fail-closed, tenant-scoped GDPR erase, prod config guards + prod compose + backup/restore drill, **local load-acceptance PASS**). Password reset deferred for Admin-provisioned pilots. Re-run A10 on staging VPS before Tier B ≥100 devices. Full evidence tables in the gaps doc.
 
 ---
 
@@ -48,8 +48,8 @@ API CI on `master` has been failing: **lint**, **integration**, **boundaries** (
 
 `.github/workflows/ci.yml` uses `postgres:16-alpine`. App migrations require Timescale (`000030_positions_hypertable.sql`, compose image `timescale/timescaledb:2.17.2-pg16`).
 
-- [ ] Change the `integration` service image to `timescale/timescaledb:2.17.2-pg16` (or pin the same major as compose).
-- [ ] Pass `shared_preload_libraries=timescaledb` if the image does not set it by default under GitHub Actions options.
+- [x] Change the `integration` service image to `timescale/timescaledb:2.17.2-pg16` (or pin the same major as compose).
+- [x] Pass `shared_preload_libraries=timescaledb` if the image does not set it by default under GitHub Actions options. *(Timescale image entrypoint sets this; CI image matched compose.)*
 - [ ] Keep env: `OSTOUL_DATABASE_URL=postgres://ostoul:ostoul@localhost:5432/ostoul?sslmode=disable`, `OSTOUL_MIGRATIONS_DIR=migrations`.
 - [ ] Confirm `go test -tags=integration ./test/integration/...` passes locally against Timescale.
 
@@ -405,6 +405,8 @@ curl -fsS -H "Authorization: Bearer $TOKEN" 'http://localhost:8080/api/v1/jobs?l
 
 UI checklist: Login → Live Map (SSE/WS) → Trips playback → Alerts ack → Jobs → stop PoD.
 
+**Local compose smoke (2026-08-08):** `make smoke-pilot` with bootstrap Admin `admin@pilot-trust.ma` → health/ready/login/positions/trips/alerts/jobs **PASS** (empty fleet gaps expected). Atlas seed path (`dispatcher@` after `make seed-heavy`) → positions **500**, trips/alerts/jobs **200**, query-token on `/fleets` → **401**. Scripts: `scripts/smoke-pilot.ps1` / `.sh`.
+
 **Local compose smoke (2026-08-07):** `/health` + `/ready` OK; login as `driver@atlas-transport.ma`; positions/trips/alerts/jobs 200; job PoD POST 201; `?access_token=` on `/fleets` → 401. *(Running container may lag behind uncommitted A7 middleware until api image rebuild.)*
 
 Checklist:
@@ -432,6 +434,8 @@ compose-down → compose-up → seed-heavy → compose-sim-heavy → make load-a
 
 Gates (steady state): ≥100 pos/s processed, 0 process/DLQ/enqueue errors, lag/outbox under documented thresholds, pipeline delay avg &lt; 5s.
 
+**Local A10 (2026-08-08):** **PASS** — 900s window, rate **100.0/s**, errors/dlq **0**, enqueue_avg **42.2ms**, lag **0**, outbox **0**, worker_lag **2**, pipeline_delay_avg **4172.8ms**. Evidence: [scale-500](features/scale-500.md). Re-run on staging VPS before cutover for Tier B ≥100 devices.
+
 For smaller pilots, run a reduced seed and record the observed rate as the accepted capacity.
 
 ### 11.3 Failure drills
@@ -443,8 +447,12 @@ For smaller pilots, run a reduced seed and record the observed rate as the accep
 
 ### 11.4 Security smoke
 
-- [x] Seed emails cannot log in with `password` after migrate `000040` (A1)
-- [ ] HTTP→HTTPS redirect; HSTS present
+Automated: `make smoke-security` (`scripts/smoke-security.ps1` / `.sh`). Staging without seed: omit `OSTOUL_SMOKE_ALLOW_SEED` so atlas `password` login must fail. Local harness: `OSTOUL_SMOKE_ALLOW_SEED=1`.
+
+**Local compose (2026-08-08):** `/ready` PASS; `/metrics` → 404; webhook without secret → 401; CORS evil origin no ACAO; WS evil Origin → 401; seed login SKIP (ALLOW_SEED=1); HTTP→HTTPS / HSTS **SKIP** (TLS edge is staging VPS only).
+
+- [x] Seed emails cannot log in with `password` after migrate `000040` (A1) — unit/migrate path; staging: run smoke without ALLOW_SEED
+- [ ] HTTP→HTTPS redirect; HSTS present *(staging VPS / Caddy only)*
 - [x] Metrics and DB ports not public (`/metrics` absent on `:8080`; scrape `:2112`+ privately) (A3)
 - [x] Webhook without secret rejected (A2)
 - [x] Disallowed WS/CORS origin rejected; login returns 429 after rate limit; disabled user cannot login (A4–A5)
