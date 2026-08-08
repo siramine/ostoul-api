@@ -38,7 +38,7 @@ Related brief: [competitive-assessment.md](competitive-assessment.md)
 4. No self-serve signup / org create; no password reset / email verify *(password reset deferred for Admin-provisioned pilots)*
 5. ~~Billing fail-open (nil → Enterprise); `past_due` still entitled; core routes mostly ungated~~ **(A7 closed)**
 6. ~~GDPR erase shallow and not tenant-scoped on `users`~~ **(A8 closed)**
-7. ~~Prod deploy / secrets / backups incomplete~~ **(prod compose + config guards + restore drill closed; A10 local load PASS; staging runbook + alert stubs + JWT rotate notes shipped; CI lint / VPS evidence still open)**
+7. ~~Prod deploy / secrets / backups incomplete~~ **(prod compose + config guards + restore drill closed; A10 local load PASS; staging runbook + alert stubs + JWT rotate notes shipped; API/web CI green 2026-08-08; VPS evidence still open)**
 8. ~~Product honesty gaps (MFA badge, always-green billing, dead onboarding `settings` step)~~ **(MFA hidden; billing status badge; org_profile remapped)**
 9. ~~Unauthenticated `/metrics` on public API mux; WS `InsecureSkipVerify`~~ **(A3–A4 closed)**
 10. ~~No login rate limit / lockout; Login ignores `users.status`~~ **(A5 closed)**
@@ -697,7 +697,7 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 | `smoke-security` / `smoke-pilot` on `https://…` | **Blocked** — TLS/HSTS gate |
 | A10 staging PASS | **OPEN** — runbook ready (`make staging-a10`) |
 | Prometheus scrape + chaos alert fire | **OPEN** — stubs in `deploy/prometheus/alerts.yml` |
-| CI lint green on pushed HEAD | **OPEN** — local golangci may be uninstalled; last remote CI red on older commits |
+| CI lint green on pushed HEAD | **PASS** (2026-08-08) — ostoul-api run success (test/lint/integration/boundaries); ostoul-web build success |
 | On-call contacts filled | **OPEN** |
 
 **Out of scope for this milestone:** route optimization, cold-chain, immobilization, driver scoring engine, vertical packs, public self-serve signup.

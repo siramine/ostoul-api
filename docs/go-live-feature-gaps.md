@@ -62,7 +62,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | # | Gap | Area |
 |---|-----|------|
 | 1 | Migration seed users with password `password` | Ops / safety |
-| 2 | API CI red (Timescale integration, boundaries, lint) | Ops |
+| 2 | ~~API CI red (Timescale integration, boundaries, lint)~~ **(green 2026-08-08)** | Ops |
 | 3 | ~~No prod deploy path / weak prod config~~ **(prod compose + JWT/sslmode/AUTO_MIGRATE guards closed)** | Ops |
 | 4 | No org/tenant create + no self-serve signup | Identity / SaaS |
 | 5 | No password reset, email verify, change-password | Identity |
@@ -83,7 +83,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 
 | Gap | Evidence | Severity | Blocks | Close via |
 |-----|----------|----------|--------|-----------|
-| API CI: integration uses `postgres:16-alpine` vs Timescale migrations; lint red historically | `.github/workflows/ci.yml`; go-live §2 | Blocker | A,B,C | go-live §2 |
+| API CI: integration uses `postgres:16-alpine` vs Timescale migrations; lint red historically | `.github/workflows/ci.yml`; go-live §2 | **Closed (2026-08-08):** Timescale image + migrations path fix + lint green on master | — | go-live §2 |
 | Seeds in schema migrations (`password` bcrypt) | Historic Ups in `000004`/`000011`/`000020`; **purged by `000040`**; local via `make seed` | Closed (A1) | A,B,C | go-live §3 |
 | First Admin bootstrap = migration seeds (no CLI/flag path documented as implemented) | **`cmd/bootstrap` / `make bootstrap`** | Closed (A1) | A,B,C | Phase 10 bootstrap |
 | Prod compose missing; compose = dev secrets (`docs/deploy.md` runbook exists) | [deploy.md](deploy.md); **`deploy/docker/docker-compose.prod.yml`** + `.env.production.example` | Closed | A,B,C | go-live §5 |
@@ -275,7 +275,7 @@ Ostoul is **fleet telematics / dispatch**. No hosts, venues, or guest booking. A
 | Band | Status |
 |------|--------|
 | Fleet Control product (I0–I15) | Done |
-| Ops / safety for any deploy | **Ready for controlled pilot** (**A1–A10** closed on local compose). **VPS-only remaining:** TLS/HSTS smoke PASS, staging `smoke-*` against public origin, staging A10 PASS, on-call contacts, Prometheus scrape wired (alert stubs shipped). CI lint green on pushed HEAD still open. |
+| Ops / safety for any deploy | **Ready for controlled pilot** (**A1–A10** local + **API/web CI green** 2026-08-08). **VPS-only remaining:** TLS/HSTS smoke PASS, staging `smoke-*` against public origin, staging A10 PASS, on-call contacts, Prometheus scrape wired (alert stubs shipped). |
 | Tier B hardening | **Partial** (A3–A9 + web ErrorBoundary/nginx/Vite args + JWT rotate notes + alert stubs; still open: live monitoring, map tile policy, staging A10) |
 | Tier C SaaS product | **Open** (signup/org create, reset/verify, sessions, billing lifecycle, legal, deep GDPR/org offboarding, load/SLO) |
 | Deferred roadmap | Non-blocking unless marketed |

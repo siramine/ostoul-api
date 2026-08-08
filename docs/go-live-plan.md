@@ -6,7 +6,7 @@ Related: [roadmap](roadmap.md) · [go-live feature gaps](go-live-feature-gaps.md
 
 **Status of product code:** roadmap iterations **I0–I15** are `done`. This plan is about **shipping safely**, not building missing product surface. Product-vs-ops gap inventory (primary bar: Tier **C — Public SaaS**): [go-live-feature-gaps.md](go-live-feature-gaps.md).
 
-**Current blockers (as of 2026-08-08):** See the prioritized inventory in [go-live-feature-gaps.md](go-live-feature-gaps.md) (Tier **C** primary). Headline: CI lint not verified green on current (unpushed) HEAD; no org create / signup / email verify; JWT in `localStorage` (query token SSE/WS-only); legal pages; Tier C GDPR depth beyond tenant-scoped erase. **A1–A10** closed for Pilot-Trust on **local compose**. **Staging / VPS still open:** TLS/HSTS evidence, `smoke-security`/`smoke-pilot` against public HTTPS origin, A10 staging PASS (`make staging-a10`), on-call contacts, Prometheus scrape wired (stubs in `deploy/prometheus/alerts.yml`). Password reset deferred for Admin-provisioned pilots. Re-run A10 on staging VPS before Tier B ≥100 devices. Full evidence tables in the gaps doc.
+**Current blockers (as of 2026-08-08):** See the prioritized inventory in [go-live-feature-gaps.md](go-live-feature-gaps.md) (Tier **C** primary). Headline: no org create / signup / email verify; JWT in `localStorage` (query token SSE/WS-only); legal pages; Tier C GDPR depth beyond tenant-scoped erase. **A1–A10** closed for Pilot-Trust on **local compose**. **API + web CI green** on master (2026-08-08: lint/integration/test/boundaries + web build). **Staging / VPS still open:** TLS/HSTS evidence, `smoke-security`/`smoke-pilot` against public HTTPS origin, A10 staging PASS (`make staging-a10`), on-call contacts, Prometheus scrape wired (stubs in `deploy/prometheus/alerts.yml`). Password reset deferred for Admin-provisioned pilots. Re-run A10 on staging VPS before Tier B ≥100 devices. Full evidence tables in the gaps doc.
 
 ---
 
@@ -50,26 +50,25 @@ API CI on `master` has been failing: **lint**, **integration**, **boundaries** (
 
 - [x] Change the `integration` service image to `timescale/timescaledb:2.17.2-pg16` (or pin the same major as compose).
 - [x] Pass `shared_preload_libraries=timescaledb` if the image does not set it by default under GitHub Actions options. *(Timescale image entrypoint sets this; CI image matched compose.)*
-- [ ] Keep env: `OSTOUL_DATABASE_URL=postgres://ostoul:ostoul@localhost:5432/ostoul?sslmode=disable`, `OSTOUL_MIGRATIONS_DIR=migrations`.
-- [ ] Confirm `go test -tags=integration ./test/integration/...` passes locally against Timescale.
+- [x] Confirm `go test -tags=integration ./test/integration/...` passes locally against Timescale. *(CI integration job green 2026-08-08 with absolute `OSTOUL_MIGRATIONS_DIR`)*
 
 ### 2.2 Boundaries — allow `cmd/ingest-http`
 
 `scripts/check-traccar-boundary.sh` allows Traccar imports from `cmd/api`, `cmd/ingest-http`, `cmd/seed`, `cmd/simulate`. Production webhook path is `cmd/ingest-http`, which legitimately wires `internal/traccar`. The script also fails if `/internal/traccar/webhook` is mux-registered outside `cmd/ingest-http`.
 
 - [x] Add `! -path '*/cmd/ingest-http/*'` (and any other approved composition roots) to the cmd exclusion list.
-- [ ] Re-run `make check-boundaries` / CI job until green (remaining: Timescale integration / lint).
+- [x] Re-run `make check-boundaries` / CI job until green.
 
 ### 2.3 Lint
 
-- [ ] Run `golangci-lint` locally (same as CI: `golangci/golangci-lint-action` latest).
-- [ ] Fix `errcheck` / `ineffassign` (and any other reported issues) on the release branch — do not disable linters wholesale.
+- [x] Run `golangci-lint` locally (same as CI: `golangci/golangci-lint-action` latest).
+- [x] Fix `errcheck` / `ineffassign` (and any other reported issues) on the release branch — do not disable linters wholesale. *(2026-08-08: green on master; restored default excludes + fixed real Rollback/ineffassign/shadowed-err)*
 - [ ] Optionally pin golangci-lint version in CI so “latest” does not break the release window.
 
 ### 2.4 Web CI stay green
 
-- [ ] `npm run typecheck && npm test && npm run build` on release branch.
-- [ ] Keep web workflow as gate on PR merge.
+- [x] `npm run typecheck && npm test && npm run build` on release branch. *(CI sets `VITE_API_BASE` / `VITE_API_BASE_URL` for production Vite guard — green 2026-08-08)*
+- [x] Keep web workflow as gate on PR merge.
 
 ### 2.5 Optional but recommended before Tier B+
 
