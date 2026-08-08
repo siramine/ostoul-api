@@ -115,6 +115,8 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET/POST | `/feature-flags` | implemented | |
 | PATCH/DELETE | `/feature-flags/{id}` | implemented | |
 | GET/POST | `/gdpr/requests` | implemented | Worker completes/holds; export stores artifact (I14) |
+| GET | `/orgs` | implemented | Orgs the user can access |
+| PATCH | `/orgs` | implemented | Admin; update current org display name |
 | POST | `/orgs/offboard` | implemented | Admin+GDPR; queues tenant erase (`tenant:{id}`) |
 | GET | `/gdpr/requests/{id}/download` | implemented | Completed export artifact stream (I14) |
 | GET | `/billing/subscription` | implemented | Plan + entitlements + period/checkout flags |

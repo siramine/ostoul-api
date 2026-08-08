@@ -2,8 +2,10 @@ package postgres
 
 import (
 	"context"
+	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ostoul/ostoul-api/internal/auth"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
@@ -136,6 +138,40 @@ func (r *UserRepo) ListOrgs(ctx context.Context, userID string) ([]auth.Org, err
 		out = []auth.Org{}
 	}
 	return out, rows.Err()
+}
+
+// GetOrg loads a tenant row by id (display name + plan).
+func (r *UserRepo) GetOrg(ctx context.Context, tenantID string) (auth.Org, error) {
+	var o auth.Org
+	err := r.Pool.QueryRow(ctx, `
+		SELECT id, name, COALESCE(plan, '')
+		FROM tenants WHERE id=$1`, tenantID).Scan(&o.ID, &o.Name, &o.Plan)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			return auth.Org{}, apperr.NotFound("organization")
+		}
+		return auth.Org{}, err
+	}
+	return o, nil
+}
+
+// UpdateOrg updates the organization display name for tenantID.
+func (r *UserRepo) UpdateOrg(ctx context.Context, tenantID, name string) (auth.Org, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return auth.Org{}, apperr.Validation("name is required")
+	}
+	if len(name) > 120 {
+		return auth.Org{}, apperr.Validation("name is too long")
+	}
+	tag, err := r.Pool.Exec(ctx, `UPDATE tenants SET name=$2 WHERE id=$1`, tenantID, name)
+	if err != nil {
+		return auth.Org{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return auth.Org{}, apperr.NotFound("organization")
+	}
+	return r.GetOrg(ctx, tenantID)
 }
 
 // ProvisionSSOUser creates users + tenant_memberships + org_users for JIT SSO.

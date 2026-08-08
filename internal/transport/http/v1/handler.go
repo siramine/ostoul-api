@@ -63,6 +63,8 @@ type Dependencies struct {
 	Auth               auth.Authenticator
 	AuthSvc            auth.Service
 	Membership         auth.UserLookup
+	// Orgs updates tenant display profile (optional; nil when store is memory-only).
+	Orgs               auth.OrgProfile
 	Fleets             fleets.Service
 	Vehicles           vehicles.Service
 	Devices            devices.Service
@@ -170,6 +172,7 @@ func (h *Handler) routes() {
 	h.mux.Handle("POST /api/v1/auth/logout", h.withAuth(h.logout))
 	h.mux.Handle("POST /api/v1/auth/revoke-all", h.withAuth(h.revokeAllTokens))
 	h.mux.Handle("GET /api/v1/orgs", h.withAuth(h.listOrgs))
+	h.mux.Handle("PATCH /api/v1/orgs", h.withAdmin(h.patchOrg))
 	h.mux.Handle("POST /api/v1/orgs/offboard", h.withAdmin(h.offboardOrg))
 	h.mux.Handle("GET /api/v1/billing/subscription", h.withAuth(h.getBillingSubscription))
 	h.mux.Handle("POST /api/v1/billing/checkout-session", h.withAdmin(h.createBillingCheckout))

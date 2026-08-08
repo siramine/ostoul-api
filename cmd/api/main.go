@@ -236,6 +236,7 @@ func main() {
 			Auth:             composite,
 			AuthSvc:          authSvc,
 			Membership:       users,
+			Orgs:             users,
 			Fleets:           &fleetspg.FleetService{Repo: &fleetspg.FleetRepo{Pool: pool}},
 			Vehicles:         &vehiclespg.VehicleService{Repo: &vehiclespg.VehicleRepo{Pool: pool}},
 			VehicleStates:    stateStore,

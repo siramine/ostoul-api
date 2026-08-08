@@ -115,7 +115,8 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | Web/SSE/WS also put token in query string | `fleetSocket.ts`, `positionsStream.ts`, `alertsStream.ts` | Hardening | B,C | Header/cookie auth for streams (EventSource limitation) |
 | ~~Login/SSO + public track in-process only~~ | Postgres `rate_limit_hits` shared limiter (`000042`) | **Closed (gap #7)** | — | — |
 | ~~Web 401 does not force login shell~~ | `onUnauthorized` in `OstoulProvider` | **Closed (D3)** | — | — |
-| Avatar click = instant logout (no account menu) | `App.tsx` `onAvatarClick` → logout | Embarrassing | C | Account menu |
+| ~~Avatar click = instant logout (no account menu)~~ | Topbar account menu (settings / org profile / change password / sign out) | **Closed** | — | — |
+
 | SSO return only handled on `/`; no deep-link restore | `LoginView.tsx` | Hardening | B,C | Return URL allowlist |
 | Cross-tenant break-glass | roadmap Deferred | Deferred | — | Out |
 
@@ -152,7 +153,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | No trial / `trialing` product logic | `trialing` treated as active via subscription status | Partial | C if trials sold | Explicit trial UX |
 | ~~Stripe webhook ignores payment_failed~~ | `invoice.payment_failed` → `past_due`; `invoice.payment_succeeded` → `active` | **Closed (D5)** | — | — |
 | Web Billing: status badge **always green**; checkout `?success|cancel` ignored | Status-aware + return handling | **Closed** (earlier honesty) | — | — |
-| Entitlements shown as raw API strings | `BillingView.tsx` | Embarrassing | C | Human labels |
+| ~~Entitlements shown as raw API strings~~ | `BillingView` + `lib/billing/labels` (en/fr/ar) | **Closed** | — | — |
 | Stripe live keys + prod portal URLs | env; **prod rejects localhost Stripe URLs** when Stripe configured | **Closed (config guard)** | Live keys still ops | go-live §9 |
 
 ---
@@ -179,13 +180,13 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | nginx: no CSP / HSTS / frame / referrer headers | `nginx.conf` security headers (+ HSTS at TLS edge) | **Closed** | — | — |
 | Dockerfile: **no Vite build args** → forever default map/`/api/v1` | Dockerfile `ARG VITE_*` + vite prod fail-closed | **Closed** | — | — |
 | `VITE_API_BASE_URL` localhost fallback (SCIM) | prod build requires env; SCIM copy still needs polish | Hardening | B,C | Fail build in production mode |
-| Onboarding **`org_profile` → `users`** (built view; was dead `settings`) | `OnboardingView.tsx` `STEP_VIEWS` | **Closed** | — | — |
-| No org profile PATCH UI (`listOrgs` only) | client | Embarrassing | C | Profile editor |
+| Onboarding **`org_profile` → org profile editor** (was remapped to `users`) | `OnboardingView` + `App.openOrgProfile` | **Closed** | — | — |
+| ~~No org profile PATCH UI (`listOrgs` only)~~ | `PATCH /orgs` + org profile form (account menu + onboarding) | **Closed** | — | — |
 | Help button opens **internal GitHub roadmap** | `App.tsx` → `VITE_HELP_URL` (default ostoul-web README) | **Closed** | — | — |
 | Prod error copy still mentions `make seed` | `OstoulProvider.tsx` + i18n | **Closed** (customer-safe copy) | — | — |
-| Public track: no `robots`/noindex, English POD labels, silent errors, endless 20s poll | `PublicTrackingPage.tsx`; no `public/robots.txt` | Hardening | B,C | noindex + i18n + backoff |
+| ~~Public track: no `robots`/noindex, English POD labels, silent errors, endless 20s poll~~ | `robots.txt` + noindex meta; POD i18n; error surfacing; poll backoff | **Closed** | — | — |
 | No favicon / `public/` assets | repo root | Hardening | C | Brand assets |
-| Nav groups + many toasts/forms still English-first | `nav.ts`; `App.tsx` toasts; `forms/specs.ts` | Hardening | C | Finish i18n |
+| ~~Nav groups + many toasts/forms still English-first~~ | nav sections + toast map + form field keys (en/fr/ar) | **Closed** | — | — |
 | IFTA “Filing submission is not automated yet” while Compliance nav looks complete | `forms/specs.ts` | Embarrassing / Sold-feature | C if IFTA sold | Honest empty or automate |
 | Prototype `Ostoul.dc.html` / `support.js`; no `.dockerignore` | web root | Hardening | B,C | Quarantine |
 | No Sentry / analytics consent | `main.tsx` | Hardening | B,C | Error monitoring + CMP |

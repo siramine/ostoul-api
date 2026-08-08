@@ -47,6 +47,12 @@ type UserLookup interface {
 	ListOrgs(ctx context.Context, userID string) ([]Org, error)
 }
 
+// OrgProfile loads and updates the current organization's profile fields.
+type OrgProfile interface {
+	GetOrg(ctx context.Context, tenantID string) (Org, error)
+	UpdateOrg(ctx context.Context, tenantID, name string) (Org, error)
+}
+
 // SSOUserProvisioner creates a local user + membership on first SSO login (JIT).
 type SSOUserProvisioner interface {
 	ProvisionSSOUser(ctx context.Context, tenantID, email, name, role string) (UserRecord, error)

@@ -42,6 +42,32 @@ func (h *Handler) listOrgs(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
+func (h *Handler) patchOrg(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.Orgs == nil {
+		httpx.WriteError(w, apperr.Unavailable("organization profile unavailable"))
+		return
+	}
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	org, err := h.deps.Orgs.UpdateOrg(r.Context(), tid, body.Name)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.recordAudit(r, tid, "org.update", tid)
+	httpx.WriteJSON(w, http.StatusOK, org)
+}
+
 func firstRole(roles []string) string {
 	if len(roles) == 0 {
 		return ""

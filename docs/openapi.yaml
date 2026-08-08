@@ -660,6 +660,38 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/Org'
+    patch:
+      operationId: patchOrg
+      x-ostoul-status: implemented
+      tags: [Auth]
+      summary: Update current organization profile
+      description: Admin-only. Updates the display name of the active tenant (`X-Org-Id` / JWT).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                  example: Atlas Transport
+      responses:
+        '200':
+          description: Updated organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Org'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /overview/stats:
     get:
