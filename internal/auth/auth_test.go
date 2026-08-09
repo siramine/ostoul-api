@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/ostoul/ostoul-api/internal/auth"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
@@ -22,6 +23,9 @@ func TestJWTRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if tok.ExpiresIn != int((24 * time.Hour).Seconds()) {
+		t.Fatalf("ExpiresIn=%d want 24h seconds (ttl<=0 default)", tok.ExpiresIn)
+	}
 	p, err := m.Authenticate(context.Background(), tok.AccessToken)
 	if err != nil {
 		t.Fatal(err)
@@ -31,6 +35,35 @@ func TestJWTRoundTrip(t *testing.T) {
 	}
 	if len(p.Roles) != 1 || p.Roles[0] != "Dispatcher" {
 		t.Fatalf("roles %+v", p.Roles)
+	}
+}
+
+func TestJWTCustomTTL(t *testing.T) {
+	ttl := 90 * time.Minute
+	m := auth.NewJWTManager("test-secret", ttl)
+	tok, err := m.Sign(auth.Principal{
+		UserID:   "u1",
+		TenantID: "org",
+		Email:    "a@b.c",
+		Name:     "Ada",
+		Roles:    []string{"Admin"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tok.ExpiresIn != int(ttl.Seconds()) {
+		t.Fatalf("ExpiresIn=%d want %d", tok.ExpiresIn, int(ttl.Seconds()))
+	}
+	claims, err := m.ParseClaims(tok.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claims.ExpiresAt == nil {
+		t.Fatal("missing exp")
+	}
+	got := claims.ExpiresAt.Time.Sub(claims.IssuedAt.Time)
+	if got < ttl-time.Second || got > ttl+time.Second {
+		t.Fatalf("claim TTL=%v want ~%v", got, ttl)
 	}
 }
 

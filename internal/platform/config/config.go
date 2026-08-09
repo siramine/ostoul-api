@@ -15,7 +15,10 @@ type Config struct {
 	HTTPAddr    string
 	LogLevel    string
 	DatabaseURL string
-	JWTSecret   string
+	JWTSecret string
+	// JWTTTL is access-token lifetime (OSTOUL_JWT_TTL). No refresh tokens — shorter
+	// values reduce localStorage XSS blast radius. Defaults: 24h in development, 1h otherwise.
+	JWTTTL time.Duration
 	// SecretsKey is AES-256 material for at-rest encryption (OSTOUL_SECRETS_KEY).
 	// Prefer 32 raw bytes or base64 of 32 bytes. Empty → Encrypt is a no-op (dev only).
 	SecretsKey    string
@@ -159,6 +162,7 @@ func Load() (Config, error) {
 		LogLevel:            getenv("OSTOUL_LOG_LEVEL", "info"),
 		DatabaseURL:         os.Getenv("OSTOUL_DATABASE_URL"),
 		JWTSecret:           getenv("OSTOUL_JWT_SECRET", "dev-only-change-me"),
+		JWTTTL:              durationEnv("OSTOUL_JWT_TTL", 0),
 		SecretsKey:          os.Getenv("OSTOUL_SECRETS_KEY"),
 		Store:               getenv("OSTOUL_STORE", "postgres"),
 		MigrationsDir:       getenv("OSTOUL_MIGRATIONS_DIR", "migrations"),
@@ -285,6 +289,13 @@ func Load() (Config, error) {
 	}
 	if cfg.AuthLoginRatePerMin <= 0 {
 		cfg.AuthLoginRatePerMin = 10
+	}
+	if cfg.JWTTTL <= 0 {
+		if cfg.Env == "development" {
+			cfg.JWTTTL = 24 * time.Hour
+		} else {
+			cfg.JWTTTL = time.Hour
+		}
 	}
 	if strings.TrimSpace(cfg.WebBaseURL) == "" {
 		if cfg.Env == "production" {

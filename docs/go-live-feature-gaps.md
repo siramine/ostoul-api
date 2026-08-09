@@ -66,7 +66,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | 3 | ~~No prod deploy path / weak prod config~~ **(prod compose + JWT/sslmode/AUTO_MIGRATE guards closed)** | Ops |
 | 4 | ~~No org/tenant create + no self-serve signup~~ **(D1 closed)** | Identity / SaaS |
 | 5 | ~~No password reset, email verify, change-password~~ **(D2 closed)** | Identity |
-| 6 | JWT in `localStorage` — **CSP + 401→login closed (D3 interim)**; HttpOnly cookies deferred | Session / XSS |
+| 6 | JWT in `localStorage` — **CSP + 401→login closed (D3 interim)**; **access TTL configurable / shorter default outside dev**; HttpOnly cookies + refresh rotation deferred | Session / XSS |
 | 7 | ~~Public track / login limiter in-process only~~ **(Postgres shared limiter, 000042)** | Abuse |
 | 8 | ~~WS `InsecureSkipVerify`; no CORS; `/metrics` public~~ **(A3–A5 closed)** | Security |
 | 9 | ~~Traccar webhook on API / skippable secret; simulate in prod image~~ **(A2 closed)** | Ingest |
@@ -108,7 +108,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | **`Login` rejects non-`active` `users.status`** | `internal/auth/auth.go` `Login` | **Closed (A5)** | — | — |
 | ~~Invite empty password / no token~~ | `auth_tokens` invite + email on create; `/auth/accept-invite` | **Closed (gap #15)** | — | SMTP for mail |
 | MFA boolean writable / display-only; no TOTP/WebAuthn challenge | Badge **hidden** in Users list until real MFA | Closed (honesty) | **C** if marketed | Real MFA or keep badge hidden |
-| Access token only; TTL **24h**; no refresh tokens | `cmd/api/main.go` `NewJWTManager(..., 24*time.Hour)` | Hardening | C | Refresh rotation or shorter TTL + refresh |
+| Access token only; configurable TTL via `OSTOUL_JWT_TTL` (default **24h** development / **1h** otherwise); **no refresh tokens** | `config.JWTTTL` + `cmd/api` `NewJWTManager`; residual localStorage XSS still open | **Partial (shorter TTL closed)**; refresh rotation still open | C | Refresh rotation or HttpOnly cookies |
 | No HttpOnly cookie session — **CSP + 401→login accepted** | `nginx.conf` CSP; `onUnauthorized` → login shell | **Closed (D3 interim)** | — | HttpOnly cookies still optional hardening |
 | JWT accepted from **`?access_token=` on SSE/WS only** | `allowsQueryAccessToken` in `handler.go` | **Closed (A6)** | — | — |
 | Web: JWT in `localStorage` (residual XSS) | `client.ts` | Hardening | C | Cookie session later |
@@ -146,7 +146,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | Gap | Evidence | Severity | Blocks | Close via |
 |-----|----------|----------|--------|-----------|
 | `Require` blocks `canceled` / `suspended` / **`past_due`**; core routes gated via `requireActiveSubscription` | `billing/postgres/service.go`; `handler.require` | **Closed (A7)** | — | — |
-| Core entitlements still soft on plan features (fleet/alerts/… flags unused for plan tiers on every route) — status gate is global | Sold add-ons gated (`ota`/`sso`/`api_keys`/`gdpr`/`exports`/`analytics` overview + existing reliability/tracking/reports/fuel/install/onboarding); core fleet/alerts/trips still soft (all paid plans include them) | **Partial (add-ons + analytics overview closed)** | C | Core fleet flags remain soft by design |
+| Core entitlements still soft on plan features (fleet/alerts/… flags unused for plan tiers on every route) — status gate is global | Sold add-ons gated (`ota`/`sso`/`api_keys`/`gdpr`/`exports`/`analytics` overview + existing reliability/tracking/reports/fuel/install/onboarding); starter overview shows upgrade empty state (keeps jobs/map); core fleet/alerts/trips still soft (all paid plans include them) | **Partial (add-ons + analytics overview gate + starter honesty closed)** | C | Core fleet flags remain soft by design |
 | Billing nil / unset → **503 in production**; Enterprise fake only in non-prod | `commercial.go` | **Closed (A7)** | — | — |
 | `PATCH /billing/plan` always available to Admin (Stripe bypass) | Stripe live → break-glass only (`OSTOUL_ALLOW_BILLING_PLAN_PATCH` + `X-Ostoul-Break-Glass: billing-plan`) + audit | **Closed** | — | — |
 | No seat / device / user limits | `billing.PlanLimits` + createVehicle/Device/OrgUser quotas | **Closed (D5)** | — | — |
@@ -189,7 +189,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | ~~Nav groups + many toasts/forms still English-first~~ | nav sections + toast map + form field keys (en/fr/ar) | **Closed** | — | — |
 | IFTA “Filing submission is not automated yet” while Compliance nav looks complete | CTA → “Export IFTA package” (en/fr/ar); form copy remains honest | **Closed** (honesty) | — | Automate only if filing sold |
 | Prototype `Ostoul.dc.html` / `support.js`; no `.dockerignore` | Moved to `_quarantine/`; `.dockerignore` added | **Closed** | — | — |
-| No Sentry / analytics consent | `main.tsx` | Hardening | B,C | Error monitoring + CMP |
+| No Sentry / analytics consent | `main.tsx` + `lib/monitoring.ts` (`VITE_SENTRY_DSN`); no-op when unset | **Partial (Sentry optional closed)**; CMP still open | B,C | Wire DSN in prod; consent/CMP if marketed |
 | ESLint / a11y not in CI | `npm run lint` in web CI (eslint flat config) | **Closed** (lint); a11y still open | — | Optional a11y plugin |
 | package version still `0.1.0` | `package.json` | Hardening | C | Release tag |
 
@@ -214,7 +214,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | Gap | Evidence | Severity | Blocks | Close via |
 |-----|----------|----------|--------|-----------|
 | Prometheus alert set not wired (lag, DLQ, 5xx, disk, cert, `/ready`) | go-live §8; **stubs:** `deploy/prometheus/alerts.yml` + deploy §13.1 | Partial (stubs); wire+chaos still open | B,C | §8 |
-| Web error monitoring missing | — | Hardening | B,C | Sentry |
+| Web error monitoring missing | `VITE_SENTRY_DSN` → `@sentry/react` (no-op when unset) | **Partial (optional Sentry closed)** | B,C | Set DSN on prod build |
 | Load / scale-500 gate on staging | go-live §11.2; [scale-500](features/scale-500.md); `make staging-a10` | **Closed (local A10 PASS 2026-08-08)**; **staging OPEN** until real PASS | **C** (and B if ≥~100 devices) | `load-acceptance` green on staging |
 | Failure drills: Kafka stop, worker restart, DB restore, **JWT secret rotate** | go-live §11.3; JWT procedure in [deploy.md](deploy.md) §10.1 | Partial (JWT rotate **documented**; execute on staging still open) | B,C | Documented drills + staged execution |
 | Security smoke: seed login dead, metrics not public, webhook without secret rejected | go-live §11.4; `make smoke-security` | **Closed (local 2026-08-08)**; TLS/HSTS **FAIL-or-PASS** on https bases (VPS gate) | A,B,C | Checklist sign-off |

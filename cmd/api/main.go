@@ -102,7 +102,7 @@ func main() {
 		bridge  *traccar.Bridge
 	)
 
-	jwtMgr := auth.NewJWTManager(cfg.JWTSecret, 24*time.Hour)
+	jwtMgr := auth.NewJWTManager(cfg.JWTSecret, cfg.JWTTTL)
 	oidcAuth := auth.NewJWKSAuthenticator(auth.OIDCConfig{Issuer: cfg.OIDC.Issuer, Audience: cfg.OIDC.Audience})
 	composers := []auth.Authenticator{jwtMgr}
 	if oidcAuth.Enabled() {

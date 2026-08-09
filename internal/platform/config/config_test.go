@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ostoul/ostoul-api/internal/platform/config"
 )
@@ -55,9 +56,10 @@ func TestLoadTraccarWebhookSecretGuard(t *testing.T) {
 	}
 
 	cases := []struct {
-		name    string
-		env     map[string]string
-		wantErr string
+		name       string
+		env        map[string]string
+		wantErr    string
+		wantJWTTTL time.Duration
 	}{
 		{
 			name: "development allows dev-webhook-secret",
@@ -216,6 +218,50 @@ func TestLoadTraccarWebhookSecretGuard(t *testing.T) {
 				"OSTOUL_WS_ALLOWED_ORIGINS": "",
 			},
 		},
+		{
+			name: "development defaults JWT TTL to 24h",
+			env: map[string]string{
+				"OSTOUL_ENV":             "development",
+				"OSTOUL_TRACCAR_ENABLED": "false",
+			},
+			wantJWTTTL: 24 * time.Hour,
+		},
+		{
+			name: "production defaults JWT TTL to 1h",
+			env: map[string]string{
+				"OSTOUL_ENV":                "production",
+				"OSTOUL_TRACCAR_ENABLED":    "false",
+				"OSTOUL_WS_ALLOWED_ORIGINS": "https://fleet.example.com",
+			},
+			wantJWTTTL: time.Hour,
+		},
+		{
+			name: "staging defaults JWT TTL to 1h",
+			env: map[string]string{
+				"OSTOUL_ENV":             "staging",
+				"OSTOUL_TRACCAR_ENABLED": "false",
+			},
+			wantJWTTTL: time.Hour,
+		},
+		{
+			name: "OSTOUL_JWT_TTL overrides default",
+			env: map[string]string{
+				"OSTOUL_ENV":                "production",
+				"OSTOUL_TRACCAR_ENABLED":    "false",
+				"OSTOUL_WS_ALLOWED_ORIGINS": "https://fleet.example.com",
+				"OSTOUL_JWT_TTL":            "2h",
+			},
+			wantJWTTTL: 2 * time.Hour,
+		},
+		{
+			name: "development OSTOUL_JWT_TTL override",
+			env: map[string]string{
+				"OSTOUL_ENV":             "development",
+				"OSTOUL_TRACCAR_ENABLED": "false",
+				"OSTOUL_JWT_TTL":         "15m",
+			},
+			wantJWTTTL: 15 * time.Minute,
+		},
 	}
 
 	keys := []string{
@@ -223,6 +269,7 @@ func TestLoadTraccarWebhookSecretGuard(t *testing.T) {
 		"OSTOUL_STORE",
 		"OSTOUL_DATABASE_URL",
 		"OSTOUL_JWT_SECRET",
+		"OSTOUL_JWT_TTL",
 		"OSTOUL_AUTO_MIGRATE",
 		"OSTOUL_ALLOW_INSECURE_DB",
 		"OSTOUL_ALLOW_AUTO_MIGRATE",
@@ -249,19 +296,21 @@ func TestLoadTraccarWebhookSecretGuard(t *testing.T) {
 				t.Setenv(k, v)
 			}
 
-			_, err := config.Load()
+			cfg, err := config.Load()
 			if tc.wantErr == "" {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
 				}
 				if tc.name == "development defaults WS origins" {
-					cfg, _ := config.Load()
 					if len(cfg.WSAllowedOrigins) == 0 {
 						t.Fatal("expected development WS origin defaults")
 					}
 					if len(cfg.CORSAllowedOrigins) == 0 {
 						t.Fatal("expected CORS to inherit WS origins")
 					}
+				}
+				if tc.wantJWTTTL > 0 && cfg.JWTTTL != tc.wantJWTTTL {
+					t.Fatalf("JWTTTL=%v want %v", cfg.JWTTTL, tc.wantJWTTTL)
 				}
 				return
 			}
