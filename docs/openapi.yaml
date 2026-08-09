@@ -3359,6 +3359,413 @@ paths:
               schema:
                 $ref: '#/components/schemas/SupportTicket'
 
+  /branches:
+    get:
+      operationId: listBranches
+      tags: [Admin]
+      summary: List branches / depots
+      description: Entitlement `branches` (Enterprise).
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Branch list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Branch'
+    post:
+      operationId: createBranch
+      tags: [Admin]
+      summary: Create branch
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BranchCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branch'
+
+  /branches/{id}:
+    get:
+      operationId: getBranch
+      tags: [Admin]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Branch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branch'
+    patch:
+      operationId: patchBranch
+      tags: [Admin]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BranchCreate'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branch'
+    delete:
+      operationId: deleteBranch
+      tags: [Admin]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '204':
+          description: Deleted
+
+  /branches/{id}/members:
+    get:
+      operationId: listBranchMembers
+      tags: [Admin]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Members
+    put:
+      operationId: setBranchMembers
+      tags: [Admin]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                userIds:
+                  type: array
+                  items: { type: string }
+      responses:
+        '200':
+          description: Updated members
+
+  /me/branches:
+    get:
+      operationId: listMyBranches
+      tags: [Admin]
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Caller branch ids
+
+  /permissions:
+    get:
+      operationId: listPermissions
+      tags: [Admin]
+      summary: Permission catalog
+      description: Entitlement `custom_roles` (Enterprise).
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Catalog
+
+  /roles:
+    get:
+      operationId: listCustomRoles
+      tags: [Admin]
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Custom roles
+    post:
+      operationId: createCustomRole
+      tags: [Admin]
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomRoleCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomRole'
+
+  /roles/{id}:
+    get:
+      operationId: getCustomRole
+      tags: [Admin]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Role
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomRole'
+    patch:
+      operationId: patchCustomRole
+      tags: [Admin]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomRoleCreate'
+      responses:
+        '200':
+          description: Updated
+    delete:
+      operationId: deleteCustomRole
+      tags: [Admin]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '204':
+          description: Deleted
+
+  /maintenance/vendors:
+    get:
+      operationId: listMaintenanceVendors
+      tags: [Maintenance]
+      description: Entitlement `maintenance_depth` (Professional+).
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Vendors
+    post:
+      operationId: createMaintenanceVendor
+      tags: [Maintenance]
+      x-ostoul-status: implemented
+      responses:
+        '201':
+          description: Created
+
+  /maintenance/templates:
+    get:
+      operationId: listMaintenanceTemplates
+      tags: [Maintenance]
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Templates
+    post:
+      operationId: createMaintenanceTemplate
+      tags: [Maintenance]
+      x-ostoul-status: implemented
+      responses:
+        '201':
+          description: Created
+
+  /maintenance/templates/{id}/materialize:
+    post:
+      operationId: materializeMaintenanceTemplate
+      tags: [Maintenance]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '201':
+          description: Work order created
+
+  /maintenance/work-orders/{id}/lines:
+    get:
+      operationId: listWorkOrderLines
+      tags: [Maintenance]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Lines
+    post:
+      operationId: addWorkOrderLine
+      tags: [Maintenance]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '201':
+          description: Line added
+
+  /maintenance/work-orders/{id}/submit-approval:
+    post:
+      operationId: submitWorkOrderApproval
+      tags: [Maintenance]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Pending approval
+
+  /maintenance/work-orders/{id}/approve:
+    post:
+      operationId: approveWorkOrder
+      tags: [Maintenance]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Approved
+
+  /maintenance/work-orders/{id}/reject:
+    post:
+      operationId: rejectWorkOrder
+      tags: [Maintenance]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Rejected
+
+  /maintenance/work-orders/{id}/attachments:
+    get:
+      operationId: listWorkOrderAttachments
+      tags: [Maintenance]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Attachments
+    post:
+      operationId: addWorkOrderAttachment
+      tags: [Maintenance]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '201':
+          description: Attachment metadata stored
+
+  /maintenance/doc-types:
+    get:
+      operationId: listComplianceDocTypes
+      tags: [Maintenance]
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Doc types
+    post:
+      operationId: createComplianceDocType
+      tags: [Maintenance]
+      x-ostoul-status: implemented
+      responses:
+        '201':
+          description: Created
+
+  /maintenance/reminder-settings:
+    get:
+      operationId: getMaintenanceReminderSettings
+      tags: [Maintenance]
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Reminder settings
+    patch:
+      operationId: patchMaintenanceReminderSettings
+      tags: [Maintenance]
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Updated
+
+  /compliance/documents/{id}/verify:
+    post:
+      operationId: verifyComplianceDocument
+      tags: [Maintenance]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Verification updated
+
   /devices:
     get:
       operationId: listDevices
@@ -7014,3 +7421,49 @@ components:
         body: { type: string }
         internal: { type: boolean }
         createdAt: { type: string, format: date-time }
+
+    Branch:
+      type: object
+      required: [id, tenantId, name]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        name: { type: string }
+        code: { type: string }
+        address: { type: string }
+        city: { type: string }
+        contact: { type: string }
+        notes: { type: string }
+
+    BranchCreate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        code: { type: string }
+        address: { type: string }
+        city: { type: string }
+        contact: { type: string }
+        notes: { type: string }
+
+    CustomRole:
+      type: object
+      required: [id, tenantId, name, permissions]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        name: { type: string }
+        description: { type: string }
+        permissions:
+          type: array
+          items: { type: string }
+
+    CustomRoleCreate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        description: { type: string }
+        permissions:
+          type: array
+          items: { type: string }

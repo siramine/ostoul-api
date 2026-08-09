@@ -83,7 +83,8 @@ func HasPermission(roles []string, p Permission) bool {
 }
 
 // CanAccessNav reports whether a web nav group should be shown for roles.
-// Administration is Admin-only; Integrations mutations still need write on the API.
+// Administration is Admin-only; Organization (branches) is visible to members.
+// Integrations/Devices mutations still need write on the API.
 func CanAccessNav(roles []string, group string) bool {
 	if group == "Administration" {
 		return HasPermission(roles, PermAdmin)

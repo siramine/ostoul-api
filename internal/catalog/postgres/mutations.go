@@ -31,10 +31,10 @@ func (r *CatalogRepo) CreateDriver(ctx context.Context, d catalog.Driver) (catal
 	}
 	_, err := r.Pool.Exec(ctx, `
 		INSERT INTO drivers (id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip,
-			license_class, license_number, license_expiry, hire_date, notes, photo_key)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+			license_class, license_number, license_expiry, hire_date, notes, photo_key, branch_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
 		d.ID, d.TenantID, d.Name, d.Status, d.VehiclePlate, d.Phone, d.License, d.Safety, d.LastTrip,
-		d.LicenseClass, d.LicenseNumber, d.LicenseExpiry, d.HireDate, d.Notes, d.PhotoKey)
+		d.LicenseClass, d.LicenseNumber, d.LicenseExpiry, d.HireDate, d.Notes, d.PhotoKey, d.BranchID)
 	if err != nil {
 		return catalog.Driver{}, err
 	}
@@ -48,10 +48,10 @@ func (r *CatalogRepo) GetDriver(ctx context.Context, tenantID, id string) (catal
 	var d catalog.Driver
 	err := r.Pool.QueryRow(ctx, `
 		SELECT id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip,
-			license_class, license_number, license_expiry, hire_date, notes, photo_key
+			license_class, license_number, license_expiry, hire_date, notes, photo_key, COALESCE(branch_id,'')
 		FROM drivers WHERE id=$1 AND tenant_id=$2`, id, tenantID).
 		Scan(&d.ID, &d.TenantID, &d.Name, &d.Status, &d.VehiclePlate, &d.Phone, &d.License, &d.Safety, &d.LastTrip,
-			&d.LicenseClass, &d.LicenseNumber, &d.LicenseExpiry, &d.HireDate, &d.Notes, &d.PhotoKey)
+			&d.LicenseClass, &d.LicenseNumber, &d.LicenseExpiry, &d.HireDate, &d.Notes, &d.PhotoKey, &d.BranchID)
 	if err != nil {
 		return catalog.Driver{}, apperr.NotFound("driver")
 	}
@@ -64,10 +64,10 @@ func (r *CatalogRepo) GetDriver(ctx context.Context, tenantID, id string) (catal
 func (r *CatalogRepo) UpdateDriver(ctx context.Context, d catalog.Driver) (catalog.Driver, error) {
 	tag, err := r.Pool.Exec(ctx, `
 		UPDATE drivers SET name=$3, status=$4, vehicle_plate=$5, phone=$6, license=$7, safety=$8, last_trip=$9,
-			license_class=$10, license_number=$11, license_expiry=$12, hire_date=$13, notes=$14, photo_key=$15
+			license_class=$10, license_number=$11, license_expiry=$12, hire_date=$13, notes=$14, photo_key=$15, branch_id=$16
 		WHERE id=$1 AND tenant_id=$2`,
 		d.ID, d.TenantID, d.Name, d.Status, d.VehiclePlate, d.Phone, d.License, d.Safety, d.LastTrip,
-		d.LicenseClass, d.LicenseNumber, d.LicenseExpiry, d.HireDate, d.Notes, d.PhotoKey)
+		d.LicenseClass, d.LicenseNumber, d.LicenseExpiry, d.HireDate, d.Notes, d.PhotoKey, d.BranchID)
 	if err != nil {
 		return catalog.Driver{}, err
 	}
@@ -330,18 +330,18 @@ func (r *CatalogRepo) CreateSite(ctx context.Context, s catalog.Site) (catalog.S
 		s.Y = 50
 	}
 	_, err := r.Pool.Exec(ctx, `
-		INSERT INTO sites (id, tenant_id, name, type, address, city, contact, vehicles_present, hours, x, y)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-		s.ID, s.TenantID, s.Name, s.Type, s.Address, s.City, s.Contact, s.VehiclesPresent, s.Hours, s.X, s.Y)
+		INSERT INTO sites (id, tenant_id, name, type, address, city, contact, vehicles_present, hours, x, y, branch_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+		s.ID, s.TenantID, s.Name, s.Type, s.Address, s.City, s.Contact, s.VehiclesPresent, s.Hours, s.X, s.Y, s.BranchID)
 	return s, err
 }
 
 func (r *CatalogRepo) GetSite(ctx context.Context, tenantID, id string) (catalog.Site, error) {
 	var s catalog.Site
 	err := r.Pool.QueryRow(ctx, `
-		SELECT id, tenant_id, name, type, address, city, contact, vehicles_present, hours, x, y
+		SELECT id, tenant_id, name, type, address, city, contact, vehicles_present, hours, x, y, COALESCE(branch_id,'')
 		FROM sites WHERE id=$1 AND tenant_id=$2`, id, tenantID).
-		Scan(&s.ID, &s.TenantID, &s.Name, &s.Type, &s.Address, &s.City, &s.Contact, &s.VehiclesPresent, &s.Hours, &s.X, &s.Y)
+		Scan(&s.ID, &s.TenantID, &s.Name, &s.Type, &s.Address, &s.City, &s.Contact, &s.VehiclesPresent, &s.Hours, &s.X, &s.Y, &s.BranchID)
 	if err != nil {
 		return catalog.Site{}, apperr.NotFound("site")
 	}
@@ -350,9 +350,9 @@ func (r *CatalogRepo) GetSite(ctx context.Context, tenantID, id string) (catalog
 
 func (r *CatalogRepo) UpdateSite(ctx context.Context, s catalog.Site) (catalog.Site, error) {
 	tag, err := r.Pool.Exec(ctx, `
-		UPDATE sites SET name=$3, type=$4, address=$5, city=$6, contact=$7, vehicles_present=$8, hours=$9, x=$10, y=$11
+		UPDATE sites SET name=$3, type=$4, address=$5, city=$6, contact=$7, vehicles_present=$8, hours=$9, x=$10, y=$11, branch_id=$12
 		WHERE id=$1 AND tenant_id=$2`,
-		s.ID, s.TenantID, s.Name, s.Type, s.Address, s.City, s.Contact, s.VehiclesPresent, s.Hours, s.X, s.Y)
+		s.ID, s.TenantID, s.Name, s.Type, s.Address, s.City, s.Contact, s.VehiclesPresent, s.Hours, s.X, s.Y, s.BranchID)
 	if err != nil {
 		return catalog.Site{}, err
 	}

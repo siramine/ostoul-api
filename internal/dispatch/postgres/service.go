@@ -50,14 +50,14 @@ func (s *Service) appendEvent(ctx context.Context, tenantID, jobID, stopID, typ,
 }
 
 const jobCols = `id, tenant_id, reference, customer_name, priority, status, vehicle_id, driver_id, asset_id,
-	scheduled_start, scheduled_end, notes, created_by, created_at, updated_at`
+	scheduled_start, scheduled_end, notes, created_by, created_at, updated_at, COALESCE(branch_id,'')`
 
 func scanJob(scan func(dest ...any) error) (dispatch.Job, error) {
 	var j dispatch.Job
 	var start, end *time.Time
 	err := scan(
 		&j.ID, &j.TenantID, &j.Reference, &j.CustomerName, &j.Priority, &j.Status,
-		&j.VehicleID, &j.DriverID, &j.AssetID, &start, &end, &j.Notes, &j.CreatedBy, &j.CreatedAt, &j.UpdatedAt,
+		&j.VehicleID, &j.DriverID, &j.AssetID, &start, &end, &j.Notes, &j.CreatedBy, &j.CreatedAt, &j.UpdatedAt, &j.BranchID,
 	)
 	if err != nil {
 		return j, err
@@ -162,6 +162,20 @@ func (s *Service) ListJobs(ctx context.Context, tenantID string, f dispatch.List
 		args = append(args, f.VehicleID)
 		n++
 	}
+	if f.BranchID != "" {
+		where = append(where, fmt.Sprintf("branch_id=$%d", n))
+		args = append(args, f.BranchID)
+		n++
+	} else if f.BranchIDs != nil {
+		ids := *f.BranchIDs
+		if len(ids) == 0 {
+			where = append(where, `(branch_id='' OR branch_id IS NULL)`)
+		} else {
+			where = append(where, fmt.Sprintf(`(branch_id='' OR branch_id = ANY($%d))`, n))
+			args = append(args, ids)
+			n++
+		}
+	}
 	clause := strings.Join(where, " AND ")
 	var total int
 	_ = s.Repo.Pool.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE `+clause, args...).Scan(&total)
@@ -222,6 +236,7 @@ func (s *Service) CreateJob(ctx context.Context, tenantID string, in dispatch.Cr
 		VehicleID:      in.VehicleID,
 		DriverID:       in.DriverID,
 		AssetID:        in.AssetID,
+		BranchID:       in.BranchID,
 		ScheduledStart: in.ScheduledStart,
 		ScheduledEnd:   in.ScheduledEnd,
 		Notes:          in.Notes,
@@ -234,10 +249,10 @@ func (s *Service) CreateJob(ctx context.Context, tenantID string, in dispatch.Cr
 	}
 	_, err := s.Repo.Pool.Exec(ctx, `
 		INSERT INTO jobs (id, tenant_id, reference, customer_name, priority, status, vehicle_id, driver_id, asset_id,
-			scheduled_start, scheduled_end, notes, created_by, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+			scheduled_start, scheduled_end, notes, created_by, created_at, updated_at, branch_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
 		j.ID, j.TenantID, j.Reference, j.CustomerName, j.Priority, j.Status, j.VehicleID, j.DriverID, j.AssetID,
-		j.ScheduledStart, j.ScheduledEnd, j.Notes, j.CreatedBy, j.CreatedAt, j.UpdatedAt)
+		j.ScheduledStart, j.ScheduledEnd, j.Notes, j.CreatedBy, j.CreatedAt, j.UpdatedAt, j.BranchID)
 	if err != nil {
 		return dispatch.Job{}, err
 	}

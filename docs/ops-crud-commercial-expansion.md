@@ -1,6 +1,6 @@
 # Ops & Enterprise CRUD Expansion (No Event Engine)
 
-**Status:** planned  
+**Status:** Wave 1–2 done (O1–O6); O7+ planned  
 **Created:** 2026-08-09  
 **Goal:** Ship high commercial-value capabilities from the competitive assessment **without** changing the telemetry → outbox → Kafka → worker path.
 
@@ -289,9 +289,9 @@ Each epic gets a `docs/features/<kebab>.md` at implementation time (`Event chang
 | O1 Inventory | done | [hardware-sim-inventory.md](features/hardware-sim-inventory.md) | API `/hardware-stock`; location = **sites** (not warehouses / client inventory) |
 | O2 Warranty/RMA | done | [warranty-rma.md](features/warranty-rma.md) | |
 | O3 Support tickets | done | [support-tickets.md](features/support-tickets.md) | |
-| O4 Branches | planned | — | |
-| O5 Custom roles | planned | — | |
-| O6 Maintenance depth | planned | — | |
+| O4 Branches | done | [branches-depots.md](features/branches-depots.md) | Explicit `branches`; membership; list scope; `sites.branch_id` link |
+| O5 Custom roles | done | [custom-roles.md](features/custom-roles.md) | Permission catalog; enforce on write surfaces |
+| O6 Maintenance depth | done | [maintenance-depth.md](features/maintenance-depth.md) | Templates, vendors, lines, approvals, reminders (API ticker) |
 | O7 Driver docs/reminders | planned | — | |
 | O8 Job templates/import | planned | — | Careful with existing `job.*` publishes |
 | O9 Catalogue metadata | planned | — | |

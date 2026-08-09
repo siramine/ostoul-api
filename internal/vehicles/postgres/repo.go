@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -14,13 +15,13 @@ import (
 type VehicleRepo struct{ Pool *pgxpool.Pool }
 
 const vehicleColumns = `id, tenant_id, fleet_id, plate, model, status, device_id, driver_id, updated_at,
-	vin, class_id, group_id, fuel_type, year, color, notes, photo_key, COALESCE(hitch_asset_id,'')`
+	vin, class_id, group_id, fuel_type, year, color, notes, photo_key, COALESCE(hitch_asset_id,''), COALESCE(branch_id,'')`
 
 func scanVehicle(scan func(dest ...any) error) (vehicles.Vehicle, error) {
 	var v vehicles.Vehicle
 	err := scan(
 		&v.ID, &v.TenantID, &v.FleetID, &v.Plate, &v.Model, &v.Status, &v.DeviceID, &v.DriverID, &v.UpdatedAt,
-		&v.VIN, &v.ClassID, &v.GroupID, &v.FuelType, &v.Year, &v.Color, &v.Notes, &v.PhotoKey, &v.HitchAssetID,
+		&v.VIN, &v.ClassID, &v.GroupID, &v.FuelType, &v.Year, &v.Color, &v.Notes, &v.PhotoKey, &v.HitchAssetID, &v.BranchID,
 	)
 	if err != nil {
 		return vehicles.Vehicle{}, err
@@ -43,10 +44,10 @@ func (r *VehicleRepo) Create(ctx context.Context, v vehicles.Vehicle) (vehicles.
 	}
 	_, err := r.Pool.Exec(ctx, `
 		INSERT INTO vehicles (id, tenant_id, fleet_id, plate, model, status, device_id, driver_id, updated_at,
-			vin, class_id, group_id, fuel_type, year, color, notes, photo_key)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+			vin, class_id, group_id, fuel_type, year, color, notes, photo_key, branch_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
 		v.ID, v.TenantID, v.FleetID, v.Plate, v.Model, v.Status, v.DeviceID, v.DriverID, v.UpdatedAt,
-		v.VIN, v.ClassID, v.GroupID, v.FuelType, v.Year, v.Color, v.Notes, v.PhotoKey)
+		v.VIN, v.ClassID, v.GroupID, v.FuelType, v.Year, v.Color, v.Notes, v.PhotoKey, v.BranchID)
 	if err != nil {
 		return vehicles.Vehicle{}, err
 	}
@@ -68,13 +69,34 @@ func (r *VehicleRepo) Get(ctx context.Context, tenantID, id string) (vehicles.Ve
 }
 
 func (r *VehicleRepo) List(ctx context.Context, tenantID string, p paging.Params) (paging.Result[vehicles.Vehicle], error) {
+	return r.ListFiltered(ctx, tenantID, p, vehicles.ListFilter{})
+}
+
+func (r *VehicleRepo) ListFiltered(ctx context.Context, tenantID string, p paging.Params, f vehicles.ListFilter) (paging.Result[vehicles.Vehicle], error) {
 	p = p.Normalize()
+	where := `tenant_id=$1`
+	args := []any{tenantID}
+	n := 2
+	if f.BranchID != "" {
+		where += fmt.Sprintf(` AND branch_id=$%d`, n)
+		args = append(args, f.BranchID)
+		n++
+	} else if f.BranchIDs != nil {
+		ids := *f.BranchIDs
+		if len(ids) == 0 {
+			where += ` AND (branch_id='' OR branch_id IS NULL)`
+		} else {
+			where += fmt.Sprintf(` AND (branch_id='' OR branch_id = ANY($%d))`, n)
+			args = append(args, ids)
+			n++
+		}
+	}
 	var total int
-	_ = r.Pool.QueryRow(ctx, `SELECT count(*) FROM vehicles WHERE tenant_id=$1`, tenantID).Scan(&total)
-	rows, err := r.Pool.Query(ctx, `
+	_ = r.Pool.QueryRow(ctx, `SELECT count(*) FROM vehicles WHERE `+where, args...).Scan(&total)
+	args = append(args, p.PageSize, p.Offset())
+	rows, err := r.Pool.Query(ctx, fmt.Sprintf(`
 		SELECT `+vehicleColumns+`
-		FROM vehicles WHERE tenant_id=$1 ORDER BY updated_at DESC LIMIT $2 OFFSET $3`,
-		tenantID, p.PageSize, p.Offset())
+		FROM vehicles WHERE %s ORDER BY updated_at DESC LIMIT $%d OFFSET $%d`, where, n, n+1), args...)
 	if err != nil {
 		return paging.Result[vehicles.Vehicle]{}, err
 	}
@@ -94,10 +116,10 @@ func (r *VehicleRepo) Update(ctx context.Context, v vehicles.Vehicle) (vehicles.
 	v.UpdatedAt = time.Now().UTC()
 	tag, err := r.Pool.Exec(ctx, `
 		UPDATE vehicles SET fleet_id=$3, plate=$4, model=$5, status=$6, device_id=$7, driver_id=$8, updated_at=$9,
-			vin=$10, class_id=$11, group_id=$12, fuel_type=$13, year=$14, color=$15, notes=$16, photo_key=$17
+			vin=$10, class_id=$11, group_id=$12, fuel_type=$13, year=$14, color=$15, notes=$16, photo_key=$17, branch_id=$18
 		WHERE id=$1 AND tenant_id=$2`,
 		v.ID, v.TenantID, v.FleetID, v.Plate, v.Model, v.Status, v.DeviceID, v.DriverID, v.UpdatedAt,
-		v.VIN, v.ClassID, v.GroupID, v.FuelType, v.Year, v.Color, v.Notes, v.PhotoKey)
+		v.VIN, v.ClassID, v.GroupID, v.FuelType, v.Year, v.Color, v.Notes, v.PhotoKey, v.BranchID)
 	if err != nil {
 		return vehicles.Vehicle{}, err
 	}
@@ -129,6 +151,7 @@ func (s *VehicleService) Create(ctx context.Context, tenantID string, in vehicle
 	v, err := s.Repo.Create(ctx, vehicles.Vehicle{
 		TenantID: tenantID,
 		FleetID:  in.FleetID,
+		BranchID: in.BranchID,
 		Plate:    in.Plate,
 		Model:    in.Model,
 		VIN:      in.VIN,
@@ -156,6 +179,9 @@ func (s *VehicleService) Get(ctx context.Context, tenantID, id string) (vehicles
 func (s *VehicleService) List(ctx context.Context, tenantID string, p paging.Params) (paging.Result[vehicles.Vehicle], error) {
 	return s.Repo.List(ctx, tenantID, p)
 }
+func (s *VehicleService) ListFiltered(ctx context.Context, tenantID string, p paging.Params, f vehicles.ListFilter) (paging.Result[vehicles.Vehicle], error) {
+	return s.Repo.ListFiltered(ctx, tenantID, p, f)
+}
 func (s *VehicleService) Update(ctx context.Context, tenantID, id string, in vehicles.UpdateInput) (vehicles.Vehicle, error) {
 	v, err := s.Repo.Get(ctx, tenantID, id)
 	if err != nil {
@@ -163,6 +189,9 @@ func (s *VehicleService) Update(ctx context.Context, tenantID, id string, in veh
 	}
 	if in.FleetID != "" {
 		v.FleetID = in.FleetID
+	}
+	if in.BranchID != nil {
+		v.BranchID = *in.BranchID
 	}
 	if in.Plate != "" {
 		v.Plate = in.Plate

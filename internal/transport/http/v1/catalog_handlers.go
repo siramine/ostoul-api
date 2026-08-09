@@ -33,6 +33,16 @@ func (h *Handler) writeCatalogList(w http.ResponseWriter, r *http.Request, run f
 
 func (h *Handler) listDrivers(w http.ResponseWriter, r *http.Request) {
 	h.writeCatalogList(w, r, func(tid string) (any, error) {
+		ids, q, apply := h.branchListScope(r)
+		if apply {
+			if q != "" {
+				return h.deps.Catalog.ListDriversFiltered(r.Context(), tid, nil, q)
+			}
+			return h.deps.Catalog.ListDriversFiltered(r.Context(), tid, ids, "")
+		}
+		if q != "" {
+			return h.deps.Catalog.ListDriversFiltered(r.Context(), tid, nil, q)
+		}
 		return h.deps.Catalog.ListDrivers(r.Context(), tid)
 	})
 }
@@ -63,6 +73,16 @@ func (h *Handler) listWorkOrders(w http.ResponseWriter, r *http.Request) {
 }
 func (h *Handler) listSites(w http.ResponseWriter, r *http.Request) {
 	h.writeCatalogList(w, r, func(tid string) (any, error) {
+		ids, q, apply := h.branchListScope(r)
+		if apply {
+			if q != "" {
+				return h.deps.Catalog.ListSitesFiltered(r.Context(), tid, nil, q)
+			}
+			return h.deps.Catalog.ListSitesFiltered(r.Context(), tid, ids, "")
+		}
+		if q != "" {
+			return h.deps.Catalog.ListSitesFiltered(r.Context(), tid, nil, q)
+		}
 		return h.deps.Catalog.ListSites(r.Context(), tid)
 	})
 }

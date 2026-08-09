@@ -13,6 +13,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/auth"
 	"github.com/ostoul/ostoul-api/internal/billing"
 	"github.com/ostoul/ostoul-api/internal/bootstrap"
+	"github.com/ostoul/ostoul-api/internal/branches"
 	"github.com/ostoul/ostoul-api/internal/catalog"
 	"github.com/ostoul/ostoul-api/internal/devices"
 	"github.com/ostoul/ostoul-api/internal/dispatch"
@@ -24,6 +25,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/geofences"
 	"github.com/ostoul/ostoul-api/internal/installations"
 	"github.com/ostoul/ostoul-api/internal/inventory"
+	"github.com/ostoul/ostoul-api/internal/maintenance"
 	"github.com/ostoul/ostoul-api/internal/notifications"
 	"github.com/ostoul/ostoul-api/internal/onboarding"
 	"github.com/ostoul/ostoul-api/internal/outbox"
@@ -33,6 +35,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/realtime"
 	"github.com/ostoul/ostoul-api/internal/reliability"
 	"github.com/ostoul/ostoul-api/internal/reports"
+	"github.com/ostoul/ostoul-api/internal/roles"
 	"github.com/ostoul/ostoul-api/internal/scim"
 	"github.com/ostoul/ostoul-api/internal/support"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
@@ -84,6 +87,9 @@ type Dependencies struct {
 	Inventory          inventory.Service
 	Warranty           warranty.Service
 	Support            support.Service
+	Branches           branches.Service
+	Roles              roles.Service
+	Maintenance        maintenance.Service
 	LocaleStore        LocaleStore
 	PublicTrackLimiter ratelimit.KeyLimiter
 	AuthLoginLimiter   ratelimit.KeyLimiter
@@ -319,6 +325,47 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/support/tickets/{id}/notes", h.withAuth(h.listSupportTicketNotes))
 	h.mux.Handle("POST /api/v1/support/tickets/{id}/notes", h.withWrite(h.addSupportTicketNote))
 
+	h.mux.Handle("GET /api/v1/branches", h.withAuth(h.listBranches))
+	h.mux.Handle("POST /api/v1/branches", h.withAdmin(h.createBranch))
+	h.mux.Handle("GET /api/v1/branches/{id}", h.withAuth(h.getBranch))
+	h.mux.Handle("PATCH /api/v1/branches/{id}", h.withAdmin(h.patchBranch))
+	h.mux.Handle("DELETE /api/v1/branches/{id}", h.withAdmin(h.deleteBranch))
+	h.mux.Handle("GET /api/v1/branches/{id}/members", h.withAdmin(h.listBranchMembers))
+	h.mux.Handle("PUT /api/v1/branches/{id}/members", h.withAdmin(h.setBranchMembers))
+	h.mux.Handle("GET /api/v1/me/branches", h.withAuth(h.listMyBranches))
+
+	h.mux.Handle("GET /api/v1/permissions", h.withAdmin(h.listPermissions))
+	h.mux.Handle("GET /api/v1/roles", h.withAdmin(h.listRoles))
+	h.mux.Handle("POST /api/v1/roles", h.withAdmin(h.createRole))
+	h.mux.Handle("GET /api/v1/roles/{id}", h.withAdmin(h.getRole))
+	h.mux.Handle("PATCH /api/v1/roles/{id}", h.withAdmin(h.patchRole))
+	h.mux.Handle("DELETE /api/v1/roles/{id}", h.withAdmin(h.deleteRole))
+
+	h.mux.Handle("GET /api/v1/maintenance/vendors", h.withAuth(h.listMaintenanceVendors))
+	h.mux.Handle("POST /api/v1/maintenance/vendors", h.withWrite(h.createMaintenanceVendor))
+	h.mux.Handle("PATCH /api/v1/maintenance/vendors/{id}", h.withWrite(h.patchMaintenanceVendor))
+	h.mux.Handle("DELETE /api/v1/maintenance/vendors/{id}", h.withWrite(h.deleteMaintenanceVendor))
+	h.mux.Handle("GET /api/v1/maintenance/templates", h.withAuth(h.listMaintenanceTemplates))
+	h.mux.Handle("POST /api/v1/maintenance/templates", h.withWrite(h.createMaintenanceTemplate))
+	h.mux.Handle("PATCH /api/v1/maintenance/templates/{id}", h.withWrite(h.patchMaintenanceTemplate))
+	h.mux.Handle("DELETE /api/v1/maintenance/templates/{id}", h.withWrite(h.deleteMaintenanceTemplate))
+	h.mux.Handle("POST /api/v1/maintenance/templates/{id}/materialize", h.withWrite(h.materializeMaintenanceTemplate))
+	h.mux.Handle("GET /api/v1/maintenance/work-orders/{id}/lines", h.withAuth(h.listWorkOrderLines))
+	h.mux.Handle("POST /api/v1/maintenance/work-orders/{id}/lines", h.withWrite(h.addWorkOrderLine))
+	h.mux.Handle("DELETE /api/v1/maintenance/work-orders/{id}/lines/{lineId}", h.withWrite(h.deleteWorkOrderLine))
+	h.mux.Handle("POST /api/v1/maintenance/work-orders/{id}/submit-approval", h.withWrite(h.submitWorkOrderApproval))
+	h.mux.Handle("POST /api/v1/maintenance/work-orders/{id}/approve", h.withWrite(h.approveWorkOrder))
+	h.mux.Handle("POST /api/v1/maintenance/work-orders/{id}/reject", h.withWrite(h.rejectWorkOrder))
+	h.mux.Handle("GET /api/v1/maintenance/work-orders/{id}/attachments", h.withAuth(h.listWorkOrderAttachments))
+	h.mux.Handle("POST /api/v1/maintenance/work-orders/{id}/attachments", h.withWrite(h.addWorkOrderAttachment))
+	h.mux.Handle("GET /api/v1/maintenance/doc-types", h.withAuth(h.listComplianceDocTypes))
+	h.mux.Handle("POST /api/v1/maintenance/doc-types", h.withWrite(h.createComplianceDocType))
+	h.mux.Handle("PATCH /api/v1/maintenance/doc-types/{id}", h.withWrite(h.patchComplianceDocType))
+	h.mux.Handle("DELETE /api/v1/maintenance/doc-types/{id}", h.withWrite(h.deleteComplianceDocType))
+	h.mux.Handle("POST /api/v1/compliance/documents/{id}/verify", h.withWrite(h.verifyComplianceDoc))
+	h.mux.Handle("GET /api/v1/maintenance/reminder-settings", h.withAuth(h.getMaintenanceReminders))
+	h.mux.Handle("PATCH /api/v1/maintenance/reminder-settings", h.withWrite(h.patchMaintenanceReminders))
+
 	h.mux.Handle("PATCH /api/v1/auth/me/locale", h.withAuth(h.patchLocale))
 	h.mux.Handle("GET /api/v1/ops/can-assign", h.withAuth(h.canAssignPreview))
 	h.mux.Handle("GET /api/v1/dvir/templates", h.withAuth(h.listDVIRTemplates))
@@ -534,6 +581,33 @@ func (h *Handler) withAdmin(next http.HandlerFunc) http.Handler {
 	return h.require(auth.PermAdmin, next)
 }
 
+// expandPrincipalRoles maps custom role ids onto synthetic built-ins for coarse RBAC.
+func (h *Handler) expandPrincipalRoles(ctx context.Context, p auth.Principal) auth.Principal {
+	if h.deps.Roles == nil || len(p.Roles) == 0 {
+		return p
+	}
+	out := make([]string, 0, len(p.Roles)+1)
+	for _, role := range p.Roles {
+		nr := auth.NormalizeRole(role)
+		switch nr {
+		case auth.RoleAdmin, auth.RoleDispatcher, auth.RoleManager, auth.RoleViewer, auth.RoleDriver,
+			auth.RoleAPIKeyRead, auth.RoleAPIKeyWrite, auth.RoleAPIKeyAdmin:
+			out = append(out, nr)
+			continue
+		}
+		perms, err := h.deps.Roles.ResolvePermissions(ctx, p.TenantID, role)
+		if err != nil || len(perms) == 0 {
+			out = append(out, role)
+			continue
+		}
+		out = append(out, expandCustomRoleForRBAC(perms)...)
+		// Keep original id so requireCapability can resolve fine-grained keys.
+		out = append(out, role)
+	}
+	p.Roles = out
+	return p
+}
+
 func (h *Handler) require(perm auth.Permission, next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := strings.TrimSpace(r.Header.Get("X-Api-Key"))
@@ -574,6 +648,7 @@ func (h *Handler) require(perm auth.Permission, next http.HandlerFunc) http.Hand
 				return
 			}
 		}
+		p = h.expandPrincipalRoles(r.Context(), p)
 		if !auth.HasPermission(p.Roles, perm) {
 			httpx.WriteError(w, apperr.Forbidden(""))
 			return
@@ -1058,7 +1133,8 @@ func (h *Handler) listVehicles(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
-	res, err := h.deps.Vehicles.List(r.Context(), tid, httpx.PageParams(r))
+	f := h.vehicleListFilter(r)
+	res, err := h.deps.Vehicles.ListFiltered(r.Context(), tid, httpx.PageParams(r), f)
 	if err != nil {
 		httpx.WriteError(w, err)
 		return
@@ -1078,6 +1154,7 @@ func (h *Handler) createVehicle(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		FleetID  string `json:"fleetId"`
+		BranchID string `json:"branchId"`
 		Plate    string `json:"plate"`
 		Model    string `json:"model"`
 		VIN      string `json:"vin"`
@@ -1094,7 +1171,7 @@ func (h *Handler) createVehicle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, err := h.deps.Vehicles.Create(r.Context(), tid, vehicles.CreateInput{
-		FleetID: body.FleetID, Plate: body.Plate, Model: body.Model,
+		FleetID: body.FleetID, BranchID: body.BranchID, Plate: body.Plate, Model: body.Model,
 		VIN: body.VIN, ClassID: body.ClassID, GroupID: body.GroupID, DeviceID: body.DeviceID,
 		FuelType: body.FuelType, Year: body.Year, Color: body.Color, Notes: body.Notes,
 	})
@@ -1159,6 +1236,7 @@ func (h *Handler) updateVehicle(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		FleetID  string          `json:"fleetId"`
+		BranchID *string         `json:"branchId"`
 		Plate    string          `json:"plate"`
 		Model    string          `json:"model"`
 		VIN      string          `json:"vin"`
@@ -1176,7 +1254,7 @@ func (h *Handler) updateVehicle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, err := h.deps.Vehicles.Update(r.Context(), tid, r.PathValue("id"), vehicles.UpdateInput{
-		FleetID: body.FleetID, Plate: body.Plate, Model: body.Model, VIN: body.VIN,
+		FleetID: body.FleetID, BranchID: body.BranchID, Plate: body.Plate, Model: body.Model, VIN: body.VIN,
 		ClassID: body.ClassID, GroupID: body.GroupID, Status: body.Status, DeviceID: body.DeviceID,
 		FuelType: body.FuelType, Year: body.Year, Color: body.Color, Notes: body.Notes,
 	})

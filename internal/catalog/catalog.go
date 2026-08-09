@@ -22,6 +22,7 @@ type Driver struct {
 	PhotoURL      string `json:"photoUrl,omitempty"`
 	Safety        int    `json:"safety"`
 	LastTrip      string `json:"lastTrip"`
+	BranchID      string `json:"branchId,omitempty"`
 }
 
 type Asset struct {
@@ -97,6 +98,7 @@ type Site struct {
 	Hours           string  `json:"hours"`
 	X               float64 `json:"x"`
 	Y               float64 `json:"y"`
+	BranchID        string  `json:"branchId,omitempty"`
 }
 
 type ComplianceDoc struct {
@@ -289,6 +291,7 @@ type AlertRule struct {
 // Service lists and mutates UI domain collections for Fleet Control.
 type Service interface {
 	ListDrivers(ctx context.Context, tenantID string) ([]Driver, error)
+	ListDriversFiltered(ctx context.Context, tenantID string, branchIDs *[]string, branchID string) ([]Driver, error)
 	CreateDriver(ctx context.Context, tenantID string, d Driver) (Driver, error)
 	GetDriver(ctx context.Context, tenantID, id string) (Driver, error)
 	UpdateDriver(ctx context.Context, tenantID string, d Driver) (Driver, error)
@@ -320,6 +323,7 @@ type Service interface {
 	UpdateWorkOrder(ctx context.Context, tenantID string, w WorkOrder) (WorkOrder, error)
 
 	ListSites(ctx context.Context, tenantID string) ([]Site, error)
+	ListSitesFiltered(ctx context.Context, tenantID string, branchIDs *[]string, branchID string) ([]Site, error)
 	CreateSite(ctx context.Context, tenantID string, s Site) (Site, error)
 	GetSite(ctx context.Context, tenantID, id string) (Site, error)
 	UpdateSite(ctx context.Context, tenantID string, s Site) (Site, error)

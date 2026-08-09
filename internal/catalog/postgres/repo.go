@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -42,10 +43,32 @@ func (r *CatalogRepo) openSecret(stored string) string {
 }
 
 func (r *CatalogRepo) ListDrivers(ctx context.Context, tenantID string) ([]catalog.Driver, error) {
-	rows, err := r.Pool.Query(ctx, `
+	return r.ListDriversFiltered(ctx, tenantID, nil, "")
+}
+
+func (r *CatalogRepo) ListDriversFiltered(ctx context.Context, tenantID string, branchIDs *[]string, branchID string) ([]catalog.Driver, error) {
+	q := `
 		SELECT id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip,
-			license_class, license_number, license_expiry, hire_date, notes, photo_key
-		FROM drivers WHERE tenant_id=$1 ORDER BY name`, tenantID)
+			license_class, license_number, license_expiry, hire_date, notes, photo_key, COALESCE(branch_id,'')
+		FROM drivers WHERE tenant_id=$1`
+	args := []any{tenantID}
+	n := 2
+	if branchID != "" {
+		q += fmt.Sprintf(` AND branch_id=$%d`, n)
+		args = append(args, branchID)
+		n++
+	} else if branchIDs != nil {
+		ids := *branchIDs
+		if len(ids) == 0 {
+			q += ` AND (branch_id='' OR branch_id IS NULL)`
+		} else {
+			q += fmt.Sprintf(` AND (branch_id='' OR branch_id = ANY($%d))`, n)
+			args = append(args, ids)
+			n++
+		}
+	}
+	q += ` ORDER BY name`
+	rows, err := r.Pool.Query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -54,7 +77,7 @@ func (r *CatalogRepo) ListDrivers(ctx context.Context, tenantID string) ([]catal
 	for rows.Next() {
 		var d catalog.Driver
 		if err := rows.Scan(&d.ID, &d.TenantID, &d.Name, &d.Status, &d.VehiclePlate, &d.Phone, &d.License, &d.Safety, &d.LastTrip,
-			&d.LicenseClass, &d.LicenseNumber, &d.LicenseExpiry, &d.HireDate, &d.Notes, &d.PhotoKey); err != nil {
+			&d.LicenseClass, &d.LicenseNumber, &d.LicenseExpiry, &d.HireDate, &d.Notes, &d.PhotoKey, &d.BranchID); err != nil {
 			return nil, err
 		}
 		if d.PhotoKey != "" {
@@ -167,9 +190,31 @@ func (r *CatalogRepo) ListWorkOrders(ctx context.Context, tenantID string) ([]ca
 }
 
 func (r *CatalogRepo) ListSites(ctx context.Context, tenantID string) ([]catalog.Site, error) {
-	rows, err := r.Pool.Query(ctx, `
-		SELECT id, tenant_id, name, type, address, city, contact, vehicles_present, hours, x, y
-		FROM sites WHERE tenant_id=$1 ORDER BY name`, tenantID)
+	return r.ListSitesFiltered(ctx, tenantID, nil, "")
+}
+
+func (r *CatalogRepo) ListSitesFiltered(ctx context.Context, tenantID string, branchIDs *[]string, branchID string) ([]catalog.Site, error) {
+	q := `
+		SELECT id, tenant_id, name, type, address, city, contact, vehicles_present, hours, x, y, COALESCE(branch_id,'')
+		FROM sites WHERE tenant_id=$1`
+	args := []any{tenantID}
+	n := 2
+	if branchID != "" {
+		q += fmt.Sprintf(` AND branch_id=$%d`, n)
+		args = append(args, branchID)
+		n++
+	} else if branchIDs != nil {
+		ids := *branchIDs
+		if len(ids) == 0 {
+			q += ` AND (branch_id='' OR branch_id IS NULL)`
+		} else {
+			q += fmt.Sprintf(` AND (branch_id='' OR branch_id = ANY($%d))`, n)
+			args = append(args, ids)
+			n++
+		}
+	}
+	q += ` ORDER BY name`
+	rows, err := r.Pool.Query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +222,7 @@ func (r *CatalogRepo) ListSites(ctx context.Context, tenantID string) ([]catalog
 	var out []catalog.Site
 	for rows.Next() {
 		var s catalog.Site
-		if err := rows.Scan(&s.ID, &s.TenantID, &s.Name, &s.Type, &s.Address, &s.City, &s.Contact, &s.VehiclesPresent, &s.Hours, &s.X, &s.Y); err != nil {
+		if err := rows.Scan(&s.ID, &s.TenantID, &s.Name, &s.Type, &s.Address, &s.City, &s.Contact, &s.VehiclesPresent, &s.Hours, &s.X, &s.Y, &s.BranchID); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -492,6 +537,9 @@ type CatalogService struct {
 func (s *CatalogService) ListDrivers(ctx context.Context, tenantID string) ([]catalog.Driver, error) {
 	return s.Repo.ListDrivers(ctx, tenantID)
 }
+func (s *CatalogService) ListDriversFiltered(ctx context.Context, tenantID string, branchIDs *[]string, branchID string) ([]catalog.Driver, error) {
+	return s.Repo.ListDriversFiltered(ctx, tenantID, branchIDs, branchID)
+}
 func (s *CatalogService) ListAssets(ctx context.Context, tenantID string) ([]catalog.Asset, error) {
 	return s.Repo.ListAssets(ctx, tenantID)
 }
@@ -509,6 +557,9 @@ func (s *CatalogService) ListWorkOrders(ctx context.Context, tenantID string) ([
 }
 func (s *CatalogService) ListSites(ctx context.Context, tenantID string) ([]catalog.Site, error) {
 	return s.Repo.ListSites(ctx, tenantID)
+}
+func (s *CatalogService) ListSitesFiltered(ctx context.Context, tenantID string, branchIDs *[]string, branchID string) ([]catalog.Site, error) {
+	return s.Repo.ListSitesFiltered(ctx, tenantID, branchIDs, branchID)
 }
 func (s *CatalogService) ListComplianceDocs(ctx context.Context, tenantID string) ([]catalog.ComplianceDoc, error) {
 	return s.Repo.ListComplianceDocs(ctx, tenantID)

@@ -36,6 +36,9 @@ import (
 	"github.com/ostoul/ostoul-api/internal/ingestion"
 	installationpg "github.com/ostoul/ostoul-api/internal/installations/postgres"
 	inventorypg "github.com/ostoul/ostoul-api/internal/inventory/postgres"
+	branchespg "github.com/ostoul/ostoul-api/internal/branches/postgres"
+	maintenancepg "github.com/ostoul/ostoul-api/internal/maintenance/postgres"
+	rolespg "github.com/ostoul/ostoul-api/internal/roles/postgres"
 	onboardingpg "github.com/ostoul/ostoul-api/internal/onboarding/postgres"
 	"github.com/ostoul/ostoul-api/internal/notifications"
 	notifypg "github.com/ostoul/ostoul-api/internal/notifications/postgres"
@@ -245,9 +248,13 @@ func main() {
 		inventorySvc := &inventorypg.Service{Pool: pool, Devices: deviceSvc}
 		warrantySvc := &warrantypg.Service{Pool: pool, Devices: deviceSvc}
 		supportSvc := &supportpg.Service{Pool: pool}
+		branchesSvc := &branchespg.Service{Pool: pool}
+		rolesSvc := &rolespg.Service{Pool: pool}
+		maintenanceSvc := &maintenancepg.Service{Pool: pool, Log: log}
 		if smtp, ok := notifySender.Email.(*smtpmail.Sender); ok {
 			supportSvc.Mailer = smtp
 			supportSvc.NotifyTo = cfg.Email.From
+			maintenanceSvc.Mailer = smtp
 		}
 		apiDeps = v1.Dependencies{
 			Auth:             composite,
@@ -273,6 +280,9 @@ func main() {
 			Inventory:     inventorySvc,
 			Warranty:      warrantySvc,
 			Support:       supportSvc,
+			Branches:      branchesSvc,
+			Roles:         rolesSvc,
+			Maintenance:   maintenanceSvc,
 			LocaleStore:        &authpg.LocaleRepo{Pool: pool},
 			PublicTrackLimiter: ratelimit.NewShared(pool, time.Minute, 60, "track:"),
 			AuthLoginLimiter:   ratelimit.NewShared(pool, time.Minute, cfg.AuthLoginRatePerMin, "login:"),
@@ -336,6 +346,22 @@ func main() {
 				case <-t.C:
 					if _, err := reportsSvc.RunDue(ctx, time.Now().UTC()); err != nil {
 						log.Warn("report scheduler", "err", err)
+					}
+				}
+			}
+		}()
+		go func() {
+			t := time.NewTicker(1 * time.Hour)
+			defer t.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+					if n, err := maintenanceSvc.RunDueReminders(ctx); err != nil {
+						log.Warn("maintenance reminders", "err", err)
+					} else if n > 0 {
+						log.Info("maintenance reminders sent", "count", n)
 					}
 				}
 			}

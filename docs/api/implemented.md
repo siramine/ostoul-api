@@ -81,7 +81,7 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET | `/maintenance` | implemented | Alias of `GET /work-orders` |
 | GET/POST | `/work-orders` | implemented | |
 | GET/PATCH | `/work-orders/{id}` | implemented | |
-| GET/POST | `/sites` | implemented | |
+| GET/POST | `/sites` | implemented | Optional `branchId`; list honors branch scope when `branches` entitlement active |
 | GET/PATCH/DELETE | `/sites/{id}` | implemented | |
 | GET/POST | `/compliance/documents` | implemented | Multipart file upload + JSON metadata fallback |
 | GET | `/compliance/documents/{id}/download` | implemented | Auth file stream |
@@ -214,6 +214,26 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET/PATCH | `/support/tickets/{id}` | implemented | |
 | GET/POST | `/support/tickets/{id}/notes` | implemented | Internal notes |
 | POST | `/support/tickets/{id}/resolve\|close` | implemented | Optional SMTP notify |
+| GET/POST | `/branches` | implemented | Entitlement `branches` (Enterprise); Admin write |
+| GET/PATCH/DELETE | `/branches/{id}` | implemented | |
+| GET/PUT | `/branches/{id}/members` | implemented | Replace membership set |
+| GET | `/me/branches` | implemented | Caller's branch ids |
+| GET | `/permissions` | implemented | Permission catalog; entitlement `custom_roles` |
+| GET/POST | `/roles` | implemented | Custom roles (Enterprise) |
+| GET/PATCH/DELETE | `/roles/{id}` | implemented | |
+| GET/POST | `/maintenance/vendors` | implemented | Entitlement `maintenance_depth` (Pro+) |
+| PATCH/DELETE | `/maintenance/vendors/{id}` | implemented | |
+| GET/POST | `/maintenance/templates` | implemented | Recurring service templates |
+| PATCH/DELETE | `/maintenance/templates/{id}` | implemented | |
+| POST | `/maintenance/templates/{id}/materialize` | implemented | Creates work order |
+| GET/POST | `/maintenance/work-orders/{id}/lines` | implemented | Parts/labour lines |
+| DELETE | `/maintenance/work-orders/{id}/lines/{lineId}` | implemented | |
+| POST | `/maintenance/work-orders/{id}/submit-approval\|approve\|reject` | implemented | Approval states |
+| GET/POST | `/maintenance/work-orders/{id}/attachments` | implemented | Invoice metadata |
+| GET/POST | `/maintenance/doc-types` | implemented | Custom compliance doc types |
+| PATCH/DELETE | `/maintenance/doc-types/{id}` | implemented | |
+| POST | `/compliance/documents/{id}/verify` | implemented | Verification status |
+| GET/PATCH | `/maintenance/reminder-settings` | implemented | Days-before + recipients; API hourly ticker |
 | PATCH | `/auth/me/locale` | implemented | `en`\|`fr` |
 | GET | `/ops/can-assign` | implemented | Gate preview |
 | GET | `/dvir/templates` | implemented | |

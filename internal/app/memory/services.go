@@ -81,6 +81,7 @@ func (s *VehicleService) Create(_ context.Context, tenantID string, in vehicles.
 		ID:        ids.New("veh"),
 		TenantID:  tenantID,
 		FleetID:   in.FleetID,
+		BranchID:  in.BranchID,
 		Plate:     in.Plate,
 		Model:     in.Model,
 		VIN:       in.VIN,
@@ -110,14 +111,35 @@ func (s *VehicleService) Get(_ context.Context, tenantID, id string) (vehicles.V
 	return v, nil
 }
 
-func (s *VehicleService) List(_ context.Context, tenantID string, p paging.Params) (paging.Result[vehicles.Vehicle], error) {
+func (s *VehicleService) List(ctx context.Context, tenantID string, p paging.Params) (paging.Result[vehicles.Vehicle], error) {
+	return s.ListFiltered(ctx, tenantID, p, vehicles.ListFilter{})
+}
+
+func (s *VehicleService) ListFiltered(_ context.Context, tenantID string, p paging.Params, f vehicles.ListFilter) (paging.Result[vehicles.Vehicle], error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	items := make([]vehicles.Vehicle, 0)
 	for _, v := range s.byID {
-		if v.TenantID == tenantID {
-			items = append(items, v)
+		if v.TenantID != tenantID {
+			continue
 		}
+		if f.BranchID != "" && v.BranchID != f.BranchID {
+			continue
+		}
+		if f.BranchIDs != nil {
+			ids := *f.BranchIDs
+			ok := v.BranchID == ""
+			for _, id := range ids {
+				if v.BranchID == id {
+					ok = true
+					break
+				}
+			}
+			if !ok {
+				continue
+			}
+		}
+		items = append(items, v)
 	}
 	return paging.NewResult(items, len(items), p), nil
 }
@@ -129,6 +151,9 @@ func (s *VehicleService) Update(ctx context.Context, tenantID, id string, in veh
 	}
 	if in.FleetID != "" {
 		v.FleetID = in.FleetID
+	}
+	if in.BranchID != nil {
+		v.BranchID = *in.BranchID
 	}
 	if in.Plate != "" {
 		v.Plate = in.Plate

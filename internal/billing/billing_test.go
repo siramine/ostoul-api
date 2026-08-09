@@ -70,6 +70,21 @@ func TestPlanEntitlements(t *testing.T) {
 	if !billing.HasEntitlement("enterprise", billing.EntitlementSupport) {
 		t.Fatal("enterprise must include support")
 	}
+	if billing.HasEntitlement("professional", billing.EntitlementBranches) {
+		t.Fatal("professional must not include branches")
+	}
+	if !billing.HasEntitlement("enterprise", billing.EntitlementBranches) {
+		t.Fatal("enterprise must include branches")
+	}
+	if !billing.HasEntitlement("enterprise", billing.EntitlementCustomRoles) {
+		t.Fatal("enterprise must include custom_roles")
+	}
+	if billing.HasEntitlement("starter", billing.EntitlementMaintenanceDepth) {
+		t.Fatal("starter must not include maintenance_depth")
+	}
+	if !billing.HasEntitlement("professional", billing.EntitlementMaintenanceDepth) {
+		t.Fatal("professional must include maintenance_depth")
+	}
 }
 
 func TestInactiveSubscription(t *testing.T) {

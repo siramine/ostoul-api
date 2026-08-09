@@ -42,6 +42,7 @@ type Job struct {
 	VehicleID      string     `json:"vehicleId,omitempty"`
 	DriverID       string     `json:"driverId,omitempty"`
 	AssetID        string     `json:"assetId,omitempty"`
+	BranchID       string     `json:"branchId,omitempty"`
 	ScheduledStart *time.Time `json:"scheduledStart,omitempty"`
 	ScheduledEnd   *time.Time `json:"scheduledEnd,omitempty"`
 	Notes          string     `json:"notes,omitempty"`
@@ -115,6 +116,7 @@ type CreateJobInput struct {
 	VehicleID      string
 	DriverID       string
 	AssetID        string
+	BranchID       string
 	ScheduledStart *time.Time
 	ScheduledEnd   *time.Time
 	CreatedBy      string
@@ -235,6 +237,9 @@ type ListFilter struct {
 	Status    string
 	DriverID  string
 	VehicleID string
+	BranchID  string
+	// BranchIDs when non-nil scopes list for non-Admin members.
+	BranchIDs *[]string
 	From      *time.Time
 	To        *time.Time
 	Limit     int

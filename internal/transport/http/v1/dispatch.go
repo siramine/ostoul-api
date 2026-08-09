@@ -103,6 +103,16 @@ func (h *Handler) listJobs(w http.ResponseWriter, r *http.Request) {
 		DriverID:  r.URL.Query().Get("driverId"),
 		VehicleID: r.URL.Query().Get("vehicleId"),
 	}
+	ids, q, apply := h.branchListScope(r)
+	if apply {
+		if q != "" {
+			f.BranchID = q
+		} else {
+			f.BranchIDs = ids
+		}
+	} else if q != "" {
+		f.BranchID = q
+	}
 	if ps := r.URL.Query().Get("pageSize"); ps != "" {
 		if n, err := strconv.Atoi(ps); err == nil {
 			f.Limit = n
@@ -182,6 +192,7 @@ func (h *Handler) createJob(w http.ResponseWriter, r *http.Request) {
 		VehicleID      string `json:"vehicleId"`
 		DriverID       string `json:"driverId"`
 		AssetID        string `json:"assetId"`
+		BranchID       string `json:"branchId"`
 		ScheduledStart string `json:"scheduledStart"`
 		ScheduledEnd   string `json:"scheduledEnd"`
 		Stops          []struct {
@@ -207,6 +218,7 @@ func (h *Handler) createJob(w http.ResponseWriter, r *http.Request) {
 		VehicleID:      body.VehicleID,
 		DriverID:       body.DriverID,
 		AssetID:        body.AssetID,
+		BranchID:       body.BranchID,
 		ScheduledStart: parseOptTime(body.ScheduledStart),
 		ScheduledEnd:   parseOptTime(body.ScheduledEnd),
 		CreatedBy:      p.UserID,
