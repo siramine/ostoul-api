@@ -493,8 +493,12 @@ func (h *Handler) require(perm auth.Permission, next http.HandlerFunc) http.Hand
 		if token == "" {
 			token = bearer(r.Header.Get("Authorization"))
 		}
+		if token == "" && r.URL.Path == "/api/v1/ws/fleet" {
+			token = bearerFromWSProtocols(r.Header.Get("Sec-WebSocket-Protocol"))
+		}
 		if token == "" {
-			// EventSource/WebSocket cannot set Authorization; allow query token only on streams/WS.
+			// Legacy EventSource and WS clients that cannot set Authorization /
+			// Sec-WebSocket-Protocol: allow query token only on streams/WS.
 			if allowsQueryAccessToken(r.URL.Path) {
 				token = strings.TrimSpace(r.URL.Query().Get("access_token"))
 			}
@@ -515,7 +519,7 @@ func (h *Handler) require(perm auth.Permission, next http.HandlerFunc) http.Hand
 				return
 			}
 		}
-		// EventSource / WebSocket cannot set X-Org-Id; allow ?org= as override.
+		// Prefer X-Org-Id (fetch SSE). ?org= remains for WS / legacy EventSource.
 		if org := strings.TrimSpace(r.URL.Query().Get("org")); org != "" {
 			p, err = applyTenantOverride(r.Context(), h.deps.Membership, p, org)
 			if err != nil {
@@ -567,6 +571,19 @@ func bearer(h string) string {
 	const p = "Bearer "
 	if strings.HasPrefix(h, p) {
 		return strings.TrimSpace(h[len(p):])
+	}
+	return ""
+}
+
+// bearerFromWSProtocols reads bearer.<jwt> from Sec-WebSocket-Protocol (browser WS
+// cannot set Authorization on the handshake).
+func bearerFromWSProtocols(header string) string {
+	const prefix = "bearer."
+	for _, part := range strings.Split(header, ",") {
+		p := strings.TrimSpace(part)
+		if strings.HasPrefix(strings.ToLower(p), prefix) {
+			return strings.TrimSpace(p[len(prefix):])
+		}
 	}
 	return ""
 }

@@ -210,6 +210,9 @@ func (h *Handler) fleetWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		OriginPatterns: httpx.OriginHosts(h.deps.WSAllowedOrigins),
+		// Negotiate ostoul so clients can also send bearer.<jwt> as a sibling protocol
+		// for handshake auth (see bearerFromWSProtocols).
+		Subprotocols: []string{"ostoul"},
 	})
 	if err != nil {
 		return

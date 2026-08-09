@@ -112,7 +112,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | No HttpOnly cookie session — **CSP + 401→login accepted** | `nginx.conf` CSP; `onUnauthorized` → login shell | **Closed (D3 interim)** | — | HttpOnly cookies still optional hardening |
 | JWT accepted from **`?access_token=` on SSE/WS only** | `allowsQueryAccessToken` in `handler.go` | **Closed (A6)** | — | — |
 | Web: JWT in `localStorage` (residual XSS) | `client.ts` | Hardening | C | Cookie session later |
-| Web/SSE/WS also put token in query string | `fleetSocket.ts`, `positionsStream.ts`, `alertsStream.ts` | Hardening | B,C | Header/cookie auth for streams (EventSource limitation) |
+| Web/SSE/WS also put token in query string | **Partial:** web SSE uses fetch + `Authorization`/`X-Org-Id` (no query JWT); WS prefers `Sec-WebSocket-Protocol` `bearer.<jwt>` with query fallback; API still allows `?access_token=` on streams/WS for legacy | **Partial** | B,C | Cookie session or drop query fallback later |
 | ~~Login/SSO + public track in-process only~~ | Postgres `rate_limit_hits` shared limiter (`000042`) | **Closed (gap #7)** | — | — |
 | ~~Web 401 does not force login shell~~ | `onUnauthorized` in `OstoulProvider` | **Closed (D3)** | — | — |
 | ~~Avatar click = instant logout (no account menu)~~ | Topbar account menu (settings / org profile / change password / sign out) | **Closed** | — | — |
@@ -191,7 +191,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | Prototype `Ostoul.dc.html` / `support.js`; no `.dockerignore` | Moved to `_quarantine/`; `.dockerignore` added | **Closed** | — | — |
 | No Sentry / analytics consent | `main.tsx` + `lib/monitoring.ts` (`VITE_SENTRY_DSN`); no-op when unset | **Partial (Sentry optional closed)**; CMP still open | B,C | Wire DSN in prod; consent/CMP if marketed |
 | ESLint / a11y not in CI | `npm run lint` in web CI (eslint flat config) | **Closed** (lint); a11y still open | — | Optional a11y plugin |
-| package version still `0.1.0` | `package.json` | Hardening | C | Release tag |
+| package version still `0.1.0` | `package.json` → **0.2.0** | **Closed** (version bump); release tagging still ops | — | Tag when shipping |
 
 ---
 
@@ -202,7 +202,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | SMTP required for reset/verify/alerts/reports | `OSTOUL_EMAIL_*` | Blocker | **C** (self-serve); Sold-feature else | Configure before launch |
 | SMS optional via Twilio | `OSTOUL_SMS_*` | Sold-feature | if SMS sold | Configure or hide |
 | FCM/APNs push | roadmap Deferred | Deferred | — | Out unless marketed |
-| Map tiles OpenFreeMap default | `VITE_MAP_STYLE_URL` | Hardening | B,C | Commercial/self-hosted at build |
+| Map tiles OpenFreeMap default | Prod Vite/Docker require `VITE_MAP_STYLE_URL` or `VITE_ALLOW_DEFAULT_MAP_TILES=true` break-glass | **Partial (prod fail-closed closed)**; OpenFreeMap still OK with flag | B,C | Set commercial/self-hosted URL in prod |
 | Traccar admin default creds / UI must be private | go-live §6.3 | Blocker | A,B,C | §6.3 |
 | Device configure/reboot `accepted: true` without audit; noop if Traccar token unset | Audit on success; **503 unavailable** when Traccar Commands unset (no silent `accepted:true`) | **Closed** | — | — |
 | Single-node Kafka OK for A only | compose | Hardening | C | Managed/multi-broker |
@@ -276,7 +276,7 @@ Ostoul is **fleet telematics / dispatch**. No hosts, venues, or guest booking. A
 |------|--------|
 | Fleet Control product (I0–I15) | Done |
 | Ops / safety for any deploy | **Ready for controlled pilot** (**A1–A10** local + **API/web CI green** 2026-08-08). **VPS-only remaining:** TLS/HSTS smoke PASS, staging `smoke-*` against public origin, staging A10 PASS, on-call contacts, Prometheus scrape wired (alert stubs shipped). |
-| Tier B hardening | **Partial** (A3–A9 + web ErrorBoundary/nginx/Vite args + JWT rotate notes + alert stubs; still open: live monitoring, map tile policy, staging A10) |
+| Tier B hardening | **Partial** (A3–A9 + web ErrorBoundary/nginx/Vite args + JWT rotate notes + alert stubs + stream header auth + map tile prod guard; still open: live monitoring scrape, staging A10) |
 | Tier C SaaS product | **Foundation closed in code (D1–D6 + gaps 7/11/13/15)**; public launch still needs staging TLS/smokes, live Stripe ops, SLO/on-call |
 | Deferred roadmap | Non-blocking unless marketed |
 

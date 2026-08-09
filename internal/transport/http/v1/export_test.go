@@ -10,3 +10,8 @@ func WSOriginAllowedForTest(deps Dependencies, origin string) bool {
 func AllowsQueryAccessTokenForTest(path string) bool {
 	return allowsQueryAccessToken(path)
 }
+
+// BearerFromWSProtocolsForTest exposes Sec-WebSocket-Protocol bearer parsing.
+func BearerFromWSProtocolsForTest(header string) string {
+	return bearerFromWSProtocols(header)
+}

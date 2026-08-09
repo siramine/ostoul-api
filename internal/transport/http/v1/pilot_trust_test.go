@@ -227,6 +227,15 @@ func TestQueryAccessTokenRestrictedToStreams(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	got := v1.BearerFromWSProtocolsForTest("ostoul, bearer." + tok.AccessToken)
+	if got != tok.AccessToken {
+		t.Fatalf("ws protocol bearer: got %q", got)
+	}
+	if v1.BearerFromWSProtocolsForTest("ostoul") != "" {
+		t.Fatal("expected empty without bearer protocol")
+	}
+
 	h := v1.NewHandler(v1.Dependencies{
 		Auth:    jwt,
 		Fleets:  stubFleets{},
