@@ -2,6 +2,8 @@
 
 Tier-aware inventory of what is missing or weak for shipping **ostoul-api** + **ostoul-web**. Complements the execution checklist in [go-live-plan.md](go-live-plan.md) — this file is the **gap analysis**; that file is the **how-to-close** checklist.
 
+**Related product expansion (not go-live blockers):** high-value **CRUD-only** package gaps (inventory, warranty, support tickets, branches) are tracked in [ops-crud-commercial-expansion.md](ops-crud-commercial-expansion.md) — intentionally **no** telemetry/event-bus work.
+
 | Doc | Role |
 |-----|------|
 | [go-live-plan.md](go-live-plan.md) | Ordered engineering/ops checklist |

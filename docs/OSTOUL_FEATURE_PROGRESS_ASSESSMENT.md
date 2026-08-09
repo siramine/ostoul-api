@@ -458,6 +458,8 @@ These are **P1–P3** competitive expanders, not blockers for a core GPS+dispatc
 | Support tickets | MISSING | 0 | Help → engineering roadmap |
 | Warranty / RMA | MISSING | 0 | Absent |
 
+**Remediation track (CRUD only, no event engine):** [ops-crud-commercial-expansion.md](ops-crud-commercial-expansion.md) — Field Ops Package (inventory + warranty + tickets) and follow-on enterprise/maintenance epics.
+
 ---
 
 ## 18.5 Frontend/backend disconnects

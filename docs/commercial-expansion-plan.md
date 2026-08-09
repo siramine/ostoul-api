@@ -3,7 +3,7 @@
 **Status:** Phase 1 largely implemented; Phase 2 in progress (device installation workflow MVP landed)  
 **Repositories:** `ostoul-api` (Go 1.24), `ostoul-web` (React 19 + Vite)  
 **Date:** 2026-08-04  
-**Related:** [roadmap.md](roadmap.md) · [architecture.md](architecture.md) · [implementation-plan.md](implementation-plan.md) · ADRs · `docs/features/`
+**Related:** [roadmap.md](roadmap.md) · [architecture.md](architecture.md) · [implementation-plan.md](implementation-plan.md) · ADRs · `docs/features/` · **[ops-crud-commercial-expansion.md](ops-crud-commercial-expansion.md)** (inventory / warranty / support / branches — **no event-engine impact**)
 
 ---
 

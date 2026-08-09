@@ -2,7 +2,7 @@
 
 Living backlog for **ostoul-api** + **ostoul-web**. One source of truth; update statuses in place as work lands.
 
-Related: [architecture](architecture.md) · [events](events.md) · [features](features/) · [openapi](openapi.yaml) · [implementation-plan](implementation-plan.md) · [go-live plan](go-live-plan.md) · [go-live feature gaps](go-live-feature-gaps.md) · web `src/lib/api/client.ts`
+Related: [architecture](architecture.md) · [events](events.md) · [features](features/) · [openapi](openapi.yaml) · [implementation-plan](implementation-plan.md) · [go-live plan](go-live-plan.md) · [go-live feature gaps](go-live-feature-gaps.md) · [commercial expansion](commercial-expansion-plan.md) · **[ops CRUD expansion](ops-crud-commercial-expansion.md)** (high commercial value, no event/sensor engine) · [competitive assessment](competitive-assessment.md) · web `src/lib/api/client.ts`
 
 ## How to use
 
@@ -282,6 +282,15 @@ Detail: [implementation-plan.md](implementation-plan.md#i15--scalerealtime-done)
 
 Product iterations **I0–I15** are complete. Engineering/ops cutover (CI, seed purge, secrets, deploy, security, backups, smoke) is tracked in **[go-live-plan.md](go-live-plan.md)** — not as a product iteration. Tier-aware missing/weak inventory (primary bar: Tier **C — Public SaaS**) is in **[go-live-feature-gaps.md](go-live-feature-gaps.md)**.
 
+## Post-I15 product tracks
+
+| Track | Doc | Event engine? |
+|-------|-----|---------------|
+| Go-live / public SaaS trust | [go-live-plan.md](go-live-plan.md), [go-live-feature-gaps.md](go-live-feature-gaps.md) | No |
+| Prior commercial expansion | [commercial-expansion-plan.md](commercial-expansion-plan.md) | Mostly no (reuses existing signals) |
+| **Ops / enterprise CRUD** (inventory, warranty, support, branches, maintenance depth) | **[ops-crud-commercial-expansion.md](ops-crud-commercial-expansion.md)** | **No — hard rule** |
+| Sensor / scoring / verticals | scoring, cold-chain, probes, immobilize, route opt | Yes / external |
+
 ## Deferred
 
 Until a later iteration pulls them in:
@@ -297,6 +306,7 @@ Scale path for 500@5s is documented in [scale-500](features/scale-500.md) (ADR-0
 - i18n / full a11y audit
 - Partner public API versioning policy beyond `/api/v1`
 - HOS/ELD, route optimization, dedicated reporting hub (new epics — not in I9–I15)
+- Driver scoring engine, cold-chain, fuel probes, immobilization, video (event/sensor track — not [ops CRUD expansion](ops-crud-commercial-expansion.md))
 
 ## Tracking
 
