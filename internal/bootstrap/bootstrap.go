@@ -46,7 +46,17 @@ type Options struct {
 	UserID     string // optional stable id; generated when empty
 	// SkipEmailVerified leaves email_verified_at NULL (public signup with SMTP).
 	SkipEmailVerified bool
+	// RecordConsent writes Terms + Privacy acceptances in the same transaction (public signup).
+	RecordConsent bool
+	ClientIP      string
+	UserAgent     string
 }
+
+// Current legal document versions (match ostoul-web legal page "Last updated").
+const (
+	LegalTermsVersion   = "2026-08-08"
+	LegalPrivacyVersion = "2026-08-08"
+)
 
 // Result of a successful bootstrap.
 type Result struct {
@@ -177,6 +187,12 @@ func CreateTenantAdmin(ctx context.Context, pool *pgxpool.Pool, opts Options) (R
 		return Result{}, fmt.Errorf("org_users: %w", err)
 	}
 
+	if opts.RecordConsent {
+		if err := insertConsentAcceptances(ctx, tx, tenantID, userID, opts.ClientIP, opts.UserAgent); err != nil {
+			return Result{}, err
+		}
+	}
+
 	if err := tx.Commit(ctx); err != nil {
 		return Result{}, err
 	}
@@ -187,6 +203,26 @@ func CreateTenantAdmin(ctx context.Context, pool *pgxpool.Pool, opts Options) (R
 		Role:     auth.RoleAdmin,
 		Plan:     plan,
 	}, nil
+}
+
+func insertConsentAcceptances(ctx context.Context, tx pgx.Tx, tenantID, userID, ip, userAgent string) error {
+	docs := []struct {
+		document string
+		version  string
+	}{
+		{"terms", LegalTermsVersion},
+		{"privacy", LegalPrivacyVersion},
+	}
+	for _, d := range docs {
+		id := ids.New("consent")
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO consent_acceptances (id, tenant_id, user_id, document, version, ip, user_agent)
+			VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+			id, tenantID, userID, d.document, d.version, strings.TrimSpace(ip), strings.TrimSpace(userAgent)); err != nil {
+			return fmt.Errorf("consent %s: %w", d.document, err)
+		}
+	}
+	return nil
 }
 
 // PublicSignup provisions a self-serve SaaS tenant Admin on the starter plan.

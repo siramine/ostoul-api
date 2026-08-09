@@ -12,29 +12,49 @@ import (
 
 // SignupResult is returned by HTTPSignup for the public API.
 type SignupResult struct {
-	TenantID                   string
-	UserID                     string
-	Email                      string
-	RequiresEmailVerification  bool
+	TenantID                  string
+	UserID                    string
+	Email                     string
+	RequiresEmailVerification bool
+}
+
+// SignupRequest is the public signup input (includes Terms acceptance).
+type SignupRequest struct {
+	TenantName  string
+	Email       string
+	Name        string
+	Password    string
+	AcceptTerms bool
+	ClientIP    string
+	UserAgent   string
 }
 
 // SignupDeps wires optional post-create email verification.
 type SignupDeps struct {
-	Pool               *pgxpool.Pool
-	Identity           *auth.IdentityService
+	Pool                *pgxpool.Pool
+	Identity            *auth.IdentityService
 	RequireVerification bool // when true (SMTP configured), leave email unverified and send mail
 }
 
 // HTTPSignup adapts PublicSignup for the public auth API (maps errors to apperr).
-func HTTPSignup(deps SignupDeps) func(ctx context.Context, tenantName, email, name, password string) (SignupResult, error) {
-	return func(ctx context.Context, tenantName, email, name, password string) (SignupResult, error) {
+func HTTPSignup(deps SignupDeps) func(ctx context.Context, req SignupRequest) (SignupResult, error) {
+	return func(ctx context.Context, req SignupRequest) (SignupResult, error) {
+		if !req.AcceptTerms {
+			return SignupResult{}, apperr.Validation(
+				"terms and privacy acceptance is required",
+				apperr.FieldIssue{Field: "acceptTerms", Issue: "required"},
+			)
+		}
 		opts := Options{
-			TenantName:          tenantName,
-			Email:               email,
-			Name:                name,
-			Password:            password,
-			Plan:                "starter",
-			SkipEmailVerified:   deps.RequireVerification,
+			TenantName:        req.TenantName,
+			Email:             req.Email,
+			Name:              req.Name,
+			Password:          req.Password,
+			Plan:              "starter",
+			SkipEmailVerified: deps.RequireVerification,
+			RecordConsent:     true,
+			ClientIP:          req.ClientIP,
+			UserAgent:         req.UserAgent,
 		}
 		res, err := PublicSignup(ctx, deps.Pool, opts)
 		if err != nil {

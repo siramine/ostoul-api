@@ -51,25 +51,28 @@ func TestSignupCreatesTenantAndReturnsToken(t *testing.T) {
 	h := v1.NewHandler(v1.Dependencies{
 		AuthSvc:       svc,
 		SignupEnabled: true,
-		Signup: func(_ context.Context, orgName, email, name, password string) (bootstrap.SignupResult, error) {
-			if orgName == "" || email == "" || name == "" || password == "" {
+		Signup: func(_ context.Context, req bootstrap.SignupRequest) (bootstrap.SignupResult, error) {
+			if req.TenantName == "" || req.Email == "" || req.Name == "" || req.Password == "" {
 				return bootstrap.SignupResult{}, apperr.Validation("missing fields")
 			}
-			hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
+			if !req.AcceptTerms {
+				return bootstrap.SignupResult{}, apperr.Validation("terms required")
+			}
+			hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.MinCost)
 			if err != nil {
 				t.Fatal(err)
 			}
 			uid := "usr_signup"
 			tid := "org_signup"
-			store.byEmail[strings.ToLower(email)] = auth.UserRecord{
-				ID: uid, Email: email, Name: name, PasswordHash: string(hash), Status: "active", EmailVerified: true,
+			store.byEmail[strings.ToLower(req.Email)] = auth.UserRecord{
+				ID: uid, Email: req.Email, Name: req.Name, PasswordHash: string(hash), Status: "active", EmailVerified: true,
 			}
 			store.tenant = tid
-			return bootstrap.SignupResult{TenantID: tid, UserID: uid, Email: email}, nil
+			return bootstrap.SignupResult{TenantID: tid, UserID: uid, Email: req.Email}, nil
 		},
 	})
 
-	body := `{"orgName":"Acme Fleet","email":"admin@acme.test","name":"Ada Admin","password":"a-very-long-secret"}`
+	body := `{"orgName":"Acme Fleet","email":"admin@acme.test","name":"Ada Admin","password":"a-very-long-secret","acceptTerms":true}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/signup", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -96,16 +99,38 @@ func TestSignupCreatesTenantAndReturnsToken(t *testing.T) {
 	}
 }
 
+func TestSignupRequiresAcceptTerms(t *testing.T) {
+	called := false
+	h := v1.NewHandler(v1.Dependencies{
+		SignupEnabled: true,
+		Signup: func(context.Context, bootstrap.SignupRequest) (bootstrap.SignupResult, error) {
+			called = true
+			return bootstrap.SignupResult{}, nil
+		},
+	})
+	body := `{"orgName":"Acme","email":"a@b.c","name":"A","password":"a-very-long-secret"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/signup", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnprocessableEntity && rec.Code != http.StatusBadRequest {
+		t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+	}
+	if called {
+		t.Fatal("Signup must not run without acceptTerms")
+	}
+}
+
 func TestSignupRequiresVerification(t *testing.T) {
 	h := v1.NewHandler(v1.Dependencies{
 		SignupEnabled: true,
-		Signup: func(context.Context, string, string, string, string) (bootstrap.SignupResult, error) {
+		Signup: func(context.Context, bootstrap.SignupRequest) (bootstrap.SignupResult, error) {
 			return bootstrap.SignupResult{
 				TenantID: "org_x", UserID: "usr_x", Email: "a@b.c", RequiresEmailVerification: true,
 			}, nil
 		},
 	})
-	body := `{"orgName":"Acme","email":"a@b.c","name":"A","password":"a-very-long-secret"}`
+	body := `{"orgName":"Acme","email":"a@b.c","name":"A","password":"a-very-long-secret","acceptTerms":true}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/signup", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -138,12 +163,12 @@ func TestSignupDuplicateEmail(t *testing.T) {
 	h := v1.NewHandler(v1.Dependencies{
 		AuthSvc:       &auth.AppService{JWT: auth.NewJWTManager("x", time.Hour)},
 		SignupEnabled: true,
-		Signup: func(context.Context, string, string, string, string) (bootstrap.SignupResult, error) {
+		Signup: func(context.Context, bootstrap.SignupRequest) (bootstrap.SignupResult, error) {
 			return bootstrap.SignupResult{}, bootstrap.MapSignupError(bootstrap.ErrEmailExists)
 		},
 	})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/signup", strings.NewReader(
-		`{"orgName":"Acme","email":"a@b.c","name":"A","password":"a-very-long-secret"}`))
+		`{"orgName":"Acme","email":"a@b.c","name":"A","password":"a-very-long-secret","acceptTerms":true}`))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -158,11 +183,11 @@ func TestSignupRateLimited(t *testing.T) {
 		AuthSvc:          &auth.AppService{JWT: auth.NewJWTManager("x", time.Hour)},
 		SignupEnabled:    true,
 		AuthLoginLimiter: lim,
-		Signup: func(context.Context, string, string, string, string) (bootstrap.SignupResult, error) {
+		Signup: func(context.Context, bootstrap.SignupRequest) (bootstrap.SignupResult, error) {
 			return bootstrap.SignupResult{TenantID: "org", UserID: "usr"}, nil
 		},
 	})
-	body := `{"orgName":"Acme","email":"a@b.c","name":"A","password":"a-very-long-secret"}`
+	body := `{"orgName":"Acme","email":"a@b.c","name":"A","password":"a-very-long-secret","acceptTerms":true}`
 	for i := 0; i < 2; i++ {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/signup", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
@@ -182,6 +207,17 @@ func TestMapSignupError(t *testing.T) {
 	err := bootstrap.MapSignupError(bootstrap.Validate(bootstrap.Options{
 		TenantName: "X", Email: "a@b.c", Name: "N", Password: "short",
 	}))
+	ae, ok := err.(*apperr.Error)
+	if !ok || ae.Code != apperr.CodeValidationFailed {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestHTTPSignupRejectsMissingTerms(t *testing.T) {
+	fn := bootstrap.HTTPSignup(bootstrap.SignupDeps{})
+	_, err := fn(context.Background(), bootstrap.SignupRequest{
+		TenantName: "Acme", Email: "a@b.c", Name: "A", Password: "a-very-long-secret",
+	})
 	ae, ok := err.(*apperr.Error)
 	if !ok || ae.Code != apperr.CodeValidationFailed {
 		t.Fatalf("got %v", err)

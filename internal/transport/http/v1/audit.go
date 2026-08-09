@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -9,8 +10,20 @@ import (
 	"github.com/ostoul/ostoul-api/internal/catalog"
 )
 
+// AuditInserter persists audit rows. catalog.Service satisfies this; tests may stub it.
+type AuditInserter interface {
+	InsertAudit(ctx context.Context, tenantID string, e catalog.AuditEntry) (catalog.AuditEntry, error)
+}
+
+func (h *Handler) auditInserter() AuditInserter {
+	if h.deps.Audit != nil {
+		return h.deps.Audit
+	}
+	return h.deps.Catalog
+}
+
 func (h *Handler) recordAudit(r *http.Request, tenantID, action, entity string) {
-	if h.deps.Catalog == nil || action == "" {
+	if h.auditInserter() == nil || action == "" {
 		return
 	}
 	p, _ := auth.FromContext(r.Context())
@@ -25,7 +38,8 @@ func (h *Handler) recordAudit(r *http.Request, tenantID, action, entity string) 
 }
 
 func (h *Handler) recordAuditAs(r *http.Request, tenantID, actor, action, entity string) {
-	if h.deps.Catalog == nil || action == "" || tenantID == "" {
+	ins := h.auditInserter()
+	if ins == nil || action == "" || tenantID == "" {
 		return
 	}
 	if actor == "" {
@@ -35,7 +49,7 @@ func (h *Handler) recordAuditAs(r *http.Request, tenantID, actor, action, entity
 	if xf := r.Header.Get("X-Forwarded-For"); xf != "" {
 		ip = strings.TrimSpace(strings.Split(xf, ",")[0])
 	}
-	_, _ = h.deps.Catalog.InsertAudit(r.Context(), tenantID, catalog.AuditEntry{
+	_, _ = ins.InsertAudit(r.Context(), tenantID, catalog.AuditEntry{
 		Actor:  actor,
 		Action: action,
 		Entity: entity,

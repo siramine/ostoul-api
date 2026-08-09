@@ -15,7 +15,7 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET | `/health`, `/api/v1/health` | implemented | Liveness (no DB) |
 | GET | `/ready`, `/api/v1/ready` | implemented | Readiness; Postgres ping when store=postgres |
 | POST | `/auth/login` | implemented | Local JWT; rejects non-`active` / unverified email; rate-limited |
-| POST | `/auth/signup` | implemented | Self-serve tenant + Admin (starter); `OSTOUL_SIGNUP_ENABLED`; email verify when SMTP set |
+| POST | `/auth/signup` | implemented | Self-serve tenant + Admin (starter); requires `acceptTerms`; consent rows; `OSTOUL_SIGNUP_ENABLED`; email verify when SMTP set |
 | POST | `/auth/verify-email` | implemented | One-time token confirm |
 | POST | `/auth/resend-verification` | implemented | Always 200 (no enumeration) |
 | POST | `/auth/forgot-password` | implemented | Always 200; email when SMTP set |
@@ -25,11 +25,11 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET | `/auth/me` | implemented | |
 | POST | `/auth/logout` | implemented | Denylists JWT `jti` (I13) |
 | POST | `/auth/revoke-all` | implemented | User-wide JWT revoke watermark |
-| GET | `/overview/stats` | implemented | |
-| GET | `/overview/status-distribution` | implemented | Vehicle status counts |
-| GET | `/overview/distance-trend` | implemented | Daily trip distance series |
-| GET | `/overview/active-trips` | implemented | Enriched active trip strip |
-| GET | `/overview/recent-alerts` | implemented | Enriched recent alerts |
+| GET | `/overview/stats` | implemented | Requires `analytics` entitlement (Pro+) |
+| GET | `/overview/status-distribution` | implemented | Vehicle status counts; `analytics` |
+| GET | `/overview/distance-trend` | implemented | Daily trip distance series; `analytics` |
+| GET | `/overview/active-trips` | implemented | Enriched active trip strip; `analytics` |
+| GET | `/overview/recent-alerts` | implemented | Enriched recent alerts; `analytics` |
 | GET | `/vehicles/positions` | implemented | Latest positions |
 | GET | `/stream/positions` | implemented | SSE; LISTEN/NOTIFY wake + 45s reconcile (I15); auth Bearer or `access_token` (**streams/WS only**) |
 | GET | `/stream/alerts` | implemented | SSE; LISTEN/NOTIFY wake + 45s reconcile (I15) |

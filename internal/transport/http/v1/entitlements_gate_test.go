@@ -63,6 +63,22 @@ func TestPremiumEntitlementsGateOTAAndExports(t *testing.T) {
 	if rec3.Code != http.StatusForbidden {
 		t.Fatalf("starter export get: status=%d body=%s", rec3.Code, rec3.Body.String())
 	}
+
+	req4 := httptest.NewRequest(http.MethodGet, "/api/v1/overview/stats", nil)
+	req4.Header.Set("Authorization", "Bearer "+tokStarter.AccessToken)
+	rec4 := httptest.NewRecorder()
+	h.ServeHTTP(rec4, req4)
+	if rec4.Code != http.StatusForbidden {
+		t.Fatalf("starter overview stats: status=%d body=%s", rec4.Code, rec4.Body.String())
+	}
+
+	req5 := httptest.NewRequest(http.MethodGet, "/api/v1/overview/stats", nil)
+	req5.Header.Set("Authorization", "Bearer "+tokEnt.AccessToken)
+	rec5 := httptest.NewRecorder()
+	h.ServeHTTP(rec5, req5)
+	if rec5.Code != http.StatusOK {
+		t.Fatalf("enterprise overview stats: status=%d body=%s", rec5.Code, rec5.Body.String())
+	}
 }
 
 type stripePlanBilling struct {

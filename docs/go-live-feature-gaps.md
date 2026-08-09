@@ -136,7 +136,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | SSO `client_secret` stored plaintext in DB | AES-GCM `enc:v1:` via `OSTOUL_SECRETS_KEY` | **Closed** | — | — |
 | API `/health` liveness; `/ready` Postgres ping | `handler.health` / `handler.ready` | **Closed (A3)** | — | — |
 | Audit gaps: no audit on login/logout, billing mutations, device configure/reboot | `auth.login`/`logout`, `billing.*`, `device.configure`/`reboot` | **Closed** | — | — |
-| i18n `escapeValue: false`; `dangerouslySetInnerHTML` in icons | `ostoul-web/src/i18n/index.ts`; `icons.tsx` | Hardening | C | Escape / CSP |
+| i18n `escapeValue: false`; `dangerouslySetInnerHTML` in icons | React escapes JSX (escapeValue false intentional); Icon strips caller `dangerouslySetInnerHTML` / children — catalog paths only | **Closed** (hardening) | — | Full JSX icon tree optional |
 | Untrusted `window.location` to SSO/Stripe URLs without domain allowlist | `redirectHosts.ts` allowlists in LoginView / BillingView | **Closed** | — | — |
 
 ---
@@ -146,7 +146,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | Gap | Evidence | Severity | Blocks | Close via |
 |-----|----------|----------|--------|-----------|
 | `Require` blocks `canceled` / `suspended` / **`past_due`**; core routes gated via `requireActiveSubscription` | `billing/postgres/service.go`; `handler.require` | **Closed (A7)** | — | — |
-| Core entitlements still soft on plan features (fleet/alerts/… flags unused for plan tiers on every route) — status gate is global | Sold add-ons gated (`ota`/`sso`/`api_keys`/`gdpr`/`exports` + existing reliability/tracking/reports/fuel/install/onboarding); core fleet/alerts/trips still soft (all paid plans include them) | **Partial (add-ons closed)** | C | Optional: gate analytics overview if sold separately |
+| Core entitlements still soft on plan features (fleet/alerts/… flags unused for plan tiers on every route) — status gate is global | Sold add-ons gated (`ota`/`sso`/`api_keys`/`gdpr`/`exports`/`analytics` overview + existing reliability/tracking/reports/fuel/install/onboarding); core fleet/alerts/trips still soft (all paid plans include them) | **Partial (add-ons + analytics overview closed)** | C | Core fleet flags remain soft by design |
 | Billing nil / unset → **503 in production**; Enterprise fake only in non-prod | `commercial.go` | **Closed (A7)** | — | — |
 | `PATCH /billing/plan` always available to Admin (Stripe bypass) | Stripe live → break-glass only (`OSTOUL_ALLOW_BILLING_PLAN_PATCH` + `X-Ostoul-Break-Glass: billing-plan`) + audit | **Closed** | — | — |
 | No seat / device / user limits | `billing.PlanLimits` + createVehicle/Device/OrgUser quotas | **Closed (D5)** | — | — |
@@ -165,7 +165,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | GDPR **erase** shallow… | **Closed (A8)** + deeper tenant erase (`tenant:` subject) | **Closed (gap #13 deep)** | — | Positions rows retained (attrs scrubbed); trips deleted on tenant erase |
 | ~~No whole-org / account deletion~~ | `POST /api/v1/orgs/offboard` → GDPR `tenant:{id}` | **Closed (gap #13)** | — | — |
 | Export of unknown subject can still “complete” | Fail-closed in `buildExport` (user/driver/tenant only) | **Closed** | — | — |
-| No consent / terms acceptance **records** | Legal pages + consent footer; no DB accept log yet | Hardening | C | Optional accept-at-signup table |
+| ~~No consent / terms acceptance **records**~~ | `consent_acceptances` + signup `acceptTerms` (terms+privacy versions) + web checkbox (en/fr/ar) | **Closed** | — | — |
 | ~~Web: no Terms, Privacy, cookie links~~ | `/legal/terms`, `/legal/privacy`, footers on login + `/t/:token` | **Closed (D6)** | — | — |
 | Google Fonts CDN in `index.html` (third-party without consent/CSP) | Self-hosted `@fontsource` Inter + Source Serif 4; CDN removed | **Closed** | — | — |
 | Retention: 90d hypertable + prune CLI; **no per-tenant retention / legal hold** | mig `000030`; `cmd/prune-telemetry` | Hardening | C | Policy + hold |
@@ -204,7 +204,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | FCM/APNs push | roadmap Deferred | Deferred | — | Out unless marketed |
 | Map tiles OpenFreeMap default | `VITE_MAP_STYLE_URL` | Hardening | B,C | Commercial/self-hosted at build |
 | Traccar admin default creds / UI must be private | go-live §6.3 | Blocker | A,B,C | §6.3 |
-| Device configure/reboot `accepted: true` without audit; noop if Traccar token unset | Audit on configure/reboot **closed**; Traccar unconfigured still noop | Partial | B,C | Fail if unconfigured when sold |
+| Device configure/reboot `accepted: true` without audit; noop if Traccar token unset | Audit on success; **503 unavailable** when Traccar Commands unset (no silent `accepted:true`) | **Closed** | — | — |
 | Single-node Kafka OK for A only | compose | Hardening | C | Managed/multi-broker |
 
 ---

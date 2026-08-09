@@ -88,7 +88,7 @@ type Dependencies struct {
 	// AllowBillingPlanPatch enables break-glass Admin PATCH /billing/plan when Stripe is configured.
 	AllowBillingPlanPatch bool
 	// Signup provisions tenant + Admin; typically bootstrap.HTTPSignup.
-	Signup func(ctx context.Context, tenantName, email, name, password string) (bootstrap.SignupResult, error)
+	Signup func(ctx context.Context, req bootstrap.SignupRequest) (bootstrap.SignupResult, error)
 	// Identity handles verify / reset / change-password / invite accept.
 	Identity *auth.IdentityService
 	// ReadyCheck probes dependencies for GET /ready (nil = always ready).
@@ -96,6 +96,8 @@ type Dependencies struct {
 	Positions        PositionLister
 	VehicleStates    VehicleStateLister
 	TripPlay         TripPlayback
+	// Audit is an optional narrow inserter for tests; Catalog is used when Audit is nil.
+	Audit            AuditInserter
 	Catalog          catalog.Service
 	Dispatch         dispatch.Service
 	Webhooks         webhooks.Store
@@ -613,19 +615,39 @@ func (h *Handler) signup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		OrgName  string `json:"orgName"`
-		Email    string `json:"email"`
-		Name     string `json:"name"`
-		Password string `json:"password"`
+		OrgName     string `json:"orgName"`
+		Email       string `json:"email"`
+		Name        string `json:"name"`
+		Password    string `json:"password"`
+		AcceptTerms bool   `json:"acceptTerms"`
 	}
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		httpx.WriteError(w, err)
 		return
 	}
+	if !body.AcceptTerms {
+		httpx.WriteError(w, apperr.Validation(
+			"terms and privacy acceptance is required",
+			apperr.FieldIssue{Field: "acceptTerms", Issue: "required"},
+		))
+		return
+	}
 	if !h.allowAuthAttempt(w, r, body.Email) {
 		return
 	}
-	res, err := h.deps.Signup(r.Context(), body.OrgName, body.Email, body.Name, body.Password)
+	ip := r.RemoteAddr
+	if xf := r.Header.Get("X-Forwarded-For"); xf != "" {
+		ip = strings.TrimSpace(strings.Split(xf, ",")[0])
+	}
+	res, err := h.deps.Signup(r.Context(), bootstrap.SignupRequest{
+		TenantName:  body.OrgName,
+		Email:       body.Email,
+		Name:        body.Name,
+		Password:    body.Password,
+		AcceptTerms: true,
+		ClientIP:    ip,
+		UserAgent:   r.Header.Get("User-Agent"),
+	})
 	if err != nil {
 		// Account may exist with verification pending — still surface the error.
 		if res.RequiresEmailVerification && res.UserID != "" && apperr.IsUnavailable(err) {
@@ -771,6 +793,9 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) overviewStats(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementAnalytics) {
+		return
+	}
 	tid, err := tenant(r)
 	if err != nil {
 		httpx.WriteError(w, err)
@@ -789,6 +814,9 @@ func (h *Handler) overviewStats(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) overviewStatusDistribution(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementAnalytics) {
+		return
+	}
 	tid, err := tenant(r)
 	if err != nil {
 		httpx.WriteError(w, err)
@@ -807,6 +835,9 @@ func (h *Handler) overviewStatusDistribution(w http.ResponseWriter, r *http.Requ
 }
 
 func (h *Handler) overviewDistanceTrend(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementAnalytics) {
+		return
+	}
 	tid, err := tenant(r)
 	if err != nil {
 		httpx.WriteError(w, err)
@@ -826,6 +857,9 @@ func (h *Handler) overviewDistanceTrend(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *Handler) overviewActiveTrips(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementAnalytics) {
+		return
+	}
 	tid, err := tenant(r)
 	if err != nil {
 		httpx.WriteError(w, err)
@@ -844,6 +878,9 @@ func (h *Handler) overviewActiveTrips(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) overviewRecentAlerts(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementAnalytics) {
+		return
+	}
 	tid, err := tenant(r)
 	if err != nil {
 		httpx.WriteError(w, err)

@@ -125,7 +125,8 @@ paths:
       summary: Self-serve signup (creates tenant + Admin)
       description: |
         Public SaaS path: creates a starter-plan tenant, Admin membership, and
-        returns a JWT. Disable with `OSTOUL_SIGNUP_ENABLED=false` for invite-only
+        returns a JWT. Requires `acceptTerms: true` and persists Terms + Privacy
+        acceptance records. Disable with `OSTOUL_SIGNUP_ENABLED=false` for invite-only
         pilots. Rate-limited like login. Ops bootstrap (`make bootstrap`) remains
         available for Admin-provisioned tenants.
       requestBody:
@@ -4398,7 +4399,7 @@ components:
 
     SignupRequest:
       type: object
-      required: [orgName, email, name, password]
+      required: [orgName, email, name, password, acceptTerms]
       properties:
         orgName:
           type: string
@@ -4415,6 +4416,9 @@ components:
           format: password
           minLength: 12
           description: At least 12 characters; literal "password" is rejected
+        acceptTerms:
+          type: boolean
+          description: Must be true; records Terms of Service and Privacy Policy acceptance at signup
 
     AuthTokenResponse:
       type: object
