@@ -195,6 +195,25 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | POST | `/installations/{id}/photos` | implemented | Multipart `photo` evidence |
 | POST | `/installations/{id}/complete` | implemented | `{result:passed\|failed}` + HTML report |
 | GET | `/installations/{id}/report` | implemented | Streams HTML install report |
+| GET/POST | `/hardware-stock/items` | implemented | Hardware units at a **site**; entitlement `hardware_stock` (Pro+) |
+| GET/PATCH | `/hardware-stock/items/{id}` | implemented | Not client inventory |
+| POST | `/hardware-stock/items/{id}/reserve` | implemented | Audited transition |
+| POST | `/hardware-stock/items/{id}/assign` | implemented | May call `devices.Assign` |
+| POST | `/hardware-stock/items/{id}/return` | implemented | |
+| POST | `/hardware-stock/items/{id}/retire` | implemented | Terminal |
+| GET/POST | `/hardware-stock/sims` | implemented | SIM stock at a site |
+| GET/PATCH | `/hardware-stock/sims/{id}` | implemented | |
+| POST | `/hardware-stock/sims/{id}/reserve\|assign\|return\|retire` | implemented | Audited transitions |
+| GET | `/hardware-stock/summary` | implemented | Counts by site/status |
+| GET/POST | `/warranties` | implemented | Entitlement `warranty` (Pro+) |
+| GET/PATCH | `/warranties/{id}` | implemented | |
+| GET/POST | `/rma` | implemented | RMA cases |
+| GET/PATCH | `/rma/{id}` | implemented | |
+| POST | `/rma/{id}/approve\|reject\|replace\|close` | implemented | Replace uses devices.Assign/Unassign |
+| GET/POST | `/support/tickets` | implemented | Entitlement `support` (Pro+) |
+| GET/PATCH | `/support/tickets/{id}` | implemented | |
+| GET/POST | `/support/tickets/{id}/notes` | implemented | Internal notes |
+| POST | `/support/tickets/{id}/resolve\|close` | implemented | Optional SMTP notify |
 | PATCH | `/auth/me/locale` | implemented | `en`\|`fr` |
 | GET | `/ops/can-assign` | implemented | Gate preview |
 | GET | `/dvir/templates` | implemented | |

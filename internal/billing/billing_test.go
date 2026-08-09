@@ -55,6 +55,21 @@ func TestPlanEntitlements(t *testing.T) {
 	if !billing.HasEntitlement("enterprise", billing.EntitlementInstallWorkflow) {
 		t.Fatal("enterprise must include install_workflow")
 	}
+	if billing.HasEntitlement("starter", billing.EntitlementHardwareStock) {
+		t.Fatal("starter must not include hardware_stock")
+	}
+	if !billing.HasEntitlement("professional", billing.EntitlementHardwareStock) {
+		t.Fatal("professional must include hardware_stock")
+	}
+	if !billing.HasEntitlement("professional", billing.EntitlementWarranty) {
+		t.Fatal("professional must include warranty")
+	}
+	if !billing.HasEntitlement("professional", billing.EntitlementSupport) {
+		t.Fatal("professional must include support")
+	}
+	if !billing.HasEntitlement("enterprise", billing.EntitlementSupport) {
+		t.Fatal("enterprise must include support")
+	}
 }
 
 func TestInactiveSubscription(t *testing.T) {

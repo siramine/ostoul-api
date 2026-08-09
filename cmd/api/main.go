@@ -35,6 +35,7 @@ import (
 	fuelanalyticspg "github.com/ostoul/ostoul-api/internal/fuelanalytics/postgres"
 	"github.com/ostoul/ostoul-api/internal/ingestion"
 	installationpg "github.com/ostoul/ostoul-api/internal/installations/postgres"
+	inventorypg "github.com/ostoul/ostoul-api/internal/inventory/postgres"
 	onboardingpg "github.com/ostoul/ostoul-api/internal/onboarding/postgres"
 	"github.com/ostoul/ostoul-api/internal/notifications"
 	notifypg "github.com/ostoul/ostoul-api/internal/notifications/postgres"
@@ -53,6 +54,7 @@ import (
 	reliabilitypg "github.com/ostoul/ostoul-api/internal/reliability/postgres"
 	reportspg "github.com/ostoul/ostoul-api/internal/reports/postgres"
 	"github.com/ostoul/ostoul-api/internal/scim"
+	supportpg "github.com/ostoul/ostoul-api/internal/support/postgres"
 	trackinglinkspg "github.com/ostoul/ostoul-api/internal/trackinglinks/postgres"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
 	telempg "github.com/ostoul/ostoul-api/internal/telemetry/postgres"
@@ -60,6 +62,7 @@ import (
 	v1 "github.com/ostoul/ostoul-api/internal/transport/http/v1"
 	tripspg "github.com/ostoul/ostoul-api/internal/trips/postgres"
 	vehiclespg "github.com/ostoul/ostoul-api/internal/vehicles/postgres"
+	warrantypg "github.com/ostoul/ostoul-api/internal/warranty/postgres"
 	webhookspg "github.com/ostoul/ostoul-api/internal/webhooks/postgres"
 	webhookworker "github.com/ostoul/ostoul-api/internal/webhooks/worker"
 )
@@ -239,6 +242,13 @@ func main() {
 		rtHub.Log = log
 		deviceSvc := &devicespg.DeviceService{Repo: &devicespg.DeviceRepo{Pool: pool}, Mapper: mapper, Commands: deviceCmds}
 		installSvc := &installationpg.Service{Pool: pool, Devices: deviceSvc, Storage: blobStore}
+		inventorySvc := &inventorypg.Service{Pool: pool, Devices: deviceSvc}
+		warrantySvc := &warrantypg.Service{Pool: pool, Devices: deviceSvc}
+		supportSvc := &supportpg.Service{Pool: pool}
+		if smtp, ok := notifySender.Email.(*smtpmail.Sender); ok {
+			supportSvc.Mailer = smtp
+			supportSvc.NotifyTo = cfg.Email.From
+		}
 		apiDeps = v1.Dependencies{
 			Auth:             composite,
 			AuthSvc:          authSvc,
@@ -260,6 +270,9 @@ func main() {
 				Pool: pool, Fuel: dispatchSvc, Storage: blobStore,
 			},
 			Installations: installSvc,
+			Inventory:     inventorySvc,
+			Warranty:      warrantySvc,
+			Support:       supportSvc,
 			LocaleStore:        &authpg.LocaleRepo{Pool: pool},
 			PublicTrackLimiter: ratelimit.NewShared(pool, time.Minute, 60, "track:"),
 			AuthLoginLimiter:   ratelimit.NewShared(pool, time.Minute, cfg.AuthLoginRatePerMin, "login:"),

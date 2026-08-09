@@ -2573,6 +2573,792 @@ paths:
               schema:
                 $ref: '#/components/schemas/Geofence'
 
+  /hardware-stock/items:
+    get:
+      operationId: listHardwareStockItems
+      tags: [HardwareStock]
+      summary: List device stock items
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: siteId
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Items
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/HardwareStockItem'
+    post:
+      operationId: createHardwareStockItem
+      tags: [HardwareStock]
+      summary: Receive device stock
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [siteId]
+              properties:
+                siteId: { type: string }
+                sku: { type: string }
+                model: { type: string }
+                serial: { type: string }
+                imei: { type: string }
+                deviceId: { type: string }
+                simId: { type: string }
+                notes: { type: string }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HardwareStockItem'
+
+  /hardware-stock/items/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getHardwareStockItem
+      tags: [HardwareStock]
+      summary: Get hardware stock item
+      responses:
+        '200':
+          description: Item
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HardwareStockItem'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: patchHardwareStockItem
+      tags: [HardwareStock]
+      summary: Patch hardware stock item fields
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                siteId: { type: string }
+                sku: { type: string }
+                model: { type: string }
+                serial: { type: string }
+                imei: { type: string }
+                deviceId: { type: string }
+                simId: { type: string }
+                notes: { type: string }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HardwareStockItem'
+
+  /hardware-stock/items/{id}/reserve:
+    post:
+      operationId: reserveHardwareStockItem
+      tags: [HardwareStock]
+      summary: Reserve device stock
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reservedFor: { type: string }
+      responses:
+        '200':
+          description: Reserved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HardwareStockItem'
+
+  /hardware-stock/items/{id}/assign:
+    post:
+      operationId: assignHardwareStockItem
+      tags: [HardwareStock]
+      summary: Assign stock to vehicle (may call devices.Assign)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [vehicleId]
+              properties:
+                vehicleId: { type: string }
+                deviceId: { type: string }
+      responses:
+        '200':
+          description: Assigned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HardwareStockItem'
+
+  /hardware-stock/items/{id}/return:
+    post:
+      operationId: returnHardwareStockItem
+      tags: [HardwareStock]
+      summary: Return item to site stock
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HardwareStockItem'
+
+  /hardware-stock/items/{id}/retire:
+    post:
+      operationId: retireHardwareStockItem
+      tags: [HardwareStock]
+      summary: Retire hardware stock item
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Retired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HardwareStockItem'
+
+  /hardware-stock/sims:
+    get:
+      operationId: listHardwareStockSims
+      tags: [HardwareStock]
+      summary: List SIM stock
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: siteId
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: SIMs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/HardwareStockSim'
+    post:
+      operationId: createHardwareStockSim
+      tags: [HardwareStock]
+      summary: Receive SIM stock
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [siteId, iccid]
+              properties:
+                siteId: { type: string }
+                iccid: { type: string }
+                msisdn: { type: string }
+                carrier: { type: string }
+                itemId: { type: string }
+                deviceId: { type: string }
+                notes: { type: string }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HardwareStockSim'
+
+  /hardware-stock/sims/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getHardwareStockSim
+      tags: [HardwareStock]
+      summary: Get SIM
+      responses:
+        '200':
+          description: SIM
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HardwareStockSim'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: patchHardwareStockSim
+      tags: [HardwareStock]
+      summary: Patch SIM
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                siteId: { type: string }
+                msisdn: { type: string }
+                carrier: { type: string }
+                itemId: { type: string }
+                deviceId: { type: string }
+                notes: { type: string }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HardwareStockSim'
+
+  /hardware-stock/sims/{id}/reserve:
+    post:
+      operationId: reserveHardwareStockSim
+      tags: [HardwareStock]
+      summary: Reserve SIM
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reservedFor: { type: string }
+      responses:
+        '200':
+          description: Reserved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HardwareStockSim'
+
+  /hardware-stock/sims/{id}/assign:
+    post:
+      operationId: assignHardwareStockSim
+      tags: [HardwareStock]
+      summary: Assign SIM to item/device
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                itemId: { type: string }
+                deviceId: { type: string }
+      responses:
+        '200':
+          description: Assigned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HardwareStockSim'
+
+  /hardware-stock/sims/{id}/return:
+    post:
+      operationId: returnHardwareStockSim
+      tags: [HardwareStock]
+      summary: Return SIM to stock
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HardwareStockSim'
+
+  /hardware-stock/sims/{id}/retire:
+    post:
+      operationId: retireHardwareStockSim
+      tags: [HardwareStock]
+      summary: Retire SIM
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Retired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HardwareStockSim'
+
+  /hardware-stock/summary:
+    get:
+      operationId: hardwareStockSummary
+      tags: [HardwareStock]
+      summary: Stock level summary by site and status
+      responses:
+        '200':
+          description: Buckets
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/HardwareStockBucket'
+
+  /warranties:
+    get:
+      operationId: listWarranties
+      tags: [Warranty]
+      summary: List device warranties
+      description: Requires entitlement `warranty` (Professional+).
+      parameters:
+        - name: deviceId
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Warranties
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DeviceWarranty'
+    post:
+      operationId: createWarranty
+      tags: [Warranty]
+      summary: Create warranty
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [deviceId, startsAt, endsAt]
+              properties:
+                deviceId: { type: string }
+                startsAt: { type: string, format: date-time }
+                endsAt: { type: string, format: date-time }
+                provider: { type: string }
+                terms: { type: string }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceWarranty'
+
+  /warranties/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getWarranty
+      tags: [Warranty]
+      responses:
+        '200':
+          description: Warranty
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceWarranty'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: patchWarranty
+      tags: [Warranty]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string }
+                provider: { type: string }
+                terms: { type: string }
+                endsAt: { type: string, format: date-time }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceWarranty'
+
+  /rma:
+    get:
+      operationId: listRma
+      tags: [Warranty]
+      summary: List RMA cases
+      responses:
+        '200':
+          description: Cases
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RmaCase'
+    post:
+      operationId: createRma
+      tags: [Warranty]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [deviceId]
+              properties:
+                deviceId: { type: string }
+                warrantyId: { type: string }
+                reason: { type: string }
+                costCents: { type: integer }
+                currency: { type: string }
+                notes: { type: string }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RmaCase'
+
+  /rma/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getRma
+      tags: [Warranty]
+      responses:
+        '200':
+          description: Case
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RmaCase'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: patchRma
+      tags: [Warranty]
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RmaCase'
+
+  /rma/{id}/approve:
+    post:
+      operationId: approveRma
+      tags: [Warranty]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Approved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RmaCase'
+
+  /rma/{id}/reject:
+    post:
+      operationId: rejectRma
+      tags: [Warranty]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RmaCase'
+
+  /rma/{id}/replace:
+    post:
+      operationId: replaceRma
+      tags: [Warranty]
+      summary: Swap replacement device (no position rewrite)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [replacementDeviceId]
+              properties:
+                replacementDeviceId: { type: string }
+      responses:
+        '200':
+          description: Replaced
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RmaCase'
+
+  /rma/{id}/close:
+    post:
+      operationId: closeRma
+      tags: [Warranty]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Closed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RmaCase'
+
+  /support/tickets:
+    get:
+      operationId: listSupportTickets
+      tags: [Support]
+      summary: List support tickets
+      description: Requires entitlement `support` (Professional+).
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: severity
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Tickets
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SupportTicket'
+    post:
+      operationId: createSupportTicket
+      tags: [Support]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [subject]
+              properties:
+                subject: { type: string }
+                description: { type: string }
+                severity: { type: string, enum: [low, medium, high, critical] }
+                vehicleId: { type: string }
+                deviceId: { type: string }
+                assigneeUserId: { type: string }
+                slaDueAt: { type: string, format: date-time }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportTicket'
+
+  /support/tickets/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getSupportTicket
+      tags: [Support]
+      responses:
+        '200':
+          description: Ticket
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportTicket'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: patchSupportTicket
+      tags: [Support]
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportTicket'
+
+  /support/tickets/{id}/notes:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: listSupportTicketNotes
+      tags: [Support]
+      responses:
+        '200':
+          description: Notes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SupportTicketNote'
+    post:
+      operationId: addSupportTicketNote
+      tags: [Support]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string }
+                internal: { type: boolean }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportTicketNote'
+
+  /support/tickets/{id}/resolve:
+    post:
+      operationId: resolveSupportTicket
+      tags: [Support]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Resolved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportTicket'
+
+  /support/tickets/{id}/close:
+    post:
+      operationId: closeSupportTicket
+      tags: [Support]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Closed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportTicket'
+
   /devices:
     get:
       operationId: listDevices
@@ -6125,3 +6911,106 @@ components:
         title: { type: string }
         detail: { type: string }
         jobId: { type: string }
+
+    HardwareStockItem:
+      type: object
+      required: [id, tenantId, siteId, status]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        siteId: { type: string }
+        sku: { type: string }
+        model: { type: string }
+        serial: { type: string }
+        imei: { type: string }
+        status: { type: string, enum: [in_stock, reserved, assigned, returned, retired] }
+        deviceId: { type: string }
+        vehicleId: { type: string }
+        simId: { type: string }
+        reservedFor: { type: string }
+        notes: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    HardwareStockSim:
+      type: object
+      required: [id, tenantId, siteId, iccid, status]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        siteId: { type: string }
+        iccid: { type: string }
+        msisdn: { type: string }
+        carrier: { type: string }
+        status: { type: string, enum: [in_stock, reserved, assigned, returned, retired] }
+        itemId: { type: string }
+        deviceId: { type: string }
+        reservedFor: { type: string }
+        notes: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    HardwareStockBucket:
+      type: object
+      properties:
+        siteId: { type: string }
+        siteName: { type: string }
+        kind: { type: string, enum: [item, sim] }
+        status: { type: string }
+        count: { type: integer }
+
+    DeviceWarranty:
+      type: object
+      required: [id, tenantId, deviceId, startsAt, endsAt, status]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        deviceId: { type: string }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        provider: { type: string }
+        terms: { type: string }
+        status: { type: string, enum: [active, expired, void] }
+
+    RmaCase:
+      type: object
+      required: [id, tenantId, deviceId, status]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        warrantyId: { type: string }
+        deviceId: { type: string }
+        status: { type: string }
+        reason: { type: string }
+        costCents: { type: integer }
+        currency: { type: string }
+        replacementDeviceId: { type: string }
+        notes: { type: string }
+
+    SupportTicket:
+      type: object
+      required: [id, tenantId, subject, severity, status]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        subject: { type: string }
+        description: { type: string }
+        severity: { type: string, enum: [low, medium, high, critical] }
+        status: { type: string, enum: [open, in_progress, waiting, resolved, closed] }
+        assigneeUserId: { type: string }
+        vehicleId: { type: string }
+        deviceId: { type: string }
+        slaDueAt: { type: string, format: date-time }
+        resolvedAt: { type: string, format: date-time }
+
+    SupportTicketNote:
+      type: object
+      required: [id, ticketId, body, internal]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        ticketId: { type: string }
+        authorUserId: { type: string }
+        body: { type: string }
+        internal: { type: boolean }
+        createdAt: { type: string, format: date-time }

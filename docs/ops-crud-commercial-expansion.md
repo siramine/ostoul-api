@@ -108,13 +108,13 @@ Each epic gets a `docs/features/<kebab>.md` at implementation time (`Event chang
 
 **Exists today:** devices CRUD, assign/unassign, [device-installation-workflow](features/device-installation-workflow.md), [device-models](data-models/device.md).
 
-**Build:** stock locations/warehouses; device + SIM SKUs; serial/IMEI/ICCID uniqueness per tenant; reservation → assignment → install link → return/retire; unassigned / in-stock dashboards.
+**Build:** device + SIM SKUs at existing **sites**; serial/IMEI/ICCID uniqueness per tenant; reservation → assignment → install link → return/retire; in-stock dashboards. (Not client inventory / warehouses.)
 
-**APIs (sketch):** `/inventory/warehouses`, `/inventory/items`, `/inventory/sims`, transitions `reserve|assign|return|retire`.
+**APIs (sketch):** `/hardware-stock/items`, `/hardware-stock/sims`, transitions `reserve|assign|return|retire`; location via existing **sites** (not warehouses).
 
 **Event impact:** None. Link to existing `devices.id` / install session when present.
 
-**Entitlement (suggested):** `inventory` (Professional+) or ops bundle.
+**Entitlement (suggested):** `hardware_stock` (Professional+) — distinct from future client inventory.
 
 ---
 
@@ -255,7 +255,7 @@ Each epic gets a `docs/features/<kebab>.md` at implementation time (`Event chang
 2. **No edits to** `internal/eventbus` constants, trip/geofence/alert/presence workers, or [events.md](events.md) catalog for these epics.
 3. **Tenant isolation tests** for every new list/get-by-id (pattern in existing isolation tests).
 4. **Audit** every mutating Admin/Dispatcher action (`recordAudit` pattern).
-5. **Entitlements** for sellable packs (`inventory`, `support`, `warranty`, etc.) in billing plans — see [adr/0011-stripe-billing.md](adr/0011-stripe-billing.md).
+5. **Entitlements** for sellable packs (`hardware_stock`, `support`, `warranty`, etc.) in billing plans — see [adr/0011-stripe-billing.md](adr/0011-stripe-billing.md).
 6. **Web:** prefer `FormSpec` + entity views; add nav under Operations / Admin; en/fr/ar strings.
 7. **Update** [api/implemented.md](api/implemented.md) + OpenAPI when routes land.
 8. **Do not** mount work on `cmd/worker` unless it is a pure Postgres poller with no `eventbus` subscribe (prefer API ticker or small `cmd/` like prune).
@@ -286,9 +286,9 @@ Each epic gets a `docs/features/<kebab>.md` at implementation time (`Event chang
 
 | ID | Status | Feature doc | Notes |
 |----|--------|-------------|-------|
-| O1 Inventory | planned | — | |
-| O2 Warranty/RMA | planned | — | |
-| O3 Support tickets | planned | — | |
+| O1 Inventory | done | [hardware-sim-inventory.md](features/hardware-sim-inventory.md) | API `/hardware-stock`; location = **sites** (not warehouses / client inventory) |
+| O2 Warranty/RMA | done | [warranty-rma.md](features/warranty-rma.md) | |
+| O3 Support tickets | done | [support-tickets.md](features/support-tickets.md) | |
 | O4 Branches | planned | — | |
 | O5 Custom roles | planned | — | |
 | O6 Maintenance depth | planned | — | |

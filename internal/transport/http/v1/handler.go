@@ -23,6 +23,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/gdpr"
 	"github.com/ostoul/ostoul-api/internal/geofences"
 	"github.com/ostoul/ostoul-api/internal/installations"
+	"github.com/ostoul/ostoul-api/internal/inventory"
 	"github.com/ostoul/ostoul-api/internal/notifications"
 	"github.com/ostoul/ostoul-api/internal/onboarding"
 	"github.com/ostoul/ostoul-api/internal/outbox"
@@ -33,11 +34,13 @@ import (
 	"github.com/ostoul/ostoul-api/internal/reliability"
 	"github.com/ostoul/ostoul-api/internal/reports"
 	"github.com/ostoul/ostoul-api/internal/scim"
+	"github.com/ostoul/ostoul-api/internal/support"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
 	"github.com/ostoul/ostoul-api/internal/tenants"
 	"github.com/ostoul/ostoul-api/internal/trackinglinks"
 	"github.com/ostoul/ostoul-api/internal/trips"
 	"github.com/ostoul/ostoul-api/internal/vehicles"
+	"github.com/ostoul/ostoul-api/internal/warranty"
 	"github.com/ostoul/ostoul-api/internal/webhooks"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 )
@@ -78,6 +81,9 @@ type Dependencies struct {
 	Reports            reports.Service
 	FuelAnalytics      fuelanalytics.Service
 	Installations      installations.Service
+	Inventory          inventory.Service
+	Warranty           warranty.Service
+	Support            support.Service
 	LocaleStore        LocaleStore
 	PublicTrackLimiter ratelimit.KeyLimiter
 	AuthLoginLimiter   ratelimit.KeyLimiter
@@ -272,6 +278,47 @@ func (h *Handler) routes() {
 	h.mux.Handle("POST /api/v1/installations/{id}/photos", h.withWrite(h.uploadInstallationPhoto))
 	h.mux.Handle("POST /api/v1/installations/{id}/complete", h.withWrite(h.completeInstallation))
 	h.mux.Handle("GET /api/v1/installations/{id}/report", h.withAuth(h.getInstallationReport))
+
+	h.mux.Handle("GET /api/v1/hardware-stock/items", h.withAuth(h.listHardwareStockItems))
+	h.mux.Handle("POST /api/v1/hardware-stock/items", h.withWrite(h.createHardwareStockItem))
+	h.mux.Handle("GET /api/v1/hardware-stock/items/{id}", h.withAuth(h.getHardwareStockItem))
+	h.mux.Handle("PATCH /api/v1/hardware-stock/items/{id}", h.withWrite(h.patchHardwareStockItem))
+	h.mux.Handle("POST /api/v1/hardware-stock/items/{id}/reserve", h.withWrite(h.reserveHardwareStockItem))
+	h.mux.Handle("POST /api/v1/hardware-stock/items/{id}/assign", h.withWrite(h.assignHardwareStockItem))
+	h.mux.Handle("POST /api/v1/hardware-stock/items/{id}/return", h.withWrite(h.returnHardwareStockItem))
+	h.mux.Handle("POST /api/v1/hardware-stock/items/{id}/retire", h.withWrite(h.retireHardwareStockItem))
+	h.mux.Handle("GET /api/v1/hardware-stock/sims", h.withAuth(h.listHardwareStockSIMs))
+	h.mux.Handle("POST /api/v1/hardware-stock/sims", h.withWrite(h.createHardwareStockSIM))
+	h.mux.Handle("GET /api/v1/hardware-stock/sims/{id}", h.withAuth(h.getHardwareStockSIM))
+	h.mux.Handle("PATCH /api/v1/hardware-stock/sims/{id}", h.withWrite(h.patchHardwareStockSIM))
+	h.mux.Handle("POST /api/v1/hardware-stock/sims/{id}/reserve", h.withWrite(h.reserveHardwareStockSIM))
+	h.mux.Handle("POST /api/v1/hardware-stock/sims/{id}/assign", h.withWrite(h.assignHardwareStockSIM))
+	h.mux.Handle("POST /api/v1/hardware-stock/sims/{id}/return", h.withWrite(h.returnHardwareStockSIM))
+	h.mux.Handle("POST /api/v1/hardware-stock/sims/{id}/retire", h.withWrite(h.retireHardwareStockSIM))
+	h.mux.Handle("GET /api/v1/hardware-stock/summary", h.withAuth(h.hardwareStockSummary))
+
+	h.mux.Handle("GET /api/v1/warranties", h.withAuth(h.listWarranties))
+	h.mux.Handle("POST /api/v1/warranties", h.withWrite(h.createWarranty))
+	h.mux.Handle("GET /api/v1/warranties/{id}", h.withAuth(h.getWarranty))
+	h.mux.Handle("PATCH /api/v1/warranties/{id}", h.withWrite(h.patchWarranty))
+	h.mux.Handle("GET /api/v1/rma", h.withAuth(h.listRMA))
+	h.mux.Handle("POST /api/v1/rma", h.withWrite(h.createRMA))
+	h.mux.Handle("GET /api/v1/rma/{id}", h.withAuth(h.getRMA))
+	h.mux.Handle("PATCH /api/v1/rma/{id}", h.withWrite(h.patchRMA))
+	h.mux.Handle("POST /api/v1/rma/{id}/approve", h.withWrite(h.approveRMA))
+	h.mux.Handle("POST /api/v1/rma/{id}/reject", h.withWrite(h.rejectRMA))
+	h.mux.Handle("POST /api/v1/rma/{id}/replace", h.withWrite(h.replaceRMA))
+	h.mux.Handle("POST /api/v1/rma/{id}/close", h.withWrite(h.closeRMA))
+
+	h.mux.Handle("GET /api/v1/support/tickets", h.withAuth(h.listSupportTickets))
+	h.mux.Handle("POST /api/v1/support/tickets", h.withWrite(h.createSupportTicket))
+	h.mux.Handle("GET /api/v1/support/tickets/{id}", h.withAuth(h.getSupportTicket))
+	h.mux.Handle("PATCH /api/v1/support/tickets/{id}", h.withWrite(h.patchSupportTicket))
+	h.mux.Handle("POST /api/v1/support/tickets/{id}/resolve", h.withWrite(h.resolveSupportTicket))
+	h.mux.Handle("POST /api/v1/support/tickets/{id}/close", h.withWrite(h.closeSupportTicket))
+	h.mux.Handle("GET /api/v1/support/tickets/{id}/notes", h.withAuth(h.listSupportTicketNotes))
+	h.mux.Handle("POST /api/v1/support/tickets/{id}/notes", h.withWrite(h.addSupportTicketNote))
+
 	h.mux.Handle("PATCH /api/v1/auth/me/locale", h.withAuth(h.patchLocale))
 	h.mux.Handle("GET /api/v1/ops/can-assign", h.withAuth(h.canAssignPreview))
 	h.mux.Handle("GET /api/v1/dvir/templates", h.withAuth(h.listDVIRTemplates))

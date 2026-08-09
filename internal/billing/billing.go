@@ -26,6 +26,9 @@ const (
 	EntitlementFuelAnalytics = "fuel_analytics"
 	EntitlementOnboarding = "onboarding"
 	EntitlementInstallWorkflow = "install_workflow"
+	EntitlementHardwareStock = "hardware_stock"
+	EntitlementWarranty      = "warranty"
+	EntitlementSupport       = "support"
 )
 
 // Subscription describes a tenant commercial plan.
@@ -117,6 +120,7 @@ func PlanEntitlements(plan string) []string {
 			EntitlementExports, EntitlementAPIKeys, EntitlementAnalytics,
 			EntitlementReliability, EntitlementTrackingLinks, EntitlementScheduledReports,
 			EntitlementFuelAnalytics, EntitlementOnboarding, EntitlementInstallWorkflow,
+			EntitlementHardwareStock, EntitlementWarranty, EntitlementSupport,
 		}
 	case "enterprise":
 		return []string{
@@ -125,6 +129,7 @@ func PlanEntitlements(plan string) []string {
 			EntitlementSSO, EntitlementOTA, EntitlementGDPR, EntitlementReliability,
 			EntitlementTrackingLinks, EntitlementScheduledReports, EntitlementFuelAnalytics,
 			EntitlementOnboarding, EntitlementInstallWorkflow,
+			EntitlementHardwareStock, EntitlementWarranty, EntitlementSupport,
 		}
 	default:
 		// Unknown plans get starter capabilities only.
