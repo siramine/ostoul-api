@@ -72,6 +72,8 @@ Email fleet operators a recurring executive operations summary (daily or weekly)
 - Bad recipient locale cleared → schedule default at send time
 - Starter plan → 403 `plan_required` and plan-required empty state on web
 - Execute renders once per distinct effective locale among recipients
+- **SMTP unset (`Mailer == nil`) or zero successful sends:** run is marked `failed` with `smtp_not_configured` / `no_recipients_sent` — never `ready`
+- **Due scheduler:** claims rows with `FOR UPDATE SKIP LOCKED` and a short `next_run_at` lease so overlapping API instances do not double-send; failed runs release the claim for retry
 
 ## Acceptance criteria
 
@@ -80,3 +82,4 @@ Email fleet operators a recurring executive operations summary (daily or weekly)
 3. Run/send uses per-recipient locale when set
 4. Professional can create schedule with recipient objects; starter gets 403
 5. Preview with `cadence:daily` uses 24h snapshot window
+6. Run without SMTP fails closed (status `failed`, not silent `ready`)

@@ -277,6 +277,9 @@ services:
         # Same-origin via nginx on :3000; override for split-origin deploys.
         VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:3000/api/v1}
         VITE_MAP_STYLE_URL: ${VITE_MAP_STYLE_URL:-}
+        # Local/dev default: OpenFreeMap. Set VITE_MAP_STYLE_URL for commercial tiles,
+        # or VITE_ALLOW_DEFAULT_MAP_TILES=false to force an explicit style URL.
+        VITE_ALLOW_DEFAULT_MAP_TILES: ${VITE_ALLOW_DEFAULT_MAP_TILES:-true}
     ports:
       - "3000:80"
     depends_on:

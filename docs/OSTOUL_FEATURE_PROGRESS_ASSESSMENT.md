@@ -621,9 +621,9 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 
 | ID | Phase | Priority | Item | Current status | Outcome | Dependencies | Effort | Acceptance criteria |
 | -- | ----- | -------- | ---- | -------------- | ------- | ------------ | ------ | ------------------- |
-| B1 | B | P1 | Honest fuel + maintenance UX | Mostly works | Trust in cost features | — | S | No overclaim toasts |
+| B1 | B | P1 | Honest fuel + maintenance UX | **Done:** WO copy (not “schedule”); IFTA export naming | Trust in cost features | — | S | No overclaim toasts |
 | B2 | B | P1 | Driver scoring v1 | Scaffold | Differentiator | Trip/harsh events | L | Score from events; history report |
-| B3 | B | P1 | Scheduled report polish | Exists | CFO-ready emails | SMTP | S | Weekly fleet cost email reliable |
+| B3 | B | P1 | Scheduled report polish | **Done:** nil SMTP / zero sends fail run; SKIP LOCKED claim; UI status/errors; PDF pref honesty | CFO-ready emails | SMTP | S | Weekly fleet cost email reliable |
 | B4 | B | P2 | Idling / cost rollups | Partial analytics | Savings narrative | Trips | M | Dashboard cost tiles accurate |
 
 ### Phase C: Operational differentiation
@@ -631,7 +631,7 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 | ID | Phase | Priority | Item | Current status | Outcome | Dependencies | Effort | Acceptance criteria |
 | -- | ----- | -------- | ---- | -------------- | ------- | ------------ | ------ | ------------------- |
 | C1 | C | P1 | Driver mobile hardening | Role SPA | Field execution | Auth | M | Driver-only UX; stable PoD offline-tolerant |
-| C2 | C | P1 | Public tracking polish | Exists | Customer ETA trust | — | S | noindex, i18n, backoff |
+| C2 | C | P1 | Public tracking polish | **Done:** noindex, backoff, status/kind i18n, locale dates, EN/FR/AR switcher | Customer ETA trust | — | S | noindex, i18n, backoff |
 | C3 | C | P2 | Route optimization | Missing | Planning edge | Solver vendor | XL | Optimize stops with measurable ETA gain |
 | C4 | C | P1 | Fix onboarding settings dead end | **Done:** `org_profile` → `users` (built view) | Faster onboard | Org profile API | S | org_profile opens real editor |
 
@@ -662,7 +662,13 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 | Fail closed when billing nil if `ENV=production` | S | **Done (A7)** |
 | Reject login for non-active `users.status` | XS | **Done (A5)** |
 | ErrorBoundary on web root | S | **Done** |
-| i18n remaining English toasts (batch) | M | FR/AR polish |
+| i18n remaining English toasts (batch) | M | **Done** (template matchers + missing titles) |
+| Hide driver safety score stub UI | XS | **Done** (coming-soon on Safety tab) |
+| IFTA export-only naming | XS | **Done** |
+| Honest maintenance / work-order copy (B1) | S | **Done** |
+| Scheduled report SMTP fail-closed + claim (B3) | S | **Done** |
+| Public track status/kind i18n + locale switch (C2) | S | **Done** |
+| Overview due-soon strip | S | **Done** |
 
 ---
 

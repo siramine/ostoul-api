@@ -158,35 +158,79 @@ func (s *Service) RunNow(ctx context.Context, tenantID, scheduleID string) (repo
 }
 
 func (s *Service) RunDue(ctx context.Context, now time.Time) (int, error) {
-	rows, err := s.Pool.Query(ctx, `
-		SELECT id, tenant_id FROM report_schedules
-		WHERE active AND next_run_at <= $1
-		ORDER BY next_run_at ASC
-		LIMIT 20`, now.UTC())
+	due, err := s.claimDue(ctx, now, 20)
 	if err != nil {
 		return 0, err
-	}
-	defer rows.Close()
-	type pair struct{ id, tid string }
-	var due []pair
-	for rows.Next() {
-		var p pair
-		if err := rows.Scan(&p.id, &p.tid); err != nil {
-			return 0, err
-		}
-		due = append(due, p)
 	}
 	n := 0
 	for _, p := range due {
 		sch, err := s.getSchedule(ctx, p.tid, p.id)
 		if err != nil {
+			_ = s.releaseClaim(ctx, p.id, now)
 			continue
 		}
-		if _, err := s.execute(ctx, sch, now); err == nil {
-			n++
+		if _, err := s.execute(ctx, sch, now); err != nil {
+			_ = s.releaseClaim(ctx, p.id, now)
+			continue
 		}
+		n++
 	}
 	return n, nil
+}
+
+type scheduleRef struct{ id, tid string }
+
+// claimDue locks due schedules and pushes next_run_at forward so overlapping tickers skip them.
+func (s *Service) claimDue(ctx context.Context, now time.Time, limit int) ([]scheduleRef, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	leaseUntil := now.UTC().Add(30 * time.Minute)
+	rows, err := tx.Query(ctx, `
+		WITH due AS (
+			SELECT id FROM report_schedules
+			WHERE active AND next_run_at <= $1
+			ORDER BY next_run_at ASC
+			LIMIT $2
+			FOR UPDATE SKIP LOCKED
+		)
+		UPDATE report_schedules s
+		SET next_run_at = $3
+		FROM due
+		WHERE s.id = due.id
+		RETURNING s.id, s.tenant_id`, now.UTC(), limit, leaseUntil)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var due []scheduleRef
+	for rows.Next() {
+		var p scheduleRef
+		if err := rows.Scan(&p.id, &p.tid); err != nil {
+			return nil, err
+		}
+		due = append(due, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return due, nil
+}
+
+func (s *Service) releaseClaim(ctx context.Context, scheduleID string, now time.Time) error {
+	_, err := s.Pool.Exec(ctx, `
+		UPDATE report_schedules SET next_run_at = $2 WHERE id = $1`, scheduleID, now.UTC())
+	return err
 }
 
 func (s *Service) execute(ctx context.Context, sch reports.Schedule, now time.Time) (reports.Run, error) {
@@ -213,6 +257,11 @@ func (s *Service) execute(ctx context.Context, sch reports.Schedule, now time.Ti
 		return reports.Run{}, err
 	}
 
+	if s.Mailer == nil {
+		_ = s.failRun(ctx, run.ID, "smtp_not_configured")
+		return reports.Run{}, errors.New("smtp_not_configured")
+	}
+
 	snap, err := s.buildSnapshot(ctx, sch.TenantID, periodStart, periodEnd)
 	if err != nil {
 		_ = s.failRun(ctx, run.ID, err.Error())
@@ -230,9 +279,10 @@ func (s *Service) execute(ctx context.Context, sch reports.Schedule, now time.Ti
 	}{subject, htmlBody}
 	run.Subject = subject
 
+	sent := 0
 	for _, rcpt := range sch.Recipients {
 		email := strings.TrimSpace(rcpt.Email)
-		if email == "" || s.Mailer == nil {
+		if email == "" {
 			continue
 		}
 		loc := rcpt.EffectiveLocale(sch.Locale)
@@ -249,6 +299,11 @@ func (s *Service) execute(ctx context.Context, sch reports.Schedule, now time.Ti
 			_ = s.failRun(ctx, run.ID, err.Error())
 			return reports.Run{}, err
 		}
+		sent++
+	}
+	if sent == 0 {
+		_ = s.failRun(ctx, run.ID, "no_recipients_sent")
+		return reports.Run{}, errors.New("no_recipients_sent")
 	}
 
 	finished := time.Now().UTC()

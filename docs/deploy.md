@@ -231,8 +231,9 @@ Prefer this over `OSTOUL_STORAGE_LOCAL_DIR` so uploads survive VPS rebuilds and 
 
 ### 6.3 Map tiles (web **build** time)
 
-1. MapTiler or Mapbox account + style URL
+1. MapTiler or Mapbox account + style URL (Tier B+)
 2. Bake into the web image (`VITE_MAP_STYLE_URL`, plus `VITE_API_BASE` / `VITE_API_BASE_URL`)
+3. Local `docker-compose.yml` defaults `VITE_ALLOW_DEFAULT_MAP_TILES=true` (OpenFreeMap). Prod compose stays fail-closed unless you set `VITE_MAP_STYLE_URL` or the same break-glass flag.
 
 ### 6.4 Stripe (only if you bill)
 
