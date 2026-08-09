@@ -75,12 +75,15 @@ func main() {
 	fmt.Println("  tenant: org_atlas")
 	fmt.Printf("  vehicles/devices/drivers: %d\n", n)
 	fmt.Println("  fleet/vehicles/devices/positions/trips/alerts/geofences linked")
+	fmt.Println("  branches + sites on real Morocco hubs (A1 / A7 corridors)")
 	fmt.Println("  catalog domains seeded with matching plates, drivers, sites, models")
+	fmt.Println("  field ops: inventory, warranty/RMA, tickets, custom roles, maintenance depth")
 	fmt.Println("  daily ops: jobs, stops, messages, shifts, fuel, hitch, DVIR, gates")
 	fmt.Println("  login: dispatcher@atlas-transport.ma / password")
 	fmt.Println("  login: admin@atlas-transport.ma / password")
 	fmt.Println("  login: viewer@atlas-transport.ma / password")
 	fmt.Println("  login: driver@atlas-transport.ma / password  (My Jobs)")
+	fmt.Println("  login: ops@atlas-transport.ma / password  (custom Fleet Ops role)")
 	fmt.Println("  production first Admin: go run ./cmd/bootstrap (see docs/deploy.md)")
 }
 
@@ -98,6 +101,16 @@ func clearSeedData(ctx context.Context, tx pgx.Tx) error {
 		`DELETE FROM dvir_submissions WHERE id LIKE 'seed_%'`,
 		`DELETE FROM driver_messages WHERE id LIKE 'seed_%'`,
 		`DELETE FROM notifications WHERE id LIKE 'seed_%' OR source_id LIKE 'seed_%'`,
+		`DELETE FROM support_ticket_notes WHERE id LIKE 'seed_%' OR ticket_id LIKE 'seed_%'`,
+		`DELETE FROM support_tickets WHERE id LIKE 'seed_%' OR vehicle_id LIKE 'seed_%' OR device_id LIKE 'seed_%'`,
+		`DELETE FROM rma_cases WHERE id LIKE 'seed_%' OR device_id LIKE 'seed_%' OR warranty_id LIKE 'seed_%'`,
+		`DELETE FROM device_warranties WHERE id LIKE 'seed_%' OR device_id LIKE 'seed_%'`,
+		`UPDATE hardware_stock_items SET sim_id=NULL WHERE id LIKE 'seed_%' OR site_id LIKE 'seed_%' OR device_id LIKE 'seed_%'`,
+		`UPDATE hardware_stock_sims SET item_id=NULL WHERE id LIKE 'seed_%' OR site_id LIKE 'seed_%' OR device_id LIKE 'seed_%'`,
+		`DELETE FROM hardware_stock_sims WHERE id LIKE 'seed_%' OR site_id LIKE 'seed_%' OR device_id LIKE 'seed_%' OR item_id LIKE 'seed_%'`,
+		`DELETE FROM hardware_stock_items WHERE id LIKE 'seed_%' OR site_id LIKE 'seed_%' OR device_id LIKE 'seed_%' OR vehicle_id LIKE 'seed_%'`,
+		`DELETE FROM work_order_attachments WHERE id LIKE 'seed_%' OR work_order_id LIKE 'seed_%'`,
+		`DELETE FROM work_order_lines WHERE id LIKE 'seed_%' OR work_order_id LIKE 'seed_%'`,
 		`DELETE FROM positions WHERE id LIKE 'seed_%' OR id LIKE 'traccar:%'`,
 		`DELETE FROM webhook_deliveries WHERE id LIKE 'seed_%' OR webhook_id LIKE 'seed_%'`,
 		`DELETE FROM alerts WHERE id LIKE 'seed_%'`,
@@ -113,20 +126,27 @@ func clearSeedData(ctx context.Context, tx pgx.Tx) error {
 		`DELETE FROM fleets WHERE id LIKE 'seed_%'`,
 		`DELETE FROM co_driver_pairs WHERE id LIKE 'seed_%'`,
 		`DELETE FROM work_orders WHERE id LIKE 'seed_%'`,
+		`DELETE FROM maintenance_templates WHERE id LIKE 'seed_%'`,
+		`DELETE FROM maintenance_vendors WHERE id LIKE 'seed_%'`,
 		`DELETE FROM compliance_docs WHERE id LIKE 'seed_%'`,
+		`DELETE FROM compliance_doc_types WHERE id LIKE 'seed_%'`,
+		`DELETE FROM maintenance_reminder_settings WHERE tenant_id = 'org_atlas'`,
 		`DELETE FROM ifta_crossings WHERE id LIKE 'seed_%'`,
 		`DELETE FROM assets WHERE id LIKE 'seed_%'`,
 		`DELETE FROM drivers WHERE id LIKE 'seed_%'`,
 		`DELETE FROM vehicle_classes WHERE id LIKE 'seed_%'`,
 		`DELETE FROM vehicle_groups WHERE id LIKE 'seed_%'`,
 		`DELETE FROM sites WHERE id LIKE 'seed_%'`,
+		`DELETE FROM branch_members WHERE branch_id LIKE 'seed_%' OR tenant_id = 'org_atlas'`,
+		`DELETE FROM branches WHERE id LIKE 'seed_%'`,
+		`DELETE FROM custom_roles WHERE id LIKE 'seed_%'`,
 		`DELETE FROM webhooks WHERE id LIKE 'seed_%'`,
 		`DELETE FROM ota_campaigns WHERE id LIKE 'seed_%'`,
 		`DELETE FROM firmware_releases WHERE id LIKE 'seed_%'`,
 		`DELETE FROM device_models WHERE id LIKE 'seed_%'`,
-		`DELETE FROM org_users WHERE id LIKE 'seed_%' OR id IN ('user_dispatcher','user_viewer','user_admin','user_driver')`,
-		`DELETE FROM tenant_memberships WHERE user_id = 'user_driver'`,
-		`DELETE FROM users WHERE id = 'user_driver'`,
+		`DELETE FROM org_users WHERE id LIKE 'seed_%' OR id IN ('user_dispatcher','user_viewer','user_admin','user_driver','user_ops')`,
+		`DELETE FROM tenant_memberships WHERE user_id IN ('user_driver','user_ops')`,
+		`DELETE FROM users WHERE id IN ('user_driver','user_ops')`,
 		`UPDATE users SET driver_id='' WHERE driver_id LIKE 'seed_%'`,
 		`DELETE FROM api_keys WHERE id LIKE 'seed_%'`,
 		`DELETE FROM audit_entries WHERE id LIKE 'seed_%'`,
@@ -157,6 +177,11 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		fleetID      = "seed_flt_casa"
 		fleetNorthID = "seed_flt_north"
 
+		brCasa  = "seed_br_casa"
+		brNorth = "seed_br_north"
+
+		roleFleetOps = "seed_role_fleet_ops"
+
 		clsVan    = "seed_cls_1"
 		clsReefer = "seed_cls_2"
 		clsHeavy  = "seed_cls_3"
@@ -165,9 +190,13 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		grpCoastal = "seed_grp_2"
 		grpNorth   = "seed_grp_3"
 
-		siteCasa    = "seed_site_1"
-		siteTangier = "seed_site_2"
-		siteRabat   = "seed_site_3"
+		siteCasa      = "seed_site_1"
+		siteTangier   = "seed_site_2"
+		siteRabat     = "seed_site_3"
+		siteKenitra   = "seed_site_4"
+		siteMarrakech = "seed_site_5"
+		siteAgadir    = "seed_site_6"
+		siteSidiM     = "seed_site_7"
 
 		drvYoussef = "seed_drv_1"
 		drvSalma   = "seed_drv_2"
@@ -198,6 +227,11 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		gfPort = "seed_gf_2"
 		gfYard = "seed_gf_3"
 
+		vendorCasa  = "seed_mv_1"
+		vendorNorth = "seed_mv_2"
+		tplPrevent  = "seed_mt_1"
+		tplBrake    = "seed_mt_2"
+
 		modelT400    = "OST-T400"
 		modelT200    = "OST-T200"
 		fwT400Stable = "2.4.1"
@@ -218,24 +252,83 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 
 	mustExec := func(sql string, args ...any) error {
 		_, err := tx.Exec(ctx, sql, args...)
-		return err
+		if err != nil {
+			snippet := sql
+			if len(snippet) > 120 {
+				snippet = snippet[:120] + "…"
+			}
+			return fmt.Errorf("%s: %w", strings.TrimSpace(snippet), err)
+		}
+		return nil
 	}
 
 	// --- org catalog (auth-linked dispatcher/viewer/admin come from EnsureDevSeedLogins) ---
 	if err := mustExec(`
+		INSERT INTO custom_roles (id, tenant_id, name, description, permissions, created_at, updated_at) VALUES
+		($2,$1,'Fleet Ops','Branch fleet manager — vehicles, drivers, jobs, work orders',
+		 ARRAY['vehicles.read','vehicles.write','drivers.read','drivers.write','jobs.read','jobs.write',
+		       'work_orders.read','work_orders.write','catalog.write'],$3,$3)
+	`, tenant, roleFleetOps, now); err != nil {
+		return err
+	}
+
+	const passHash = "$2a$10$TLTrwUuv7FeKDHFE8mQby.CU1I12jarBrpNS2pTfrDAnHfonPZhHu" // password
+	if err := mustExec(`
+		INSERT INTO users (id, email, name, password_hash, status, email_verified_at) VALUES
+		('user_ops','ops@atlas-transport.ma','Sara Idrissi',$1,'active',$2)
+		ON CONFLICT (id) DO UPDATE SET
+			email=EXCLUDED.email, name=EXCLUDED.name, password_hash=EXCLUDED.password_hash,
+			status='active', email_verified_at=COALESCE(users.email_verified_at, EXCLUDED.email_verified_at)`,
+		passHash, now); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO tenant_memberships (tenant_id, user_id, role) VALUES
+		($1,'user_ops',$2)
+		ON CONFLICT (tenant_id, user_id) DO UPDATE SET role = EXCLUDED.role`,
+		tenant, roleFleetOps); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
 		INSERT INTO org_users (id, tenant_id, user_id, name, email, role, status, mfa, last_active) VALUES
-		('seed_ou_2',$1,NULL,'Sara Idrissi','ops@atlas-transport.ma','Fleet Manager','active',true,'1h ago'),
-		('seed_ou_3',$1,NULL,'Younes Benali','finance@atlas-transport.ma','Viewer','invited',false,'—')
+		('user_ops',$1,'user_ops','Sara Idrissi','ops@atlas-transport.ma','Fleet Ops','active',true,'1h ago'),
+		('seed_ou_3',$1,NULL,'Fatima Finance','finance@atlas-transport.ma','Viewer','invited',false,'—')
 	`, tenant); err != nil {
 		return err
 	}
 
 	if err := mustExec(`
-		INSERT INTO sites (id, tenant_id, name, type, address, city, contact, vehicles_present, hours, x, y) VALUES
-		($2,$1,'Casablanca DC','depot','Bd Zerktouni','Casablanca','+212522000111',3,'24/7',22,40),
-		($3,$1,'Tangier Med','port','Port Complex','Tangier','+212539000222',1,'06:00–22:00',31,9),
-		($4,$1,'Rabat Hub','hub','Agdal','Rabat','+212537000333',2,'07:00–19:00',22,29)
-	`, tenant, siteCasa, siteTangier, siteRabat); err != nil {
+		INSERT INTO branches (id, tenant_id, name, code, address, city, contact, notes, created_at, updated_at) VALUES
+		($2,$1,'Casablanca Metro','CAS','Bd Zerktouni, Ain Sebaa','Casablanca','+212522000111',
+		 'HQ + coastal / southern depots',$3,$3),
+		($4,$1,'North Corridor','TNG','Port Tanger Med complex','Tangier','+212539000222',
+		 'Tangier Med + Kenitra staging',$3,$3)
+	`, tenant, brCasa, now, brNorth); err != nil {
+		return err
+	}
+
+	casaX, casaY := latLngToMapXY(placeCasaDC[0], placeCasaDC[1])
+	tngX, tngY := latLngToMapXY(placeTangierMed[0], placeTangierMed[1])
+	rbaX, rbaY := latLngToMapXY(placeRabatAgdal[0], placeRabatAgdal[1])
+	kenX, kenY := latLngToMapXY(placeKenitra[0], placeKenitra[1])
+	marX, marY := latLngToMapXY(placeMarrakech[0], placeMarrakech[1])
+	agaX, agaY := latLngToMapXY(placeAgadir[0], placeAgadir[1])
+	sidX, sidY := latLngToMapXY(placeSidiMaarouf[0], placeSidiMaarouf[1])
+
+	if err := mustExec(`
+		INSERT INTO sites (id, tenant_id, name, type, address, city, contact, vehicles_present, hours, x, y, branch_id) VALUES
+		($2,$1,'Casablanca DC','depot','Bd Zerktouni, Ain Sebaa','Casablanca','+212522000111',3,'24/7',$8,$9,$16),
+		($3,$1,'Tangier Med','port','Port Tanger Med, Ksar Sghir','Tangier','+212539000222',1,'06:00–22:00',$10,$11,$17),
+		($4,$1,'Rabat Hub','hub','Av. Hassan II, Agdal','Rabat','+212537000333',2,'07:00–19:00',$12,$13,$16),
+		($5,$1,'Kenitra Staging','depot','Zone industrielle, Kenitra','Kenitra','+212537000444',0,'06:00–20:00',$14,$15,$17),
+		($6,$1,'Marrakech Depot','depot','Route de Casablanca, Gueliz','Marrakech','+212524000555',1,'07:00–19:00',$18,$19,$16),
+		($7,$1,'Agadir Yard','yard','Zone portuaire Anza','Agadir','+212528000666',1,'06:00–22:00',$20,$21,$16),
+		($22,$1,'Sidi Maarouf Hub','hub','Sidi Maarouf, Californie','Casablanca','+212522000777',0,'07:00–21:00',$23,$24,$16)
+	`, tenant, siteCasa, siteTangier, siteRabat, siteKenitra, siteMarrakech, siteAgadir,
+		casaX, casaY, tngX, tngY, rbaX, rbaY, kenX, kenY,
+		brCasa, brNorth, marX, marY, agaX, agaY,
+		siteSidiM, sidX, sidY); err != nil {
 		return err
 	}
 
@@ -283,15 +376,15 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		driverCount = 8
 	}
 	if err := mustExec(`
-		INSERT INTO drivers (id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip) VALUES
-		($2,$1,'Youssef El Amrani','on-duty',$8,'+212661204418','valid',92,'2h ago'),
-		($3,$1,'Salma Bennani','on-duty',$9,'+212662881190','valid',88,'45m ago'),
-		($4,$1,'Karim Tazi','off-duty',$10,'+212670441221','expiring',74,'1d ago'),
-		($5,$1,'Omar El Fassi','on-duty',$11,'+212661998877','valid',81,'3h ago'),
-		($6,$1,'Rachid Mansouri','on-duty',$8,'+212661555010','valid',85,'2h ago'),
-		($7,$1,'Fatima Zahra Benali','rest',$9,'+212662555020','valid',90,'45m ago')
+		INSERT INTO drivers (id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip, branch_id) VALUES
+		($2,$1,'Youssef El Amrani','on-duty',$8,'+212661204418','valid',92,'2h ago',$12),
+		($3,$1,'Salma Bennani','on-duty',$9,'+212662881190','valid',88,'45m ago',$12),
+		($4,$1,'Karim Tazi','off-duty',$10,'+212670441221','expiring',74,'1d ago',$13),
+		($5,$1,'Omar El Fassi','on-duty',$11,'+212661998877','valid',81,'3h ago',$12),
+		($6,$1,'Rachid Mansouri','on-duty',$8,'+212661555010','valid',85,'2h ago',$12),
+		($7,$1,'Fatima Zahra Benali','rest',$9,'+212662555020','valid',90,'45m ago',$12)
 	`, tenant, drvYoussef, drvSalma, drvKarim, drvOmar, drvRachid, drvFZ,
-		plate[veh1], plate[veh2], plate[veh3], plate[veh8]); err != nil {
+		plate[veh1], plate[veh2], plate[veh3], plate[veh8], brCasa, brNorth); err != nil {
 		return err
 	}
 	for i := 7; i <= driverCount; i++ {
@@ -302,10 +395,14 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		}
 		name := seedDriverName(i)
 		phone := fmt.Sprintf("+2126%08d", 10000000+i)
+		branch := brCasa
+		if i%3 == 0 {
+			branch = brNorth
+		}
 		if err := mustExec(`
-			INSERT INTO drivers (id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip)
-			VALUES ($1,$2,$3,$4,'',$5,$6,$7,'—')`,
-			fmt.Sprintf("seed_drv_%d", i), tenant, name, status, phone, license, 60+(i%40)); err != nil {
+			INSERT INTO drivers (id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip, branch_id)
+			VALUES ($1,$2,$3,$4,'',$5,$6,$7,'—',$8)`,
+			fmt.Sprintf("seed_drv_%d", i), tenant, name, status, phone, license, 60+(i%40), branch); err != nil {
 			return err
 		}
 	}
@@ -321,15 +418,16 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 
 	type veh = seedVeh
 	// Curated demo vehicles each have an assigned driver (incl. co-drivers on 1–2).
+	// Positions sit on real Morocco hubs aligned with fleets / branches / trips.
 	vehicles := []veh{
-		{veh1, plate[veh1], "Renault Master", "moving", dev1, "OST-8821", "356938035643801", drvYoussef, fleetID, 33.5731, -7.5898, 68},
-		{veh2, plate[veh2], "Iveco Daily", "moving", dev2, "OST-7710", "356938035643802", drvSalma, fleetID, 33.9716, -6.8498, 82},
-		{veh3, plate[veh3], "Mercedes Actros", "idling", dev3, "OST-9002", "356938035643803", drvKarim, fleetNorthID, 35.7595, -5.8340, 0},
-		{veh4, plate[veh4], "Ford Transit", "parked", dev4, "OST-4412", "356938035643804", "seed_drv_7", fleetID, 34.0209, -6.8416, 0},
-		{veh5, plate[veh5], "Scania R450", "offline", dev5, "OST-5501", "356938035643805", "seed_drv_8", fleetNorthID, 31.6295, -7.9811, 0},
-		{veh6, plate[veh6], "Volvo FH", "maintenance", dev6, "OST-6608", "356938035643806", drvRachid, fleetID, 33.5950, -7.6180, 0},
-		{veh7, plate[veh7], "Peugeot Partner", "critical", dev7, "OST-7703", "356938035643807", drvFZ, fleetID, 33.5880, -7.6110, 12},
-		{veh8, plate[veh8], "MAN TGX", "moving", dev8, "OST-8809", "356938035643808", drvOmar, fleetNorthID, 30.4278, -9.5981, 74},
+		{veh1, plate[veh1], "Renault Master", "moving", dev1, "OST-8821", "356938035643801", drvYoussef, fleetID, placeCasaCentre[0], placeCasaCentre[1], 68},
+		{veh2, plate[veh2], "Iveco Daily", "moving", dev2, "OST-7710", "356938035643802", drvSalma, fleetID, placeRabatAgdal[0], placeRabatAgdal[1], 82},
+		{veh3, plate[veh3], "Mercedes Actros", "idling", dev3, "OST-9002", "356938035643803", drvKarim, fleetNorthID, placeTangierMed[0] - 0.01, placeTangierMed[1] - 0.02, 0},
+		{veh4, plate[veh4], "Ford Transit", "parked", dev4, "OST-4412", "356938035643804", "seed_drv_7", fleetID, placeRabatCentre[0], placeRabatCentre[1], 0},
+		{veh5, plate[veh5], "Scania R450", "offline", dev5, "OST-5501", "356938035643805", "seed_drv_8", fleetID, placeMarrakech[0], placeMarrakech[1], 0},
+		{veh6, plate[veh6], "Volvo FH", "maintenance", dev6, "OST-6608", "356938035643806", drvRachid, fleetID, placeCasaDC[0], placeCasaDC[1], 0},
+		{veh7, plate[veh7], "Peugeot Partner", "critical", dev7, "OST-7703", "356938035643807", drvFZ, fleetID, placeCasaDC[0] + 0.008, placeCasaDC[1] + 0.01, 12},
+		{veh8, plate[veh8], "MAN TGX", "moving", dev8, "OST-8809", "356938035643808", drvOmar, fleetID, placeAgadir[0], placeAgadir[1], 74},
 	}
 
 	models := []string{
@@ -338,9 +436,9 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		"Isuzu NPR", "DAF XF",
 	}
 	hubs := [][2]float64{
-		{33.5731, -7.5898}, {33.9716, -6.8498}, {35.7595, -5.8340},
-		{34.0209, -6.8416}, {31.6295, -7.9811}, {30.4278, -9.5981},
-		{33.5950, -7.6180}, {34.2610, -6.5802},
+		placeCasaCentre, placeRabatAgdal, placeTangierCity,
+		placeRabatCentre, placeMarrakech, placeAgadir,
+		placeCasaDC, placeKenitra,
 	}
 	series := []string{"A-6", "B-1", "C-16", "D-6", "A-7", "B-6", "C-1", "A-16"}
 	for n := len(vehicles) + 1; n <= vehicleCount; n++ {
@@ -378,10 +476,14 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 
 	t400Count, t200Count := 0, 0
 	for i, v := range vehicles {
+		branchID := brCasa
+		if v.fleetID == fleetNorthID {
+			branchID = brNorth
+		}
 		if err := mustExec(`
-			INSERT INTO vehicles (id, tenant_id, fleet_id, plate, model, status, device_id, driver_id, updated_at)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-			v.id, tenant, v.fleetID, v.plate, v.model, v.status, v.deviceID, v.driverID, now); err != nil {
+			INSERT INTO vehicles (id, tenant_id, fleet_id, plate, model, status, device_id, driver_id, branch_id, updated_at)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+			v.id, tenant, v.fleetID, v.plate, v.model, v.status, v.deviceID, v.driverID, branchID, now); err != nil {
 			return err
 		}
 		state := "online"
@@ -482,16 +584,19 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		UPDATE vehicle_groups SET vehicle_count=$2 WHERE id=$1`, grpNorth, northCount); err != nil {
 		return err
 	}
-	// Geofences aligned with vehicle positions near Casa DC / Tangier port.
+	// Geofences aligned with Casa DC / Port Tanger Med (real coords).
 	// Includes a polygon yard so map draw/edit has a non-circle fixture (I4).
 	if err := mustExec(`
 		INSERT INTO geofences (id, tenant_id, name, shape, active, center_lat, center_lng, radius_m, ring)
 		VALUES
-		($2,$1,'Casablanca DC','circle',true,33.58,-7.62,1500,'[]'::jsonb),
-		($3,$1,'Port Approach','circle',true,35.78,-5.80,2000,'[]'::jsonb),
-		($4,$1,'Casa Yard','polygon',true,33.575,-7.615,NULL,
-		 '[{"lat":33.572,"lng":-7.620},{"lat":33.572,"lng":-7.610},{"lat":33.578,"lng":-7.610},{"lat":33.578,"lng":-7.620}]'::jsonb)
-	`, tenant, gfCasa, gfPort, gfYard); err != nil {
+		($2,$1,'Casablanca DC','circle',true,$5,$6,1500,'[]'::jsonb),
+		($3,$1,'Port Tanger Med','circle',true,$7,$8,2000,'[]'::jsonb),
+		($4,$1,'Casa Yard','polygon',true,$9,$10,NULL,
+		 '[{"lat":33.582,"lng":-7.640},{"lat":33.582,"lng":-7.625},{"lat":33.596,"lng":-7.625},{"lat":33.596,"lng":-7.640}]'::jsonb)
+	`, tenant, gfCasa, gfPort, gfYard,
+		placeCasaDC[0], placeCasaDC[1],
+		placeTangierMed[0], placeTangierMed[1],
+		placeCasaDC[0], placeCasaDC[1]); err != nil {
 		return err
 	}
 
@@ -531,7 +636,7 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		return err
 	}
 
-	// Breadcrumb polylines for trip playback (I3).
+	// Breadcrumb polylines along real A1 / A7 corridors (I3).
 	byID := map[string]veh{}
 	for _, v := range vehicles {
 		byID[v.id] = v
@@ -544,15 +649,9 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		path        [][2]float64
 		syncLivePos bool
 	}{
-		{"seed_trip_1", byID[veh1], tripStart, now, 10, [][2]float64{
-			{33.5731, -7.5898}, {33.65, -7.40}, {33.80, -7.20}, {33.95, -7.00}, {34.02, -6.84},
-		}, true},
-		{"seed_trip_2", byID[veh2], tripStart, now, 10, [][2]float64{
-			{33.9716, -6.8498}, {34.10, -6.70}, {34.30, -6.50}, {34.50, -6.20}, {34.70, -5.95},
-		}, true},
-		{"seed_trip_3", byID[veh8], tripEarlier, tripStart, 12, [][2]float64{
-			{30.4278, -9.5981}, {30.80, -9.20}, {31.20, -8.80}, {31.60, -8.40}, {32.00, -8.00}, {32.50, -7.70},
-		}, false},
+		{"seed_trip_1", byID[veh1], tripStart, now, 12, routeCasaToRabat(), true},         // A1 Casa → Rabat
+		{"seed_trip_2", byID[veh2], tripStart, now, 14, routeRabatToTangier(), true},      // A1 Rabat → Tangier
+		{"seed_trip_3", byID[veh8], tripEarlier, tripStart, 14, routeAgadirToMarrakech(), false}, // A7 Agadir → Marrakech
 	}
 	for _, rt := range routes {
 		dist := pathDistanceKm(rt.path)
@@ -616,21 +715,73 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 
 	// Work orders for vehicles currently in maintenance / offline / critical.
 	if err := mustExec(`
-		INSERT INTO work_orders (id, tenant_id, vehicle, type, priority, due, assignee, status, cost) VALUES
-		('seed_wo_1',$1,$2,'Preventive service','High','2026-07-28','Workshop Casa','scheduled','2,400'),
-		('seed_wo_2',$1,$3,'Battery replace','Medium','2026-08-02','North Depot','due-soon','850'),
-		('seed_wo_3',$1,$4,'Brake inspection','High','2026-07-26','Workshop Casa','in-progress','1,200')
-	`, tenant, plate[veh6], plate[veh5], plate[veh7]); err != nil {
+		INSERT INTO maintenance_vendors (id, tenant_id, name, contact, phone, email, address, notes, created_at, updated_at) VALUES
+		($2,$1,'Workshop Casa','Amine Garage','+212522111000','workshop.casa@atlas-transport.ma',
+		 'Bd Zerktouni, Ain Sebaa, Casablanca','Primary Casa metro workshop',$4,$4),
+		($3,$1,'North Depot Service','Karim Port Shop','+212539222000','workshop.north@atlas-transport.ma',
+		 'Port Tanger Med, Ksar Sghir','Tangier Med heavy service',$4,$4)
+	`, tenant, vendorCasa, vendorNorth, now); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO maintenance_templates (id, tenant_id, name, service_type, priority, interval_days, interval_km,
+			default_vendor_id, notes, active, created_at, updated_at) VALUES
+		($2,$1,'Preventive 10k','Preventive service','High',90,10000,$4,'Standard fleet PM',$5,$6,$6),
+		($3,$1,'Brake inspection','Brake inspection','High',180,25000,$4,'Pad + rotor check',$5,$6,$6)
+	`, tenant, tplPrevent, tplBrake, vendorCasa, true, now); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO work_orders (id, tenant_id, vehicle, type, priority, due, assignee, status, cost,
+			vendor_id, template_id, approval_status, vehicle_id) VALUES
+		('seed_wo_1',$1,$2,'Preventive service','High','2026-07-28','Workshop Casa','scheduled','2,400',
+		 $5,$6,'approved',$7),
+		('seed_wo_2',$1,$3,'Battery replace','Medium','2026-08-02','North Depot','due-soon','850',
+		 $8,'','pending_approval',$9),
+		('seed_wo_3',$1,$4,'Brake inspection','High','2026-07-26','Workshop Casa','in-progress','1,200',
+		 $5,$10,'approved',$11)
+	`, tenant, plate[veh6], plate[veh5], plate[veh7],
+		vendorCasa, tplPrevent, veh6,
+		vendorNorth, veh5,
+		tplBrake, veh7); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO work_order_lines (id, tenant_id, work_order_id, kind, description, quantity, unit_cost, currency, created_at) VALUES
+		('seed_wol_1',$1,'seed_wo_1','labour','Preventive labour',3,400,'MAD',$2),
+		('seed_wol_2',$1,'seed_wo_1','parts','Oil + filters kit',1,1200,'MAD',$2),
+		('seed_wol_3',$1,'seed_wo_3','parts','Brake pads (axle)',1,650,'MAD',$2),
+		('seed_wol_4',$1,'seed_wo_3','labour','Brake inspection labour',2,275,'MAD',$2)
+	`, tenant, now); err != nil {
 		return err
 	}
 
 	if err := mustExec(`
-		INSERT INTO compliance_docs (id, tenant_id, entity, entity_type, doc, expiry, status) VALUES
-		('seed_cd_1',$1,$2,'vehicle','Registration','2027-03','valid'),
-		('seed_cd_2',$1,'Youssef El Amrani','driver','License C','2027-05','valid'),
-		('seed_cd_3',$1,$3,'vehicle','Technical inspection','2026-08','expiring'),
-		('seed_cd_4',$1,'Karim Tazi','driver','License C','2026-09','expiring')
+		INSERT INTO compliance_doc_types (id, tenant_id, name, entity_type, required, notes, created_at, updated_at) VALUES
+		('seed_cdt_1',$1,'Registration','vehicle',true,'Carte grise',$2,$2),
+		('seed_cdt_2',$1,'License C','driver',true,'Permis poids lourd',$2,$2),
+		('seed_cdt_3',$1,'Technical inspection','vehicle',true,'Visite technique',$2,$2)
+	`, tenant, now); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		INSERT INTO compliance_docs (id, tenant_id, entity, entity_type, doc, expiry, status, doc_type_id, verification_status) VALUES
+		('seed_cd_1',$1,$2,'vehicle','Registration','2027-03','valid','seed_cdt_1','verified'),
+		('seed_cd_2',$1,'Youssef El Amrani','driver','License C','2027-05','valid','seed_cdt_2','verified'),
+		('seed_cd_3',$1,$3,'vehicle','Technical inspection','2026-08','expiring','seed_cdt_3','unverified'),
+		('seed_cd_4',$1,'Karim Tazi','driver','License C','2026-09','expiring','seed_cdt_2','unverified')
 	`, tenant, plate[veh1], plate[veh3]); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		INSERT INTO maintenance_reminder_settings (tenant_id, days_before, recipients, active, updated_at) VALUES
+		($1,7,ARRAY['ops@atlas-transport.ma','dispatcher@atlas-transport.ma'],true,$2)
+		ON CONFLICT (tenant_id) DO UPDATE SET
+			days_before=EXCLUDED.days_before, recipients=EXCLUDED.recipients,
+			active=EXCLUDED.active, updated_at=EXCLUDED.updated_at`,
+		tenant, now); err != nil {
 		return err
 	}
 
@@ -702,15 +853,19 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		return err
 	}
 
-	return seedDailyOps(mustExec, tenant, now, drvYoussef, drvSalma, drvKarim, veh1, veh2, veh6, veh8)
+	return seedDailyOps(mustExec, tenant, now, drvYoussef, drvSalma, drvKarim, drvRachid, veh1, veh2, veh6, veh8, brCasa, brNorth,
+		siteCasa, siteTangier, siteRabat, siteSidiM, siteKenitra, siteAgadir,
+		dev1, dev5, dev7)
 }
 
-// seedDailyOps inserts dispatch demo rows tied to curated seed_* vehicles/drivers.
+// seedDailyOps inserts dispatch + field-ops demo rows tied to curated seed_* entities.
 func seedDailyOps(
 	mustExec func(string, ...any) error,
 	tenant string,
 	now time.Time,
-	drvYoussef, drvSalma, drvKarim, veh1, veh2, veh6, veh8 string,
+	drvYoussef, drvSalma, drvKarim, drvRachid, veh1, veh2, veh6, veh8 string,
+	brCasa, brNorth, siteCasa, siteTangier, siteRabat, siteSidiM, siteKenitra, siteAgadir string,
+	dev1, dev5, dev7 string,
 ) error {
 	const (
 		jobAssigned   = "seed_job_1"
@@ -718,7 +873,6 @@ func seedDailyOps(
 		jobActive     = "seed_job_3"
 		jobLate       = "seed_job_4"
 		astTrailer    = "seed_ast_1"
-		drvOmar       = "seed_drv_4"
 		passHash      = "$2a$10$TLTrwUuv7FeKDHFE8mQby.CU1I12jarBrpNS2pTfrDAnHfonPZhHu" // password
 	)
 
@@ -747,6 +901,19 @@ func seedDailyOps(
 		return err
 	}
 
+	// Branch memberships: viewer scoped to Casa; dispatcher + ops on both; driver on Casa.
+	if err := mustExec(`
+		INSERT INTO branch_members (tenant_id, branch_id, user_id, created_at) VALUES
+		($1,$2,'user_dispatcher',$4),
+		($1,$3,'user_dispatcher',$4),
+		($1,$2,'user_ops',$4),
+		($1,$3,'user_ops',$4),
+		($1,$2,'user_viewer',$4),
+		($1,$2,'user_driver',$4)
+	`, tenant, brCasa, brNorth, now); err != nil {
+		return err
+	}
+
 	if err := mustExec(`
 		UPDATE vehicles SET hitch_asset_id=$3, updated_at=$4
 		WHERE id=$1 AND tenant_id=$2`, veh1, tenant, astTrailer, now); err != nil {
@@ -755,7 +922,7 @@ func seedDailyOps(
 
 	if err := mustExec(`
 		INSERT INTO driver_shifts (id, tenant_id, driver_id, start_at, end_at, status, notes) VALUES
-		('seed_shift_1',$1,$2,$3,$4,'available','Day shift'),
+		('seed_shift_1',$1,$2,$3,$4,'available','Day shift — Casa metro'),
 		('seed_shift_2',$1,$5,$6,$7,'available','Earlier window (ended)')`,
 		tenant, drvYoussef, now.Add(-2*time.Hour), now.Add(6*time.Hour),
 		drvSalma, now.Add(-10*time.Hour), now.Add(-2*time.Hour)); err != nil {
@@ -764,34 +931,40 @@ func seedDailyOps(
 
 	if err := mustExec(`
 		INSERT INTO jobs (id, tenant_id, reference, customer_name, priority, status, vehicle_id, driver_id, asset_id,
-			notes, created_by, scheduled_start, scheduled_end, created_at, updated_at) VALUES
+			notes, created_by, scheduled_start, scheduled_end, created_at, updated_at, branch_id) VALUES
 		($2,$1,'JOB-1001','Marjane Casa','High','assigned',$3,$4,$5,
-			'Demo assigned job with hitch','seed',$6,$7,$8,$8),
-		($9,$1,'JOB-1002','Carrefour Rabat','Medium','unassigned','','','',
-			'Demo unassigned job','seed',$10,$11,$8,$8),
-		($12,$1,'JOB-1003','Port Tanger','High','in_progress',$13,$14,'',
-			'Demo in-progress job','seed',$15,$16,$8,$8),
-		($17,$1,'JOB-1004','Late drop Casa','High','assigned',$18,$19,'',
-			'Demo late stop for exceptions board','seed',$20,$21,$8,$8)`,
+			'Demo assigned job with hitch — Casa DC → Marjane Californie','seed',$6,$7,$8,$8,$9),
+		($10,$1,'JOB-1002','Carrefour Rabat','Medium','unassigned','','','',
+			'Demo unassigned job — Rabat Hub pickup','seed',$11,$12,$8,$8,$9),
+		($13,$1,'JOB-1003','Port Tanger Med','High','in_progress',$14,$15,'',
+			'Demo in-progress job — Tangier city → Port Med','seed',$16,$17,$8,$8,$18),
+		($19,$1,'JOB-1004','Late drop Casa','High','assigned',$20,$21,'',
+			'Demo late stop for exceptions board — Sidi Maarouf','seed',$22,$23,$8,$8,$9)`,
 		tenant,
-		jobAssigned, veh1, drvYoussef, astTrailer, now.Add(1*time.Hour), now.Add(6*time.Hour), now,
+		jobAssigned, veh1, drvYoussef, astTrailer, now.Add(1*time.Hour), now.Add(6*time.Hour), now, brCasa,
 		jobUnassigned, now.Add(2*time.Hour), now.Add(8*time.Hour),
-		jobActive, veh8, drvOmar, now.Add(-1*time.Hour), now.Add(4*time.Hour),
-		jobLate, veh2, drvSalma, now.Add(-2*time.Hour), now.Add(1*time.Hour)); err != nil {
+		jobActive, "seed_veh_3", drvKarim, now.Add(-1*time.Hour), now.Add(4*time.Hour), brNorth,
+		jobLate, "seed_veh_7", "seed_drv_6", now.Add(-2*time.Hour), now.Add(1*time.Hour)); err != nil {
 		return err
 	}
 
 	if err := mustExec(`
-		INSERT INTO job_stops (id, tenant_id, job_id, seq, kind, address, lat, lng, window_start, window_end, status) VALUES
-		('seed_jstop_1a',$1,$2,0,'pickup','Depot Casa',33.5731,-7.5898,$3,$4,'pending'),
-		('seed_jstop_1b',$1,$2,1,'delivery','Marjane Californie',33.5550,-7.6400,$5,$6,'pending'),
-		('seed_jstop_3a',$1,$7,0,'pickup','Yard Tanger',35.7595,-5.8340,$8,$9,'arrived'),
-		('seed_jstop_3b',$1,$7,1,'delivery','Port Tanger Med',35.8900,-5.5000,$10,$11,'pending'),
-		('seed_jstop_4a',$1,$12,0,'delivery','Sidi Maarouf Hub',33.5400,-7.6400,$13,$14,'pending')`,
+		INSERT INTO job_stops (id, tenant_id, job_id, seq, kind, address, site_id, lat, lng, window_start, window_end, status) VALUES
+		('seed_jstop_1a',$1,$2,0,'pickup','Casablanca DC — Ain Sebaa',$3,$4,$5,$6,$7,'pending'),
+		('seed_jstop_1b',$1,$2,1,'delivery','Marjane Californie','',$8,$9,$10,$11,'pending'),
+		('seed_jstop_2a',$1,$12,0,'pickup','Rabat Hub — Agdal',$13,$14,$15,$16,$17,'pending'),
+		('seed_jstop_2b',$1,$12,1,'delivery','Carrefour Agdal','',$18,$19,$20,$21,'pending'),
+		('seed_jstop_3a',$1,$22,0,'pickup','Tangier city yard','',$23,$24,$25,$26,'arrived'),
+		('seed_jstop_3b',$1,$22,1,'delivery','Port Tanger Med',$27,$28,$29,$30,$31,'pending'),
+		('seed_jstop_4a',$1,$32,0,'delivery','Sidi Maarouf Hub',$33,$34,$35,$36,$37,'pending')`,
 		tenant,
-		jobAssigned, now.Add(1*time.Hour), now.Add(2*time.Hour), now.Add(3*time.Hour), now.Add(5*time.Hour),
-		jobActive, now.Add(-30*time.Minute), now.Add(30*time.Minute), now.Add(1*time.Hour), now.Add(3*time.Hour),
-		jobLate, now.Add(-3*time.Hour), now.Add(-30*time.Minute)); err != nil {
+		jobAssigned, siteCasa, placeCasaDC[0], placeCasaDC[1], now.Add(1*time.Hour), now.Add(2*time.Hour),
+		placeMarjaneCalifornie[0], placeMarjaneCalifornie[1], now.Add(3*time.Hour), now.Add(5*time.Hour),
+		jobUnassigned, siteRabat, placeRabatAgdal[0], placeRabatAgdal[1], now.Add(2*time.Hour), now.Add(3*time.Hour),
+		placeRabatCentre[0], placeRabatCentre[1], now.Add(4*time.Hour), now.Add(6*time.Hour),
+		jobActive, placeTangierCity[0], placeTangierCity[1], now.Add(-30*time.Minute), now.Add(30*time.Minute),
+		siteTangier, placeTangierMed[0], placeTangierMed[1], now.Add(1*time.Hour), now.Add(3*time.Hour),
+		jobLate, siteSidiM, placeSidiMaarouf[0], placeSidiMaarouf[1], now.Add(-3*time.Hour), now.Add(-30*time.Minute)); err != nil {
 		return err
 	}
 
@@ -806,25 +979,26 @@ func seedDailyOps(
 		('seed_jevt_1',$1,$2,'','job.created','seed','{"reference":"JOB-1001"}'::jsonb,$3),
 		('seed_jevt_2',$1,$2,'','job.assigned','seed','{"vehicleId":"seed_veh_1","driverId":"seed_drv_1"}'::jsonb,$3),
 		('seed_jevt_3',$1,$4,'seed_jstop_3a','stop.arrived','seed','{}'::jsonb,$5),
-		('seed_jevt_4',$1,$6,'','job.assigned','seed','{"vehicleId":"seed_veh_2","driverId":"seed_drv_2"}'::jsonb,$3)`,
+		('seed_jevt_4',$1,$6,'','job.assigned','seed','{"vehicleId":"seed_veh_7","driverId":"seed_drv_6"}'::jsonb,$3),
+		('seed_jevt_5',$1,$4,'','job.assigned','seed','{"vehicleId":"seed_veh_3","driverId":"seed_drv_3"}'::jsonb,$3)`,
 		tenant, jobAssigned, now.Add(-10*time.Minute), jobActive, now.Add(-20*time.Minute), jobLate); err != nil {
 		return err
 	}
 
 	if err := mustExec(`
 		INSERT INTO driver_messages (id, tenant_id, driver_id, body, channel, status, created_by, created_at, job_id, direction) VALUES
-		('seed_msg_1',$1,$2,'Please confirm ETA at Marjane.','log','recorded','user_dispatcher',$3,$4,'to_driver'),
+		('seed_msg_1',$1,$2,'Please confirm ETA at Marjane Californie.','log','recorded','user_dispatcher',$3,$4,'to_driver'),
 		('seed_msg_2',$1,$2,'On site in ~20 min.','log','recorded','user_driver',$5,$4,'from_driver'),
-		('seed_msg_3',$1,$6,'Gate code for Port Med is 4419.','log','recorded','user_dispatcher',$3,$7,'to_driver')`,
+		('seed_msg_3',$1,$6,'Gate code for Port Tanger Med is 4419.','log','recorded','user_dispatcher',$3,$7,'to_driver')`,
 		tenant, drvYoussef, now.Add(-25*time.Minute), jobAssigned, now.Add(-20*time.Minute),
-		drvOmar, jobActive); err != nil {
+		drvKarim, jobActive); err != nil {
 		return err
 	}
 
 	if err := mustExec(`
 		INSERT INTO fuel_logs (id, tenant_id, vehicle_id, job_id, liters, cost_mad, odometer, notes, logged_by, logged_at, variance_l, variance_tip) VALUES
 		('seed_fuel_1',$1,$2,$3,62.5,780,40120,'Seed refill near Casa DC','user_driver',$4,4.2,'4.2 L above last trip fuel used (58.3 L)'),
-		('seed_fuel_2',$1,$5,'',48.0,600,88250,'North corridor top-up','seed',$6,NULL,'')`,
+		('seed_fuel_2',$1,$5,'',48.0,600,88250,'A7 Agadir corridor top-up','seed',$6,NULL,'')`,
 		tenant, veh1, jobAssigned, now.Add(-40*time.Minute), veh8, now.Add(-5*time.Hour)); err != nil {
 		return err
 	}
@@ -841,7 +1015,7 @@ func seedDailyOps(
 		('seed_dvir_ok',$1,$2,$3,'dvir_tpl_demo','passed','Pre-trip clear',false,$4),
 		('seed_dvir_oos',$1,$5,$6,'dvir_tpl_demo','failed','Brake issue — OOS',true,$7)`,
 		tenant, veh1, drvYoussef, now.Add(-90*time.Minute),
-		veh6, drvKarim, now.Add(-3*time.Hour)); err != nil {
+		veh6, drvRachid, now.Add(-3*time.Hour)); err != nil {
 		return err
 	}
 	if err := mustExec(`
@@ -859,9 +1033,82 @@ func seedDailyOps(
 
 	if err := mustExec(`
 		INSERT INTO notifications (id, tenant_id, user_id, title, body, source_type, source_id, read_at, created_at) VALUES
-		('seed_ntf_1',$1,'user_dispatcher','Late stop','JOB-1004 delivery window passed','job.late','seed_jstop_4a',NULL,$2),
+		('seed_ntf_1',$1,'user_dispatcher','Late stop','JOB-1004 delivery window passed at Sidi Maarouf','job.late','seed_jstop_4a',NULL,$2),
 		('seed_ntf_2',$1,'user_driver','New assignment','JOB-1001 assigned to you','job.assigned',$3,NULL,$2)`,
 		tenant, now.Add(-5*time.Minute), jobAssigned); err != nil {
+		return err
+	}
+
+	// --- Field ops O1–O3: inventory, warranty/RMA, support tickets ---
+	if err := mustExec(`
+		INSERT INTO hardware_stock_items (id, tenant_id, site_id, sku, model, serial, imei, status, device_id, vehicle_id, notes, created_at, updated_at) VALUES
+		('seed_hwi_1',$1,$2,'OST-T400','OST-T400','OST-STOCK-1001','356938035650001','in_stock',NULL,NULL,'Spare T400 at Casa DC',$8,$8),
+		('seed_hwi_2',$1,$2,'OST-T400','OST-T400','OST-STOCK-1002','356938035650002','reserved',NULL,NULL,'Reserved for new Ford Transit',$8,$8),
+		('seed_hwi_3',$1,$3,'OST-T200','OST-T200','OST-STOCK-2001','356938035650003','in_stock',NULL,NULL,'Port Med spare',$8,$8),
+		('seed_hwi_4',$1,$4,'OST-T400','OST-T400','OST-8821','356938035643801','assigned',$5,$6,'Installed on seed_veh_1',$8,$8),
+		('seed_hwi_5',$1,$7,'OST-T400','OST-T400','OST-STOCK-3001','356938035650004','in_stock',NULL,NULL,'Agadir yard spare',$8,$8),
+		('seed_hwi_6',$1,$9,'OST-T400','OST-T400','OST-STOCK-4001','356938035650005','in_stock',NULL,NULL,'Kenitra staging spare',$8,$8)
+	`, tenant, siteCasa, siteTangier, siteCasa, dev1, veh1, siteAgadir, now, siteKenitra); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		UPDATE hardware_stock_items SET reserved_for='Ford Transit install' WHERE id='seed_hwi_2'
+	`); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO hardware_stock_sims (id, tenant_id, site_id, iccid, msisdn, carrier, status, item_id, device_id, notes, created_at, updated_at) VALUES
+		('seed_hws_1',$1,$2,'8921200000000000001','+212612000001','Maroc Telecom','in_stock',NULL,NULL,'Spare SIM Casa',$5,$5),
+		('seed_hws_2',$1,$2,'8921200000000000002','+212612000002','Orange MA','reserved',NULL,NULL,'Held for reserved T400',$5,$5),
+		('seed_hws_3',$1,$3,'8921200000000000003','+212612000003','Inwi','in_stock',NULL,NULL,'Port Med spare',$5,$5),
+		('seed_hws_4',$1,$2,'8921200000000000004','+212612000004','Maroc Telecom','assigned','seed_hwi_4',$4,'Paired with installed T400',$5,$5)
+	`, tenant, siteCasa, siteTangier, dev1, now); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		UPDATE hardware_stock_items SET sim_id='seed_hws_4' WHERE id='seed_hwi_4'
+	`); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		INSERT INTO device_warranties (id, tenant_id, device_id, starts_at, ends_at, provider, terms, status, created_at, updated_at) VALUES
+		('seed_war_1',$1,$2,$3,$4,'Ostoul Care','24-month hardware',$5,$3,$3),
+		('seed_war_2',$1,$6,$3,$7,'Ostoul Care','24-month hardware',$5,$3,$3),
+		('seed_war_3',$1,$8,$9,$10,'Ostoul Care','12-month hardware','expired',$3,$3)
+	`, tenant, dev1, now.Add(-180*24*time.Hour), now.Add(185*24*time.Hour), "active",
+		dev7, now.Add(30*24*time.Hour),
+		dev5, now.Add(-400*24*time.Hour), now.Add(-35*24*time.Hour)); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO rma_cases (id, tenant_id, warranty_id, device_id, status, reason, cost_cents, currency, notes, opened_by, created_at, updated_at) VALUES
+		('seed_rma_1',$1,'seed_war_2',$2,'open','Intermittent GPS after harsh power cycle',0,'MAD',
+		 'Critical vehicle seed_veh_7 — bench test requested','user_ops',$3,$3)
+	`, tenant, dev7, now.Add(-6*time.Hour)); err != nil {
+		return err
+	}
+
+	slaSoon := now.Add(6 * time.Hour)
+	slaPast := now.Add(-2 * time.Hour)
+	if err := mustExec(`
+		INSERT INTO support_tickets (id, tenant_id, subject, description, severity, status, assignee_user_id,
+			vehicle_id, device_id, sla_due_at, created_by, created_at, updated_at) VALUES
+		('seed_tkt_1',$1,'GPS dropouts on Partner','Driver reports intermittent fixes on coastal Casa routes',
+		 'high','in_progress','user_ops',$2,$3,$4,'user_dispatcher',$5,$5),
+		('seed_tkt_2',$1,'SIM activation delay','Orange SIM reserved for Ford Transit still pending carrier',
+		 'medium','open','user_ops',NULL,NULL,$6,'user_ops',$5,$5),
+		('seed_tkt_3',$1,'Offline Scania at Marrakech','No messages since yesterday — check power at Marrakech Depot',
+		 'critical','waiting','user_dispatcher',$7,$8,$9,'user_ops',$5,$5)
+	`, tenant, "seed_veh_7", dev7, slaSoon, now, now.Add(24*time.Hour),
+		"seed_veh_5", dev5, slaPast); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO support_ticket_notes (id, tenant_id, ticket_id, author_user_id, body, internal, created_at) VALUES
+		('seed_tkn_1',$1,'seed_tkt_1','user_ops','Opened RMA seed_rma_1; waiting for bench confirmation.',true,$2),
+		('seed_tkn_2',$1,'seed_tkt_3','user_dispatcher','Asked Marrakech Depot to verify battery voltage.',true,$2)
+	`, tenant, now.Add(-1*time.Hour)); err != nil {
 		return err
 	}
 
@@ -972,7 +1219,9 @@ func cityFromLatLng(lat, lng float64) string {
 	refs := []ref{
 		{"Casablanca", 33.57, -7.59},
 		{"Rabat", 34.02, -6.84},
+		{"Kenitra", 34.26, -6.58},
 		{"Tangier", 35.76, -5.83},
+		{"Tangier Med", 35.89, -5.50},
 		{"Marrakech", 31.63, -7.98},
 		{"Agadir", 30.43, -9.60},
 	}
