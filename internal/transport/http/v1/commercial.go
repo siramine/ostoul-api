@@ -147,6 +147,7 @@ func (h *Handler) createBillingCheckout(w http.ResponseWriter, r *http.Request) 
 		httpx.WriteError(w, err)
 		return
 	}
+	h.recordAudit(r, tid, "billing.checkout", body.Plan)
 	httpx.WriteJSON(w, http.StatusOK, sess)
 }
 
@@ -169,6 +170,7 @@ func (h *Handler) createBillingPortal(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.recordAudit(r, tid, "billing.portal", tid)
 	httpx.WriteJSON(w, http.StatusOK, sess)
 }
 
@@ -182,6 +184,15 @@ func (h *Handler) patchBillingPlan(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, apperr.Unavailable("billing unavailable"))
 		return
 	}
+	// When Stripe is live, Admin plan PATCH is break-glass only (env + header).
+	if h.deps.Billing.ProviderConfigured() {
+		if !h.deps.AllowBillingPlanPatch || !strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Ostoul-Break-Glass")), "billing-plan") {
+			ae := apperr.Forbidden("use Stripe checkout/portal when billing provider is configured")
+			ae.Meta = map[string]string{"reason": "stripe_live", "hint": "set OSTOUL_ALLOW_BILLING_PLAN_PATCH=true and X-Ostoul-Break-Glass: billing-plan"}
+			httpx.WriteError(w, ae)
+			return
+		}
+	}
 	var body struct {
 		Plan string `json:"plan"`
 	}
@@ -194,6 +205,11 @@ func (h *Handler) patchBillingPlan(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	action := "billing.plan.set"
+	if h.deps.Billing.ProviderConfigured() {
+		action = "billing.plan.set.break_glass"
+	}
+	h.recordAudit(r, tid, action, body.Plan)
 	httpx.WriteJSON(w, http.StatusOK, sub)
 }
 
@@ -291,6 +307,7 @@ func (h *Handler) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.recordAuditAs(r, user.TenantID, user.Email, "auth.login.sso", user.UserID)
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"accessToken": tok.AccessToken,
 		"tokenType":   tok.TokenType,

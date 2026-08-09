@@ -415,6 +415,12 @@ func (r *CatalogRepo) GetComplianceDoc(ctx context.Context, tenantID, id string)
 	return d, nil
 }
 
+func newWebhookSigningSecret() string {
+	var b [24]byte
+	_, _ = rand.Read(b[:])
+	return "whsec_" + hex.EncodeToString(b[:])
+}
+
 func (r *CatalogRepo) CreateWebhook(ctx context.Context, w catalog.Webhook) (catalog.Webhook, error) {
 	if w.ID == "" {
 		w.ID = ids.New("wh")
@@ -422,10 +428,11 @@ func (r *CatalogRepo) CreateWebhook(ctx context.Context, w catalog.Webhook) (cat
 	if w.SuccessRate == 0 {
 		w.SuccessRate = 100
 	}
+	w.SigningSecret = newWebhookSigningSecret()
 	_, err := r.Pool.Exec(ctx, `
-		INSERT INTO webhooks (id, tenant_id, name, endpoint, events, active, success_rate, last_delivery, deliveries)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-		w.ID, w.TenantID, w.Name, w.Endpoint, w.Events, w.Active, w.SuccessRate, w.LastDelivery, w.Deliveries)
+		INSERT INTO webhooks (id, tenant_id, name, endpoint, events, active, success_rate, last_delivery, deliveries, signing_secret)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+		w.ID, w.TenantID, w.Name, w.Endpoint, w.Events, w.Active, w.SuccessRate, w.LastDelivery, w.Deliveries, w.SigningSecret)
 	return w, err
 }
 
@@ -763,6 +770,9 @@ func newAPIKeySecret() (prefix, secret, hash string) {
 }
 
 func (r *CatalogRepo) CreateApiKey(ctx context.Context, k catalog.ApiKey) (catalog.ApiKey, error) {
+	if err := auth.ValidateAPIKeyScopes(k.Scopes); err != nil {
+		return catalog.ApiKey{}, err
+	}
 	if k.ID == "" {
 		k.ID = ids.New("key")
 	}
@@ -795,6 +805,9 @@ func (r *CatalogRepo) GetApiKey(ctx context.Context, tenantID, id string) (catal
 }
 
 func (r *CatalogRepo) UpdateApiKey(ctx context.Context, k catalog.ApiKey) (catalog.ApiKey, error) {
+	if err := auth.ValidateAPIKeyScopes(k.Scopes); err != nil {
+		return catalog.ApiKey{}, err
+	}
 	tag, err := r.Pool.Exec(ctx, `
 		UPDATE api_keys SET name=$3, prefix=$4, scopes=$5, created=$6, last_used=$7, status=$8
 		WHERE id=$1 AND tenant_id=$2`,
@@ -918,6 +931,7 @@ func (r *CatalogRepo) CreateSsoConnection(ctx context.Context, s catalog.SsoConn
 	if s.DefaultRole == "" {
 		s.DefaultRole = "Viewer"
 	}
+	s.ClientSecret = r.sealSecret(s.ClientSecret)
 	_, err := r.Pool.Exec(ctx, `
 		INSERT INTO sso_connections (id, tenant_id, name, protocol, status, domain, last_sync, metadata_url, scim_base_url, client_id, client_secret, redirect_uri, default_role)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
@@ -957,6 +971,7 @@ func (r *CatalogRepo) UpdateSsoConnection(ctx context.Context, s catalog.SsoConn
 	if s.DefaultRole == "" {
 		s.DefaultRole = "Viewer"
 	}
+	s.ClientSecret = r.sealSecret(s.ClientSecret)
 	tag, err := r.Pool.Exec(ctx, `
 		UPDATE sso_connections SET name=$3, protocol=$4, status=$5, domain=$6, last_sync=$7,
 		    metadata_url=$8, scim_base_url=$9, client_id=$10, client_secret=$11, redirect_uri=$12, default_role=$13

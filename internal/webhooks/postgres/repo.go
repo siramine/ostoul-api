@@ -24,11 +24,11 @@ func (r *DeliveryRepo) ClaimPending(ctx context.Context, limit int) ([]webhooks.
 
 	rows, err := tx.Query(ctx, `
 		SELECT d.id, d.tenant_id, d.webhook_id, d.event_type, d.payload, d.status, d.attempts, d.created_at,
-		       COALESCE(w.endpoint, '')
+		       COALESCE(w.endpoint, ''), COALESCE(w.signing_secret, '')
 		FROM webhook_deliveries d
 		JOIN webhooks w ON w.id = d.webhook_id
-		WHERE d.status = 'pending'
-		ORDER BY d.created_at
+		WHERE d.status = 'pending' AND d.next_attempt_at <= now()
+		ORDER BY d.next_attempt_at, d.created_at
 		FOR UPDATE OF d SKIP LOCKED
 		LIMIT $1`, limit)
 	if err != nil {
@@ -41,7 +41,8 @@ func (r *DeliveryRepo) ClaimPending(ctx context.Context, limit int) ([]webhooks.
 	for rows.Next() {
 		var c webhooks.PendingClaim
 		if err := rows.Scan(
-			&c.ID, &c.TenantID, &c.WebhookID, &c.Event, &c.Payload, &c.Status, &c.Attempts, &c.CreatedAt, &c.Endpoint,
+			&c.ID, &c.TenantID, &c.WebhookID, &c.Event, &c.Payload, &c.Status, &c.Attempts, &c.CreatedAt,
+			&c.Endpoint, &c.SigningSecret,
 		); err != nil {
 			return nil, err
 		}
@@ -68,15 +69,27 @@ func (r *DeliveryRepo) ClaimPending(ctx context.Context, limit int) ([]webhooks.
 	return out, nil
 }
 
-func (r *DeliveryRepo) MarkResult(ctx context.Context, id, status string, httpStatus int, lastErr string) error {
+func (r *DeliveryRepo) MarkResult(ctx context.Context, id, status string, httpStatus int, lastErr string, nextAttemptAt time.Time) error {
 	_, err := r.Pool.Exec(ctx, `
 		UPDATE webhook_deliveries
 		SET status = $2,
 		    http_status = $3,
 		    last_error = $4,
-		    delivered_at = CASE WHEN $2 = 'success' THEN now() ELSE delivered_at END
-		WHERE id = $1`, id, status, httpStatus, lastErr)
+		    delivered_at = CASE WHEN $2 = 'success' THEN now() ELSE delivered_at END,
+		    next_attempt_at = CASE
+		      WHEN $2 = 'pending' AND $5::timestamptz IS NOT NULL THEN $5::timestamptz
+		      WHEN $2 = 'pending' THEN now()
+		      ELSE next_attempt_at
+		    END
+		WHERE id = $1`, id, status, httpStatus, lastErr, nullableTime(nextAttemptAt))
 	return err
+}
+
+func nullableTime(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
 }
 
 func (r *DeliveryRepo) BumpWebhookStats(ctx context.Context, webhookID string, success bool) error {

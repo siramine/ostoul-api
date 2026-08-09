@@ -11,11 +11,14 @@ import (
 
 // Config is the process-wide configuration loaded from environment.
 type Config struct {
-	Env           string
-	HTTPAddr      string
-	LogLevel      string
-	DatabaseURL   string
-	JWTSecret     string
+	Env         string
+	HTTPAddr    string
+	LogLevel    string
+	DatabaseURL string
+	JWTSecret   string
+	// SecretsKey is AES-256 material for at-rest encryption (OSTOUL_SECRETS_KEY).
+	// Prefer 32 raw bytes or base64 of 32 bytes. Empty → Encrypt is a no-op (dev only).
+	SecretsKey    string
 	Store         string // memory | postgres
 	MigrationsDir string
 	AutoMigrate   bool
@@ -42,18 +45,20 @@ type Config struct {
 	SignupEnabled bool
 	// WebBaseURL is the ostoul-web origin used in identity email links.
 	WebBaseURL string
+	// AllowBillingPlanPatch is break-glass for Admin PATCH /billing/plan when Stripe is live.
+	AllowBillingPlanPatch bool
 }
 
 // StripeConfig enables Checkout + Customer Portal when SecretKey is set.
 type StripeConfig struct {
-	SecretKey          string
-	WebhookSecret      string
-	PriceStarter       string
-	PriceProfessional  string
-	PriceEnterprise    string
-	SuccessURL         string
-	CancelURL          string
-	PortalReturnURL    string
+	SecretKey         string
+	WebhookSecret     string
+	PriceStarter      string
+	PriceProfessional string
+	PriceEnterprise   string
+	SuccessURL        string
+	CancelURL         string
+	PortalReturnURL   string
 }
 
 func (c StripeConfig) Configured() bool {
@@ -149,14 +154,15 @@ func Load() (Config, error) {
 	_ = loadDotEnv(".env")
 
 	cfg := Config{
-		Env:           getenv("OSTOUL_ENV", "development"),
-		HTTPAddr:      getenv("OSTOUL_HTTP_ADDR", ":8080"),
-		LogLevel:      getenv("OSTOUL_LOG_LEVEL", "info"),
-		DatabaseURL:   os.Getenv("OSTOUL_DATABASE_URL"),
-		JWTSecret:     getenv("OSTOUL_JWT_SECRET", "dev-only-change-me"),
-		Store:         getenv("OSTOUL_STORE", "postgres"),
-		MigrationsDir: getenv("OSTOUL_MIGRATIONS_DIR", "migrations"),
-		AutoMigrate:   boolEnv("OSTOUL_AUTO_MIGRATE", true),
+		Env:                 getenv("OSTOUL_ENV", "development"),
+		HTTPAddr:            getenv("OSTOUL_HTTP_ADDR", ":8080"),
+		LogLevel:            getenv("OSTOUL_LOG_LEVEL", "info"),
+		DatabaseURL:         os.Getenv("OSTOUL_DATABASE_URL"),
+		JWTSecret:           getenv("OSTOUL_JWT_SECRET", "dev-only-change-me"),
+		SecretsKey:          os.Getenv("OSTOUL_SECRETS_KEY"),
+		Store:               getenv("OSTOUL_STORE", "postgres"),
+		MigrationsDir:       getenv("OSTOUL_MIGRATIONS_DIR", "migrations"),
+		AutoMigrate:         boolEnv("OSTOUL_AUTO_MIGRATE", true),
 		MetricsAddr:         getenv("OSTOUL_METRICS_ADDR", ""),
 		ShutdownGrace:       durationEnv("OSTOUL_SHUTDOWN_GRACE", 15*time.Second),
 		OverspeedKmh:        floatEnv("OSTOUL_OVERSPEED_KMH", 120),
@@ -165,6 +171,7 @@ func Load() (Config, error) {
 		AuthLoginRatePerMin: intEnv("OSTOUL_AUTH_LOGIN_RATE_PER_MIN", 10),
 		SignupEnabled:       boolEnv("OSTOUL_SIGNUP_ENABLED", true),
 		WebBaseURL:          getenv("OSTOUL_WEB_BASE_URL", ""),
+		AllowBillingPlanPatch: boolEnv("OSTOUL_ALLOW_BILLING_PLAN_PATCH", false),
 		Traccar: TraccarConfig{
 			BaseURL:          getenv("OSTOUL_TRACCAR_BASE_URL", "http://localhost:8082"),
 			APIToken:         os.Getenv("OSTOUL_TRACCAR_API_TOKEN"),

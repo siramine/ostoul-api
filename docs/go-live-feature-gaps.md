@@ -117,7 +117,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | ~~Web 401 does not force login shell~~ | `onUnauthorized` in `OstoulProvider` | **Closed (D3)** | — | — |
 | ~~Avatar click = instant logout (no account menu)~~ | Topbar account menu (settings / org profile / change password / sign out) | **Closed** | — | — |
 
-| SSO return only handled on `/`; no deep-link restore | `LoginView.tsx` | Hardening | B,C | Return URL allowlist |
+| SSO return only handled on `/`; no deep-link restore | `LoginView.tsx` + `lib/auth/returnUrl` allowlist + sessionStorage restore | **Closed** | — | — |
 | Cross-tenant break-glass | roadmap Deferred | Deferred | — | Out |
 
 ---
@@ -130,14 +130,14 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | CORS allowlist middleware | `httpx.CORS` + `OSTOUL_CORS_ALLOWED_ORIGINS` | **Closed (A4)** | — | — |
 | **`GET /metrics` on private `OSTOUL_METRICS_ADDR` only** | `cmd/api` ServeMetrics | **Closed (A3)** | — | — |
 | Traccar webhook on API; auth skipped if secret empty | **Closed (A2):** ingest-http only; secret always required (401); non-dev rejects empty/`dev-webhook-secret` | Closed (A2) | A,B,C | Require secret; do not expose on public API |
-| `RoleDriver` has `PermWrite` (same mutation class as Dispatcher for `withWrite`) | `internal/auth/rbac.go` ~53–56 | Hardening | B,C | Narrow driver permissions |
-| API key scopes free-form; empty → read; `admin` → full admin | `apikey.go` | Hardening | B,C | Scope allowlist |
-| Outbound webhooks: no HMAC signature; failed retries re-queue without backoff | `internal/webhooks/worker/worker.go` | Hardening | B,C | Sign + exponential backoff + tenant notify |
-| SSO `client_secret` stored plaintext in DB | `sso_connections` | Hardening | B,C | Encrypt at rest |
+| `RoleDriver` has `PermWrite` (same mutation class as Dispatcher for `withWrite`) | `PermDriverWrite` for driver-safe routes; Drivers no longer get `PermWrite` | **Closed** | — | — |
+| API key scopes free-form; empty → read; `admin` → full admin | Allowlist `read`/`write`/`admin` in `ValidateAPIKeyScopes` | **Closed** | — | — |
+| Outbound webhooks: no HMAC signature; failed retries re-queue without backoff | HMAC `X-Ostoul-Signature`; `next_attempt_at` backoff; `lastError` on deliveries (`000043`) | **Closed** | — | — |
+| SSO `client_secret` stored plaintext in DB | AES-GCM `enc:v1:` via `OSTOUL_SECRETS_KEY` | **Closed** | — | — |
 | API `/health` liveness; `/ready` Postgres ping | `handler.health` / `handler.ready` | **Closed (A3)** | — | — |
-| Audit gaps: no audit on login/logout, billing mutations, device configure/reboot | device handlers ~configure/reboot | Hardening | B,C | Expand audit coverage |
+| Audit gaps: no audit on login/logout, billing mutations, device configure/reboot | `auth.login`/`logout`, `billing.*`, `device.configure`/`reboot` | **Closed** | — | — |
 | i18n `escapeValue: false`; `dangerouslySetInnerHTML` in icons | `ostoul-web/src/i18n/index.ts`; `icons.tsx` | Hardening | C | Escape / CSP |
-| Untrusted `window.location` to SSO/Stripe URLs without domain allowlist | `LoginView.tsx`; `BillingView.tsx` | Hardening | C | Allowlist IdP/Stripe hosts |
+| Untrusted `window.location` to SSO/Stripe URLs without domain allowlist | `redirectHosts.ts` allowlists in LoginView / BillingView | **Closed** | — | — |
 
 ---
 
@@ -146,9 +146,9 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | Gap | Evidence | Severity | Blocks | Close via |
 |-----|----------|----------|--------|-----------|
 | `Require` blocks `canceled` / `suspended` / **`past_due`**; core routes gated via `requireActiveSubscription` | `billing/postgres/service.go`; `handler.require` | **Closed (A7)** | — | — |
-| Core entitlements still soft on plan features (fleet/alerts/… flags unused for plan tiers on every route) — status gate is global | handlers + `requireEntitlement` for add-ons | Hardening | C | Enforce plan entitlements on premium routes |
+| Core entitlements still soft on plan features (fleet/alerts/… flags unused for plan tiers on every route) — status gate is global | Sold add-ons gated (`ota`/`sso`/`api_keys`/`gdpr`/`exports` + existing reliability/tracking/reports/fuel/install/onboarding); core fleet/alerts/trips still soft (all paid plans include them) | **Partial (add-ons closed)** | C | Optional: gate analytics overview if sold separately |
 | Billing nil / unset → **503 in production**; Enterprise fake only in non-prod | `commercial.go` | **Closed (A7)** | — | — |
-| `PATCH /billing/plan` always available to Admin (Stripe bypass) | `patchBillingPlan` | Hardening | C | Disable when Stripe live, or audit + break-glass only |
+| `PATCH /billing/plan` always available to Admin (Stripe bypass) | Stripe live → break-glass only (`OSTOUL_ALLOW_BILLING_PLAN_PATCH` + `X-Ostoul-Break-Glass: billing-plan`) + audit | **Closed** | — | — |
 | No seat / device / user limits | `billing.PlanLimits` + createVehicle/Device/OrgUser quotas | **Closed (D5)** | — | — |
 | No trial / `trialing` product logic | `trialing` treated as active via subscription status | Partial | C if trials sold | Explicit trial UX |
 | ~~Stripe webhook ignores payment_failed~~ | `invoice.payment_failed` → `past_due`; `invoice.payment_succeeded` → `active` | **Closed (D5)** | — | — |
@@ -164,10 +164,10 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 |-----|----------|----------|--------|-----------|
 | GDPR **erase** shallow… | **Closed (A8)** + deeper tenant erase (`tenant:` subject) | **Closed (gap #13 deep)** | — | Positions rows retained (attrs scrubbed); trips deleted on tenant erase |
 | ~~No whole-org / account deletion~~ | `POST /api/v1/orgs/offboard` → GDPR `tenant:{id}` | **Closed (gap #13)** | — | — |
-| Export of unknown subject can still “complete” | `gdpr/postgres/store_test.go` | Hardening | C | Fail closed |
+| Export of unknown subject can still “complete” | Fail-closed in `buildExport` (user/driver/tenant only) | **Closed** | — | — |
 | No consent / terms acceptance **records** | Legal pages + consent footer; no DB accept log yet | Hardening | C | Optional accept-at-signup table |
 | ~~Web: no Terms, Privacy, cookie links~~ | `/legal/terms`, `/legal/privacy`, footers on login + `/t/:token` | **Closed (D6)** | — | — |
-| Google Fonts CDN in `index.html` (third-party without consent/CSP) | `ostoul-web/index.html` | Hardening | C | Self-host fonts |
+| Google Fonts CDN in `index.html` (third-party without consent/CSP) | Self-hosted `@fontsource` Inter + Source Serif 4; CDN removed | **Closed** | — | — |
 | Retention: 90d hypertable + prune CLI; **no per-tenant retention / legal hold** | mig `000030`; `cmd/prune-telemetry` | Hardening | C | Policy + hold |
 
 ---
@@ -179,18 +179,18 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | No ErrorBoundary → white screen on render errors | `ErrorBoundary` in `main.tsx` | **Closed** | — | — |
 | nginx: no CSP / HSTS / frame / referrer headers | `nginx.conf` security headers (+ HSTS at TLS edge) | **Closed** | — | — |
 | Dockerfile: **no Vite build args** → forever default map/`/api/v1` | Dockerfile `ARG VITE_*` + vite prod fail-closed | **Closed** | — | — |
-| `VITE_API_BASE_URL` localhost fallback (SCIM) | prod build requires env; SCIM copy still needs polish | Hardening | B,C | Fail build in production mode |
+| `VITE_API_BASE_URL` localhost fallback (SCIM) | Prod build fail-closed; SCIM base from env/origin; placeholders use `api.example.com` | **Closed** | — | — |
 | Onboarding **`org_profile` → org profile editor** (was remapped to `users`) | `OnboardingView` + `App.openOrgProfile` | **Closed** | — | — |
 | ~~No org profile PATCH UI (`listOrgs` only)~~ | `PATCH /orgs` + org profile form (account menu + onboarding) | **Closed** | — | — |
 | Help button opens **internal GitHub roadmap** | `App.tsx` → `VITE_HELP_URL` (default ostoul-web README) | **Closed** | — | — |
 | Prod error copy still mentions `make seed` | `OstoulProvider.tsx` + i18n | **Closed** (customer-safe copy) | — | — |
 | ~~Public track: no `robots`/noindex, English POD labels, silent errors, endless 20s poll~~ | `robots.txt` + noindex meta; POD i18n; error surfacing; poll backoff | **Closed** | — | — |
-| No favicon / `public/` assets | repo root | Hardening | C | Brand assets |
+| No favicon / `public/` assets | `public/favicon.svg` + index link | **Closed** | — | — |
 | ~~Nav groups + many toasts/forms still English-first~~ | nav sections + toast map + form field keys (en/fr/ar) | **Closed** | — | — |
-| IFTA “Filing submission is not automated yet” while Compliance nav looks complete | `forms/specs.ts` | Embarrassing / Sold-feature | C if IFTA sold | Honest empty or automate |
-| Prototype `Ostoul.dc.html` / `support.js`; no `.dockerignore` | web root | Hardening | B,C | Quarantine |
+| IFTA “Filing submission is not automated yet” while Compliance nav looks complete | CTA → “Export IFTA package” (en/fr/ar); form copy remains honest | **Closed** (honesty) | — | Automate only if filing sold |
+| Prototype `Ostoul.dc.html` / `support.js`; no `.dockerignore` | Moved to `_quarantine/`; `.dockerignore` added | **Closed** | — | — |
 | No Sentry / analytics consent | `main.tsx` | Hardening | B,C | Error monitoring + CMP |
-| ESLint / a11y not in CI | web CI | Hardening | C | Lint gate |
+| ESLint / a11y not in CI | `npm run lint` in web CI (eslint flat config) | **Closed** (lint); a11y still open | — | Optional a11y plugin |
 | package version still `0.1.0` | `package.json` | Hardening | C | Release tag |
 
 ---
@@ -204,7 +204,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | FCM/APNs push | roadmap Deferred | Deferred | — | Out unless marketed |
 | Map tiles OpenFreeMap default | `VITE_MAP_STYLE_URL` | Hardening | B,C | Commercial/self-hosted at build |
 | Traccar admin default creds / UI must be private | go-live §6.3 | Blocker | A,B,C | §6.3 |
-| Device configure/reboot `accepted: true` without audit; noop if Traccar token unset | device handlers | Hardening | B,C | Fail if unconfigured when sold |
+| Device configure/reboot `accepted: true` without audit; noop if Traccar token unset | Audit on configure/reboot **closed**; Traccar unconfigured still noop | Partial | B,C | Fail if unconfigured when sold |
 | Single-node Kafka OK for A only | compose | Hardening | C | Managed/multi-broker |
 
 ---

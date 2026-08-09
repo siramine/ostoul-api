@@ -3,8 +3,8 @@ package postgres_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"io"
+	"strings"
 	"testing"
 
 	"github.com/ostoul/ostoul-api/internal/gdpr"
@@ -44,24 +44,14 @@ func (m *memStore) Exists(_ context.Context, key string) (bool, error) {
 }
 
 func TestSplitSubjectViaExportUnknown(t *testing.T) {
-	// Processor without pool still builds unknown-subject export when Storage set.
-	// Use nil Pool only for unknown kind path which doesn't query.
 	p := &gdprpg.Processor{Storage: &memStore{}}
-	res, err := p.Process(context.Background(), gdpr.Request{
+	_, err := p.Process(context.Background(), gdpr.Request{
 		ID: "gdpr_1", TenantID: "org_demo", Type: "export", Subject: "unknown-ref",
 	})
-	if err != nil {
-		t.Fatal(err)
+	if err == nil {
+		t.Fatal("expected unknown subject export to fail closed")
 	}
-	if res.ArtifactKey == "" {
-		t.Fatal("expected artifact key")
-	}
-	raw := p.Storage.(*memStore).objects[res.ArtifactKey]
-	var payload map[string]any
-	if err := json.Unmarshal(raw, &payload); err != nil {
-		t.Fatal(err)
-	}
-	if payload["subject"] != "unknown-ref" {
-		t.Fatalf("payload=%v", payload)
+	if !strings.Contains(err.Error(), "unsupported export subject") {
+		t.Fatalf("err=%v", err)
 	}
 }

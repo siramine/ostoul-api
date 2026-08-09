@@ -465,6 +465,9 @@ func (h *Handler) createFirmware(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) createOtaCampaign(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementOTA) {
+		return
+	}
 	var body catalog.OtaCampaign
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		httpx.WriteError(w, err)
@@ -476,6 +479,9 @@ func (h *Handler) createOtaCampaign(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getOtaCampaign(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementOTA) {
+		return
+	}
 	h.catalogWrite(w, r, "", func(tid string) (any, error) {
 		return h.deps.Catalog.GetOtaCampaign(r.Context(), tid, r.PathValue("id"))
 	})
@@ -507,12 +513,18 @@ func (h *Handler) startOtaCampaign(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) pauseOtaCampaign(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementOTA) {
+		return
+	}
 	h.catalogWrite(w, r, "ota.pause", func(tid string) (any, error) {
 		return h.deps.Catalog.PauseOtaCampaign(r.Context(), tid, r.PathValue("id"))
 	})
 }
 
 func (h *Handler) resumeOtaCampaign(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementOTA) {
+		return
+	}
 	tid, err := tenant(r)
 	if err != nil {
 		httpx.WriteError(w, err)
@@ -532,12 +544,18 @@ func (h *Handler) resumeOtaCampaign(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) cancelOtaCampaign(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementOTA) {
+		return
+	}
 	h.catalogWrite(w, r, "ota.cancel", func(tid string) (any, error) {
 		return h.deps.Catalog.CancelOtaCampaign(r.Context(), tid, r.PathValue("id"))
 	})
 }
 
 func (h *Handler) retryFailedOtaCampaign(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementOTA) {
+		return
+	}
 	tid, err := tenant(r)
 	if err != nil {
 		httpx.WriteError(w, err)
@@ -557,6 +575,9 @@ func (h *Handler) retryFailedOtaCampaign(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *Handler) duplicateOtaCampaign(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementOTA) {
+		return
+	}
 	h.catalogCreate(w, r, "ota.duplicate", func(tid string) (any, error) {
 		return h.deps.Catalog.DuplicateOtaCampaign(r.Context(), tid, r.PathValue("id"))
 	})
@@ -620,12 +641,18 @@ func (h *Handler) createApiKey(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) rotateApiKey(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementAPIKeys) {
+		return
+	}
 	h.catalogWrite(w, r, "api_key.rotate", func(tid string) (any, error) {
 		return h.deps.Catalog.RotateApiKey(r.Context(), tid, r.PathValue("id"))
 	})
 }
 
 func (h *Handler) revokeApiKey(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementAPIKeys) {
+		return
+	}
 	h.catalogWrite(w, r, "api_key.revoke", func(tid string) (any, error) {
 		return h.deps.Catalog.RevokeApiKey(r.Context(), tid, r.PathValue("id"))
 	})
@@ -704,6 +731,9 @@ func (h *Handler) createSsoConnection(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) updateSsoConnection(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementSSO) {
+		return
+	}
 	var body catalog.SsoConnection
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		httpx.WriteError(w, err)
@@ -716,18 +746,27 @@ func (h *Handler) updateSsoConnection(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) deleteSsoConnection(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementSSO) {
+		return
+	}
 	h.catalogDelete(w, r, "sso.delete", func(tid string) error {
 		return h.deps.Catalog.DeleteSsoConnection(r.Context(), tid, r.PathValue("id"))
 	})
 }
 
 func (h *Handler) testSsoConnection(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementSSO) {
+		return
+	}
 	h.catalogWrite(w, r, "", func(tid string) (any, error) {
 		return h.deps.Catalog.TestSsoConnection(r.Context(), tid, r.PathValue("id"))
 	})
 }
 
 func (h *Handler) syncSsoConnection(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementSSO) {
+		return
+	}
 	tid, err := tenant(r)
 	if err != nil {
 		httpx.WriteError(w, err)

@@ -3,6 +3,9 @@ package worker
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"log/slog"
 	"net/http"
 	"time"
@@ -11,6 +14,37 @@ import (
 )
 
 const maxAttempts = 5
+
+// retryBackoff mirrors eventbus.DefaultRetry (1s → 30s exponential).
+var retryBackoff = struct {
+	Base time.Duration
+	Max  time.Duration
+}{Base: time.Second, Max: 30 * time.Second}
+
+// RetryDelay returns exponential backoff for a 1-based attempt index after a failure.
+func RetryDelay(attempt int) time.Duration {
+	if attempt < 1 {
+		attempt = 1
+	}
+	base := retryBackoff.Base
+	max := retryBackoff.Max
+	shift := attempt - 1
+	if shift > 5 {
+		shift = 5
+	}
+	d := base * time.Duration(1<<uint(shift))
+	if d > max {
+		d = max
+	}
+	return d
+}
+
+// SignBody returns X-Ostoul-Signature value: sha256=<hex HMAC-SHA256 of body>.
+func SignBody(secret string, body []byte) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write(body)
+	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
+}
 
 // DeliveryWorker polls pending webhook_deliveries and POSTs to endpoints.
 type DeliveryWorker struct {
@@ -58,7 +92,12 @@ func (w *DeliveryWorker) tick(ctx context.Context) error {
 	}
 	for _, c := range claims {
 		status, code, lastErr := w.deliver(ctx, c)
-		if err := w.Store.MarkResult(ctx, c.ID, status, code, lastErr); err != nil {
+		var nextAt time.Time
+		if status == "pending" {
+			// c.Attempts is pre-claim; ClaimPending already incremented.
+			nextAt = time.Now().UTC().Add(RetryDelay(c.Attempts + 1))
+		}
+		if err := w.Store.MarkResult(ctx, c.ID, status, code, lastErr, nextAt); err != nil {
 			return err
 		}
 		if status == "success" || status == "failed" {
@@ -84,13 +123,16 @@ func (w *DeliveryWorker) deliver(ctx context.Context, c webhooks.PendingClaim) (
 	req.Header.Set("User-Agent", "ostoul-webhook-delivery/1.0")
 	req.Header.Set("X-Ostoul-Event", c.Event)
 	req.Header.Set("X-Ostoul-Delivery-Id", c.ID)
+	if c.SigningSecret != "" {
+		req.Header.Set("X-Ostoul-Signature", SignBody(c.SigningSecret, body))
+	}
 
 	resp, err := w.Client.Do(req)
 	if err != nil {
 		if c.Attempts+1 >= maxAttempts {
 			return "failed", 0, err.Error()
 		}
-		// Re-queue for retry.
+		// Re-queue for retry with backoff.
 		return "pending", 0, err.Error()
 	}
 	defer resp.Body.Close()

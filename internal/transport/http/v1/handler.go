@@ -85,6 +85,8 @@ type Dependencies struct {
 	WSAllowedOrigins   []string
 	// SignupEnabled gates public self-serve signup (Tier C). False when Signup is nil.
 	SignupEnabled bool
+	// AllowBillingPlanPatch enables break-glass Admin PATCH /billing/plan when Stripe is configured.
+	AllowBillingPlanPatch bool
 	// Signup provisions tenant + Admin; typically bootstrap.HTTPSignup.
 	Signup func(ctx context.Context, tenantName, email, name, password string) (bootstrap.SignupResult, error)
 	// Identity handles verify / reset / change-password / invite accept.
@@ -214,16 +216,16 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/jobs/{id}", h.withAuth(h.getJob))
 	h.mux.Handle("PATCH /api/v1/jobs/{id}", h.withWrite(h.updateJob))
 	h.mux.Handle("POST /api/v1/jobs/{id}/assign", h.withWrite(h.assignJob))
-	h.mux.Handle("POST /api/v1/jobs/{id}/status", h.withWrite(h.setJobStatus))
+	h.mux.Handle("POST /api/v1/jobs/{id}/status", h.withDriverWrite(h.setJobStatus))
 	h.mux.Handle("GET /api/v1/jobs/{id}/timeline", h.withAuth(h.jobTimeline))
 	h.mux.Handle("POST /api/v1/jobs/{id}/stops", h.withWrite(h.addJobStop))
 	h.mux.Handle("PUT /api/v1/jobs/{id}/stops/order", h.withWrite(h.reorderJobStops))
 	h.mux.Handle("PATCH /api/v1/jobs/{id}/stops/{stopId}", h.withWrite(h.updateJobStop))
 	h.mux.Handle("DELETE /api/v1/jobs/{id}/stops/{stopId}", h.withWrite(h.deleteJobStop))
-	h.mux.Handle("POST /api/v1/jobs/{id}/stops/{stopId}/arrive", h.withWrite(h.arriveJobStop))
-	h.mux.Handle("POST /api/v1/jobs/{id}/stops/{stopId}/complete", h.withWrite(h.completeJobStop))
-	h.mux.Handle("POST /api/v1/jobs/{id}/stops/{stopId}/skip", h.withWrite(h.skipJobStop))
-	h.mux.Handle("POST /api/v1/jobs/{id}/stops/{stopId}/pod", h.withWrite(h.submitPOD))
+	h.mux.Handle("POST /api/v1/jobs/{id}/stops/{stopId}/arrive", h.withDriverWrite(h.arriveJobStop))
+	h.mux.Handle("POST /api/v1/jobs/{id}/stops/{stopId}/complete", h.withDriverWrite(h.completeJobStop))
+	h.mux.Handle("POST /api/v1/jobs/{id}/stops/{stopId}/skip", h.withDriverWrite(h.skipJobStop))
+	h.mux.Handle("POST /api/v1/jobs/{id}/stops/{stopId}/pod", h.withDriverWrite(h.submitPOD))
 	h.mux.Handle("GET /api/v1/jobs/pods/{podId}/{kind}", h.withAuth(h.getPODFile))
 	h.mux.Handle("GET /api/v1/drivers/me/jobs", h.withAuth(h.listMyJobs))
 	h.mux.Handle("GET /api/v1/ops/exceptions", h.withAuth(h.listExceptions))
@@ -271,12 +273,12 @@ func (h *Handler) routes() {
 	h.mux.Handle("PATCH /api/v1/auth/me/locale", h.withAuth(h.patchLocale))
 	h.mux.Handle("GET /api/v1/ops/can-assign", h.withAuth(h.canAssignPreview))
 	h.mux.Handle("GET /api/v1/dvir/templates", h.withAuth(h.listDVIRTemplates))
-	h.mux.Handle("POST /api/v1/dvir", h.withWrite(h.submitDVIR))
+	h.mux.Handle("POST /api/v1/dvir", h.withDriverWrite(h.submitDVIR))
 	h.mux.Handle("GET /api/v1/fuel-logs", h.withAuth(h.listFuelLogs))
-	h.mux.Handle("POST /api/v1/fuel-logs", h.withWrite(h.createFuelLog))
+	h.mux.Handle("POST /api/v1/fuel-logs", h.withDriverWrite(h.createFuelLog))
 	h.mux.Handle("GET /api/v1/fuel-logs/{id}/receipt", h.withAuth(h.getFuelLogReceipt))
 	h.mux.Handle("GET /api/v1/driver-shifts", h.withAuth(h.listDriverShifts))
-	h.mux.Handle("POST /api/v1/driver-shifts", h.withWrite(h.createDriverShift))
+	h.mux.Handle("POST /api/v1/driver-shifts", h.withDriverWrite(h.createDriverShift))
 
 	h.mux.Handle("GET /api/v1/devices", h.withAuth(h.listDevices))
 	h.mux.Handle("POST /api/v1/devices", h.withWrite(h.createDevice))
@@ -322,8 +324,8 @@ func (h *Handler) routes() {
 	h.mux.Handle("PUT /api/v1/drivers/{id}/photo", h.withWrite(h.putDriverPhoto))
 	h.mux.Handle("DELETE /api/v1/drivers/{id}/photo", h.withWrite(h.deleteDriverPhoto))
 	h.mux.Handle("GET /api/v1/drivers/{id}/messages", h.withAuth(h.listDriverMessages))
-	h.mux.Handle("POST /api/v1/drivers/{id}/messages", h.withWrite(h.createDriverMessage))
-	h.mux.Handle("POST /api/v1/driver-messages/{id}/read", h.withWrite(h.markDriverMessageRead))
+	h.mux.Handle("POST /api/v1/drivers/{id}/messages", h.withDriverWrite(h.createDriverMessage))
+	h.mux.Handle("POST /api/v1/driver-messages/{id}/read", h.withDriverWrite(h.markDriverMessageRead))
 
 	h.mux.Handle("GET /api/v1/assets", h.withAuth(h.listAssets))
 	h.mux.Handle("POST /api/v1/assets", h.withWrite(h.createAsset))
@@ -474,6 +476,11 @@ func (h *Handler) withWrite(next http.HandlerFunc) http.Handler {
 	return h.require(auth.PermWrite, next)
 }
 
+// withDriverWrite allows Drivers on driver-safe mutation routes (own jobs, POD, DVIR, etc.).
+func (h *Handler) withDriverWrite(next http.HandlerFunc) http.Handler {
+	return h.require(auth.PermDriverWrite, next)
+}
+
 func (h *Handler) withAdmin(next http.HandlerFunc) http.Handler {
 	return h.require(auth.PermAdmin, next)
 }
@@ -591,6 +598,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.recordAuditAs(r, user.TenantID, user.Email, "auth.login", user.UserID)
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"accessToken": tok.AccessToken,
 		"tokenType":   tok.TokenType,
@@ -749,6 +757,9 @@ func (h *Handler) patchNotificationPrefs(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
+	if tid, err := tenant(r); err == nil {
+		h.recordAudit(r, tid, "auth.logout", principalUserID(r))
+	}
 	token := strings.TrimSpace(r.Header.Get("X-Api-Key"))
 	if token == "" {
 		token = bearer(r.Header.Get("Authorization"))
@@ -1166,6 +1177,7 @@ func (h *Handler) configureDevice(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.recordAudit(r, tid, "device.configure", d.ID)
 	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"accepted": true, "device": d})
 }
 
@@ -1180,6 +1192,7 @@ func (h *Handler) rebootDevice(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.recordAudit(r, tid, "device.reboot", d.ID)
 	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"accepted": true, "device": d})
 }
 
@@ -1679,6 +1692,9 @@ func (h *Handler) createExport(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getExport(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementExports) {
+		return
+	}
 	tid, err := tenant(r)
 	if err != nil {
 		httpx.WriteError(w, err)
@@ -1697,6 +1713,9 @@ func (h *Handler) getExport(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) downloadExport(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementExports) {
+		return
+	}
 	tid, err := tenant(r)
 	if err != nil {
 		httpx.WriteError(w, err)

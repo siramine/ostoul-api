@@ -24,6 +24,9 @@ type Permission int
 const (
 	PermRead Permission = iota
 	PermWrite
+	// PermDriverWrite is for driver-safe mutations (own jobs, POD, DVIR, fuel logs, shifts).
+	// Dispatchers/managers/admins also satisfy it; RoleDriver does not get PermWrite.
+	PermDriverWrite
 	PermAdmin
 )
 
@@ -53,6 +56,14 @@ func HasPermission(roles []string, p Permission) bool {
 	case PermWrite:
 		for _, r := range roles {
 			switch NormalizeRole(r) {
+			case RoleAdmin, RoleDispatcher, RoleManager, RoleAPIKeyWrite, RoleAPIKeyAdmin:
+				return true
+			}
+		}
+		return false
+	case PermDriverWrite:
+		for _, r := range roles {
+			switch NormalizeRole(r) {
 			case RoleAdmin, RoleDispatcher, RoleManager, RoleDriver, RoleAPIKeyWrite, RoleAPIKeyAdmin:
 				return true
 			}
@@ -80,7 +91,12 @@ func CanAccessNav(roles []string, group string) bool {
 	return HasPermission(roles, PermRead)
 }
 
-// CanMutateUI is true when create/edit/delete affordances should show.
+// CanMutateUI is true when create/edit/delete affordances should show (not Drivers).
 func CanMutateUI(roles []string) bool {
 	return HasPermission(roles, PermWrite)
+}
+
+// CanDriverMutateUI is true for driver-safe action affordances (and full writers).
+func CanDriverMutateUI(roles []string) bool {
+	return HasPermission(roles, PermDriverWrite)
 }

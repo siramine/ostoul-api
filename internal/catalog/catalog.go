@@ -60,29 +60,29 @@ type VehicleGroup struct {
 }
 
 type CoPair struct {
-	ID             string `json:"id"`
-	TenantID       string `json:"tenantId"`
-	PrimaryDriver  string `json:"primaryDriver"`
-	CoDriver       string `json:"coDriver"`
-	Vehicle        string `json:"vehicle"`
-	EffectiveFrom  string `json:"effectiveFrom"`
-	EffectiveTo    string `json:"effectiveTo,omitempty"`
-	Status         string `json:"status"`
+	ID            string `json:"id"`
+	TenantID      string `json:"tenantId"`
+	PrimaryDriver string `json:"primaryDriver"`
+	CoDriver      string `json:"coDriver"`
+	Vehicle       string `json:"vehicle"`
+	EffectiveFrom string `json:"effectiveFrom"`
+	EffectiveTo   string `json:"effectiveTo,omitempty"`
+	Status        string `json:"status"`
 }
 
 type WorkOrder struct {
-	ID               string  `json:"id"`
-	TenantID         string  `json:"tenantId"`
-	Vehicle          string  `json:"vehicle"`
-	Type             string  `json:"type"`
-	Priority         string  `json:"priority"`
-	Due              string  `json:"due"`
-	Assignee         string  `json:"assignee"`
-	Status           string  `json:"status"`
-	Cost             string  `json:"cost"`
-	OdometerDue      float64 `json:"odometerDue,omitempty"`
-	MeterIntervalKm  float64 `json:"meterIntervalKm,omitempty"`
-	BlocksDispatch   bool    `json:"blocksDispatch,omitempty"`
+	ID              string  `json:"id"`
+	TenantID        string  `json:"tenantId"`
+	Vehicle         string  `json:"vehicle"`
+	Type            string  `json:"type"`
+	Priority        string  `json:"priority"`
+	Due             string  `json:"due"`
+	Assignee        string  `json:"assignee"`
+	Status          string  `json:"status"`
+	Cost            string  `json:"cost"`
+	OdometerDue     float64 `json:"odometerDue,omitempty"`
+	MeterIntervalKm float64 `json:"meterIntervalKm,omitempty"`
+	BlocksDispatch  bool    `json:"blocksDispatch,omitempty"`
 }
 
 type Site struct {
@@ -126,15 +126,16 @@ type IftaCrossing struct {
 }
 
 type Webhook struct {
-	ID           string  `json:"id"`
-	TenantID     string  `json:"tenantId"`
-	Name         string  `json:"name"`
-	Endpoint     string  `json:"endpoint"`
-	Events       string  `json:"events"`
-	Active       bool    `json:"active"`
-	SuccessRate  float64 `json:"successRate"`
-	LastDelivery string  `json:"lastDelivery"`
-	Deliveries   int     `json:"deliveries"`
+	ID            string  `json:"id"`
+	TenantID      string  `json:"tenantId"`
+	Name          string  `json:"name"`
+	Endpoint      string  `json:"endpoint"`
+	Events        string  `json:"events"`
+	Active        bool    `json:"active"`
+	SuccessRate   float64 `json:"successRate"`
+	LastDelivery  string  `json:"lastDelivery"`
+	Deliveries    int     `json:"deliveries"`
+	SigningSecret string  `json:"signingSecret,omitempty"` // shown once on create
 }
 
 type DeviceModel struct {
@@ -229,36 +230,36 @@ type FeatureFlag struct {
 }
 
 type GdprRequest struct {
-	ID                  string `json:"id"`
-	TenantID            string `json:"tenantId"`
-	Type                string `json:"type"`
-	Subject             string `json:"subject"`
-	Status              string `json:"status"`
-	Requested           string `json:"requested"`
-	Due                 string `json:"due"`
-	Error               string `json:"error,omitempty"`
-	ResultSummary       string `json:"resultSummary,omitempty"`
-	ProcessedAt         string `json:"processedAt,omitempty"`
-	DownloadURL         string `json:"downloadUrl,omitempty"`
-	ArtifactFileName    string `json:"artifactFileName,omitempty"`
+	ID               string `json:"id"`
+	TenantID         string `json:"tenantId"`
+	Type             string `json:"type"`
+	Subject          string `json:"subject"`
+	Status           string `json:"status"`
+	Requested        string `json:"requested"`
+	Due              string `json:"due"`
+	Error            string `json:"error,omitempty"`
+	ResultSummary    string `json:"resultSummary,omitempty"`
+	ProcessedAt      string `json:"processedAt,omitempty"`
+	DownloadURL      string `json:"downloadUrl,omitempty"`
+	ArtifactFileName string `json:"artifactFileName,omitempty"`
 }
 
 type SsoConnection struct {
-	ID                 string `json:"id"`
-	TenantID           string `json:"tenantId"`
-	Name               string `json:"name"`
-	Protocol           string `json:"protocol"`
-	Status             string `json:"status"`
-	Domain             string `json:"domain"`
-	LastSync           string `json:"lastSync"`
-	MetadataURL        string `json:"metadataUrl,omitempty"`
-	ScimBaseURL        string `json:"scimBaseUrl,omitempty"`
-	ClientID           string `json:"clientId,omitempty"`
-	ClientSecret       string `json:"clientSecret,omitempty"`
-	RedirectURI        string `json:"redirectUri,omitempty"`
-	DefaultRole        string `json:"defaultRole,omitempty"`
-	ScimTokenConfigured bool  `json:"scimTokenConfigured,omitempty"`
-	ScimToken          string `json:"scimToken,omitempty"` // returned once on rotate
+	ID                  string `json:"id"`
+	TenantID            string `json:"tenantId"`
+	Name                string `json:"name"`
+	Protocol            string `json:"protocol"`
+	Status              string `json:"status"`
+	Domain              string `json:"domain"`
+	LastSync            string `json:"lastSync"`
+	MetadataURL         string `json:"metadataUrl,omitempty"`
+	ScimBaseURL         string `json:"scimBaseUrl,omitempty"`
+	ClientID            string `json:"clientId,omitempty"`
+	ClientSecret        string `json:"clientSecret,omitempty"`
+	RedirectURI         string `json:"redirectUri,omitempty"`
+	DefaultRole         string `json:"defaultRole,omitempty"`
+	ScimTokenConfigured bool   `json:"scimTokenConfigured,omitempty"`
+	ScimToken           string `json:"scimToken,omitempty"` // returned once on rotate
 }
 
 // DriverMessage is a dispatcher → driver note (log) or SMS attempt.
@@ -268,9 +269,9 @@ type DriverMessage struct {
 	DriverID  string `json:"driverId"`
 	JobID     string `json:"jobId,omitempty"`
 	Body      string `json:"body"`
-	Channel   string `json:"channel"` // log | sms
+	Channel   string `json:"channel"`             // log | sms
 	Direction string `json:"direction,omitempty"` // to_driver | from_driver
-	Status    string `json:"status"`           // recorded | queued | sent | failed
+	Status    string `json:"status"`              // recorded | queued | sent | failed
 	CreatedBy string `json:"createdBy,omitempty"`
 	CreatedAt string `json:"createdAt,omitempty"`
 	ReadAt    string `json:"readAt,omitempty"`

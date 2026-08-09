@@ -3,6 +3,7 @@ package v1
 import (
 	"net/http"
 
+	"github.com/ostoul/ostoul-api/internal/billing"
 	"github.com/ostoul/ostoul-api/internal/catalog"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
 	"github.com/ostoul/ostoul-api/internal/webhooks"
@@ -120,12 +121,18 @@ func (h *Handler) listFirmware(w http.ResponseWriter, r *http.Request) {
 	})
 }
 func (h *Handler) listOtaCampaigns(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementOTA) {
+		return
+	}
 	h.writeCatalogList(w, r, func(tid string) (any, error) {
 		return h.deps.Catalog.ListOtaCampaigns(r.Context(), tid)
 	})
 }
 
 func (h *Handler) listOtaCampaignDevices(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementOTA) {
+		return
+	}
 	tid, err := tenant(r)
 	if err != nil {
 		httpx.WriteError(w, err)
@@ -151,6 +158,9 @@ func (h *Handler) listOrgUsers(w http.ResponseWriter, r *http.Request) {
 	})
 }
 func (h *Handler) listApiKeys(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementAPIKeys) {
+		return
+	}
 	h.writeCatalogList(w, r, func(tid string) (any, error) {
 		return h.deps.Catalog.ListApiKeys(r.Context(), tid)
 	})
@@ -166,11 +176,17 @@ func (h *Handler) listFeatureFlags(w http.ResponseWriter, r *http.Request) {
 	})
 }
 func (h *Handler) listGdprRequests(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementGDPR) {
+		return
+	}
 	h.writeCatalogList(w, r, func(tid string) (any, error) {
 		return h.deps.Catalog.ListGdprRequests(r.Context(), tid)
 	})
 }
 func (h *Handler) listSsoConnections(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementSSO) {
+		return
+	}
 	h.writeCatalogList(w, r, func(tid string) (any, error) {
 		return h.deps.Catalog.ListSsoConnections(r.Context(), tid)
 	})

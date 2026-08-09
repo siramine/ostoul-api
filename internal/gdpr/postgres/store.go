@@ -219,9 +219,14 @@ func (p *Processor) buildExport(ctx context.Context, req gdpr.Request) (map[stri
 			out["messages"] = msgs
 		}
 		return out, fmt.Sprintf("export driver id=%s name=%s status=%s", id, name, status), nil
+	case "tenant", "org":
+		if ref != "" && ref != req.TenantID {
+			return nil, "", fmt.Errorf("tenant export subject must match request tenant")
+		}
+		out["tenant"] = map[string]any{"id": req.TenantID}
+		return out, fmt.Sprintf("export tenant id=%s", req.TenantID), nil
 	default:
-		out["note"] = "no structured matcher; subject recorded only"
-		return out, fmt.Sprintf("export subject=%s (no structured matcher; recorded)", req.Subject), nil
+		return nil, "", fmt.Errorf("unsupported export subject %q (use user:{id|email}, driver:{id}, or tenant:{id})", req.Subject)
 	}
 }
 

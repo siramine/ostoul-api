@@ -17,7 +17,7 @@ func (a *SsoLoginAdapter) FindActiveByDomain(ctx context.Context, domain string)
 	if err != nil {
 		return auth.SsoConnectionView{}, err
 	}
-	return toSsoView(c), nil
+	return toSsoView(c, a.Repo.openSecret), nil
 }
 
 func (a *SsoLoginAdapter) GetSsoForLogin(ctx context.Context, id string) (auth.SsoConnectionView, error) {
@@ -25,10 +25,14 @@ func (a *SsoLoginAdapter) GetSsoForLogin(ctx context.Context, id string) (auth.S
 	if err != nil {
 		return auth.SsoConnectionView{}, err
 	}
-	return toSsoView(c), nil
+	return toSsoView(c, a.Repo.openSecret), nil
 }
 
-func toSsoView(c catalog.SsoConnection) auth.SsoConnectionView {
+func toSsoView(c catalog.SsoConnection, open func(string) string) auth.SsoConnectionView {
+	secret := c.ClientSecret
+	if open != nil {
+		secret = open(c.ClientSecret)
+	}
 	return auth.SsoConnectionView{
 		ID:           c.ID,
 		TenantID:     c.TenantID,
@@ -38,7 +42,7 @@ func toSsoView(c catalog.SsoConnection) auth.SsoConnectionView {
 		Domain:       c.Domain,
 		MetadataURL:  c.MetadataURL,
 		ClientID:     c.ClientID,
-		ClientSecret: c.ClientSecret,
+		ClientSecret: secret,
 		RedirectURI:  c.RedirectURI,
 		DefaultRole:  c.DefaultRole,
 	}

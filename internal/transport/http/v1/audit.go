@@ -21,6 +21,16 @@ func (h *Handler) recordAudit(r *http.Request, tenantID, action, entity string) 
 	if actor == "" {
 		actor = "system"
 	}
+	h.recordAuditAs(r, tenantID, actor, action, entity)
+}
+
+func (h *Handler) recordAuditAs(r *http.Request, tenantID, actor, action, entity string) {
+	if h.deps.Catalog == nil || action == "" || tenantID == "" {
+		return
+	}
+	if actor == "" {
+		actor = "system"
+	}
 	ip := r.RemoteAddr
 	if xf := r.Header.Get("X-Forwarded-For"); xf != "" {
 		ip = strings.TrimSpace(strings.Split(xf, ",")[0])

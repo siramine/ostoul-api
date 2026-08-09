@@ -47,6 +47,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/platform/migrate"
 	"github.com/ostoul/ostoul-api/internal/platform/observ"
 	"github.com/ostoul/ostoul-api/internal/platform/ratelimit"
+	"github.com/ostoul/ostoul-api/internal/platform/secrets"
 	"github.com/ostoul/ostoul-api/internal/platform/storage"
 	"github.com/ostoul/ostoul-api/internal/realtime"
 	reliabilitypg "github.com/ostoul/ostoul-api/internal/reliability/postgres"
@@ -125,6 +126,7 @@ func main() {
 			Env: cfg.Env, WSAllowedOrigins: cfg.WSAllowedOrigins,
 			AuthLoginLimiter: ratelimit.New(time.Minute, cfg.AuthLoginRatePerMin),
 			SignupEnabled:    false,
+			AllowBillingPlanPatch: cfg.AllowBillingPlanPatch,
 		}
 	} else {
 		if cfg.AutoMigrate {
@@ -183,7 +185,12 @@ func main() {
 			Mapper: mapper, Normalizer: traccar.DefaultNormalizer{}, Pipeline: pipeline, Commands: cmds,
 		}
 
-		catalogRepo := &catalogpg.CatalogRepo{Pool: pool}
+		catalogSecrets, err := secrets.New(cfg.SecretsKey)
+		if err != nil {
+			log.Error("secrets key", "err", err)
+			os.Exit(1)
+		}
+		catalogRepo := &catalogpg.CatalogRepo{Pool: pool, Secrets: catalogSecrets}
 		composers = append(composers, &auth.APIKeyAuthenticator{Keys: catalogRepo})
 		denylist := &authpg.DenylistRepo{Pool: pool}
 		jwtMgr.Denylist = denylist
@@ -257,6 +264,7 @@ func main() {
 			PublicTrackLimiter: ratelimit.NewShared(pool, time.Minute, 60, "track:"),
 			AuthLoginLimiter:   ratelimit.NewShared(pool, time.Minute, cfg.AuthLoginRatePerMin, "login:"),
 			SignupEnabled:      cfg.SignupEnabled,
+			AllowBillingPlanPatch: cfg.AllowBillingPlanPatch,
 			Signup: bootstrap.HTTPSignup(bootstrap.SignupDeps{
 				Pool:                pool,
 				Identity:            identitySvc,

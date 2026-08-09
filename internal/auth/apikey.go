@@ -4,11 +4,39 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 )
+
+// Allowed API key scopes (comma-separated on the record).
+// Empty scopes → read (RoleAPIKeyRead). admin → full admin (RoleAPIKeyAdmin).
+var allowedAPIKeyScopes = map[string]struct{}{
+	"read":  {},
+	"write": {},
+	"admin": {},
+}
+
+// ValidateAPIKeyScopes allows only read, write, admin (comma-separated, case-insensitive).
+// Empty scopes is valid and means read at auth time.
+func ValidateAPIKeyScopes(scopes string) error {
+	scopes = strings.TrimSpace(scopes)
+	if scopes == "" {
+		return nil
+	}
+	for _, p := range strings.Split(scopes, ",") {
+		p = strings.ToLower(strings.TrimSpace(p))
+		if p == "" {
+			continue
+		}
+		if _, ok := allowedAPIKeyScopes[p]; !ok {
+			return apperr.Validation(fmt.Sprintf("invalid api key scope %q (allowed: read, write, admin)", p))
+		}
+	}
+	return nil
+}
 
 // APIKeyRecord is a persisted machine credential (secret shown only once).
 type APIKeyRecord struct {
@@ -74,13 +102,17 @@ func scopesToRoles(scopes string) []string {
 	parts := strings.Split(scopes, ",")
 	out := make([]string, 0, len(parts))
 	for _, p := range parts {
-		p = strings.TrimSpace(p)
-		if p != "" {
-			out = append(out, "apikey:"+p)
+		p = strings.ToLower(strings.TrimSpace(p))
+		if p == "" {
+			continue
 		}
+		if _, ok := allowedAPIKeyScopes[p]; !ok {
+			continue
+		}
+		out = append(out, "apikey:"+p)
 	}
 	if len(out) == 0 {
-		out = []string{"apikey:read"}
+		out = []string{RoleAPIKeyRead}
 	}
 	return out
 }

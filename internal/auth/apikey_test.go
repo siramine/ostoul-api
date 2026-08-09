@@ -54,3 +54,58 @@ func TestAPIKeyRejectsJWT(t *testing.T) {
 		t.Fatal("expected reject")
 	}
 }
+
+func TestValidateAPIKeyScopes(t *testing.T) {
+	ok := []string{"", "read", "write", "admin", "read,write", " READ , Admin ", "read,write,admin"}
+	for _, s := range ok {
+		if err := auth.ValidateAPIKeyScopes(s); err != nil {
+			t.Fatalf("%q: %v", s, err)
+		}
+	}
+	bad := []string{"fleet:*", "read,fleet:*", "*", "write,delete"}
+	for _, s := range bad {
+		if err := auth.ValidateAPIKeyScopes(s); err == nil {
+			t.Fatalf("%q: expected validation error", s)
+		}
+	}
+}
+
+func TestAPIKeyEmptyScopesIsRead(t *testing.T) {
+	secret := "ost_emptyscopes01"
+	hash := auth.HashAPIKey(secret)
+	prefix := auth.APIKeyPrefix(secret)
+	keys := &fakeAPIKeys{byPrefix: map[string]auth.APIKeyRecord{
+		prefix: {
+			ID: "key_2", TenantID: "org_x", Name: "ro", Prefix: prefix,
+			Scopes: "", Status: "active", SecretHash: hash,
+		},
+	}}
+	a := &auth.APIKeyAuthenticator{Keys: keys}
+	p, err := a.Authenticate(context.Background(), secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Roles) != 1 || p.Roles[0] != auth.RoleAPIKeyRead {
+		t.Fatalf("roles %+v", p.Roles)
+	}
+}
+
+func TestAPIKeyAdminScope(t *testing.T) {
+	secret := "ost_adminscope0001"
+	hash := auth.HashAPIKey(secret)
+	prefix := auth.APIKeyPrefix(secret)
+	keys := &fakeAPIKeys{byPrefix: map[string]auth.APIKeyRecord{
+		prefix: {
+			ID: "key_3", TenantID: "org_x", Name: "adm", Prefix: prefix,
+			Scopes: "admin", Status: "active", SecretHash: hash,
+		},
+	}}
+	a := &auth.APIKeyAuthenticator{Keys: keys}
+	p, err := a.Authenticate(context.Background(), secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Roles) != 1 || p.Roles[0] != auth.RoleAPIKeyAdmin {
+		t.Fatalf("roles %+v", p.Roles)
+	}
+}

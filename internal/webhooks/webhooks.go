@@ -16,7 +16,7 @@ type Delivery struct {
 	Status      string          `json:"status"` // pending | success | failed
 	HTTPStatus  *int            `json:"httpStatus,omitempty"`
 	Attempts    int             `json:"attempts"`
-	LastError   string          `json:"-"`
+	LastError   string          `json:"lastError,omitempty"`
 	CreatedAt   time.Time       `json:"-"`
 	DeliveredAt *time.Time      `json:"-"`
 	AttemptedAt string          `json:"attemptedAt"`
@@ -25,13 +25,14 @@ type Delivery struct {
 // PendingClaim is a row locked for delivery.
 type PendingClaim struct {
 	Delivery
-	Endpoint string
+	Endpoint      string
+	SigningSecret string
 }
 
 // Store claims, completes, and lists deliveries.
 type Store interface {
 	ClaimPending(ctx context.Context, limit int) ([]PendingClaim, error)
-	MarkResult(ctx context.Context, id string, status string, httpStatus int, lastErr string) error
+	MarkResult(ctx context.Context, id string, status string, httpStatus int, lastErr string, nextAttemptAt time.Time) error
 	BumpWebhookStats(ctx context.Context, webhookID string, success bool) error
 	ListByWebhook(ctx context.Context, tenantID, webhookID string, limit int) ([]Delivery, error)
 }

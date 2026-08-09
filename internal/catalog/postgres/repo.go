@@ -9,11 +9,37 @@ import (
 	"github.com/ostoul/ostoul-api/internal/catalog"
 	"github.com/ostoul/ostoul-api/internal/devices"
 	"github.com/ostoul/ostoul-api/internal/notifications"
+	"github.com/ostoul/ostoul-api/internal/platform/secrets"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 	"github.com/ostoul/ostoul-api/pkg/ids"
 )
 
-type CatalogRepo struct{ Pool *pgxpool.Pool }
+type CatalogRepo struct {
+	Pool    *pgxpool.Pool
+	Secrets *secrets.Box
+}
+
+func (r *CatalogRepo) sealSecret(plaintext string) string {
+	if r == nil || r.Secrets == nil {
+		return plaintext
+	}
+	return r.Secrets.Encrypt(plaintext)
+}
+
+func (r *CatalogRepo) openSecret(stored string) string {
+	if stored == "" {
+		return ""
+	}
+	box := r.Secrets
+	if box == nil {
+		box = &secrets.Box{}
+	}
+	plain, err := box.Decrypt(stored)
+	if err != nil {
+		return ""
+	}
+	return plain
+}
 
 func (r *CatalogRepo) ListDrivers(ctx context.Context, tenantID string) ([]catalog.Driver, error) {
 	rows, err := r.Pool.Query(ctx, `
