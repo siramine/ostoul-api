@@ -65,8 +65,16 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | PATCH | `/geofences/{id}/active` | implemented | |
 | GET/POST | `/alert-rules` | implemented | |
 | PATCH/DELETE | `/alert-rules/{id}` | implemented | |
-| GET/POST | `/drivers` | implemented | Expanded create fields + photo |
+| GET/POST | `/drivers` | implemented | Expanded create fields + photo; O7: employeeId, employmentStatus, email |
 | GET/PATCH | `/drivers/{id}` | implemented | |
+| GET/PATCH | `/drivers/reminder-settings` | implemented | Entitlement `driver_compliance` (Pro+); API hourly ticker |
+| GET/POST | `/drivers/{id}/documents` | implemented | Profile document attachments |
+| GET | `/drivers/{id}/documents/{docId}/download` | implemented | |
+| DELETE | `/drivers/{id}/documents/{docId}` | implemented | |
+| GET/POST | `/drivers/{id}/training` | implemented | Training records |
+| PATCH/DELETE | `/drivers/{id}/training/{trainingId}` | implemented | |
+| GET/POST | `/drivers/{id}/incidents` | implemented | Manual incident registry |
+| PATCH/DELETE | `/drivers/{id}/incidents/{incidentId}` | implemented | |
 | PUT/DELETE | `/drivers/{id}/photo` | implemented | Profile photo multipart |
 | POST | `/drivers/{id}/assign-vehicle` | implemented | Sets vehicle.driver_id + driver.vehicle_plate |
 | GET/POST | `/assets` | implemented | Expanded create fields + photo |
@@ -146,10 +154,18 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 
 | Method | Path | Status | Notes |
 |--------|------|--------|-------|
-| GET/POST | `/jobs` | implemented | List/create jobs |
+| GET/POST | `/jobs` | implemented | List/create jobs; optional requiredPayloadKg / requiredLicenseClass |
 | GET/PATCH | `/jobs/{id}` | implemented | |
-| POST | `/jobs/{id}/assign` | implemented | Gates → 409 + blockers |
-| POST | `/jobs/{id}/status` | implemented | Status machine |
+| POST | `/jobs/{id}/assign` | implemented | Gates → 409 + blockers (incl. capacity/licence O8) |
+| POST | `/jobs/{id}/status` | implemented | Optional `failureReasonCode` when failing |
+| GET/POST | `/dispatch/templates` | implemented | Entitlement `dispatch_ops` (Pro+); materialize via CreateJob |
+| PATCH/DELETE | `/dispatch/templates/{id}` | implemented | |
+| POST | `/dispatch/templates/{id}/materialize` | implemented | Emits existing `job.created` |
+| GET/POST | `/dispatch/schedules` | implemented | Recurring; API hourly ticker |
+| PATCH/DELETE | `/dispatch/schedules/{id}` | implemented | |
+| GET/POST | `/dispatch/failure-reasons` | implemented | Failure-reason catalog |
+| PATCH/DELETE | `/dispatch/failure-reasons/{id}` | implemented | |
+| POST | `/dispatch/jobs/import` | implemented | CSV → CreateJob per row |
 | GET | `/jobs/{id}/timeline` | implemented | |
 | POST | `/jobs/{id}/stops` | implemented | |
 | PUT | `/jobs/{id}/stops/order` | implemented | |

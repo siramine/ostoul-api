@@ -29,12 +29,17 @@ func (r *CatalogRepo) CreateDriver(ctx context.Context, d catalog.Driver) (catal
 	if d.License == "" {
 		d.License = "valid"
 	}
+	if d.EmploymentStatus == "" {
+		d.EmploymentStatus = "active"
+	}
 	_, err := r.Pool.Exec(ctx, `
 		INSERT INTO drivers (id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip,
-			license_class, license_number, license_expiry, hire_date, notes, photo_key, branch_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+			license_class, license_number, license_expiry, hire_date, notes, photo_key, branch_id,
+			employee_id, employment_status, email)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
 		d.ID, d.TenantID, d.Name, d.Status, d.VehiclePlate, d.Phone, d.License, d.Safety, d.LastTrip,
-		d.LicenseClass, d.LicenseNumber, d.LicenseExpiry, d.HireDate, d.Notes, d.PhotoKey, d.BranchID)
+		d.LicenseClass, d.LicenseNumber, d.LicenseExpiry, d.HireDate, d.Notes, d.PhotoKey, d.BranchID,
+		d.EmployeeID, d.EmploymentStatus, d.Email)
 	if err != nil {
 		return catalog.Driver{}, err
 	}
@@ -48,10 +53,12 @@ func (r *CatalogRepo) GetDriver(ctx context.Context, tenantID, id string) (catal
 	var d catalog.Driver
 	err := r.Pool.QueryRow(ctx, `
 		SELECT id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip,
-			license_class, license_number, license_expiry, hire_date, notes, photo_key, COALESCE(branch_id,'')
+			license_class, license_number, license_expiry, hire_date, notes, photo_key, COALESCE(branch_id,''),
+			COALESCE(employee_id,''), COALESCE(employment_status,'active'), COALESCE(email,'')
 		FROM drivers WHERE id=$1 AND tenant_id=$2`, id, tenantID).
 		Scan(&d.ID, &d.TenantID, &d.Name, &d.Status, &d.VehiclePlate, &d.Phone, &d.License, &d.Safety, &d.LastTrip,
-			&d.LicenseClass, &d.LicenseNumber, &d.LicenseExpiry, &d.HireDate, &d.Notes, &d.PhotoKey, &d.BranchID)
+			&d.LicenseClass, &d.LicenseNumber, &d.LicenseExpiry, &d.HireDate, &d.Notes, &d.PhotoKey, &d.BranchID,
+			&d.EmployeeID, &d.EmploymentStatus, &d.Email)
 	if err != nil {
 		return catalog.Driver{}, apperr.NotFound("driver")
 	}
@@ -62,12 +69,17 @@ func (r *CatalogRepo) GetDriver(ctx context.Context, tenantID, id string) (catal
 }
 
 func (r *CatalogRepo) UpdateDriver(ctx context.Context, d catalog.Driver) (catalog.Driver, error) {
+	if d.EmploymentStatus == "" {
+		d.EmploymentStatus = "active"
+	}
 	tag, err := r.Pool.Exec(ctx, `
 		UPDATE drivers SET name=$3, status=$4, vehicle_plate=$5, phone=$6, license=$7, safety=$8, last_trip=$9,
-			license_class=$10, license_number=$11, license_expiry=$12, hire_date=$13, notes=$14, photo_key=$15, branch_id=$16
+			license_class=$10, license_number=$11, license_expiry=$12, hire_date=$13, notes=$14, photo_key=$15, branch_id=$16,
+			employee_id=$17, employment_status=$18, email=$19
 		WHERE id=$1 AND tenant_id=$2`,
 		d.ID, d.TenantID, d.Name, d.Status, d.VehiclePlate, d.Phone, d.License, d.Safety, d.LastTrip,
-		d.LicenseClass, d.LicenseNumber, d.LicenseExpiry, d.HireDate, d.Notes, d.PhotoKey, d.BranchID)
+		d.LicenseClass, d.LicenseNumber, d.LicenseExpiry, d.HireDate, d.Notes, d.PhotoKey, d.BranchID,
+		d.EmployeeID, d.EmploymentStatus, d.Email)
 	if err != nil {
 		return catalog.Driver{}, err
 	}

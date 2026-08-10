@@ -1217,6 +1217,143 @@ paths:
         '200':
           description: Binary file
 
+  /dispatch/templates:
+    get:
+      operationId: listJobTemplates
+      tags: [Dispatch]
+      x-ostoul-status: implemented
+      summary: List job templates (entitlement dispatch_ops)
+      responses:
+        '200':
+          description: Templates
+    post:
+      operationId: createJobTemplate
+      tags: [Dispatch]
+      x-ostoul-status: implemented
+      responses:
+        '201':
+          description: Created
+
+  /dispatch/templates/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      operationId: patchJobTemplate
+      tags: [Dispatch]
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Updated
+    delete:
+      operationId: deleteJobTemplate
+      tags: [Dispatch]
+      x-ostoul-status: implemented
+      responses:
+        '204':
+          description: Deleted
+
+  /dispatch/templates/{id}/materialize:
+    post:
+      operationId: materializeJobTemplate
+      tags: [Dispatch]
+      x-ostoul-status: implemented
+      summary: Create job from template via CreateJob
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '201':
+          description: Job created
+
+  /dispatch/schedules:
+    get:
+      operationId: listJobSchedules
+      tags: [Dispatch]
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Recurring schedules
+    post:
+      operationId: createJobSchedule
+      tags: [Dispatch]
+      x-ostoul-status: implemented
+      responses:
+        '201':
+          description: Created
+
+  /dispatch/schedules/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      operationId: patchJobSchedule
+      tags: [Dispatch]
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Updated
+    delete:
+      operationId: deleteJobSchedule
+      tags: [Dispatch]
+      x-ostoul-status: implemented
+      responses:
+        '204':
+          description: Deleted
+
+  /dispatch/failure-reasons:
+    get:
+      operationId: listJobFailureReasons
+      tags: [Dispatch]
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Failure reasons
+    post:
+      operationId: createJobFailureReason
+      tags: [Dispatch]
+      x-ostoul-status: implemented
+      responses:
+        '201':
+          description: Created
+
+  /dispatch/failure-reasons/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      operationId: patchJobFailureReason
+      tags: [Dispatch]
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Updated
+    delete:
+      operationId: deleteJobFailureReason
+      tags: [Dispatch]
+      x-ostoul-status: implemented
+      responses:
+        '204':
+          description: Deleted
+
+  /dispatch/jobs/import:
+    post:
+      operationId: importJobsCSV
+      tags: [Dispatch]
+      x-ostoul-status: implemented
+      summary: Bulk create jobs from CSV via CreateJob
+      responses:
+        '200':
+          description: Import result
+
   /drivers/me/jobs:
     get:
       operationId: listMyJobs
@@ -1786,6 +1923,151 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Driver'
+
+  /drivers/reminder-settings:
+    get:
+      operationId: getDriverReminderSettings
+      tags: [Drivers]
+      x-ostoul-status: implemented
+      summary: Driver expiry reminder settings (entitlement driver_compliance)
+      responses:
+        '200':
+          description: Reminder settings
+    patch:
+      operationId: patchDriverReminderSettings
+      tags: [Drivers]
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Updated
+
+  /drivers/{driverId}/documents:
+    parameters:
+      - $ref: '#/components/parameters/DriverId'
+    get:
+      operationId: listDriverDocuments
+      tags: [Drivers]
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Documents
+    post:
+      operationId: createDriverDocument
+      tags: [Drivers]
+      x-ostoul-status: implemented
+      responses:
+        '201':
+          description: Created
+
+  /drivers/{driverId}/documents/{docId}:
+    delete:
+      operationId: deleteDriverDocument
+      tags: [Drivers]
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/DriverId'
+        - name: docId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '204':
+          description: Deleted
+
+  /drivers/{driverId}/documents/{docId}/download:
+    get:
+      operationId: downloadDriverDocument
+      tags: [Drivers]
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/DriverId'
+        - name: docId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: File stream
+
+  /drivers/{driverId}/training:
+    parameters:
+      - $ref: '#/components/parameters/DriverId'
+    get:
+      operationId: listDriverTraining
+      tags: [Drivers]
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Training records
+    post:
+      operationId: createDriverTraining
+      tags: [Drivers]
+      x-ostoul-status: implemented
+      responses:
+        '201':
+          description: Created
+
+  /drivers/{driverId}/training/{trainingId}:
+    parameters:
+      - $ref: '#/components/parameters/DriverId'
+      - name: trainingId
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      operationId: patchDriverTraining
+      tags: [Drivers]
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Updated
+    delete:
+      operationId: deleteDriverTraining
+      tags: [Drivers]
+      x-ostoul-status: implemented
+      responses:
+        '204':
+          description: Deleted
+
+  /drivers/{driverId}/incidents:
+    parameters:
+      - $ref: '#/components/parameters/DriverId'
+    get:
+      operationId: listDriverIncidents
+      tags: [Drivers]
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Incidents
+    post:
+      operationId: createDriverIncident
+      tags: [Drivers]
+      x-ostoul-status: implemented
+      responses:
+        '201':
+          description: Created
+
+  /drivers/{driverId}/incidents/{incidentId}:
+    parameters:
+      - $ref: '#/components/parameters/DriverId'
+      - name: incidentId
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      operationId: patchDriverIncident
+      tags: [Drivers]
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Updated
+    delete:
+      operationId: deleteDriverIncident
+      tags: [Drivers]
+      x-ostoul-status: implemented
+      responses:
+        '204':
+          description: Deleted
 
   /drivers/{driverId}:
     parameters:
@@ -6224,6 +6506,13 @@ components:
             hireDate:
               type: string
               format: date
+            employeeId:
+              type: string
+            employmentStatus:
+              type: string
+            email:
+              type: string
+              format: email
 
     DriverCreate:
       type: object
@@ -6232,6 +6521,12 @@ components:
         name:
           type: string
         phone:
+          type: string
+        email:
+          type: string
+        employeeId:
+          type: string
+        employmentStatus:
           type: string
         license:
           $ref: '#/components/schemas/LicenseStatus'

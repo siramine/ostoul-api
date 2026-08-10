@@ -23,6 +23,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/devices"
 	devicespg "github.com/ostoul/ostoul-api/internal/devices/postgres"
 	dispatchpg "github.com/ostoul/ostoul-api/internal/dispatch/postgres"
+	dispatchopspg "github.com/ostoul/ostoul-api/internal/dispatchops/postgres"
 	membus "github.com/ostoul/ostoul-api/internal/eventbus/memory"
 	exportspg "github.com/ostoul/ostoul-api/internal/exports/postgres"
 	exportworker "github.com/ostoul/ostoul-api/internal/exports/worker"
@@ -37,6 +38,7 @@ import (
 	installationpg "github.com/ostoul/ostoul-api/internal/installations/postgres"
 	inventorypg "github.com/ostoul/ostoul-api/internal/inventory/postgres"
 	branchespg "github.com/ostoul/ostoul-api/internal/branches/postgres"
+	drivercompliancepg "github.com/ostoul/ostoul-api/internal/drivercompliance/postgres"
 	maintenancepg "github.com/ostoul/ostoul-api/internal/maintenance/postgres"
 	rolespg "github.com/ostoul/ostoul-api/internal/roles/postgres"
 	onboardingpg "github.com/ostoul/ostoul-api/internal/onboarding/postgres"
@@ -220,6 +222,7 @@ func main() {
 		notifyRepo := &notifypg.NotificationRepo{Pool: pool}
 		notifySvc := &notifypg.Service{Store: notifyRepo, Sender: notifySender}
 		dispatchSvc := &dispatchpg.Service{Repo: &dispatchpg.JobRepo{Pool: pool}, Bus: outBus}
+		dispatchOpsSvc := &dispatchopspg.Service{Pool: pool, Jobs: dispatchSvc, Log: log}
 		gdprStore := &gdprpg.Store{Pool: pool}
 		catalogSvc := &catalogpg.CatalogService{Repo: catalogRepo, SMS: notifySender.SMS, Commands: deviceCmds}
 		var htmlMailer reportspg.HTMLMailer
@@ -251,10 +254,12 @@ func main() {
 		branchesSvc := &branchespg.Service{Pool: pool}
 		rolesSvc := &rolespg.Service{Pool: pool}
 		maintenanceSvc := &maintenancepg.Service{Pool: pool, Log: log}
+		driverComplianceSvc := &drivercompliancepg.Service{Pool: pool, Log: log}
 		if smtp, ok := notifySender.Email.(*smtpmail.Sender); ok {
 			supportSvc.Mailer = smtp
 			supportSvc.NotifyTo = cfg.Email.From
 			maintenanceSvc.Mailer = smtp
+			driverComplianceSvc.Mailer = smtp
 		}
 		apiDeps = v1.Dependencies{
 			Auth:             composite,
@@ -283,6 +288,8 @@ func main() {
 			Branches:      branchesSvc,
 			Roles:         rolesSvc,
 			Maintenance:   maintenanceSvc,
+			DriverCompliance: driverComplianceSvc,
+			DispatchOps:      dispatchOpsSvc,
 			LocaleStore:        &authpg.LocaleRepo{Pool: pool},
 			PublicTrackLimiter: ratelimit.NewShared(pool, time.Minute, 60, "track:"),
 			AuthLoginLimiter:   ratelimit.NewShared(pool, time.Minute, cfg.AuthLoginRatePerMin, "login:"),
@@ -362,6 +369,16 @@ func main() {
 						log.Warn("maintenance reminders", "err", err)
 					} else if n > 0 {
 						log.Info("maintenance reminders sent", "count", n)
+					}
+					if n, err := driverComplianceSvc.RunDueReminders(ctx); err != nil {
+						log.Warn("driver expiry reminders", "err", err)
+					} else if n > 0 {
+						log.Info("driver expiry reminders sent", "count", n)
+					}
+					if n, err := dispatchOpsSvc.RunDueSchedules(ctx); err != nil {
+						log.Warn("dispatch recurring schedules", "err", err)
+					} else if n > 0 {
+						log.Info("dispatch recurring jobs materialized", "count", n)
 					}
 				}
 			}

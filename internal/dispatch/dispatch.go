@@ -33,25 +33,29 @@ const (
 
 // Job is a dispatch work unit.
 type Job struct {
-	ID             string     `json:"id"`
-	TenantID       string     `json:"tenantId"`
-	Reference      string     `json:"reference"`
-	CustomerName   string     `json:"customerName"`
-	Priority       string     `json:"priority"`
-	Status         string     `json:"status"`
-	VehicleID      string     `json:"vehicleId,omitempty"`
-	DriverID       string     `json:"driverId,omitempty"`
-	AssetID        string     `json:"assetId,omitempty"`
-	BranchID       string     `json:"branchId,omitempty"`
-	ScheduledStart *time.Time `json:"scheduledStart,omitempty"`
-	ScheduledEnd   *time.Time `json:"scheduledEnd,omitempty"`
-	Notes          string     `json:"notes,omitempty"`
-	CreatedBy      string     `json:"createdBy,omitempty"`
-	CreatedAt      time.Time  `json:"createdAt"`
-	UpdatedAt      time.Time  `json:"updatedAt"`
-	Stops          []Stop     `json:"stops,omitempty"`
-	VehiclePlate   string     `json:"vehiclePlate,omitempty"`
-	DriverName     string     `json:"driverName,omitempty"`
+	ID                   string     `json:"id"`
+	TenantID             string     `json:"tenantId"`
+	Reference            string     `json:"reference"`
+	CustomerName         string     `json:"customerName"`
+	Priority             string     `json:"priority"`
+	Status               string     `json:"status"`
+	VehicleID            string     `json:"vehicleId,omitempty"`
+	DriverID             string     `json:"driverId,omitempty"`
+	AssetID              string     `json:"assetId,omitempty"`
+	BranchID             string     `json:"branchId,omitempty"`
+	TemplateID           string     `json:"templateId,omitempty"`
+	RequiredPayloadKg    float64    `json:"requiredPayloadKg,omitempty"`
+	RequiredLicenseClass string     `json:"requiredLicenseClass,omitempty"`
+	FailureReasonCode    string     `json:"failureReasonCode,omitempty"`
+	ScheduledStart       *time.Time `json:"scheduledStart,omitempty"`
+	ScheduledEnd         *time.Time `json:"scheduledEnd,omitempty"`
+	Notes                string     `json:"notes,omitempty"`
+	CreatedBy            string     `json:"createdBy,omitempty"`
+	CreatedAt            time.Time  `json:"createdAt"`
+	UpdatedAt            time.Time  `json:"updatedAt"`
+	Stops                []Stop     `json:"stops,omitempty"`
+	VehiclePlate         string     `json:"vehiclePlate,omitempty"`
+	DriverName           string     `json:"driverName,omitempty"`
 }
 
 // Stop is an ordered stop on a job.
@@ -109,18 +113,21 @@ type POD struct {
 
 // CreateJobInput creates a job (optionally with stops).
 type CreateJobInput struct {
-	Reference      string
-	CustomerName   string
-	Priority       string
-	Notes          string
-	VehicleID      string
-	DriverID       string
-	AssetID        string
-	BranchID       string
-	ScheduledStart *time.Time
-	ScheduledEnd   *time.Time
-	CreatedBy      string
-	Stops          []StopInput
+	Reference            string
+	CustomerName         string
+	Priority             string
+	Notes                string
+	VehicleID            string
+	DriverID             string
+	AssetID              string
+	BranchID             string
+	TemplateID           string
+	RequiredPayloadKg    float64
+	RequiredLicenseClass string
+	ScheduledStart       *time.Time
+	ScheduledEnd         *time.Time
+	CreatedBy            string
+	Stops                []StopInput
 }
 
 // StopInput is used when creating/updating stops.
@@ -285,6 +292,7 @@ type Service interface {
 	UpdateJob(ctx context.Context, tenantID, id string, in UpdateJobInput) (Job, error)
 	AssignJob(ctx context.Context, tenantID, jobID, vehicleID, driverID, actorID string) (Job, []Blocker, error)
 	SetJobStatus(ctx context.Context, tenantID, jobID, status, reason, actorID string) (Job, error)
+	SetJobStatusWithFailure(ctx context.Context, tenantID, jobID, status, reason, failureReasonCode, actorID string) (Job, error)
 	Timeline(ctx context.Context, tenantID, jobID string) ([]Event, error)
 
 	AddStop(ctx context.Context, tenantID, jobID string, in StopInput) (Stop, error)

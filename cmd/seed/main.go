@@ -95,6 +95,9 @@ func clearSeedData(ctx context.Context, tx pgx.Tx) error {
 		`DELETE FROM job_events WHERE id LIKE 'seed_%' OR job_id LIKE 'seed_%' OR job_id LIKE 'job_demo_%'`,
 		`DELETE FROM job_stops WHERE id LIKE 'seed_%' OR job_id LIKE 'seed_%' OR job_id LIKE 'job_demo_%'`,
 		`DELETE FROM jobs WHERE id LIKE 'seed_%' OR id LIKE 'job_demo_%'`,
+		`DELETE FROM job_recurring_schedules WHERE id LIKE 'seed_%'`,
+		`DELETE FROM job_templates WHERE id LIKE 'seed_%'`,
+		`DELETE FROM job_failure_reasons WHERE id LIKE 'seed_%'`,
 		`DELETE FROM fuel_logs WHERE id LIKE 'seed_%'`,
 		`DELETE FROM driver_shifts WHERE id LIKE 'seed_%'`,
 		`DELETE FROM dvir_defects WHERE submission_id LIKE 'seed_%'`,
@@ -131,6 +134,10 @@ func clearSeedData(ctx context.Context, tx pgx.Tx) error {
 		`DELETE FROM compliance_docs WHERE id LIKE 'seed_%'`,
 		`DELETE FROM compliance_doc_types WHERE id LIKE 'seed_%'`,
 		`DELETE FROM maintenance_reminder_settings WHERE tenant_id = 'org_atlas'`,
+		`DELETE FROM driver_documents WHERE id LIKE 'seed_%' OR driver_id LIKE 'seed_%'`,
+		`DELETE FROM driver_training WHERE id LIKE 'seed_%' OR driver_id LIKE 'seed_%'`,
+		`DELETE FROM driver_incidents WHERE id LIKE 'seed_%' OR driver_id LIKE 'seed_%'`,
+		`DELETE FROM driver_reminder_settings WHERE tenant_id = 'org_atlas'`,
 		`DELETE FROM ifta_crossings WHERE id LIKE 'seed_%'`,
 		`DELETE FROM assets WHERE id LIKE 'seed_%'`,
 		`DELETE FROM drivers WHERE id LIKE 'seed_%'`,
@@ -376,13 +383,20 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		driverCount = 8
 	}
 	if err := mustExec(`
-		INSERT INTO drivers (id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip, branch_id) VALUES
-		($2,$1,'Youssef El Amrani','on-duty',$8,'+212661204418','valid',92,'2h ago',$12),
-		($3,$1,'Salma Bennani','on-duty',$9,'+212662881190','valid',88,'45m ago',$12),
-		($4,$1,'Karim Tazi','off-duty',$10,'+212670441221','expiring',74,'1d ago',$13),
-		($5,$1,'Omar El Fassi','on-duty',$11,'+212661998877','valid',81,'3h ago',$12),
-		($6,$1,'Rachid Mansouri','on-duty',$8,'+212661555010','valid',85,'2h ago',$12),
-		($7,$1,'Fatima Zahra Benali','rest',$9,'+212662555020','valid',90,'45m ago',$12)
+		INSERT INTO drivers (id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip, branch_id,
+			employee_id, employment_status, email, license_class, license_number, license_expiry, hire_date) VALUES
+		($2,$1,'Youssef El Amrani','on-duty',$8,'+212661204418','valid',92,'2h ago',$12,
+			'EMP-1001','active','youssef.elamrani@atlas-transport.ma','C','MA-C-204418','2027-05-15','2019-03-01'),
+		($3,$1,'Salma Bennani','on-duty',$9,'+212662881190','valid',88,'45m ago',$12,
+			'EMP-1002','active','salma.bennani@atlas-transport.ma','B','MA-B-881190','2028-01-20','2020-06-15'),
+		($4,$1,'Karim Tazi','off-duty',$10,'+212670441221','expiring',74,'1d ago',$13,
+			'EMP-1003','active','karim.tazi@atlas-transport.ma','C','MA-C-441221','2026-09-01','2018-11-10'),
+		($5,$1,'Omar El Fassi','on-duty',$11,'+212661998877','valid',81,'3h ago',$12,
+			'EMP-1004','active','omar.elfassi@atlas-transport.ma','C','MA-C-998877','2027-11-30','2021-02-01'),
+		($6,$1,'Rachid Mansouri','on-duty',$8,'+212661555010','valid',85,'2h ago',$12,
+			'EMP-1005','on_leave','rachid.mansouri@atlas-transport.ma','B','MA-B-555010','2027-08-12','2017-09-01'),
+		($7,$1,'Fatima Zahra Benali','rest',$9,'+212662555020','valid',90,'45m ago',$12,
+			'EMP-1006','active','fz.benali@atlas-transport.ma','B','MA-B-555020','2028-04-05','2022-01-15')
 	`, tenant, drvYoussef, drvSalma, drvKarim, drvOmar, drvRachid, drvFZ,
 		plate[veh1], plate[veh2], plate[veh3], plate[veh8], brCasa, brNorth); err != nil {
 		return err
@@ -786,6 +800,44 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 	}
 
 	if err := mustExec(`
+		INSERT INTO driver_documents (id, tenant_id, driver_id, kind, label, expiry, original_name, notes, created_at) VALUES
+		('seed_ddoc_1',$1,$2,'licence','Permis C scan','2027-05-15','permis-youssef.pdf','Primary licence copy',$5),
+		('seed_ddoc_2',$1,$2,'medical','Medical fitness','2026-10-01','medical-youssef.pdf','Annual medical',$5),
+		('seed_ddoc_3',$1,$4,'licence','Permis C scan','2026-09-01','permis-karim.pdf','Expiring soon',$5),
+		('seed_ddoc_4',$1,$3,'id_card','CNIE','2029-01-01','cnie-salma.pdf','',$5)
+	`, tenant, drvYoussef, drvSalma, drvKarim, now); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		INSERT INTO driver_training (id, tenant_id, driver_id, course_name, provider, completed_at, expires_at, notes, created_at, updated_at) VALUES
+		('seed_dtrn_1',$1,$2,'Defensive driving','ONCF Academy','2025-06-12','2027-06-12','Certificate on file',$5,$5),
+		('seed_dtrn_2',$1,$2,'ADR awareness','Atlas Safety','2024-11-01','2026-11-01','Hazardous goods awareness',$5,$5),
+		('seed_dtrn_3',$1,$4,'Defensive driving','ONCF Academy','2024-02-20','2026-02-20','Renewal due',$5,$5),
+		('seed_dtrn_4',$1,$3,'Customer service','Atlas HR','2025-01-15','','',$5,$5)
+	`, tenant, drvYoussef, drvOmar, drvKarim, now); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		INSERT INTO driver_incidents (id, tenant_id, driver_id, occurred_at, severity, category, description, status, notes, created_at, updated_at) VALUES
+		('seed_dinc_1',$1,$2,'2026-07-02','low','near_miss','Minor curb strike at Tangier Med gate','closed','No injury; coached',$4,$4),
+		('seed_dinc_2',$1,$3,'2026-05-18','medium','policy','Late DVIR submission before Casa run','open','Follow up with dispatcher',$4,$4)
+	`, tenant, drvKarim, drvYoussef, now); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		INSERT INTO driver_reminder_settings (tenant_id, days_before, recipients, active, updated_at) VALUES
+		($1,30,ARRAY['ops@atlas-transport.ma','hr@atlas-transport.ma'],true,$2)
+		ON CONFLICT (tenant_id) DO UPDATE SET
+			days_before=EXCLUDED.days_before, recipients=EXCLUDED.recipients,
+			active=EXCLUDED.active, updated_at=EXCLUDED.updated_at`,
+		tenant, now); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
 		INSERT INTO ifta_crossings (id, tenant_id, plate, from_juris, to_juris, date, odo) VALUES
 		('seed_ifta_1',$1,$2,'MA-CAS','MA-AGD','2026-07-25','210442'),
 		('seed_ifta_2',$1,$3,'MA-RBA','MA-KEN','2026-07-24','88210')
@@ -945,6 +997,56 @@ func seedDailyOps(
 		jobUnassigned, now.Add(2*time.Hour), now.Add(8*time.Hour),
 		jobActive, "seed_veh_3", drvKarim, now.Add(-1*time.Hour), now.Add(4*time.Hour), brNorth,
 		jobLate, "seed_veh_7", "seed_drv_6", now.Add(-2*time.Hour), now.Add(1*time.Hour)); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		UPDATE vehicles SET payload_capacity_kg = CASE id
+			WHEN $2 THEN 3500
+			WHEN $3 THEN 2500
+			WHEN $4 THEN 18000
+			ELSE COALESCE(payload_capacity_kg, 0)
+		END
+		WHERE tenant_id=$1 AND id IN ($2,$3,$4)`,
+		tenant, veh1, veh2, "seed_veh_3"); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		INSERT INTO job_templates (id, tenant_id, name, customer_name, priority, notes, branch_id,
+			required_payload_kg, required_license_class, stops_json, active, created_at, updated_at) VALUES
+		('seed_jtpl_1',$1,'Casa DC → Marjane','Marjane Casa','High','Standard retail delivery',$2,
+			1200,'C',
+			'[{"seq":0,"kind":"pickup","address":"Casablanca DC — Ain Sebaa","lat":33.605,"lng":-7.527},{"seq":1,"kind":"delivery","address":"Marjane Californie","lat":33.565,"lng":-7.645}]'::jsonb,
+			true,$3,$3),
+		('seed_jtpl_2',$1,'Rabat Hub milk run','Carrefour Rabat','Medium','Recurring Rabat loop',$2,
+			800,'B',
+			'[{"seq":0,"kind":"pickup","address":"Rabat Hub — Agdal","lat":34.001,"lng":-6.85},{"seq":1,"kind":"delivery","address":"Carrefour Agdal","lat":34.005,"lng":-6.855}]'::jsonb,
+			true,$3,$3)
+	`, tenant, brCasa, now); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		INSERT INTO job_recurring_schedules (id, tenant_id, template_id, name, interval_days, next_run_at, active, created_at, updated_at) VALUES
+		('seed_jrsc_1',$1,'seed_jtpl_2','Weekly Rabat milk run',7,$2,true,$3,$3)
+	`, tenant, now.Add(24*time.Hour), now); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		INSERT INTO job_failure_reasons (id, tenant_id, code, label, active, created_at, updated_at) VALUES
+		('seed_jfr_1',$1,'customer_absent','Customer absent / refused delivery',true,$2,$2),
+		('seed_jfr_2',$1,'vehicle_breakdown','Vehicle breakdown en route',true,$2,$2),
+		('seed_jfr_3',$1,'access_denied','Site access denied',true,$2,$2)
+	`, tenant, now); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		UPDATE jobs SET required_payload_kg=1200, required_license_class='C', template_id='seed_jtpl_1'
+		WHERE id=$1 AND tenant_id=$2`,
+		jobAssigned, tenant); err != nil {
 		return err
 	}
 

@@ -6,23 +6,26 @@ import (
 )
 
 type Driver struct {
-	ID            string `json:"id"`
-	TenantID      string `json:"tenantId"`
-	Name          string `json:"name"`
-	Status        string `json:"status"`
-	VehiclePlate  string `json:"vehiclePlate"`
-	Phone         string `json:"phone"`
-	License       string `json:"license"`
-	LicenseClass  string `json:"licenseClass,omitempty"`
-	LicenseNumber string `json:"licenseNumber,omitempty"`
-	LicenseExpiry string `json:"licenseExpiry,omitempty"`
-	HireDate      string `json:"hireDate,omitempty"`
-	Notes         string `json:"notes,omitempty"`
-	PhotoKey      string `json:"-"`
-	PhotoURL      string `json:"photoUrl,omitempty"`
-	Safety        int    `json:"safety"`
-	LastTrip      string `json:"lastTrip"`
-	BranchID      string `json:"branchId,omitempty"`
+	ID               string `json:"id"`
+	TenantID         string `json:"tenantId"`
+	Name             string `json:"name"`
+	Status           string `json:"status"`
+	VehiclePlate     string `json:"vehiclePlate"`
+	Phone            string `json:"phone"`
+	Email            string `json:"email,omitempty"`
+	License          string `json:"license"`
+	LicenseClass     string `json:"licenseClass,omitempty"`
+	LicenseNumber    string `json:"licenseNumber,omitempty"`
+	LicenseExpiry    string `json:"licenseExpiry,omitempty"`
+	HireDate         string `json:"hireDate,omitempty"`
+	EmployeeID       string `json:"employeeId,omitempty"`
+	EmploymentStatus string `json:"employmentStatus,omitempty"`
+	Notes            string `json:"notes,omitempty"`
+	PhotoKey         string `json:"-"`
+	PhotoURL         string `json:"photoUrl,omitempty"`
+	Safety           int    `json:"safety"`
+	LastTrip         string `json:"lastTrip"`
+	BranchID         string `json:"branchId,omitempty"`
 }
 
 type Asset struct {

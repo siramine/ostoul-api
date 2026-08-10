@@ -50,7 +50,8 @@ func (s *Service) appendEvent(ctx context.Context, tenantID, jobID, stopID, typ,
 }
 
 const jobCols = `id, tenant_id, reference, customer_name, priority, status, vehicle_id, driver_id, asset_id,
-	scheduled_start, scheduled_end, notes, created_by, created_at, updated_at, COALESCE(branch_id,'')`
+	scheduled_start, scheduled_end, notes, created_by, created_at, updated_at, COALESCE(branch_id,''),
+	COALESCE(template_id,''), COALESCE(required_payload_kg,0), COALESCE(required_license_class,''), COALESCE(failure_reason_code,'')`
 
 func scanJob(scan func(dest ...any) error) (dispatch.Job, error) {
 	var j dispatch.Job
@@ -58,6 +59,7 @@ func scanJob(scan func(dest ...any) error) (dispatch.Job, error) {
 	err := scan(
 		&j.ID, &j.TenantID, &j.Reference, &j.CustomerName, &j.Priority, &j.Status,
 		&j.VehicleID, &j.DriverID, &j.AssetID, &start, &end, &j.Notes, &j.CreatedBy, &j.CreatedAt, &j.UpdatedAt, &j.BranchID,
+		&j.TemplateID, &j.RequiredPayloadKg, &j.RequiredLicenseClass, &j.FailureReasonCode,
 	)
 	if err != nil {
 		return j, err
@@ -237,6 +239,9 @@ func (s *Service) CreateJob(ctx context.Context, tenantID string, in dispatch.Cr
 		DriverID:       in.DriverID,
 		AssetID:        in.AssetID,
 		BranchID:       in.BranchID,
+		TemplateID:     in.TemplateID,
+		RequiredPayloadKg: in.RequiredPayloadKg,
+		RequiredLicenseClass: in.RequiredLicenseClass,
 		ScheduledStart: in.ScheduledStart,
 		ScheduledEnd:   in.ScheduledEnd,
 		Notes:          in.Notes,
@@ -249,10 +254,12 @@ func (s *Service) CreateJob(ctx context.Context, tenantID string, in dispatch.Cr
 	}
 	_, err := s.Repo.Pool.Exec(ctx, `
 		INSERT INTO jobs (id, tenant_id, reference, customer_name, priority, status, vehicle_id, driver_id, asset_id,
-			scheduled_start, scheduled_end, notes, created_by, created_at, updated_at, branch_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+			scheduled_start, scheduled_end, notes, created_by, created_at, updated_at, branch_id,
+			template_id, required_payload_kg, required_license_class)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
 		j.ID, j.TenantID, j.Reference, j.CustomerName, j.Priority, j.Status, j.VehicleID, j.DriverID, j.AssetID,
-		j.ScheduledStart, j.ScheduledEnd, j.Notes, j.CreatedBy, j.CreatedAt, j.UpdatedAt, j.BranchID)
+		j.ScheduledStart, j.ScheduledEnd, j.Notes, j.CreatedBy, j.CreatedAt, j.UpdatedAt, j.BranchID,
+		j.TemplateID, j.RequiredPayloadKg, j.RequiredLicenseClass)
 	if err != nil {
 		return dispatch.Job{}, err
 	}
@@ -345,13 +352,19 @@ func (s *Service) AssignJob(ctx context.Context, tenantID, jobID, vehicleID, dri
 	if err != nil {
 		return dispatch.Job{}, nil, err
 	}
+	j0, err := s.Repo.getJob(ctx, tenantID, jobID)
+	if err != nil {
+		return j0, blockers, err
+	}
+	capBlocks, err := s.capacityGates(ctx, tenantID, j0, vehicleID, driverID)
+	if err != nil {
+		return dispatch.Job{}, nil, err
+	}
+	blockers = append(blockers, capBlocks...)
 	if dispatch.HasBlockingGate(blockers) {
 		return dispatch.Job{}, blockers, apperr.Conflict("assignment blocked")
 	}
-	j, err := s.Repo.getJob(ctx, tenantID, jobID)
-	if err != nil {
-		return j, blockers, err
-	}
+	j := j0
 	if j.Status != dispatch.StatusDraft && j.Status != dispatch.StatusUnassigned && j.Status != dispatch.StatusAssigned {
 		return j, blockers, apperr.Validation("job cannot be assigned in status " + j.Status)
 	}
@@ -379,7 +392,40 @@ func (s *Service) AssignJob(ctx context.Context, tenantID, jobID, vehicleID, dri
 	return out, blockers, err
 }
 
+func (s *Service) capacityGates(ctx context.Context, tenantID string, job dispatch.Job, vehicleID, driverID string) ([]dispatch.Blocker, error) {
+	var blockers []dispatch.Blocker
+	if job.RequiredPayloadKg > 0 {
+		var capacity float64
+		_ = s.Repo.Pool.QueryRow(ctx, `
+			SELECT COALESCE(payload_capacity_kg,0) FROM vehicles WHERE id=$1 AND tenant_id=$2`,
+			vehicleID, tenantID).Scan(&capacity)
+		if capacity > 0 && capacity < job.RequiredPayloadKg {
+			blockers = append(blockers, dispatch.Blocker{
+				Code: "capacity_insufficient", Message: "vehicle payload capacity below job requirement", Severity: "block",
+			})
+		}
+	}
+	if job.RequiredLicenseClass != "" {
+		var licenseClass string
+		_ = s.Repo.Pool.QueryRow(ctx, `
+			SELECT COALESCE(license_class,'') FROM drivers WHERE id=$1 AND tenant_id=$2`,
+			driverID, tenantID).Scan(&licenseClass)
+		req := strings.ToUpper(strings.TrimSpace(job.RequiredLicenseClass))
+		have := strings.ToUpper(strings.TrimSpace(licenseClass))
+		if have != req {
+			blockers = append(blockers, dispatch.Blocker{
+				Code: "license_ineligible", Message: "driver licence class does not meet job requirement", Severity: "block",
+			})
+		}
+	}
+	return blockers, nil
+}
+
 func (s *Service) SetJobStatus(ctx context.Context, tenantID, jobID, status, reason, actorID string) (dispatch.Job, error) {
+	return s.SetJobStatusWithFailure(ctx, tenantID, jobID, status, reason, "", actorID)
+}
+
+func (s *Service) SetJobStatusWithFailure(ctx context.Context, tenantID, jobID, status, reason, failureReasonCode, actorID string) (dispatch.Job, error) {
 	j, err := s.Repo.getJob(ctx, tenantID, jobID)
 	if err != nil {
 		return j, err
@@ -390,15 +436,20 @@ func (s *Service) SetJobStatus(ctx context.Context, tenantID, jobID, status, rea
 	from := j.Status
 	j.Status = status
 	j.UpdatedAt = time.Now().UTC()
-	_, err = s.Repo.Pool.Exec(ctx, `UPDATE jobs SET status=$3, updated_at=$4 WHERE id=$1 AND tenant_id=$2`,
-		jobID, tenantID, status, j.UpdatedAt)
+	if status == dispatch.StatusFailed && failureReasonCode != "" {
+		j.FailureReasonCode = failureReasonCode
+	}
+	_, err = s.Repo.Pool.Exec(ctx, `
+		UPDATE jobs SET status=$3, updated_at=$4, failure_reason_code=CASE WHEN $3='failed' AND $5<>'' THEN $5 ELSE failure_reason_code END
+		WHERE id=$1 AND tenant_id=$2`,
+		jobID, tenantID, status, j.UpdatedAt, failureReasonCode)
 	if err != nil {
 		return j, err
 	}
 	_ = s.appendEvent(ctx, tenantID, jobID, "", "job.status_changed", actorID, map[string]any{
-		"from": from, "to": status, "reason": reason,
+		"from": from, "to": status, "reason": reason, "failureReasonCode": failureReasonCode,
 	})
-	s.publish(ctx, eventbus.TypeJobStatusChanged, tenantID, "job.status:"+jobID+":"+status, map[string]any{
+	s.publish(ctx, eventbus.TypeJobStatusChanged, tenantID, "job.status:"+jobID+":"+status+":"+j.UpdatedAt.Format(time.RFC3339Nano), map[string]any{
 		"jobId": jobID, "from": from, "to": status,
 	})
 	return s.GetJob(ctx, tenantID, jobID)

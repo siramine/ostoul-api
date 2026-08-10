@@ -49,7 +49,8 @@ func (r *CatalogRepo) ListDrivers(ctx context.Context, tenantID string) ([]catal
 func (r *CatalogRepo) ListDriversFiltered(ctx context.Context, tenantID string, branchIDs *[]string, branchID string) ([]catalog.Driver, error) {
 	q := `
 		SELECT id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip,
-			license_class, license_number, license_expiry, hire_date, notes, photo_key, COALESCE(branch_id,'')
+			license_class, license_number, license_expiry, hire_date, notes, photo_key, COALESCE(branch_id,''),
+			COALESCE(employee_id,''), COALESCE(employment_status,'active'), COALESCE(email,'')
 		FROM drivers WHERE tenant_id=$1`
 	args := []any{tenantID}
 	n := 2
@@ -77,7 +78,8 @@ func (r *CatalogRepo) ListDriversFiltered(ctx context.Context, tenantID string, 
 	for rows.Next() {
 		var d catalog.Driver
 		if err := rows.Scan(&d.ID, &d.TenantID, &d.Name, &d.Status, &d.VehiclePlate, &d.Phone, &d.License, &d.Safety, &d.LastTrip,
-			&d.LicenseClass, &d.LicenseNumber, &d.LicenseExpiry, &d.HireDate, &d.Notes, &d.PhotoKey, &d.BranchID); err != nil {
+			&d.LicenseClass, &d.LicenseNumber, &d.LicenseExpiry, &d.HireDate, &d.Notes, &d.PhotoKey, &d.BranchID,
+			&d.EmployeeID, &d.EmploymentStatus, &d.Email); err != nil {
 			return nil, err
 		}
 		if d.PhotoKey != "" {

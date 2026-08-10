@@ -32,6 +32,8 @@ const (
 	EntitlementBranches         = "branches"
 	EntitlementCustomRoles      = "custom_roles"
 	EntitlementMaintenanceDepth = "maintenance_depth"
+	EntitlementDriverCompliance = "driver_compliance"
+	EntitlementDispatchOps      = "dispatch_ops"
 )
 
 // Subscription describes a tenant commercial plan.
@@ -124,7 +126,7 @@ func PlanEntitlements(plan string) []string {
 			EntitlementReliability, EntitlementTrackingLinks, EntitlementScheduledReports,
 			EntitlementFuelAnalytics, EntitlementOnboarding, EntitlementInstallWorkflow,
 			EntitlementHardwareStock, EntitlementWarranty, EntitlementSupport,
-			EntitlementMaintenanceDepth,
+			EntitlementMaintenanceDepth, EntitlementDriverCompliance, EntitlementDispatchOps,
 		}
 	case "enterprise":
 		return []string{
@@ -134,7 +136,8 @@ func PlanEntitlements(plan string) []string {
 			EntitlementTrackingLinks, EntitlementScheduledReports, EntitlementFuelAnalytics,
 			EntitlementOnboarding, EntitlementInstallWorkflow,
 			EntitlementHardwareStock, EntitlementWarranty, EntitlementSupport,
-			EntitlementMaintenanceDepth, EntitlementBranches, EntitlementCustomRoles,
+			EntitlementMaintenanceDepth, EntitlementDriverCompliance, EntitlementDispatchOps,
+			EntitlementBranches, EntitlementCustomRoles,
 		}
 	default:
 		// Unknown plans get starter capabilities only.

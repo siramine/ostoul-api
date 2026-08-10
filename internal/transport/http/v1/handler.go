@@ -17,6 +17,8 @@ import (
 	"github.com/ostoul/ostoul-api/internal/catalog"
 	"github.com/ostoul/ostoul-api/internal/devices"
 	"github.com/ostoul/ostoul-api/internal/dispatch"
+	"github.com/ostoul/ostoul-api/internal/dispatchops"
+	"github.com/ostoul/ostoul-api/internal/drivercompliance"
 	"github.com/ostoul/ostoul-api/internal/exports"
 	"github.com/ostoul/ostoul-api/internal/flags"
 	"github.com/ostoul/ostoul-api/internal/fleets"
@@ -90,6 +92,8 @@ type Dependencies struct {
 	Branches           branches.Service
 	Roles              roles.Service
 	Maintenance        maintenance.Service
+	DriverCompliance   drivercompliance.Service
+	DispatchOps        dispatchops.Service
 	LocaleStore        LocaleStore
 	PublicTrackLimiter ratelimit.KeyLimiter
 	AuthLoginLimiter   ratelimit.KeyLimiter
@@ -230,10 +234,25 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/jobs/{id}", h.withAuth(h.getJob))
 	h.mux.Handle("PATCH /api/v1/jobs/{id}", h.withWrite(h.updateJob))
 	h.mux.Handle("POST /api/v1/jobs/{id}/assign", h.withWrite(h.assignJob))
-	h.mux.Handle("POST /api/v1/jobs/{id}/status", h.withDriverWrite(h.setJobStatus))
+	h.mux.Handle("POST /api/v1/jobs/{id}/status", h.withDriverWrite(h.setJobStatusWithOps))
 	h.mux.Handle("GET /api/v1/jobs/{id}/timeline", h.withAuth(h.jobTimeline))
 	h.mux.Handle("POST /api/v1/jobs/{id}/stops", h.withWrite(h.addJobStop))
 	h.mux.Handle("PUT /api/v1/jobs/{id}/stops/order", h.withWrite(h.reorderJobStops))
+
+	h.mux.Handle("GET /api/v1/dispatch/templates", h.withAuth(h.listJobTemplates))
+	h.mux.Handle("POST /api/v1/dispatch/templates", h.withWrite(h.createJobTemplate))
+	h.mux.Handle("PATCH /api/v1/dispatch/templates/{id}", h.withWrite(h.patchJobTemplate))
+	h.mux.Handle("DELETE /api/v1/dispatch/templates/{id}", h.withWrite(h.deleteJobTemplate))
+	h.mux.Handle("POST /api/v1/dispatch/templates/{id}/materialize", h.withWrite(h.materializeJobTemplate))
+	h.mux.Handle("GET /api/v1/dispatch/schedules", h.withAuth(h.listJobSchedules))
+	h.mux.Handle("POST /api/v1/dispatch/schedules", h.withWrite(h.createJobSchedule))
+	h.mux.Handle("PATCH /api/v1/dispatch/schedules/{id}", h.withWrite(h.patchJobSchedule))
+	h.mux.Handle("DELETE /api/v1/dispatch/schedules/{id}", h.withWrite(h.deleteJobSchedule))
+	h.mux.Handle("GET /api/v1/dispatch/failure-reasons", h.withAuth(h.listFailureReasons))
+	h.mux.Handle("POST /api/v1/dispatch/failure-reasons", h.withWrite(h.createFailureReason))
+	h.mux.Handle("PATCH /api/v1/dispatch/failure-reasons/{id}", h.withWrite(h.patchFailureReason))
+	h.mux.Handle("DELETE /api/v1/dispatch/failure-reasons/{id}", h.withWrite(h.deleteFailureReason))
+	h.mux.Handle("POST /api/v1/dispatch/jobs/import", h.withWrite(h.importJobsCSV))
 	h.mux.Handle("PATCH /api/v1/jobs/{id}/stops/{stopId}", h.withWrite(h.updateJobStop))
 	h.mux.Handle("DELETE /api/v1/jobs/{id}/stops/{stopId}", h.withWrite(h.deleteJobStop))
 	h.mux.Handle("POST /api/v1/jobs/{id}/stops/{stopId}/arrive", h.withDriverWrite(h.arriveJobStop))
@@ -414,6 +433,8 @@ func (h *Handler) routes() {
 
 	h.mux.Handle("GET /api/v1/drivers", h.withAuth(h.listDrivers))
 	h.mux.Handle("POST /api/v1/drivers", h.withWrite(h.createDriver))
+	h.mux.Handle("GET /api/v1/drivers/reminder-settings", h.withAuth(h.getDriverReminders))
+	h.mux.Handle("PATCH /api/v1/drivers/reminder-settings", h.withWrite(h.patchDriverReminders))
 	h.mux.Handle("GET /api/v1/drivers/{id}", h.withAuth(h.getDriver))
 	h.mux.Handle("PATCH /api/v1/drivers/{id}", h.withWrite(h.updateDriver))
 	h.mux.Handle("POST /api/v1/drivers/{id}/assign-vehicle", h.withWrite(h.assignDriverVehicle))
@@ -421,6 +442,18 @@ func (h *Handler) routes() {
 	h.mux.Handle("DELETE /api/v1/drivers/{id}/photo", h.withWrite(h.deleteDriverPhoto))
 	h.mux.Handle("GET /api/v1/drivers/{id}/messages", h.withAuth(h.listDriverMessages))
 	h.mux.Handle("POST /api/v1/drivers/{id}/messages", h.withDriverWrite(h.createDriverMessage))
+	h.mux.Handle("GET /api/v1/drivers/{id}/documents", h.withAuth(h.listDriverDocuments))
+	h.mux.Handle("POST /api/v1/drivers/{id}/documents", h.withWrite(h.createDriverDocument))
+	h.mux.Handle("GET /api/v1/drivers/{id}/documents/{docId}/download", h.withAuth(h.downloadDriverDocument))
+	h.mux.Handle("DELETE /api/v1/drivers/{id}/documents/{docId}", h.withWrite(h.deleteDriverDocument))
+	h.mux.Handle("GET /api/v1/drivers/{id}/training", h.withAuth(h.listDriverTraining))
+	h.mux.Handle("POST /api/v1/drivers/{id}/training", h.withWrite(h.createDriverTraining))
+	h.mux.Handle("PATCH /api/v1/drivers/{id}/training/{trainingId}", h.withWrite(h.patchDriverTraining))
+	h.mux.Handle("DELETE /api/v1/drivers/{id}/training/{trainingId}", h.withWrite(h.deleteDriverTraining))
+	h.mux.Handle("GET /api/v1/drivers/{id}/incidents", h.withAuth(h.listDriverIncidents))
+	h.mux.Handle("POST /api/v1/drivers/{id}/incidents", h.withWrite(h.createDriverIncident))
+	h.mux.Handle("PATCH /api/v1/drivers/{id}/incidents/{incidentId}", h.withWrite(h.patchDriverIncident))
+	h.mux.Handle("DELETE /api/v1/drivers/{id}/incidents/{incidentId}", h.withWrite(h.deleteDriverIncident))
 	h.mux.Handle("POST /api/v1/driver-messages/{id}/read", h.withDriverWrite(h.markDriverMessageRead))
 
 	h.mux.Handle("GET /api/v1/assets", h.withAuth(h.listAssets))

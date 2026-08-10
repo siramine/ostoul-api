@@ -185,17 +185,19 @@ func (h *Handler) createJob(w http.ResponseWriter, r *http.Request) {
 	}
 	p, _ := auth.FromContext(r.Context())
 	var body struct {
-		Reference      string `json:"reference"`
-		CustomerName   string `json:"customerName"`
-		Priority       string `json:"priority"`
-		Notes          string `json:"notes"`
-		VehicleID      string `json:"vehicleId"`
-		DriverID       string `json:"driverId"`
-		AssetID        string `json:"assetId"`
-		BranchID       string `json:"branchId"`
-		ScheduledStart string `json:"scheduledStart"`
-		ScheduledEnd   string `json:"scheduledEnd"`
-		Stops          []struct {
+		Reference            string `json:"reference"`
+		CustomerName         string `json:"customerName"`
+		Priority             string `json:"priority"`
+		Notes                string `json:"notes"`
+		VehicleID            string `json:"vehicleId"`
+		DriverID             string `json:"driverId"`
+		AssetID              string `json:"assetId"`
+		BranchID             string `json:"branchId"`
+		RequiredPayloadKg    float64 `json:"requiredPayloadKg"`
+		RequiredLicenseClass string  `json:"requiredLicenseClass"`
+		ScheduledStart       string `json:"scheduledStart"`
+		ScheduledEnd         string `json:"scheduledEnd"`
+		Stops                []struct {
 			Kind        string  `json:"kind"`
 			SiteID      string  `json:"siteId"`
 			Address     string  `json:"address"`
@@ -211,17 +213,19 @@ func (h *Handler) createJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := dispatch.CreateJobInput{
-		Reference:      body.Reference,
-		CustomerName:   body.CustomerName,
-		Priority:       body.Priority,
-		Notes:          body.Notes,
-		VehicleID:      body.VehicleID,
-		DriverID:       body.DriverID,
-		AssetID:        body.AssetID,
-		BranchID:       body.BranchID,
-		ScheduledStart: parseOptTime(body.ScheduledStart),
-		ScheduledEnd:   parseOptTime(body.ScheduledEnd),
-		CreatedBy:      p.UserID,
+		Reference:            body.Reference,
+		CustomerName:         body.CustomerName,
+		Priority:             body.Priority,
+		Notes:                body.Notes,
+		VehicleID:            body.VehicleID,
+		DriverID:             body.DriverID,
+		AssetID:              body.AssetID,
+		BranchID:             body.BranchID,
+		RequiredPayloadKg:    body.RequiredPayloadKg,
+		RequiredLicenseClass: body.RequiredLicenseClass,
+		ScheduledStart:       parseOptTime(body.ScheduledStart),
+		ScheduledEnd:         parseOptTime(body.ScheduledEnd),
+		CreatedBy:            p.UserID,
 	}
 	for _, st := range body.Stops {
 		in.Stops = append(in.Stops, dispatch.StopInput{
