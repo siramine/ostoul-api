@@ -11,6 +11,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/ostoul/ostoul-api/internal/alerts"
 	"github.com/ostoul/ostoul-api/internal/auth"
+	"github.com/ostoul/ostoul-api/internal/billing"
 	"github.com/ostoul/ostoul-api/internal/catalog"
 	"github.com/ostoul/ostoul-api/internal/flags"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
@@ -53,18 +54,33 @@ func (h *Handler) patchOrg(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Name string `json:"name"`
+		Name           string `json:"name"`
+		UpdateBranding bool   `json:"updateBranding"`
+		ReportHeader   string `json:"reportHeader"`
+		ReportFooter   string `json:"reportFooter"`
 	}
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		httpx.WriteError(w, err)
 		return
 	}
-	org, err := h.deps.Orgs.UpdateOrg(r.Context(), tid, body.Name)
+	if body.UpdateBranding && !h.requireEntitlement(w, r, billing.EntitlementOrgBranding) {
+		return
+	}
+	org, err := h.deps.Orgs.UpdateOrg(r.Context(), tid, auth.OrgUpdate{
+		Name:          body.Name,
+		ApplyBranding: body.UpdateBranding,
+		ReportHeader:  body.ReportHeader,
+		ReportFooter:  body.ReportFooter,
+	})
 	if err != nil {
 		httpx.WriteError(w, err)
 		return
 	}
-	h.recordAudit(r, tid, "org.update", tid)
+	action := "org.update"
+	if body.UpdateBranding {
+		action = "org.branding.update"
+	}
+	h.recordAudit(r, tid, action, tid)
 	httpx.WriteJSON(w, http.StatusOK, org)
 }
 

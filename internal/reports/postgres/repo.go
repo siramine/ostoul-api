@@ -335,7 +335,14 @@ func (s *Service) buildSnapshot(ctx context.Context, tenantID string, from, to t
 	var snap reports.Snapshot
 	snap.PeriodStart = from
 	snap.PeriodEnd = to
-	_ = s.Pool.QueryRow(ctx, `SELECT name FROM tenants WHERE id=$1`, tenantID).Scan(&snap.TenantName)
+	_ = s.Pool.QueryRow(ctx, `
+		SELECT name, COALESCE(report_header,''), COALESCE(report_footer,''), COALESCE(logo_storage_key,'')
+		FROM tenants WHERE id=$1`, tenantID).
+		Scan(&snap.TenantName, &snap.ReportHeader, &snap.ReportFooter, &snap.LogoURL)
+	if snap.LogoURL != "" {
+		// Marker for render: non-empty means “has logo”; HTML uses cid/relative note.
+		snap.LogoURL = "logo"
+	}
 	_ = s.Pool.QueryRow(ctx, `
 		SELECT COALESCE(sum(distance_km),0) FROM analytics_distance_day
 		WHERE tenant_id=$1 AND day >= $2::date AND day < $3::date`, tenantID, from, to).Scan(&snap.DistanceKm)
@@ -479,10 +486,13 @@ func renderExecutive(locale string, snap reports.Snapshot) (subject, body string
 	periodStart := snap.PeriodStart.Format("2006-01-02")
 	periodEnd := snap.PeriodEnd.Format("2006-01-02")
 	actions := actionList(i18n.LocalizeReportActions(locale, snap.ActionSummary))
+	brandHead := brandingHeaderHTML(snap)
+	brandFoot := brandingFooterHTML(snap, locale)
 	switch locale {
 	case "fr":
 		subject = fmt.Sprintf("Rapport opérationnel — %s", snap.TenantName)
 		body = fmt.Sprintf(`<!DOCTYPE html><html lang="fr"><body style="font-family:sans-serif;color:#222">
+%s
 <h1>%s</h1>
 <p>Période : %s → %s</p>
 <ul>
@@ -493,14 +503,15 @@ func renderExecutive(locale string, snap reports.Snapshot) (subject, body string
 <li>Maintenance ouverte : <strong>%d</strong> · Alertes actives : <strong>%d</strong></li>
 </ul>
 <h2>Actions</h2><ul>%s</ul>
-<p style="color:#666;font-size:12px">Ostoul — rapport automatique</p>
-</body></html>`, name, periodStart, periodEnd,
+%s
+</body></html>`, brandHead, name, periodStart, periodEnd,
 			snap.DistanceKm, snap.ActiveVehicles, snap.StaleOrOffline, snap.CompletedJobs, snap.LateJobs,
-			snap.FuelLiters, snap.FuelCostMAD, snap.MaintenanceDue, snap.OpenAlerts, actions)
+			snap.FuelLiters, snap.FuelCostMAD, snap.MaintenanceDue, snap.OpenAlerts, actions, brandFoot)
 		return subject, body
 	case "ar":
 		subject = fmt.Sprintf("تقرير العمليات — %s", snap.TenantName)
 		body = fmt.Sprintf(`<!DOCTYPE html><html lang="ar" dir="rtl"><body style="font-family:sans-serif;color:#222">
+%s
 <h1>%s</h1>
 <p>الفترة: %s → %s</p>
 <ul>
@@ -511,14 +522,15 @@ func renderExecutive(locale string, snap reports.Snapshot) (subject, body string
 <li>الصيانة المفتوحة: <strong>%d</strong> · التنبيهات النشطة: <strong>%d</strong></li>
 </ul>
 <h2>ملخص الإجراءات</h2><ul>%s</ul>
-<p style="color:#666;font-size:12px">Ostoul — تقرير تلقائي</p>
-</body></html>`, name, periodStart, periodEnd,
+%s
+</body></html>`, brandHead, name, periodStart, periodEnd,
 			snap.DistanceKm, snap.ActiveVehicles, snap.StaleOrOffline, snap.CompletedJobs, snap.LateJobs,
-			snap.FuelLiters, snap.FuelCostMAD, snap.MaintenanceDue, snap.OpenAlerts, actions)
+			snap.FuelLiters, snap.FuelCostMAD, snap.MaintenanceDue, snap.OpenAlerts, actions, brandFoot)
 		return subject, body
 	}
 	subject = fmt.Sprintf("Executive operations report — %s", snap.TenantName)
 	body = fmt.Sprintf(`<!DOCTYPE html><html lang="en"><body style="font-family:sans-serif;color:#222">
+%s
 <h1>%s</h1>
 <p>Period: %s → %s</p>
 <ul>
@@ -529,11 +541,38 @@ func renderExecutive(locale string, snap reports.Snapshot) (subject, body string
 <li>Open maintenance: <strong>%d</strong> · Open alerts: <strong>%d</strong></li>
 </ul>
 <h2>Action summary</h2><ul>%s</ul>
-<p style="color:#666;font-size:12px">Ostoul — automated report</p>
-</body></html>`, name, periodStart, periodEnd,
+%s
+</body></html>`, brandHead, name, periodStart, periodEnd,
 		snap.DistanceKm, snap.ActiveVehicles, snap.StaleOrOffline, snap.CompletedJobs, snap.LateJobs,
-		snap.FuelLiters, snap.FuelCostMAD, snap.MaintenanceDue, snap.OpenAlerts, actionList(snap.ActionSummary))
+		snap.FuelLiters, snap.FuelCostMAD, snap.MaintenanceDue, snap.OpenAlerts, actionList(snap.ActionSummary), brandFoot)
 	return subject, body
+}
+
+func brandingHeaderHTML(snap reports.Snapshot) string {
+	var b strings.Builder
+	if snap.LogoURL != "" {
+		b.WriteString(`<p style="margin:0 0 8px"><strong>[Logo]</strong></p>`)
+	}
+	if h := strings.TrimSpace(snap.ReportHeader); h != "" {
+		b.WriteString(`<p style="margin:0 0 12px;color:#444">`)
+		b.WriteString(html.EscapeString(h))
+		b.WriteString(`</p>`)
+	}
+	return b.String()
+}
+
+func brandingFooterHTML(snap reports.Snapshot, locale string) string {
+	defaultFoot := map[string]string{
+		"fr": "Ostoul — rapport automatique",
+		"ar": "Ostoul — تقرير تلقائي",
+	}[locale]
+	if defaultFoot == "" {
+		defaultFoot = "Ostoul — automated report"
+	}
+	if f := strings.TrimSpace(snap.ReportFooter); f != "" {
+		return `<p style="color:#666;font-size:12px">` + html.EscapeString(f) + `</p>`
+	}
+	return `<p style="color:#666;font-size:12px">` + html.EscapeString(defaultFoot) + `</p>`
 }
 
 func actionList(items []string) string {

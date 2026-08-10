@@ -94,6 +94,24 @@ func TestPlanEntitlements(t *testing.T) {
 	if !billing.HasEntitlement("enterprise", billing.EntitlementHardwareCatalog) {
 		t.Fatal("enterprise must include hardware_catalog")
 	}
+	if billing.HasEntitlement("starter", billing.EntitlementOrgBranding) {
+		t.Fatal("starter must not include org_branding")
+	}
+	if !billing.HasEntitlement("professional", billing.EntitlementOrgBranding) {
+		t.Fatal("professional must include org_branding")
+	}
+	if !billing.HasEntitlement("professional", billing.EntitlementSavedViews) {
+		t.Fatal("professional must include saved_views")
+	}
+	if !billing.HasEntitlement("enterprise", billing.EntitlementSavedViews) {
+		t.Fatal("enterprise must include saved_views")
+	}
+	if billing.HasEntitlement("professional", billing.EntitlementDataGovernance) {
+		t.Fatal("professional must not include data_governance")
+	}
+	if !billing.HasEntitlement("enterprise", billing.EntitlementDataGovernance) {
+		t.Fatal("enterprise must include data_governance")
+	}
 }
 
 func TestInactiveSubscription(t *testing.T) {

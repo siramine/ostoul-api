@@ -134,6 +134,9 @@ type Run struct {
 // Snapshot is assembled KPI content for a period.
 type Snapshot struct {
 	TenantName       string
+	ReportHeader     string
+	ReportFooter     string
+	LogoURL          string
 	PeriodStart      time.Time
 	PeriodEnd        time.Time
 	DistanceKm       float64

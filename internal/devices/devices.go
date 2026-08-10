@@ -29,7 +29,8 @@ type Device struct {
 	Firmware        string    `json:"firmware,omitempty"`
 	Mapped          bool      `json:"mapped"`
 	TraccarDeviceID string    `json:"-"` // infrastructure mapping only — never on public API
-	LastMessageAt   time.Time `json:"lastMessageAt,omitempty"`
+	LastMessageAt   time.Time  `json:"lastMessageAt,omitempty"`
+	DeletedAt       *time.Time `json:"deletedAt,omitempty"`
 }
 
 // Assignment is a historical link between a device and a vehicle.
@@ -74,6 +75,8 @@ type Repository interface {
 	List(ctx context.Context, tenantID string) ([]Device, error)
 	Create(ctx context.Context, d Device) (Device, error)
 	Update(ctx context.Context, d Device) (Device, error)
+	SoftDelete(ctx context.Context, tenantID, id string) error
+	Restore(ctx context.Context, tenantID, id string) error
 }
 
 // Service is the devices application boundary.
@@ -89,4 +92,6 @@ type Service interface {
 	// EnsureMapping registers the device in Traccar and upserts device_mappings.
 	// Used by seed/simulate to share the same path as Provision.
 	EnsureMapping(ctx context.Context, tenantID, id string) (Device, error)
+	SoftDelete(ctx context.Context, tenantID, id string) error
+	Restore(ctx context.Context, tenantID, id string) error
 }

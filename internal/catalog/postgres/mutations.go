@@ -50,20 +50,12 @@ func (r *CatalogRepo) CreateDriver(ctx context.Context, d catalog.Driver) (catal
 }
 
 func (r *CatalogRepo) GetDriver(ctx context.Context, tenantID, id string) (catalog.Driver, error) {
-	var d catalog.Driver
-	err := r.Pool.QueryRow(ctx, `
-		SELECT id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip,
-			license_class, license_number, license_expiry, hire_date, notes, photo_key, COALESCE(branch_id,''),
-			COALESCE(employee_id,''), COALESCE(employment_status,'active'), COALESCE(email,'')
-		FROM drivers WHERE id=$1 AND tenant_id=$2`, id, tenantID).
-		Scan(&d.ID, &d.TenantID, &d.Name, &d.Status, &d.VehiclePlate, &d.Phone, &d.License, &d.Safety, &d.LastTrip,
-			&d.LicenseClass, &d.LicenseNumber, &d.LicenseExpiry, &d.HireDate, &d.Notes, &d.PhotoKey, &d.BranchID,
-			&d.EmployeeID, &d.EmploymentStatus, &d.Email)
+	row := r.Pool.QueryRow(ctx, `
+		SELECT `+driverColumns+`
+		FROM drivers WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`, id, tenantID)
+	d, err := scanDriver(row.Scan)
 	if err != nil {
 		return catalog.Driver{}, apperr.NotFound("driver")
-	}
-	if d.PhotoKey != "" {
-		d.PhotoURL = "/api/v1/files/driver/" + d.ID + "/photo"
 	}
 	return d, nil
 }
@@ -76,7 +68,7 @@ func (r *CatalogRepo) UpdateDriver(ctx context.Context, d catalog.Driver) (catal
 		UPDATE drivers SET name=$3, status=$4, vehicle_plate=$5, phone=$6, license=$7, safety=$8, last_trip=$9,
 			license_class=$10, license_number=$11, license_expiry=$12, hire_date=$13, notes=$14, photo_key=$15, branch_id=$16,
 			employee_id=$17, employment_status=$18, email=$19
-		WHERE id=$1 AND tenant_id=$2`,
+		WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`,
 		d.ID, d.TenantID, d.Name, d.Status, d.VehiclePlate, d.Phone, d.License, d.Safety, d.LastTrip,
 		d.LicenseClass, d.LicenseNumber, d.LicenseExpiry, d.HireDate, d.Notes, d.PhotoKey, d.BranchID,
 		d.EmployeeID, d.EmploymentStatus, d.Email)
@@ -92,9 +84,35 @@ func (r *CatalogRepo) UpdateDriver(ctx context.Context, d catalog.Driver) (catal
 	return d, nil
 }
 
+func (r *CatalogRepo) SoftDeleteDriver(ctx context.Context, tenantID, id string) error {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE drivers SET deleted_at=now()
+		WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`, id, tenantID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("driver")
+	}
+	return nil
+}
+
+func (r *CatalogRepo) RestoreDriver(ctx context.Context, tenantID, id string) error {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE drivers SET deleted_at=NULL
+		WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NOT NULL`, id, tenantID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("driver")
+	}
+	return nil
+}
+
 func (r *CatalogRepo) SetDriverPhotoKey(ctx context.Context, tenantID, id, photoKey string) error {
 	tag, err := r.Pool.Exec(ctx, `
-		UPDATE drivers SET photo_key=$3 WHERE id=$1 AND tenant_id=$2`, id, tenantID, photoKey)
+		UPDATE drivers SET photo_key=$3 WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`, id, tenantID, photoKey)
 	if err != nil {
 		return err
 	}
@@ -125,17 +143,12 @@ func (r *CatalogRepo) CreateAsset(ctx context.Context, a catalog.Asset) (catalog
 }
 
 func (r *CatalogRepo) GetAsset(ctx context.Context, tenantID, id string) (catalog.Asset, error) {
-	var a catalog.Asset
-	err := r.Pool.QueryRow(ctx, `
-		SELECT id, tenant_id, name, type, plate, assigned_vehicle, site, status, serial, notes, photo_key
-		FROM assets WHERE id=$1 AND tenant_id=$2`, id, tenantID).
-		Scan(&a.ID, &a.TenantID, &a.Name, &a.Type, &a.Plate, &a.AssignedVehicle, &a.Site, &a.Status,
-			&a.Serial, &a.Notes, &a.PhotoKey)
+	row := r.Pool.QueryRow(ctx, `
+		SELECT `+assetColumns+`
+		FROM assets WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`, id, tenantID)
+	a, err := scanAsset(row.Scan)
 	if err != nil {
 		return catalog.Asset{}, apperr.NotFound("asset")
-	}
-	if a.PhotoKey != "" {
-		a.PhotoURL = "/api/v1/files/asset/" + a.ID + "/photo"
 	}
 	return a, nil
 }
@@ -143,7 +156,7 @@ func (r *CatalogRepo) GetAsset(ctx context.Context, tenantID, id string) (catalo
 func (r *CatalogRepo) UpdateAsset(ctx context.Context, a catalog.Asset) (catalog.Asset, error) {
 	tag, err := r.Pool.Exec(ctx, `
 		UPDATE assets SET name=$3, type=$4, plate=$5, assigned_vehicle=$6, site=$7, status=$8, serial=$9, notes=$10, photo_key=$11
-		WHERE id=$1 AND tenant_id=$2`,
+		WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`,
 		a.ID, a.TenantID, a.Name, a.Type, a.Plate, a.AssignedVehicle, a.Site, a.Status, a.Serial, a.Notes, a.PhotoKey)
 	if err != nil {
 		return catalog.Asset{}, err
@@ -159,7 +172,7 @@ func (r *CatalogRepo) UpdateAsset(ctx context.Context, a catalog.Asset) (catalog
 
 func (r *CatalogRepo) SetAssetPhotoKey(ctx context.Context, tenantID, id, photoKey string) error {
 	tag, err := r.Pool.Exec(ctx, `
-		UPDATE assets SET photo_key=$3 WHERE id=$1 AND tenant_id=$2`, id, tenantID, photoKey)
+		UPDATE assets SET photo_key=$3 WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`, id, tenantID, photoKey)
 	if err != nil {
 		return err
 	}
@@ -170,7 +183,22 @@ func (r *CatalogRepo) SetAssetPhotoKey(ctx context.Context, tenantID, id, photoK
 }
 
 func (r *CatalogRepo) DeleteAsset(ctx context.Context, tenantID, id string) error {
-	tag, err := r.Pool.Exec(ctx, `DELETE FROM assets WHERE id=$1 AND tenant_id=$2`, id, tenantID)
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE assets SET deleted_at=now()
+		WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`, id, tenantID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("asset")
+	}
+	return nil
+}
+
+func (r *CatalogRepo) RestoreAsset(ctx context.Context, tenantID, id string) error {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE assets SET deleted_at=NULL
+		WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NOT NULL`, id, tenantID)
 	if err != nil {
 		return err
 	}
@@ -300,13 +328,10 @@ func (r *CatalogRepo) CreateWorkOrder(ctx context.Context, w catalog.WorkOrder) 
 }
 
 func (r *CatalogRepo) GetWorkOrder(ctx context.Context, tenantID, id string) (catalog.WorkOrder, error) {
-	var w catalog.WorkOrder
-	err := r.Pool.QueryRow(ctx, `
-		SELECT id, tenant_id, vehicle, type, priority, due, assignee, status, cost,
-			COALESCE(odometer_due,0), COALESCE(meter_interval_km,0), COALESCE(blocks_dispatch,false)
-		FROM work_orders WHERE id=$1 AND tenant_id=$2`, id, tenantID).
-		Scan(&w.ID, &w.TenantID, &w.Vehicle, &w.Type, &w.Priority, &w.Due, &w.Assignee, &w.Status, &w.Cost,
-			&w.OdometerDue, &w.MeterIntervalKm, &w.BlocksDispatch)
+	row := r.Pool.QueryRow(ctx, `
+		SELECT `+workOrderColumns+`
+		FROM work_orders WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`, id, tenantID)
+	w, err := scanWorkOrder(row.Scan)
 	if err != nil {
 		return catalog.WorkOrder{}, apperr.NotFound("work order")
 	}
@@ -317,7 +342,7 @@ func (r *CatalogRepo) UpdateWorkOrder(ctx context.Context, w catalog.WorkOrder) 
 	tag, err := r.Pool.Exec(ctx, `
 		UPDATE work_orders SET vehicle=$3, type=$4, priority=$5, due=$6, assignee=$7, status=$8, cost=$9,
 			odometer_due=$10, meter_interval_km=$11, blocks_dispatch=$12
-		WHERE id=$1 AND tenant_id=$2`,
+		WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`,
 		w.ID, w.TenantID, w.Vehicle, w.Type, w.Priority, w.Due, w.Assignee, w.Status, w.Cost,
 		w.OdometerDue, w.MeterIntervalKm, w.BlocksDispatch)
 	if err != nil {
@@ -327,6 +352,32 @@ func (r *CatalogRepo) UpdateWorkOrder(ctx context.Context, w catalog.WorkOrder) 
 		return catalog.WorkOrder{}, apperr.NotFound("work order")
 	}
 	return w, nil
+}
+
+func (r *CatalogRepo) SoftDeleteWorkOrder(ctx context.Context, tenantID, id string) error {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE work_orders SET deleted_at=now()
+		WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`, id, tenantID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("work order")
+	}
+	return nil
+}
+
+func (r *CatalogRepo) RestoreWorkOrder(ctx context.Context, tenantID, id string) error {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE work_orders SET deleted_at=NULL
+		WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NOT NULL`, id, tenantID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("work order")
+	}
+	return nil
 }
 
 func (r *CatalogRepo) CreateSite(ctx context.Context, s catalog.Site) (catalog.Site, error) {
@@ -349,11 +400,10 @@ func (r *CatalogRepo) CreateSite(ctx context.Context, s catalog.Site) (catalog.S
 }
 
 func (r *CatalogRepo) GetSite(ctx context.Context, tenantID, id string) (catalog.Site, error) {
-	var s catalog.Site
-	err := r.Pool.QueryRow(ctx, `
-		SELECT id, tenant_id, name, type, address, city, contact, vehicles_present, hours, x, y, COALESCE(branch_id,'')
-		FROM sites WHERE id=$1 AND tenant_id=$2`, id, tenantID).
-		Scan(&s.ID, &s.TenantID, &s.Name, &s.Type, &s.Address, &s.City, &s.Contact, &s.VehiclesPresent, &s.Hours, &s.X, &s.Y, &s.BranchID)
+	row := r.Pool.QueryRow(ctx, `
+		SELECT `+siteColumns+`
+		FROM sites WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`, id, tenantID)
+	s, err := scanSite(row.Scan)
 	if err != nil {
 		return catalog.Site{}, apperr.NotFound("site")
 	}
@@ -363,7 +413,7 @@ func (r *CatalogRepo) GetSite(ctx context.Context, tenantID, id string) (catalog
 func (r *CatalogRepo) UpdateSite(ctx context.Context, s catalog.Site) (catalog.Site, error) {
 	tag, err := r.Pool.Exec(ctx, `
 		UPDATE sites SET name=$3, type=$4, address=$5, city=$6, contact=$7, vehicles_present=$8, hours=$9, x=$10, y=$11, branch_id=$12
-		WHERE id=$1 AND tenant_id=$2`,
+		WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`,
 		s.ID, s.TenantID, s.Name, s.Type, s.Address, s.City, s.Contact, s.VehiclesPresent, s.Hours, s.X, s.Y, s.BranchID)
 	if err != nil {
 		return catalog.Site{}, err
@@ -375,7 +425,22 @@ func (r *CatalogRepo) UpdateSite(ctx context.Context, s catalog.Site) (catalog.S
 }
 
 func (r *CatalogRepo) DeleteSite(ctx context.Context, tenantID, id string) error {
-	tag, err := r.Pool.Exec(ctx, `DELETE FROM sites WHERE id=$1 AND tenant_id=$2`, id, tenantID)
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE sites SET deleted_at=now()
+		WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`, id, tenantID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("site")
+	}
+	return nil
+}
+
+func (r *CatalogRepo) RestoreSite(ctx context.Context, tenantID, id string) error {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE sites SET deleted_at=NULL
+		WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NOT NULL`, id, tenantID)
 	if err != nil {
 		return err
 	}
@@ -1181,6 +1246,12 @@ func (s *CatalogService) UpdateDriver(ctx context.Context, tenantID string, d ca
 	d.TenantID = tenantID
 	return s.Repo.UpdateDriver(ctx, d)
 }
+func (s *CatalogService) SoftDeleteDriver(ctx context.Context, tenantID, id string) error {
+	return s.Repo.SoftDeleteDriver(ctx, tenantID, id)
+}
+func (s *CatalogService) RestoreDriver(ctx context.Context, tenantID, id string) error {
+	return s.Repo.RestoreDriver(ctx, tenantID, id)
+}
 func (s *CatalogService) SetDriverPhotoKey(ctx context.Context, tenantID, id, photoKey string) (catalog.Driver, error) {
 	if err := s.Repo.SetDriverPhotoKey(ctx, tenantID, id, photoKey); err != nil {
 		return catalog.Driver{}, err
@@ -1257,6 +1328,9 @@ func (s *CatalogService) UpdateAsset(ctx context.Context, tenantID string, a cat
 func (s *CatalogService) DeleteAsset(ctx context.Context, tenantID, id string) error {
 	return s.Repo.DeleteAsset(ctx, tenantID, id)
 }
+func (s *CatalogService) RestoreAsset(ctx context.Context, tenantID, id string) error {
+	return s.Repo.RestoreAsset(ctx, tenantID, id)
+}
 func (s *CatalogService) SetAssetPhotoKey(ctx context.Context, tenantID, id, photoKey string) (catalog.Asset, error) {
 	if err := s.Repo.SetAssetPhotoKey(ctx, tenantID, id, photoKey); err != nil {
 		return catalog.Asset{}, err
@@ -1312,6 +1386,12 @@ func (s *CatalogService) UpdateWorkOrder(ctx context.Context, tenantID string, w
 	w.TenantID = tenantID
 	return s.Repo.UpdateWorkOrder(ctx, w)
 }
+func (s *CatalogService) SoftDeleteWorkOrder(ctx context.Context, tenantID, id string) error {
+	return s.Repo.SoftDeleteWorkOrder(ctx, tenantID, id)
+}
+func (s *CatalogService) RestoreWorkOrder(ctx context.Context, tenantID, id string) error {
+	return s.Repo.RestoreWorkOrder(ctx, tenantID, id)
+}
 
 func (s *CatalogService) CreateSite(ctx context.Context, tenantID string, site catalog.Site) (catalog.Site, error) {
 	site.ID = ""
@@ -1327,6 +1407,9 @@ func (s *CatalogService) UpdateSite(ctx context.Context, tenantID string, site c
 }
 func (s *CatalogService) DeleteSite(ctx context.Context, tenantID, id string) error {
 	return s.Repo.DeleteSite(ctx, tenantID, id)
+}
+func (s *CatalogService) RestoreSite(ctx context.Context, tenantID, id string) error {
+	return s.Repo.RestoreSite(ctx, tenantID, id)
 }
 
 func (s *CatalogService) CreateComplianceDoc(ctx context.Context, tenantID string, d catalog.ComplianceDoc) (catalog.ComplianceDoc, error) {

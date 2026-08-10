@@ -47,10 +47,20 @@ type UserLookup interface {
 	ListOrgs(ctx context.Context, userID string) ([]Org, error)
 }
 
+// OrgUpdate is a partial organization profile write.
+type OrgUpdate struct {
+	Name string
+	// ApplyBranding updates report header/footer when true (caller enforces entitlement).
+	ApplyBranding bool
+	ReportHeader  string
+	ReportFooter  string
+}
+
 // OrgProfile loads and updates the current organization's profile fields.
 type OrgProfile interface {
 	GetOrg(ctx context.Context, tenantID string) (Org, error)
-	UpdateOrg(ctx context.Context, tenantID, name string) (Org, error)
+	UpdateOrg(ctx context.Context, tenantID string, in OrgUpdate) (Org, error)
+	SetLogoKey(ctx context.Context, tenantID, key string) (Org, error)
 }
 
 // SSOUserProvisioner creates a local user + membership on first SSO login (JIT).
@@ -77,11 +87,16 @@ type TokenDenylist interface {
 
 // Org is a tenant the authenticated user can access.
 type Org struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Plan string `json:"plan,omitempty"`
-	Role string `json:"role,omitempty"`
-	HQ   string `json:"hq,omitempty"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Plan         string `json:"plan,omitempty"`
+	Role         string `json:"role,omitempty"`
+	HQ           string `json:"hq,omitempty"`
+	ReportHeader string `json:"reportHeader,omitempty"`
+	ReportFooter string `json:"reportFooter,omitempty"`
+	HasLogo      bool   `json:"hasLogo,omitempty"`
+	// LogoKey is storage-internal; omitted from JSON responses.
+	LogoKey string `json:"-"`
 }
 
 type UserRecord struct {

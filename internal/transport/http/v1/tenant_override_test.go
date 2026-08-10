@@ -62,6 +62,14 @@ func (s *isolatingFleets) Create(context.Context, string, fleets.CreateInput) (f
 	return fleets.Fleet{}, apperr.Forbidden("")
 }
 
+func (s *isolatingFleets) Delete(context.Context, string, string) error {
+	return apperr.Forbidden("")
+}
+
+func (s *isolatingFleets) Restore(context.Context, string, string) error {
+	return apperr.Forbidden("")
+}
+
 func TestXOrgIdRequiresMembership(t *testing.T) {
 	jwt := auth.NewJWTManager("tenant-test-secret", time.Hour)
 	tok, err := jwt.Sign(auth.Principal{

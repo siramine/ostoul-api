@@ -666,7 +666,10 @@ paths:
       x-ostoul-status: implemented
       tags: [Auth]
       summary: Update current organization profile
-      description: Admin-only. Updates the display name of the active tenant (`X-Org-Id` / JWT).
+      description: >
+        Admin-only. Updates the display name of the active tenant.
+        When `updateBranding` is true, also writes report header/footer and requires
+        entitlement `org_branding` (Professional+).
       requestBody:
         required: true
         content:
@@ -680,6 +683,15 @@ paths:
                   minLength: 1
                   maxLength: 120
                   example: Atlas Transport
+                updateBranding:
+                  type: boolean
+                  description: When true, applies reportHeader/reportFooter (needs org_branding)
+                reportHeader:
+                  type: string
+                  maxLength: 500
+                reportFooter:
+                  type: string
+                  maxLength: 500
       responses:
         '200':
           description: Updated organization
@@ -691,6 +703,205 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /orgs/logo:
+    get:
+      operationId: getOrgLogo
+      x-ostoul-status: implemented
+      tags: [Auth]
+      summary: Download current organization logo
+      responses:
+        '200':
+          description: Image bytes
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      operationId: putOrgLogo
+      x-ostoul-status: implemented
+      tags: [Auth]
+      summary: Upload organization logo
+      description: Admin + entitlement `org_branding`. Multipart field `file` (jpeg/png/webp).
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: Updated organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Org'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    delete:
+      operationId: deleteOrgLogo
+      x-ostoul-status: implemented
+      tags: [Auth]
+      summary: Remove organization logo
+      description: Admin + entitlement `org_branding`.
+      responses:
+        '200':
+          description: Updated organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Org'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /saved-views:
+    get:
+      operationId: listSavedViews
+      x-ostoul-status: implemented
+      tags: [Auth]
+      summary: List saved filter presets for a list screen
+      description: Requires entitlement `saved_views`. Returns the caller's presets only.
+      parameters:
+        - name: view
+          in: query
+          required: true
+          schema:
+            type: string
+            example: vehicles
+      responses:
+        '200':
+          description: Saved views
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SavedListView'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createSavedView
+      x-ostoul-status: implemented
+      tags: [Auth]
+      summary: Create a saved list filter preset
+      description: Requires entitlement `saved_views`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SavedListViewWrite'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedListView'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /saved-views/{id}:
+    patch:
+      operationId: patchSavedView
+      x-ostoul-status: implemented
+      tags: [Auth]
+      summary: Update own saved list filter preset
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SavedListViewPatch'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedListView'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      operationId: deleteSavedView
+      x-ostoul-status: implemented
+      tags: [Auth]
+      summary: Delete own saved list filter preset
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '204':
+          description: Deleted
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /retention-settings:
+    get:
+      operationId: getRetentionSettings
+      x-ostoul-status: implemented
+      tags: [Admin]
+      summary: Tenant telemetry retention settings
+      description: Admin + entitlement `data_governance` (Enterprise).
+      responses:
+        '200':
+          description: Settings (defaults to 90 days / legal hold off when unset)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetentionSettings'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    patch:
+      operationId: patchRetentionSettings
+      x-ostoul-status: implemented
+      tags: [Admin]
+      summary: Update retention days and legal hold
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                retentionDays:
+                  type: integer
+                  minimum: 7
+                  maximum: 365
+                legalHold:
+                  type: boolean
+      responses:
+        '200':
+          description: Updated settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetentionSettings'
         '403':
           $ref: '#/components/responses/Forbidden'
 
@@ -5994,6 +6205,98 @@ components:
         hq:
           type: string
           example: Casablanca
+        reportHeader:
+          type: string
+          example: Atlas Transport — Casablanca & Tangier Med operations
+        reportFooter:
+          type: string
+          example: Confidential · Atlas Transport SARL
+        hasLogo:
+          type: boolean
+
+    SavedListView:
+      type: object
+      required: [id, tenantId, userId, view, name, query, filters, hiddenColumns, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          example: seed_sv_1
+        tenantId:
+          type: string
+        userId:
+          type: string
+        view:
+          type: string
+          example: vehicles
+        name:
+          type: string
+          example: Casa active
+        query:
+          type: string
+        filters:
+          type: object
+          additionalProperties:
+            type: string
+        hiddenColumns:
+          type: array
+          items:
+            type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    SavedListViewWrite:
+      type: object
+      required: [view, name]
+      properties:
+        view:
+          type: string
+        name:
+          type: string
+        query:
+          type: string
+        filters:
+          type: object
+          additionalProperties:
+            type: string
+        hiddenColumns:
+          type: array
+          items:
+            type: string
+
+    SavedListViewPatch:
+      type: object
+      properties:
+        name:
+          type: string
+        query:
+          type: string
+        filters:
+          type: object
+          additionalProperties:
+            type: string
+        hiddenColumns:
+          type: array
+          items:
+            type: string
+
+    RetentionSettings:
+      type: object
+      required: [tenantId, retentionDays, legalHold, updatedAt]
+      properties:
+        tenantId:
+          type: string
+        retentionDays:
+          type: integer
+          example: 90
+        legalHold:
+          type: boolean
+        updatedAt:
+          type: string
+          format: date-time
 
     GeoPoint:
       type: object

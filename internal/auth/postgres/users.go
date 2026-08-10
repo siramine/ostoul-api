@@ -117,7 +117,9 @@ func (r *UserRepo) PrimaryMembership(ctx context.Context, userID string) (string
 
 func (r *UserRepo) ListOrgs(ctx context.Context, userID string) ([]auth.Org, error) {
 	rows, err := r.Pool.Query(ctx, `
-		SELECT t.id, t.name, COALESCE(t.plan, ''), m.role
+		SELECT t.id, t.name, COALESCE(t.plan, ''), m.role,
+			COALESCE(t.report_header, ''), COALESCE(t.report_footer, ''),
+			COALESCE(t.logo_storage_key, '')
 		FROM tenant_memberships m
 		JOIN tenants t ON t.id = m.tenant_id
 		WHERE m.user_id = $1
@@ -129,9 +131,12 @@ func (r *UserRepo) ListOrgs(ctx context.Context, userID string) ([]auth.Org, err
 	var out []auth.Org
 	for rows.Next() {
 		var o auth.Org
-		if err := rows.Scan(&o.ID, &o.Name, &o.Plan, &o.Role); err != nil {
+		var logoKey string
+		if err := rows.Scan(&o.ID, &o.Name, &o.Plan, &o.Role, &o.ReportHeader, &o.ReportFooter, &logoKey); err != nil {
 			return nil, err
 		}
+		o.LogoKey = logoKey
+		o.HasLogo = logoKey != ""
 		out = append(out, o)
 	}
 	if out == nil {
@@ -140,31 +145,73 @@ func (r *UserRepo) ListOrgs(ctx context.Context, userID string) ([]auth.Org, err
 	return out, rows.Err()
 }
 
-// GetOrg loads a tenant row by id (display name + plan).
+// GetOrg loads a tenant row by id (display name + plan + branding).
 func (r *UserRepo) GetOrg(ctx context.Context, tenantID string) (auth.Org, error) {
 	var o auth.Org
+	var logoKey string
 	err := r.Pool.QueryRow(ctx, `
-		SELECT id, name, COALESCE(plan, '')
-		FROM tenants WHERE id=$1`, tenantID).Scan(&o.ID, &o.Name, &o.Plan)
+		SELECT id, name, COALESCE(plan, ''),
+			COALESCE(report_header, ''), COALESCE(report_footer, ''),
+			COALESCE(logo_storage_key, '')
+		FROM tenants WHERE id=$1`, tenantID).
+		Scan(&o.ID, &o.Name, &o.Plan, &o.ReportHeader, &o.ReportFooter, &logoKey)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return auth.Org{}, apperr.NotFound("organization")
 		}
 		return auth.Org{}, err
 	}
+	o.LogoKey = logoKey
+	o.HasLogo = logoKey != ""
 	return o, nil
 }
 
-// UpdateOrg updates the organization display name for tenantID.
-func (r *UserRepo) UpdateOrg(ctx context.Context, tenantID, name string) (auth.Org, error) {
-	name = strings.TrimSpace(name)
+// UpdateOrg updates the organization display name and optional branding fields.
+func (r *UserRepo) UpdateOrg(ctx context.Context, tenantID string, in auth.OrgUpdate) (auth.Org, error) {
+	name := strings.TrimSpace(in.Name)
 	if name == "" {
 		return auth.Org{}, apperr.Validation("name is required")
 	}
 	if len(name) > 120 {
 		return auth.Org{}, apperr.Validation("name is too long")
 	}
-	tag, err := r.Pool.Exec(ctx, `UPDATE tenants SET name=$2 WHERE id=$1`, tenantID, name)
+	var err error
+	var rowsAffected int64
+	if in.ApplyBranding {
+		header := strings.TrimSpace(in.ReportHeader)
+		footer := strings.TrimSpace(in.ReportFooter)
+		if len(header) > 500 {
+			return auth.Org{}, apperr.Validation("reportHeader is too long")
+		}
+		if len(footer) > 500 {
+			return auth.Org{}, apperr.Validation("reportFooter is too long")
+		}
+		tag, execErr := r.Pool.Exec(ctx, `
+			UPDATE tenants SET name=$2, report_header=$3, report_footer=$4 WHERE id=$1`,
+			tenantID, name, header, footer)
+		err = execErr
+		if err == nil {
+			rowsAffected = tag.RowsAffected()
+		}
+	} else {
+		tag, execErr := r.Pool.Exec(ctx, `UPDATE tenants SET name=$2 WHERE id=$1`, tenantID, name)
+		err = execErr
+		if err == nil {
+			rowsAffected = tag.RowsAffected()
+		}
+	}
+	if err != nil {
+		return auth.Org{}, err
+	}
+	if rowsAffected == 0 {
+		return auth.Org{}, apperr.NotFound("organization")
+	}
+	return r.GetOrg(ctx, tenantID)
+}
+
+// SetLogoKey stores or clears the organization logo object key.
+func (r *UserRepo) SetLogoKey(ctx context.Context, tenantID, key string) (auth.Org, error) {
+	tag, err := r.Pool.Exec(ctx, `UPDATE tenants SET logo_storage_key=$2 WHERE id=$1`, tenantID, key)
 	if err != nil {
 		return auth.Org{}, err
 	}

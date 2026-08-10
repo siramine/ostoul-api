@@ -43,7 +43,8 @@ type Vehicle struct {
 	City         *string   `json:"city,omitempty"`
 	Odo          *float64  `json:"odo,omitempty"`
 	Fuel         *float64  `json:"fuel,omitempty"`
-	UpdatedAt    time.Time `json:"updatedAt"`
+	UpdatedAt    time.Time  `json:"updatedAt"`
+	DeletedAt    *time.Time `json:"deletedAt,omitempty"`
 }
 
 // CreateInput registers a vehicle.
@@ -85,6 +86,8 @@ type ListFilter struct {
 	BranchIDs *[]string
 	// BranchID filters to a single branch when set (Admin query param).
 	BranchID string
+	// IncludeDeleted includes soft-deleted rows in list results.
+	IncludeDeleted bool
 }
 
 // Repository persists vehicles.
@@ -95,6 +98,8 @@ type Repository interface {
 	ListFiltered(ctx context.Context, tenantID string, p paging.Params, f ListFilter) (paging.Result[Vehicle], error)
 	Update(ctx context.Context, v Vehicle) (Vehicle, error)
 	SetPhotoKey(ctx context.Context, tenantID, id, photoKey string) error
+	SoftDelete(ctx context.Context, tenantID, id string) error
+	Restore(ctx context.Context, tenantID, id string) error
 }
 
 // Service is the vehicles application boundary.
@@ -106,4 +111,6 @@ type Service interface {
 	Update(ctx context.Context, tenantID, id string, in UpdateInput) (Vehicle, error)
 	AssignDriver(ctx context.Context, tenantID, vehicleID, driverID string) (Vehicle, error)
 	SetPhotoKey(ctx context.Context, tenantID, id, photoKey string) (Vehicle, error)
+	SoftDelete(ctx context.Context, tenantID, id string) error
+	Restore(ctx context.Context, tenantID, id string) error
 }

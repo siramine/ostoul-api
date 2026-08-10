@@ -25,7 +25,8 @@ type Driver struct {
 	PhotoURL         string `json:"photoUrl,omitempty"`
 	Safety           int    `json:"safety"`
 	LastTrip         string `json:"lastTrip"`
-	BranchID         string `json:"branchId,omitempty"`
+	BranchID         string     `json:"branchId,omitempty"`
+	DeletedAt        *time.Time `json:"deletedAt,omitempty"`
 }
 
 type Asset struct {
@@ -40,7 +41,8 @@ type Asset struct {
 	Notes           string `json:"notes,omitempty"`
 	PhotoKey        string `json:"-"`
 	PhotoURL        string `json:"photoUrl,omitempty"`
-	Status          string `json:"status"`
+	Status          string     `json:"status"`
+	DeletedAt       *time.Time `json:"deletedAt,omitempty"`
 }
 
 type VehicleClass struct {
@@ -86,7 +88,8 @@ type WorkOrder struct {
 	Cost            string  `json:"cost"`
 	OdometerDue     float64 `json:"odometerDue,omitempty"`
 	MeterIntervalKm float64 `json:"meterIntervalKm,omitempty"`
-	BlocksDispatch  bool    `json:"blocksDispatch,omitempty"`
+	BlocksDispatch  bool       `json:"blocksDispatch,omitempty"`
+	DeletedAt       *time.Time `json:"deletedAt,omitempty"`
 }
 
 type Site struct {
@@ -101,7 +104,8 @@ type Site struct {
 	Hours           string  `json:"hours"`
 	X               float64 `json:"x"`
 	Y               float64 `json:"y"`
-	BranchID        string  `json:"branchId,omitempty"`
+	BranchID        string     `json:"branchId,omitempty"`
+	DeletedAt       *time.Time `json:"deletedAt,omitempty"`
 }
 
 type ComplianceDoc struct {
@@ -303,20 +307,49 @@ type AlertRule struct {
 	Active    bool    `json:"active"`
 }
 
+// DriverListFilter scopes driver list queries.
+type DriverListFilter struct {
+	BranchIDs      *[]string
+	BranchID       string
+	IncludeDeleted bool
+}
+
+// SiteListFilter scopes site list queries.
+type SiteListFilter struct {
+	BranchIDs      *[]string
+	BranchID       string
+	IncludeDeleted bool
+}
+
+// AssetListFilter scopes asset list queries.
+type AssetListFilter struct {
+	IncludeDeleted bool
+}
+
+// WorkOrderListFilter scopes work order list queries.
+type WorkOrderListFilter struct {
+	IncludeDeleted bool
+}
+
 // Service lists and mutates UI domain collections for Fleet Control.
 type Service interface {
 	ListDrivers(ctx context.Context, tenantID string) ([]Driver, error)
 	ListDriversFiltered(ctx context.Context, tenantID string, branchIDs *[]string, branchID string) ([]Driver, error)
+	ListDriversWithFilter(ctx context.Context, tenantID string, f DriverListFilter) ([]Driver, error)
 	CreateDriver(ctx context.Context, tenantID string, d Driver) (Driver, error)
 	GetDriver(ctx context.Context, tenantID, id string) (Driver, error)
 	UpdateDriver(ctx context.Context, tenantID string, d Driver) (Driver, error)
+	SoftDeleteDriver(ctx context.Context, tenantID, id string) error
+	RestoreDriver(ctx context.Context, tenantID, id string) error
 	AssignVehicle(ctx context.Context, tenantID, driverID, vehicleID string) (Driver, error)
 
 	ListAssets(ctx context.Context, tenantID string) ([]Asset, error)
+	ListAssetsWithFilter(ctx context.Context, tenantID string, f AssetListFilter) ([]Asset, error)
 	CreateAsset(ctx context.Context, tenantID string, a Asset) (Asset, error)
 	GetAsset(ctx context.Context, tenantID, id string) (Asset, error)
 	UpdateAsset(ctx context.Context, tenantID string, a Asset) (Asset, error)
 	DeleteAsset(ctx context.Context, tenantID, id string) error
+	RestoreAsset(ctx context.Context, tenantID, id string) error
 
 	ListVehicleClasses(ctx context.Context, tenantID string) ([]VehicleClass, error)
 	CreateVehicleClass(ctx context.Context, tenantID string, c VehicleClass) (VehicleClass, error)
@@ -333,16 +366,21 @@ type Service interface {
 	UpdateCoPair(ctx context.Context, tenantID string, p CoPair) (CoPair, error)
 
 	ListWorkOrders(ctx context.Context, tenantID string) ([]WorkOrder, error)
+	ListWorkOrdersWithFilter(ctx context.Context, tenantID string, f WorkOrderListFilter) ([]WorkOrder, error)
 	CreateWorkOrder(ctx context.Context, tenantID string, w WorkOrder) (WorkOrder, error)
 	GetWorkOrder(ctx context.Context, tenantID, id string) (WorkOrder, error)
 	UpdateWorkOrder(ctx context.Context, tenantID string, w WorkOrder) (WorkOrder, error)
+	SoftDeleteWorkOrder(ctx context.Context, tenantID, id string) error
+	RestoreWorkOrder(ctx context.Context, tenantID, id string) error
 
 	ListSites(ctx context.Context, tenantID string) ([]Site, error)
 	ListSitesFiltered(ctx context.Context, tenantID string, branchIDs *[]string, branchID string) ([]Site, error)
+	ListSitesWithFilter(ctx context.Context, tenantID string, f SiteListFilter) ([]Site, error)
 	CreateSite(ctx context.Context, tenantID string, s Site) (Site, error)
 	GetSite(ctx context.Context, tenantID, id string) (Site, error)
 	UpdateSite(ctx context.Context, tenantID string, s Site) (Site, error)
 	DeleteSite(ctx context.Context, tenantID, id string) error
+	RestoreSite(ctx context.Context, tenantID, id string) error
 
 	ListComplianceDocs(ctx context.Context, tenantID string) ([]ComplianceDoc, error)
 	GetComplianceDoc(ctx context.Context, tenantID, id string) (ComplianceDoc, error)

@@ -43,23 +43,46 @@ func (r *CatalogRepo) openSecret(stored string) string {
 }
 
 func (r *CatalogRepo) ListDrivers(ctx context.Context, tenantID string) ([]catalog.Driver, error) {
-	return r.ListDriversFiltered(ctx, tenantID, nil, "")
+	return r.ListDriversWithFilter(ctx, tenantID, catalog.DriverListFilter{})
 }
 
 func (r *CatalogRepo) ListDriversFiltered(ctx context.Context, tenantID string, branchIDs *[]string, branchID string) ([]catalog.Driver, error) {
+	return r.ListDriversWithFilter(ctx, tenantID, catalog.DriverListFilter{BranchIDs: branchIDs, BranchID: branchID})
+}
+
+const driverColumns = `id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip,
+	license_class, license_number, license_expiry, hire_date, notes, photo_key, COALESCE(branch_id,''),
+	COALESCE(employee_id,''), COALESCE(employment_status,'active'), COALESCE(email,''), deleted_at`
+
+func scanDriver(scan func(dest ...any) error) (catalog.Driver, error) {
+	var d catalog.Driver
+	err := scan(&d.ID, &d.TenantID, &d.Name, &d.Status, &d.VehiclePlate, &d.Phone, &d.License, &d.Safety, &d.LastTrip,
+		&d.LicenseClass, &d.LicenseNumber, &d.LicenseExpiry, &d.HireDate, &d.Notes, &d.PhotoKey, &d.BranchID,
+		&d.EmployeeID, &d.EmploymentStatus, &d.Email, &d.DeletedAt)
+	if err != nil {
+		return catalog.Driver{}, err
+	}
+	if d.PhotoKey != "" {
+		d.PhotoURL = "/api/v1/files/driver/" + d.ID + "/photo"
+	}
+	return d, nil
+}
+
+func (r *CatalogRepo) ListDriversWithFilter(ctx context.Context, tenantID string, f catalog.DriverListFilter) ([]catalog.Driver, error) {
 	q := `
-		SELECT id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip,
-			license_class, license_number, license_expiry, hire_date, notes, photo_key, COALESCE(branch_id,''),
-			COALESCE(employee_id,''), COALESCE(employment_status,'active'), COALESCE(email,'')
+		SELECT ` + driverColumns + `
 		FROM drivers WHERE tenant_id=$1`
 	args := []any{tenantID}
 	n := 2
-	if branchID != "" {
+	if !f.IncludeDeleted {
+		q += ` AND deleted_at IS NULL`
+	}
+	if f.BranchID != "" {
 		q += fmt.Sprintf(` AND branch_id=$%d`, n)
-		args = append(args, branchID)
+		args = append(args, f.BranchID)
 		n++
-	} else if branchIDs != nil {
-		ids := *branchIDs
+	} else if f.BranchIDs != nil {
+		ids := *f.BranchIDs
 		if len(ids) == 0 {
 			q += ` AND (branch_id='' OR branch_id IS NULL)`
 		} else {
@@ -76,14 +99,9 @@ func (r *CatalogRepo) ListDriversFiltered(ctx context.Context, tenantID string, 
 	defer rows.Close()
 	var out []catalog.Driver
 	for rows.Next() {
-		var d catalog.Driver
-		if err := rows.Scan(&d.ID, &d.TenantID, &d.Name, &d.Status, &d.VehiclePlate, &d.Phone, &d.License, &d.Safety, &d.LastTrip,
-			&d.LicenseClass, &d.LicenseNumber, &d.LicenseExpiry, &d.HireDate, &d.Notes, &d.PhotoKey, &d.BranchID,
-			&d.EmployeeID, &d.EmploymentStatus, &d.Email); err != nil {
+		d, err := scanDriver(rows.Scan)
+		if err != nil {
 			return nil, err
-		}
-		if d.PhotoKey != "" {
-			d.PhotoURL = "/api/v1/files/driver/" + d.ID + "/photo"
 		}
 		out = append(out, d)
 	}
@@ -91,22 +109,43 @@ func (r *CatalogRepo) ListDriversFiltered(ctx context.Context, tenantID string, 
 }
 
 func (r *CatalogRepo) ListAssets(ctx context.Context, tenantID string) ([]catalog.Asset, error) {
-	rows, err := r.Pool.Query(ctx, `
-		SELECT id, tenant_id, name, type, plate, assigned_vehicle, site, status, serial, notes, photo_key
-		FROM assets WHERE tenant_id=$1 ORDER BY name`, tenantID)
+	return r.ListAssetsWithFilter(ctx, tenantID, catalog.AssetListFilter{})
+}
+
+const assetColumns = `id, tenant_id, name, type, plate, assigned_vehicle, site, status, serial, notes, photo_key, deleted_at`
+
+func scanAsset(scan func(dest ...any) error) (catalog.Asset, error) {
+	var a catalog.Asset
+	err := scan(&a.ID, &a.TenantID, &a.Name, &a.Type, &a.Plate, &a.AssignedVehicle, &a.Site, &a.Status,
+		&a.Serial, &a.Notes, &a.PhotoKey, &a.DeletedAt)
+	if err != nil {
+		return catalog.Asset{}, err
+	}
+	if a.PhotoKey != "" {
+		a.PhotoURL = "/api/v1/files/asset/" + a.ID + "/photo"
+	}
+	return a, nil
+}
+
+func (r *CatalogRepo) ListAssetsWithFilter(ctx context.Context, tenantID string, f catalog.AssetListFilter) ([]catalog.Asset, error) {
+	q := `
+		SELECT ` + assetColumns + `
+		FROM assets WHERE tenant_id=$1`
+	args := []any{tenantID}
+	if !f.IncludeDeleted {
+		q += ` AND deleted_at IS NULL`
+	}
+	q += ` ORDER BY name`
+	rows, err := r.Pool.Query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []catalog.Asset
 	for rows.Next() {
-		var a catalog.Asset
-		if err := rows.Scan(&a.ID, &a.TenantID, &a.Name, &a.Type, &a.Plate, &a.AssignedVehicle, &a.Site, &a.Status,
-			&a.Serial, &a.Notes, &a.PhotoKey); err != nil {
+		a, err := scanAsset(rows.Scan)
+		if err != nil {
 			return nil, err
-		}
-		if a.PhotoKey != "" {
-			a.PhotoURL = "/api/v1/files/asset/" + a.ID + "/photo"
 		}
 		out = append(out, a)
 	}
@@ -171,19 +210,40 @@ func (r *CatalogRepo) ListCoPairs(ctx context.Context, tenantID string) ([]catal
 }
 
 func (r *CatalogRepo) ListWorkOrders(ctx context.Context, tenantID string) ([]catalog.WorkOrder, error) {
-	rows, err := r.Pool.Query(ctx, `
-		SELECT id, tenant_id, vehicle, type, priority, due, assignee, status, cost,
-			COALESCE(odometer_due,0), COALESCE(meter_interval_km,0), COALESCE(blocks_dispatch,false)
-		FROM work_orders WHERE tenant_id=$1 ORDER BY due`, tenantID)
+	return r.ListWorkOrdersWithFilter(ctx, tenantID, catalog.WorkOrderListFilter{})
+}
+
+const workOrderColumns = `id, tenant_id, vehicle, type, priority, due, assignee, status, cost,
+	COALESCE(odometer_due,0), COALESCE(meter_interval_km,0), COALESCE(blocks_dispatch,false), deleted_at`
+
+func scanWorkOrder(scan func(dest ...any) error) (catalog.WorkOrder, error) {
+	var w catalog.WorkOrder
+	err := scan(&w.ID, &w.TenantID, &w.Vehicle, &w.Type, &w.Priority, &w.Due, &w.Assignee, &w.Status, &w.Cost,
+		&w.OdometerDue, &w.MeterIntervalKm, &w.BlocksDispatch, &w.DeletedAt)
+	if err != nil {
+		return catalog.WorkOrder{}, err
+	}
+	return w, nil
+}
+
+func (r *CatalogRepo) ListWorkOrdersWithFilter(ctx context.Context, tenantID string, f catalog.WorkOrderListFilter) ([]catalog.WorkOrder, error) {
+	q := `
+		SELECT ` + workOrderColumns + `
+		FROM work_orders WHERE tenant_id=$1`
+	args := []any{tenantID}
+	if !f.IncludeDeleted {
+		q += ` AND deleted_at IS NULL`
+	}
+	q += ` ORDER BY due`
+	rows, err := r.Pool.Query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []catalog.WorkOrder
 	for rows.Next() {
-		var w catalog.WorkOrder
-		if err := rows.Scan(&w.ID, &w.TenantID, &w.Vehicle, &w.Type, &w.Priority, &w.Due, &w.Assignee, &w.Status, &w.Cost,
-			&w.OdometerDue, &w.MeterIntervalKm, &w.BlocksDispatch); err != nil {
+		w, err := scanWorkOrder(rows.Scan)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, w)
@@ -192,21 +252,39 @@ func (r *CatalogRepo) ListWorkOrders(ctx context.Context, tenantID string) ([]ca
 }
 
 func (r *CatalogRepo) ListSites(ctx context.Context, tenantID string) ([]catalog.Site, error) {
-	return r.ListSitesFiltered(ctx, tenantID, nil, "")
+	return r.ListSitesWithFilter(ctx, tenantID, catalog.SiteListFilter{})
 }
 
 func (r *CatalogRepo) ListSitesFiltered(ctx context.Context, tenantID string, branchIDs *[]string, branchID string) ([]catalog.Site, error) {
+	return r.ListSitesWithFilter(ctx, tenantID, catalog.SiteListFilter{BranchIDs: branchIDs, BranchID: branchID})
+}
+
+const siteColumns = `id, tenant_id, name, type, address, city, contact, vehicles_present, hours, x, y, COALESCE(branch_id,''), deleted_at`
+
+func scanSite(scan func(dest ...any) error) (catalog.Site, error) {
+	var s catalog.Site
+	err := scan(&s.ID, &s.TenantID, &s.Name, &s.Type, &s.Address, &s.City, &s.Contact, &s.VehiclesPresent, &s.Hours, &s.X, &s.Y, &s.BranchID, &s.DeletedAt)
+	if err != nil {
+		return catalog.Site{}, err
+	}
+	return s, nil
+}
+
+func (r *CatalogRepo) ListSitesWithFilter(ctx context.Context, tenantID string, f catalog.SiteListFilter) ([]catalog.Site, error) {
 	q := `
-		SELECT id, tenant_id, name, type, address, city, contact, vehicles_present, hours, x, y, COALESCE(branch_id,'')
+		SELECT ` + siteColumns + `
 		FROM sites WHERE tenant_id=$1`
 	args := []any{tenantID}
 	n := 2
-	if branchID != "" {
+	if !f.IncludeDeleted {
+		q += ` AND deleted_at IS NULL`
+	}
+	if f.BranchID != "" {
 		q += fmt.Sprintf(` AND branch_id=$%d`, n)
-		args = append(args, branchID)
+		args = append(args, f.BranchID)
 		n++
-	} else if branchIDs != nil {
-		ids := *branchIDs
+	} else if f.BranchIDs != nil {
+		ids := *f.BranchIDs
 		if len(ids) == 0 {
 			q += ` AND (branch_id='' OR branch_id IS NULL)`
 		} else {
@@ -223,8 +301,8 @@ func (r *CatalogRepo) ListSitesFiltered(ctx context.Context, tenantID string, br
 	defer rows.Close()
 	var out []catalog.Site
 	for rows.Next() {
-		var s catalog.Site
-		if err := rows.Scan(&s.ID, &s.TenantID, &s.Name, &s.Type, &s.Address, &s.City, &s.Contact, &s.VehiclesPresent, &s.Hours, &s.X, &s.Y, &s.BranchID); err != nil {
+		s, err := scanSite(rows.Scan)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -569,8 +647,14 @@ func (s *CatalogService) ListDrivers(ctx context.Context, tenantID string) ([]ca
 func (s *CatalogService) ListDriversFiltered(ctx context.Context, tenantID string, branchIDs *[]string, branchID string) ([]catalog.Driver, error) {
 	return s.Repo.ListDriversFiltered(ctx, tenantID, branchIDs, branchID)
 }
+func (s *CatalogService) ListDriversWithFilter(ctx context.Context, tenantID string, f catalog.DriverListFilter) ([]catalog.Driver, error) {
+	return s.Repo.ListDriversWithFilter(ctx, tenantID, f)
+}
 func (s *CatalogService) ListAssets(ctx context.Context, tenantID string) ([]catalog.Asset, error) {
 	return s.Repo.ListAssets(ctx, tenantID)
+}
+func (s *CatalogService) ListAssetsWithFilter(ctx context.Context, tenantID string, f catalog.AssetListFilter) ([]catalog.Asset, error) {
+	return s.Repo.ListAssetsWithFilter(ctx, tenantID, f)
 }
 func (s *CatalogService) ListVehicleClasses(ctx context.Context, tenantID string) ([]catalog.VehicleClass, error) {
 	return s.Repo.ListVehicleClasses(ctx, tenantID)
@@ -584,11 +668,17 @@ func (s *CatalogService) ListCoPairs(ctx context.Context, tenantID string) ([]ca
 func (s *CatalogService) ListWorkOrders(ctx context.Context, tenantID string) ([]catalog.WorkOrder, error) {
 	return s.Repo.ListWorkOrders(ctx, tenantID)
 }
+func (s *CatalogService) ListWorkOrdersWithFilter(ctx context.Context, tenantID string, f catalog.WorkOrderListFilter) ([]catalog.WorkOrder, error) {
+	return s.Repo.ListWorkOrdersWithFilter(ctx, tenantID, f)
+}
 func (s *CatalogService) ListSites(ctx context.Context, tenantID string) ([]catalog.Site, error) {
 	return s.Repo.ListSites(ctx, tenantID)
 }
 func (s *CatalogService) ListSitesFiltered(ctx context.Context, tenantID string, branchIDs *[]string, branchID string) ([]catalog.Site, error) {
 	return s.Repo.ListSitesFiltered(ctx, tenantID, branchIDs, branchID)
+}
+func (s *CatalogService) ListSitesWithFilter(ctx context.Context, tenantID string, f catalog.SiteListFilter) ([]catalog.Site, error) {
+	return s.Repo.ListSitesWithFilter(ctx, tenantID, f)
 }
 func (s *CatalogService) ListComplianceDocs(ctx context.Context, tenantID string) ([]catalog.ComplianceDoc, error) {
 	return s.Repo.ListComplianceDocs(ctx, tenantID)

@@ -123,8 +123,16 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET/POST | `/feature-flags` | implemented | |
 | PATCH/DELETE | `/feature-flags/{id}` | implemented | |
 | GET/POST | `/gdpr/requests` | implemented | Worker completes/holds; export stores artifact (I14) |
-| GET | `/orgs` | implemented | Orgs the user can access |
-| PATCH | `/orgs` | implemented | Admin; update current org display name |
+| GET | `/orgs` | implemented | Orgs the user can access (includes branding fields when set) |
+| PATCH | `/orgs` | implemented | Admin; name always; `updateBranding` + header/footer needs `org_branding` |
+| PUT/DELETE | `/orgs/logo` | implemented | Admin + `org_branding`; jpeg/png/webp |
+| GET | `/orgs/logo` | implemented | Authenticated tenant member; inline image |
+| GET/POST | `/saved-views` | implemented | O10; user list presets; requires `saved_views`; `?view=` required on list |
+| PATCH/DELETE | `/saved-views/{id}` | implemented | Own presets only; cross-user → 404 |
+| DELETE | `/vehicles/{id}`, `/drivers/{id}`, `/fleets/{id}`, `/devices/{id}`, `/work-orders/{id}` | implemented | O11 soft-delete |
+| DELETE | `/assets/{id}`, `/sites/{id}`, `/geofences/{id}` | implemented | Soft-delete (was hard) |
+| POST | `/{entity}/{id}/restore` | implemented | Admin + `data_governance`; vehicles/drivers/fleets/devices/assets/sites/geofences/work-orders |
+| GET/PATCH | `/retention-settings` | implemented | Admin + `data_governance`; `retentionDays` + `legalHold` |
 | POST | `/orgs/offboard` | implemented | Admin+GDPR; queues tenant erase (`tenant:{id}`) |
 | GET | `/gdpr/requests/{id}/download` | implemented | Completed export artifact stream (I14) |
 | GET | `/billing/subscription` | implemented | Plan + entitlements + period/checkout flags |

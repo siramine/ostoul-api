@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ostoul/ostoul-api/internal/platform/config"
 	"github.com/ostoul/ostoul-api/internal/platform/db"
 	"github.com/ostoul/ostoul-api/internal/platform/logx"
@@ -35,22 +36,13 @@ func main() {
 	}
 	defer pool.Close()
 
-	jobs := []struct {
+	defaultPositionDays := durationEnvDays("OSTOUL_RETAIN_POSITIONS", 90)
+
+	globalJobs := []struct {
 		name   string
 		retain time.Duration
 		sql    string
 	}{
-		{
-			name:   "positions",
-			retain: durationEnvDays("OSTOUL_RETAIN_POSITIONS", 90),
-			sql: `
-				DELETE FROM positions
-				WHERE ctid IN (
-					SELECT ctid FROM positions
-					WHERE received_at < $1
-					LIMIT $2
-				)`,
-		},
 		{
 			name:   "processed_events",
 			retain: durationEnvDays("OSTOUL_RETAIN_PROCESSED_EVENTS", 3),
@@ -86,14 +78,101 @@ func main() {
 		},
 	}
 
-	for _, j := range jobs {
-		cutoff := time.Now().UTC().Add(-j.retain)
-		var total int64
+	for _, j := range globalJobs {
+		total, err := pruneBatched(ctx, pool, j.retain, j.sql)
+		if err != nil {
+			log.Error("prune", "table", j.name, "err", err)
+			os.Exit(1)
+		}
+		fmt.Printf("%-24s deleted=%d retain=%s\n", j.name, total, j.retain)
+	}
+
+	positionTotal, err := prunePositionsByTenant(ctx, pool, defaultPositionDays)
+	if err != nil {
+		log.Error("prune", "table", "positions", "err", err)
+		os.Exit(1)
+	}
+	fmt.Printf("%-24s deleted=%d retain=per-tenant (default=%s)\n", "positions", positionTotal, defaultPositionDays)
+
+	log.Info("prune-telemetry complete")
+}
+
+func pruneBatched(ctx context.Context, pool *pgxpool.Pool, retain time.Duration, sql string) (int64, error) {
+	cutoff := time.Now().UTC().Add(-retain)
+	var total int64
+	for {
+		tag, err := pool.Exec(ctx, sql, cutoff, batchSize)
+		if err != nil {
+			return total, err
+		}
+		n := tag.RowsAffected()
+		total += n
+		if n < int64(batchSize) {
+			break
+		}
+	}
+	return total, nil
+}
+
+func prunePositionsByTenant(ctx context.Context, pool *pgxpool.Pool, defaultRetain time.Duration) (int64, error) {
+	defaultDays := int(defaultRetain / (24 * time.Hour))
+	if defaultDays <= 0 {
+		defaultDays = 90
+	}
+
+	rows, err := pool.Query(ctx, `
+		SELECT DISTINCT p.tenant_id, trs.retention_days, COALESCE(trs.legal_hold, false)
+		FROM positions p
+		LEFT JOIN tenant_retention_settings trs ON trs.tenant_id = p.tenant_id`)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+
+	type tenantJob struct {
+		tenantID  string
+		retain    time.Duration
+		legalHold bool
+	}
+	var jobs []tenantJob
+	for rows.Next() {
+		var tenantID string
+		var retentionDays *int
+		var legalHold bool
+		if err := rows.Scan(&tenantID, &retentionDays, &legalHold); err != nil {
+			return 0, err
+		}
+		if legalHold {
+			continue
+		}
+		days := defaultDays
+		if retentionDays != nil {
+			days = *retentionDays
+		}
+		jobs = append(jobs, tenantJob{
+			tenantID: tenantID,
+			retain:   time.Duration(days) * 24 * time.Hour,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+
+	const positionSQL = `
+		DELETE FROM positions
+		WHERE ctid IN (
+			SELECT ctid FROM positions
+			WHERE tenant_id = $1 AND received_at < $2
+			LIMIT $3
+		)`
+
+	var total int64
+	for _, job := range jobs {
+		cutoff := time.Now().UTC().Add(-job.retain)
 		for {
-			tag, err := pool.Exec(ctx, j.sql, cutoff, batchSize)
+			tag, err := pool.Exec(ctx, positionSQL, job.tenantID, cutoff, batchSize)
 			if err != nil {
-				log.Error("prune", "table", j.name, "err", err)
-				os.Exit(1)
+				return total, err
 			}
 			n := tag.RowsAffected()
 			total += n
@@ -101,9 +180,8 @@ func main() {
 				break
 			}
 		}
-		fmt.Printf("%-24s deleted=%d retain=%s\n", j.name, total, j.retain)
 	}
-	log.Info("prune-telemetry complete")
+	return total, nil
 }
 
 func durationEnvDays(key string, defaultDays int) time.Duration {

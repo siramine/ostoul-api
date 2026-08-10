@@ -2,7 +2,7 @@
 
 Every product capability starts as a document in `docs/features/`.
 
-**Planned multi-epic tracks:** [ops-crud-commercial-expansion.md](../ops-crud-commercial-expansion.md) (O1–O9 Field Ops / enterprise admin / driver docs / dispatch ops / hardware catalogue done — **Event changes: None**), [commercial-expansion-plan.md](../commercial-expansion-plan.md).
+**Planned multi-epic tracks:** [ops-crud-commercial-expansion.md](../ops-crud-commercial-expansion.md) (O1–O11 done — **Event changes: None**; O12 optional), [commercial-expansion-plan.md](../commercial-expansion-plan.md).
 
 ## Lifecycle statuses
 

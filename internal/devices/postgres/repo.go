@@ -13,6 +13,21 @@ import (
 
 type DeviceRepo struct{ Pool *pgxpool.Pool }
 
+const deviceColumns = `id, tenant_id, imei, serial, model, vehicle_id, state, firmware, last_message_at, deleted_at`
+
+func scanDevice(scan func(dest ...any) error) (devices.Device, error) {
+	var d devices.Device
+	var last *time.Time
+	err := scan(&d.ID, &d.TenantID, &d.IMEI, &d.Serial, &d.Model, &d.VehicleID, &d.State, &d.Firmware, &last, &d.DeletedAt)
+	if err != nil {
+		return devices.Device{}, err
+	}
+	if last != nil {
+		d.LastMessageAt = *last
+	}
+	return d, nil
+}
+
 func (r *DeviceRepo) Create(ctx context.Context, d devices.Device) (devices.Device, error) {
 	if d.ID == "" {
 		d.ID = ids.New("dev")
@@ -28,38 +43,29 @@ func (r *DeviceRepo) Create(ctx context.Context, d devices.Device) (devices.Devi
 }
 
 func (r *DeviceRepo) Get(ctx context.Context, tenantID, id string) (devices.Device, error) {
-	var d devices.Device
-	var last *time.Time
-	err := r.Pool.QueryRow(ctx, `
-		SELECT id, tenant_id, imei, serial, model, vehicle_id, state, firmware, last_message_at
-		FROM devices WHERE id=$1 AND tenant_id=$2`, id, tenantID).
-		Scan(&d.ID, &d.TenantID, &d.IMEI, &d.Serial, &d.Model, &d.VehicleID, &d.State, &d.Firmware, &last)
+	row := r.Pool.QueryRow(ctx, `
+		SELECT `+deviceColumns+`
+		FROM devices WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`, id, tenantID)
+	d, err := scanDevice(row.Scan)
 	if err != nil {
 		return devices.Device{}, apperr.NotFound("device")
-	}
-	if last != nil {
-		d.LastMessageAt = *last
 	}
 	return d, nil
 }
 
 func (r *DeviceRepo) List(ctx context.Context, tenantID string) ([]devices.Device, error) {
 	rows, err := r.Pool.Query(ctx, `
-		SELECT id, tenant_id, imei, serial, model, vehicle_id, state, firmware, last_message_at
-		FROM devices WHERE tenant_id=$1 ORDER BY serial`, tenantID)
+		SELECT `+deviceColumns+`
+		FROM devices WHERE tenant_id=$1 AND deleted_at IS NULL ORDER BY serial`, tenantID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []devices.Device
 	for rows.Next() {
-		var d devices.Device
-		var last *time.Time
-		if err := rows.Scan(&d.ID, &d.TenantID, &d.IMEI, &d.Serial, &d.Model, &d.VehicleID, &d.State, &d.Firmware, &last); err != nil {
+		d, err := scanDevice(rows.Scan)
+		if err != nil {
 			return nil, err
-		}
-		if last != nil {
-			d.LastMessageAt = *last
 		}
 		out = append(out, d)
 	}
@@ -69,7 +75,7 @@ func (r *DeviceRepo) List(ctx context.Context, tenantID string) ([]devices.Devic
 func (r *DeviceRepo) Update(ctx context.Context, d devices.Device) (devices.Device, error) {
 	tag, err := r.Pool.Exec(ctx, `
 		UPDATE devices SET imei=$3, serial=$4, model=$5, vehicle_id=$6, state=$7, firmware=$8, last_message_at=$9
-		WHERE id=$1 AND tenant_id=$2`,
+		WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`,
 		d.ID, d.TenantID, d.IMEI, d.Serial, d.Model, d.VehicleID, d.State, d.Firmware, nullTime(d.LastMessageAt))
 	if err != nil {
 		return devices.Device{}, err
@@ -78,6 +84,32 @@ func (r *DeviceRepo) Update(ctx context.Context, d devices.Device) (devices.Devi
 		return devices.Device{}, apperr.NotFound("device")
 	}
 	return d, nil
+}
+
+func (r *DeviceRepo) SoftDelete(ctx context.Context, tenantID, id string) error {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE devices SET deleted_at=now()
+		WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`, id, tenantID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("device")
+	}
+	return nil
+}
+
+func (r *DeviceRepo) Restore(ctx context.Context, tenantID, id string) error {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE devices SET deleted_at=NULL
+		WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NOT NULL`, id, tenantID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("device")
+	}
+	return nil
 }
 
 func nullTime(t time.Time) any {
@@ -292,7 +324,7 @@ func (s *DeviceService) Assign(ctx context.Context, tenantID, id, vehicleID, act
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var vehExists string
-	if err := tx.QueryRow(ctx, `SELECT id FROM vehicles WHERE id=$1 AND tenant_id=$2`, vehicleID, tenantID).Scan(&vehExists); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT id FROM vehicles WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`, vehicleID, tenantID).Scan(&vehExists); err != nil {
 		return devices.Device{}, apperr.NotFound("vehicle")
 	}
 
@@ -424,4 +456,12 @@ func (s *DeviceService) ListAssignments(ctx context.Context, tenantID, id string
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+func (s *DeviceService) SoftDelete(ctx context.Context, tenantID, id string) error {
+	return s.Repo.SoftDelete(ctx, tenantID, id)
+}
+
+func (s *DeviceService) Restore(ctx context.Context, tenantID, id string) error {
+	return s.Repo.Restore(ctx, tenantID, id)
 }

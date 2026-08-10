@@ -45,7 +45,7 @@ func (s *FleetService) Get(_ context.Context, tenantID, id string) (fleets.Fleet
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	f, ok := s.byID[id]
-	if !ok || f.TenantID != tenantID {
+	if !ok || f.TenantID != tenantID || f.DeletedAt != nil {
 		return fleets.Fleet{}, apperr.NotFound("fleet")
 	}
 	return f, nil
@@ -56,11 +56,36 @@ func (s *FleetService) List(_ context.Context, tenantID string) ([]fleets.Fleet,
 	defer s.mu.RUnlock()
 	out := make([]fleets.Fleet, 0)
 	for _, f := range s.byID {
-		if f.TenantID == tenantID {
+		if f.TenantID == tenantID && f.DeletedAt == nil {
 			out = append(out, f)
 		}
 	}
 	return out, nil
+}
+
+func (s *FleetService) Delete(_ context.Context, tenantID, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, ok := s.byID[id]
+	if !ok || f.TenantID != tenantID || f.DeletedAt != nil {
+		return apperr.NotFound("fleet")
+	}
+	now := time.Now().UTC()
+	f.DeletedAt = &now
+	s.byID[id] = f
+	return nil
+}
+
+func (s *FleetService) Restore(_ context.Context, tenantID, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, ok := s.byID[id]
+	if !ok || f.TenantID != tenantID || f.DeletedAt == nil {
+		return apperr.NotFound("fleet")
+	}
+	f.DeletedAt = nil
+	s.byID[id] = f
+	return nil
 }
 
 // VehicleService is an in-memory vehicles.Service.
@@ -105,7 +130,7 @@ func (s *VehicleService) Get(_ context.Context, tenantID, id string) (vehicles.V
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	v, ok := s.byID[id]
-	if !ok || v.TenantID != tenantID {
+	if !ok || v.TenantID != tenantID || v.DeletedAt != nil {
 		return vehicles.Vehicle{}, apperr.NotFound("vehicle")
 	}
 	return v, nil
@@ -121,6 +146,9 @@ func (s *VehicleService) ListFiltered(_ context.Context, tenantID string, p pagi
 	items := make([]vehicles.Vehicle, 0)
 	for _, v := range s.byID {
 		if v.TenantID != tenantID {
+			continue
+		}
+		if !f.IncludeDeleted && v.DeletedAt != nil {
 			continue
 		}
 		if f.BranchID != "" && v.BranchID != f.BranchID {
@@ -142,6 +170,31 @@ func (s *VehicleService) ListFiltered(_ context.Context, tenantID string, p pagi
 		items = append(items, v)
 	}
 	return paging.NewResult(items, len(items), p), nil
+}
+
+func (s *VehicleService) SoftDelete(_ context.Context, tenantID, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.byID[id]
+	if !ok || v.TenantID != tenantID || v.DeletedAt != nil {
+		return apperr.NotFound("vehicle")
+	}
+	now := time.Now().UTC()
+	v.DeletedAt = &now
+	s.byID[id] = v
+	return nil
+}
+
+func (s *VehicleService) Restore(_ context.Context, tenantID, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.byID[id]
+	if !ok || v.TenantID != tenantID || v.DeletedAt == nil {
+		return apperr.NotFound("vehicle")
+	}
+	v.DeletedAt = nil
+	s.byID[id] = v
+	return nil
 }
 
 func (s *VehicleService) Update(ctx context.Context, tenantID, id string, in vehicles.UpdateInput) (vehicles.Vehicle, error) {
@@ -324,7 +377,7 @@ func (s *DeviceService) Get(_ context.Context, tenantID, id string) (devices.Dev
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	d, ok := s.byID[id]
-	if !ok || d.TenantID != tenantID {
+	if !ok || d.TenantID != tenantID || d.DeletedAt != nil {
 		return devices.Device{}, apperr.NotFound("device")
 	}
 	return d, nil
@@ -335,11 +388,36 @@ func (s *DeviceService) List(_ context.Context, tenantID string) ([]devices.Devi
 	defer s.mu.RUnlock()
 	out := make([]devices.Device, 0)
 	for _, d := range s.byID {
-		if d.TenantID == tenantID {
+		if d.TenantID == tenantID && d.DeletedAt == nil {
 			out = append(out, d)
 		}
 	}
 	return out, nil
+}
+
+func (s *DeviceService) SoftDelete(_ context.Context, tenantID, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, ok := s.byID[id]
+	if !ok || d.TenantID != tenantID || d.DeletedAt != nil {
+		return apperr.NotFound("device")
+	}
+	now := time.Now().UTC()
+	d.DeletedAt = &now
+	s.byID[id] = d
+	return nil
+}
+
+func (s *DeviceService) Restore(_ context.Context, tenantID, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, ok := s.byID[id]
+	if !ok || d.TenantID != tenantID || d.DeletedAt == nil {
+		return apperr.NotFound("device")
+	}
+	d.DeletedAt = nil
+	s.byID[id] = d
+	return nil
 }
 
 // Configure pushes config via CommandPort when wired; otherwise returns unavailable.

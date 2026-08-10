@@ -15,13 +15,13 @@ import (
 type VehicleRepo struct{ Pool *pgxpool.Pool }
 
 const vehicleColumns = `id, tenant_id, fleet_id, plate, model, status, device_id, driver_id, updated_at,
-	vin, class_id, group_id, fuel_type, year, color, notes, photo_key, COALESCE(hitch_asset_id,''), COALESCE(branch_id,'')`
+	vin, class_id, group_id, fuel_type, year, color, notes, photo_key, COALESCE(hitch_asset_id,''), COALESCE(branch_id,''), deleted_at`
 
 func scanVehicle(scan func(dest ...any) error) (vehicles.Vehicle, error) {
 	var v vehicles.Vehicle
 	err := scan(
 		&v.ID, &v.TenantID, &v.FleetID, &v.Plate, &v.Model, &v.Status, &v.DeviceID, &v.DriverID, &v.UpdatedAt,
-		&v.VIN, &v.ClassID, &v.GroupID, &v.FuelType, &v.Year, &v.Color, &v.Notes, &v.PhotoKey, &v.HitchAssetID, &v.BranchID,
+		&v.VIN, &v.ClassID, &v.GroupID, &v.FuelType, &v.Year, &v.Color, &v.Notes, &v.PhotoKey, &v.HitchAssetID, &v.BranchID, &v.DeletedAt,
 	)
 	if err != nil {
 		return vehicles.Vehicle{}, err
@@ -60,7 +60,7 @@ func (r *VehicleRepo) Create(ctx context.Context, v vehicles.Vehicle) (vehicles.
 func (r *VehicleRepo) Get(ctx context.Context, tenantID, id string) (vehicles.Vehicle, error) {
 	row := r.Pool.QueryRow(ctx, `
 		SELECT `+vehicleColumns+`
-		FROM vehicles WHERE id=$1 AND tenant_id=$2`, id, tenantID)
+		FROM vehicles WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`, id, tenantID)
 	v, err := scanVehicle(row.Scan)
 	if err != nil {
 		return vehicles.Vehicle{}, apperr.NotFound("vehicle")
@@ -77,6 +77,9 @@ func (r *VehicleRepo) ListFiltered(ctx context.Context, tenantID string, p pagin
 	where := `tenant_id=$1`
 	args := []any{tenantID}
 	n := 2
+	if !f.IncludeDeleted {
+		where += ` AND deleted_at IS NULL`
+	}
 	if f.BranchID != "" {
 		where += fmt.Sprintf(` AND branch_id=$%d`, n)
 		args = append(args, f.BranchID)
@@ -117,7 +120,7 @@ func (r *VehicleRepo) Update(ctx context.Context, v vehicles.Vehicle) (vehicles.
 	tag, err := r.Pool.Exec(ctx, `
 		UPDATE vehicles SET fleet_id=$3, plate=$4, model=$5, status=$6, device_id=$7, driver_id=$8, updated_at=$9,
 			vin=$10, class_id=$11, group_id=$12, fuel_type=$13, year=$14, color=$15, notes=$16, photo_key=$17, branch_id=$18
-		WHERE id=$1 AND tenant_id=$2`,
+		WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`,
 		v.ID, v.TenantID, v.FleetID, v.Plate, v.Model, v.Status, v.DeviceID, v.DriverID, v.UpdatedAt,
 		v.VIN, v.ClassID, v.GroupID, v.FuelType, v.Year, v.Color, v.Notes, v.PhotoKey, v.BranchID)
 	if err != nil {
@@ -134,8 +137,34 @@ func (r *VehicleRepo) Update(ctx context.Context, v vehicles.Vehicle) (vehicles.
 
 func (r *VehicleRepo) SetPhotoKey(ctx context.Context, tenantID, id, photoKey string) error {
 	tag, err := r.Pool.Exec(ctx, `
-		UPDATE vehicles SET photo_key=$3, updated_at=now() WHERE id=$1 AND tenant_id=$2`,
+		UPDATE vehicles SET photo_key=$3, updated_at=now() WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`,
 		id, tenantID, photoKey)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("vehicle")
+	}
+	return nil
+}
+
+func (r *VehicleRepo) SoftDelete(ctx context.Context, tenantID, id string) error {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE vehicles SET deleted_at=now()
+		WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`, id, tenantID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("vehicle")
+	}
+	return nil
+}
+
+func (r *VehicleRepo) Restore(ctx context.Context, tenantID, id string) error {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE vehicles SET deleted_at=NULL
+		WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NOT NULL`, id, tenantID)
 	if err != nil {
 		return err
 	}
@@ -281,7 +310,7 @@ func (s *VehicleService) AssignDriver(ctx context.Context, tenantID, vehicleID, 
 
 	if driverID != "" {
 		var exists string
-		err = tx.QueryRow(ctx, `SELECT id FROM drivers WHERE id=$1 AND tenant_id=$2`, driverID, tenantID).Scan(&exists)
+		err = tx.QueryRow(ctx, `SELECT id FROM drivers WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`, driverID, tenantID).Scan(&exists)
 		if err != nil {
 			return vehicles.Vehicle{}, apperr.NotFound("driver")
 		}
@@ -317,4 +346,12 @@ func (s *VehicleService) AssignDriver(ctx context.Context, tenantID, vehicleID, 
 		return vehicles.Vehicle{}, err
 	}
 	return s.Repo.Get(ctx, tenantID, vehicleID)
+}
+
+func (s *VehicleService) SoftDelete(ctx context.Context, tenantID, id string) error {
+	return s.Repo.SoftDelete(ctx, tenantID, id)
+}
+
+func (s *VehicleService) Restore(ctx context.Context, tenantID, id string) error {
+	return s.Repo.Restore(ctx, tenantID, id)
 }

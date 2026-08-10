@@ -26,8 +26,8 @@ func (m *memOrgs) GetOrg(_ context.Context, tenantID string) (auth.Org, error) {
 	return o, nil
 }
 
-func (m *memOrgs) UpdateOrg(_ context.Context, tenantID, name string) (auth.Org, error) {
-	name = strings.TrimSpace(name)
+func (m *memOrgs) UpdateOrg(_ context.Context, tenantID string, in auth.OrgUpdate) (auth.Org, error) {
+	name := strings.TrimSpace(in.Name)
 	if name == "" {
 		return auth.Org{}, apperr.Validation("name is required")
 	}
@@ -36,6 +36,21 @@ func (m *memOrgs) UpdateOrg(_ context.Context, tenantID, name string) (auth.Org,
 		return auth.Org{}, apperr.NotFound("organization")
 	}
 	o.Name = name
+	if in.ApplyBranding {
+		o.ReportHeader = strings.TrimSpace(in.ReportHeader)
+		o.ReportFooter = strings.TrimSpace(in.ReportFooter)
+	}
+	m.byID[tenantID] = o
+	return o, nil
+}
+
+func (m *memOrgs) SetLogoKey(_ context.Context, tenantID, key string) (auth.Org, error) {
+	o, ok := m.byID[tenantID]
+	if !ok {
+		return auth.Org{}, apperr.NotFound("organization")
+	}
+	o.LogoKey = key
+	o.HasLogo = key != ""
 	m.byID[tenantID] = o
 	return o, nil
 }

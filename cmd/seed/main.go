@@ -140,6 +140,9 @@ func clearSeedData(ctx context.Context, tx pgx.Tx) error {
 		`DELETE FROM driver_training WHERE id LIKE 'seed_%' OR driver_id LIKE 'seed_%'`,
 		`DELETE FROM driver_incidents WHERE id LIKE 'seed_%' OR driver_id LIKE 'seed_%'`,
 		`DELETE FROM driver_reminder_settings WHERE tenant_id = 'org_atlas'`,
+		`DELETE FROM saved_list_views WHERE id LIKE 'seed_%' OR tenant_id = 'org_atlas'`,
+		`DELETE FROM tenant_retention_settings WHERE tenant_id = 'org_atlas'`,
+		`UPDATE tenants SET logo_storage_key='', report_header='', report_footer='' WHERE id = 'org_atlas'`,
 		`DELETE FROM ifta_crossings WHERE id LIKE 'seed_%'`,
 		`DELETE FROM assets WHERE id LIKE 'seed_%'`,
 		`DELETE FROM drivers WHERE id LIKE 'seed_%'`,
@@ -960,9 +963,50 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		return err
 	}
 
-	return seedDailyOps(mustExec, tenant, now, drvYoussef, drvSalma, drvKarim, drvRachid, veh1, veh2, veh6, veh8, brCasa, brNorth,
+	if err := mustExec(`
+		UPDATE tenants SET
+			report_header = 'Atlas Transport — Casablanca & Tangier Med operations',
+			report_footer = 'Confidential · Atlas Transport SARL · atlas-transport.ma · +212 522 00 00 00'
+		WHERE id = $1`, tenant); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		INSERT INTO saved_list_views
+			(id, tenant_id, user_id, view_key, name, query, filters, hidden_columns, created_at, updated_at) VALUES
+		('seed_sv_1',$1,'user_admin','vehicles','Casa active','',
+			'{"status":"active","branchId":"seed_br_casa"}'::jsonb,'[]'::jsonb,$2,$2),
+		('seed_sv_2',$1,'user_admin','jobs','Open dispatch','',
+			'{"status":"assigned"}'::jsonb,'["created"]'::jsonb,$2,$2),
+		('seed_sv_3',$1,'user_dispatcher','vehicles','North fleet','',
+			'{"branchId":"seed_br_north"}'::jsonb,'[]'::jsonb,$2,$2)
+	`, tenant, now); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		INSERT INTO tenant_retention_settings (tenant_id, retention_days, legal_hold, updated_at) VALUES
+		($1, 90, false, $2)
+		ON CONFLICT (tenant_id) DO UPDATE SET
+			retention_days=EXCLUDED.retention_days,
+			legal_hold=EXCLUDED.legal_hold,
+			updated_at=EXCLUDED.updated_at`,
+		tenant, now); err != nil {
+		return err
+	}
+
+	if err := seedDailyOps(mustExec, tenant, now, drvYoussef, drvSalma, drvKarim, drvRachid, veh1, veh2, veh6, veh8, brCasa, brNorth,
 		siteCasa, siteTangier, siteRabat, siteSidiM, siteKenitra, siteAgadir,
-		dev1, dev5, dev7)
+		dev1, dev5, dev7); err != nil {
+		return err
+	}
+
+	// Soft-deleted demo vehicle for Admin restore (O11) — not linked to live ops rows.
+	return mustExec(`
+		INSERT INTO vehicles (id, tenant_id, fleet_id, plate, model, status, device_id, driver_id, updated_at, deleted_at, branch_id)
+		VALUES ('seed_veh_deleted',$1,$2,'99999-Z-1','Demo Soft-Delete','offline','','',$3,$3,$4)
+		ON CONFLICT (id) DO UPDATE SET deleted_at=EXCLUDED.deleted_at, updated_at=EXCLUDED.updated_at`,
+		tenant, fleetID, now, brCasa)
 }
 
 // seedDailyOps inserts dispatch + field-ops demo rows tied to curated seed_* entities.

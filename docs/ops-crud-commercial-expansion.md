@@ -1,6 +1,6 @@
 # Ops & Enterprise CRUD Expansion (No Event Engine)
 
-**Status:** Wave 1–3 done (O1–O9); O10+ planned  
+**Status:** Wave 1–4 done (O1–O11); O12 optional  
 **Created:** 2026-08-09  
 **Goal:** Ship high commercial-value capabilities from the competitive assessment **without** changing the telemetry → outbox → Kafka → worker path.
 
@@ -295,8 +295,8 @@ Each epic gets a `docs/features/<kebab>.md` at implementation time (`Event chang
 | O7 Driver docs/reminders | done | [driver-profile-docs.md](features/driver-profile-docs.md) | |
 | O8 Job templates/import | done | [dispatch-ops.md](features/dispatch-ops.md) | Materialize/import via CreateJob; no new event types |
 | O9 Catalogue metadata | done | [hardware-catalogue-metadata.md](features/hardware-catalogue-metadata.md) | Extends `/device-models`; entitlement `hardware_catalog` |
-| O10 Branding/saved views | planned | — | |
-| O11 Soft delete/retention UI | planned | — | |
+| O10 Branding/saved views | done | [org-branding-saved-views.md](features/org-branding-saved-views.md) | `org_branding` + `saved_views` (Professional+) |
+| O11 Soft delete/retention UI | done | [soft-delete-retention.md](features/soft-delete-retention.md) | `data_governance` (Enterprise); prune-telemetry per-tenant |
 | O12 Vertical registry | optional | — | Pick rental *or* school |
 
 Update status in place: `planned` → `doing` → `done`.

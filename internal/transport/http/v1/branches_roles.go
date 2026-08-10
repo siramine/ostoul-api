@@ -60,6 +60,12 @@ func (h *Handler) branchListScope(r *http.Request) (branchIDs *[]string, queryBr
 func (h *Handler) vehicleListFilter(r *http.Request) vehicles.ListFilter {
 	ids, q, apply := h.branchListScope(r)
 	f := vehicles.ListFilter{}
+	if queryTruthy(r.URL.Query().Get("includeDeleted")) {
+		if p, ok := auth.FromContext(r.Context()); ok && auth.HasPermission(p.Roles, auth.PermAdmin) {
+			// Entitlement checked in listVehicles when includeDeleted is requested.
+			f.IncludeDeleted = true
+		}
+	}
 	if !apply {
 		if q != "" {
 			f.BranchID = q

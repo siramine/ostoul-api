@@ -37,7 +37,9 @@ import (
 	"github.com/ostoul/ostoul-api/internal/realtime"
 	"github.com/ostoul/ostoul-api/internal/reliability"
 	"github.com/ostoul/ostoul-api/internal/reports"
+	"github.com/ostoul/ostoul-api/internal/retention"
 	"github.com/ostoul/ostoul-api/internal/roles"
+	"github.com/ostoul/ostoul-api/internal/savedviews"
 	"github.com/ostoul/ostoul-api/internal/scim"
 	"github.com/ostoul/ostoul-api/internal/support"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
@@ -94,6 +96,8 @@ type Dependencies struct {
 	Maintenance        maintenance.Service
 	DriverCompliance   drivercompliance.Service
 	DispatchOps        dispatchops.Service
+	SavedViews         savedviews.Service
+	Retention          retention.Service
 	LocaleStore        LocaleStore
 	PublicTrackLimiter ratelimit.KeyLimiter
 	AuthLoginLimiter   ratelimit.KeyLimiter
@@ -193,7 +197,14 @@ func (h *Handler) routes() {
 	h.mux.Handle("POST /api/v1/auth/revoke-all", h.withAuth(h.revokeAllTokens))
 	h.mux.Handle("GET /api/v1/orgs", h.withAuth(h.listOrgs))
 	h.mux.Handle("PATCH /api/v1/orgs", h.withAdmin(h.patchOrg))
+	h.mux.Handle("PUT /api/v1/orgs/logo", h.withAdmin(h.putOrgLogo))
+	h.mux.Handle("DELETE /api/v1/orgs/logo", h.withAdmin(h.deleteOrgLogo))
+	h.mux.Handle("GET /api/v1/orgs/logo", h.withAuth(h.getOrgLogo))
 	h.mux.Handle("POST /api/v1/orgs/offboard", h.withAdmin(h.offboardOrg))
+	h.mux.Handle("GET /api/v1/saved-views", h.withAuth(h.listSavedViews))
+	h.mux.Handle("POST /api/v1/saved-views", h.withAuth(h.createSavedView))
+	h.mux.Handle("PATCH /api/v1/saved-views/{id}", h.withAuth(h.patchSavedView))
+	h.mux.Handle("DELETE /api/v1/saved-views/{id}", h.withAuth(h.deleteSavedView))
 	h.mux.Handle("GET /api/v1/billing/subscription", h.withAuth(h.getBillingSubscription))
 	h.mux.Handle("POST /api/v1/billing/checkout-session", h.withAdmin(h.createBillingCheckout))
 	h.mux.Handle("POST /api/v1/billing/portal-session", h.withAdmin(h.createBillingPortal))
@@ -214,11 +225,15 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/fleets", h.withAuth(h.listFleets))
 	h.mux.Handle("POST /api/v1/fleets", h.withWrite(h.createFleet))
 	h.mux.Handle("GET /api/v1/fleets/{id}", h.withAuth(h.getFleet))
+	h.mux.Handle("DELETE /api/v1/fleets/{id}", h.withWrite(h.deleteFleet))
+	h.mux.Handle("POST /api/v1/fleets/{id}/restore", h.withAdmin(h.restoreFleet))
 
 	h.mux.Handle("GET /api/v1/vehicles", h.withAuth(h.listVehicles))
 	h.mux.Handle("POST /api/v1/vehicles", h.withWrite(h.createVehicle))
 	h.mux.Handle("GET /api/v1/vehicles/{id}", h.withAuth(h.getVehicle))
 	h.mux.Handle("PATCH /api/v1/vehicles/{id}", h.withWrite(h.updateVehicle))
+	h.mux.Handle("DELETE /api/v1/vehicles/{id}", h.withWrite(h.deleteVehicle))
+	h.mux.Handle("POST /api/v1/vehicles/{id}/restore", h.withAdmin(h.restoreVehicle))
 	h.mux.Handle("POST /api/v1/vehicles/{id}/assign-driver", h.withWrite(h.assignVehicleDriver))
 	h.mux.Handle("POST /api/v1/vehicles/{id}/schedule-service", h.withWrite(h.scheduleVehicleService))
 	h.mux.Handle("POST /api/v1/vehicles/{id}/hitch", h.withWrite(h.hitchVehicle))
@@ -398,6 +413,8 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/devices", h.withAuth(h.listDevices))
 	h.mux.Handle("POST /api/v1/devices", h.withWrite(h.createDevice))
 	h.mux.Handle("GET /api/v1/devices/{id}", h.withAuth(h.getDevice))
+	h.mux.Handle("DELETE /api/v1/devices/{id}", h.withWrite(h.deleteDevice))
+	h.mux.Handle("POST /api/v1/devices/{id}/restore", h.withAdmin(h.restoreDevice))
 	h.mux.Handle("POST /api/v1/devices/{id}/configure", h.withWrite(h.configureDevice))
 	h.mux.Handle("POST /api/v1/devices/{id}/reboot", h.withWrite(h.rebootDevice))
 	h.mux.Handle("POST /api/v1/devices/{id}/assign", h.withWrite(h.assignDevice))
@@ -424,6 +441,7 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/geofences/{id}", h.withAuth(h.getGeofence))
 	h.mux.Handle("PATCH /api/v1/geofences/{id}", h.withWrite(h.updateGeofence))
 	h.mux.Handle("DELETE /api/v1/geofences/{id}", h.withWrite(h.deleteGeofence))
+	h.mux.Handle("POST /api/v1/geofences/{id}/restore", h.withAdmin(h.restoreGeofence))
 	h.mux.Handle("PATCH /api/v1/geofences/{id}/active", h.withWrite(h.setGeofenceActive))
 
 	h.mux.Handle("GET /api/v1/alert-rules", h.withAuth(h.listAlertRules))
@@ -437,6 +455,8 @@ func (h *Handler) routes() {
 	h.mux.Handle("PATCH /api/v1/drivers/reminder-settings", h.withWrite(h.patchDriverReminders))
 	h.mux.Handle("GET /api/v1/drivers/{id}", h.withAuth(h.getDriver))
 	h.mux.Handle("PATCH /api/v1/drivers/{id}", h.withWrite(h.updateDriver))
+	h.mux.Handle("DELETE /api/v1/drivers/{id}", h.withWrite(h.deleteDriver))
+	h.mux.Handle("POST /api/v1/drivers/{id}/restore", h.withAdmin(h.restoreDriver))
 	h.mux.Handle("POST /api/v1/drivers/{id}/assign-vehicle", h.withWrite(h.assignDriverVehicle))
 	h.mux.Handle("PUT /api/v1/drivers/{id}/photo", h.withWrite(h.putDriverPhoto))
 	h.mux.Handle("DELETE /api/v1/drivers/{id}/photo", h.withWrite(h.deleteDriverPhoto))
@@ -461,6 +481,7 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/assets/{id}", h.withAuth(h.getAsset))
 	h.mux.Handle("PATCH /api/v1/assets/{id}", h.withWrite(h.updateAsset))
 	h.mux.Handle("DELETE /api/v1/assets/{id}", h.withWrite(h.deleteAsset))
+	h.mux.Handle("POST /api/v1/assets/{id}/restore", h.withAdmin(h.restoreAsset))
 	h.mux.Handle("PUT /api/v1/assets/{id}/photo", h.withWrite(h.putAssetPhoto))
 	h.mux.Handle("DELETE /api/v1/assets/{id}/photo", h.withWrite(h.deleteAssetPhoto))
 
@@ -483,12 +504,18 @@ func (h *Handler) routes() {
 	h.mux.Handle("POST /api/v1/work-orders", h.withWrite(h.createWorkOrder))
 	h.mux.Handle("GET /api/v1/work-orders/{id}", h.withAuth(h.getWorkOrder))
 	h.mux.Handle("PATCH /api/v1/work-orders/{id}", h.withWrite(h.updateWorkOrder))
+	h.mux.Handle("DELETE /api/v1/work-orders/{id}", h.withWrite(h.deleteWorkOrder))
+	h.mux.Handle("POST /api/v1/work-orders/{id}/restore", h.withAdmin(h.restoreWorkOrder))
 
 	h.mux.Handle("GET /api/v1/sites", h.withAuth(h.listSites))
 	h.mux.Handle("POST /api/v1/sites", h.withWrite(h.createSite))
 	h.mux.Handle("GET /api/v1/sites/{id}", h.withAuth(h.getSite))
 	h.mux.Handle("PATCH /api/v1/sites/{id}", h.withWrite(h.updateSite))
 	h.mux.Handle("DELETE /api/v1/sites/{id}", h.withWrite(h.deleteSite))
+	h.mux.Handle("POST /api/v1/sites/{id}/restore", h.withAdmin(h.restoreSite))
+
+	h.mux.Handle("GET /api/v1/retention-settings", h.withAdmin(h.getRetentionSettings))
+	h.mux.Handle("PATCH /api/v1/retention-settings", h.withAdmin(h.patchRetentionSettings))
 
 	h.mux.Handle("GET /api/v1/compliance/documents", h.withAuth(h.listComplianceDocs))
 	h.mux.Handle("POST /api/v1/compliance/documents", h.withWrite(h.createComplianceDoc))
@@ -1167,6 +1194,9 @@ func (h *Handler) listVehicles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := h.vehicleListFilter(r)
+	if f.IncludeDeleted && !h.wantIncludeDeleted(w, r) {
+		return
+	}
 	res, err := h.deps.Vehicles.ListFiltered(r.Context(), tid, httpx.PageParams(r), f)
 	if err != nil {
 		httpx.WriteError(w, err)

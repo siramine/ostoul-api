@@ -332,3 +332,9 @@ func (stubFleets) Get(context.Context, string, string) (fleets.Fleet, error) {
 func (stubFleets) Create(context.Context, string, fleets.CreateInput) (fleets.Fleet, error) {
 	return fleets.Fleet{}, apperr.Unavailable("not implemented")
 }
+func (stubFleets) Delete(context.Context, string, string) error {
+	return apperr.Unavailable("not implemented")
+}
+func (stubFleets) Restore(context.Context, string, string) error {
+	return apperr.Unavailable("not implemented")
+}

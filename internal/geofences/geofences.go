@@ -2,6 +2,7 @@ package geofences
 
 import (
 	"context"
+	"time"
 
 	"github.com/ostoul/ostoul-api/pkg/geo"
 )
@@ -27,7 +28,8 @@ type Geofence struct {
 	CenterLat *float64 `json:"centerLat,omitempty"`
 	CenterLng *float64 `json:"centerLng,omitempty"`
 	RadiusM   *float64 `json:"radiusM,omitempty"`
-	Ring      []Point  `json:"ring,omitempty"`
+	Ring      []Point    `json:"ring,omitempty"`
+	DeletedAt *time.Time `json:"deletedAt,omitempty"`
 }
 
 type CreateInput struct {
@@ -45,6 +47,7 @@ type Service interface {
 	Create(ctx context.Context, tenantID string, in CreateInput) (Geofence, error)
 	Update(ctx context.Context, tenantID, id string, in CreateInput) (Geofence, error)
 	Delete(ctx context.Context, tenantID, id string) error
+	Restore(ctx context.Context, tenantID, id string) error
 	SetActive(ctx context.Context, tenantID, id string, active bool) (Geofence, error)
 }
 
@@ -54,6 +57,7 @@ type Repository interface {
 	Create(ctx context.Context, g Geofence) (Geofence, error)
 	Update(ctx context.Context, g Geofence) (Geofence, error)
 	Delete(ctx context.Context, tenantID, id string) error
+	Restore(ctx context.Context, tenantID, id string) error
 	ListActive(ctx context.Context, tenantID string) ([]Geofence, error)
 }
 

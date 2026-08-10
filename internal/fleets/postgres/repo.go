@@ -12,6 +12,17 @@ import (
 
 type FleetRepo struct{ Pool *pgxpool.Pool }
 
+const fleetColumns = `id, tenant_id, name, region, deleted_at`
+
+func scanFleet(scan func(dest ...any) error) (fleets.Fleet, error) {
+	var f fleets.Fleet
+	err := scan(&f.ID, &f.TenantID, &f.Name, &f.Region, &f.DeletedAt)
+	if err != nil {
+		return fleets.Fleet{}, err
+	}
+	return f, nil
+}
+
 func (r *FleetRepo) Create(ctx context.Context, f fleets.Fleet) (fleets.Fleet, error) {
 	if f.ID == "" {
 		f.ID = ids.New("flt")
@@ -23,10 +34,9 @@ func (r *FleetRepo) Create(ctx context.Context, f fleets.Fleet) (fleets.Fleet, e
 }
 
 func (r *FleetRepo) Get(ctx context.Context, tenantID, id string) (fleets.Fleet, error) {
-	var f fleets.Fleet
-	err := r.Pool.QueryRow(ctx, `
-		SELECT id, tenant_id, name, region FROM fleets WHERE id=$1 AND tenant_id=$2`, id, tenantID).
-		Scan(&f.ID, &f.TenantID, &f.Name, &f.Region)
+	row := r.Pool.QueryRow(ctx, `
+		SELECT `+fleetColumns+` FROM fleets WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`, id, tenantID)
+	f, err := scanFleet(row.Scan)
 	if err != nil {
 		return fleets.Fleet{}, apperr.NotFound("fleet")
 	}
@@ -35,15 +45,15 @@ func (r *FleetRepo) Get(ctx context.Context, tenantID, id string) (fleets.Fleet,
 
 func (r *FleetRepo) List(ctx context.Context, tenantID string) ([]fleets.Fleet, error) {
 	rows, err := r.Pool.Query(ctx, `
-		SELECT id, tenant_id, name, region FROM fleets WHERE tenant_id=$1 ORDER BY name`, tenantID)
+		SELECT `+fleetColumns+` FROM fleets WHERE tenant_id=$1 AND deleted_at IS NULL ORDER BY name`, tenantID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []fleets.Fleet
 	for rows.Next() {
-		var f fleets.Fleet
-		if err := rows.Scan(&f.ID, &f.TenantID, &f.Name, &f.Region); err != nil {
+		f, err := scanFleet(rows.Scan)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, f)
@@ -53,7 +63,7 @@ func (r *FleetRepo) List(ctx context.Context, tenantID string) ([]fleets.Fleet, 
 
 func (r *FleetRepo) Update(ctx context.Context, f fleets.Fleet) (fleets.Fleet, error) {
 	tag, err := r.Pool.Exec(ctx, `
-		UPDATE fleets SET name=$3, region=$4 WHERE id=$1 AND tenant_id=$2`,
+		UPDATE fleets SET name=$3, region=$4 WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`,
 		f.ID, f.TenantID, f.Name, f.Region)
 	if err != nil {
 		return fleets.Fleet{}, err
@@ -65,7 +75,22 @@ func (r *FleetRepo) Update(ctx context.Context, f fleets.Fleet) (fleets.Fleet, e
 }
 
 func (r *FleetRepo) Delete(ctx context.Context, tenantID, id string) error {
-	tag, err := r.Pool.Exec(ctx, `DELETE FROM fleets WHERE id=$1 AND tenant_id=$2`, id, tenantID)
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE fleets SET deleted_at=now()
+		WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`, id, tenantID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("fleet")
+	}
+	return nil
+}
+
+func (r *FleetRepo) Restore(ctx context.Context, tenantID, id string) error {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE fleets SET deleted_at=NULL
+		WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NOT NULL`, id, tenantID)
 	if err != nil {
 		return err
 	}
@@ -89,4 +114,10 @@ func (s *FleetService) Get(ctx context.Context, tenantID, id string) (fleets.Fle
 }
 func (s *FleetService) List(ctx context.Context, tenantID string) ([]fleets.Fleet, error) {
 	return s.Repo.List(ctx, tenantID)
+}
+func (s *FleetService) Delete(ctx context.Context, tenantID, id string) error {
+	return s.Repo.Delete(ctx, tenantID, id)
+}
+func (s *FleetService) Restore(ctx context.Context, tenantID, id string) error {
+	return s.Repo.Restore(ctx, tenantID, id)
 }

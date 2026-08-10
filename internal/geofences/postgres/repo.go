@@ -12,10 +12,12 @@ import (
 
 type GeofenceRepo struct{ Pool *pgxpool.Pool }
 
+const geofenceColumns = `id, tenant_id, name, shape, active, center_lat, center_lng, radius_m, ring, deleted_at`
+
 func (r *GeofenceRepo) List(ctx context.Context, tenantID string) ([]geofences.Geofence, error) {
 	rows, err := r.Pool.Query(ctx, `
-		SELECT id, tenant_id, name, shape, active, center_lat, center_lng, radius_m, ring
-		FROM geofences WHERE tenant_id=$1 ORDER BY name`, tenantID)
+		SELECT `+geofenceColumns+`
+		FROM geofences WHERE tenant_id=$1 AND deleted_at IS NULL ORDER BY name`, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -25,8 +27,8 @@ func (r *GeofenceRepo) List(ctx context.Context, tenantID string) ([]geofences.G
 
 func (r *GeofenceRepo) ListActive(ctx context.Context, tenantID string) ([]geofences.Geofence, error) {
 	rows, err := r.Pool.Query(ctx, `
-		SELECT id, tenant_id, name, shape, active, center_lat, center_lng, radius_m, ring
-		FROM geofences WHERE tenant_id=$1 AND active=true`, tenantID)
+		SELECT `+geofenceColumns+`
+		FROM geofences WHERE tenant_id=$1 AND active=true AND deleted_at IS NULL`, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -36,8 +38,8 @@ func (r *GeofenceRepo) ListActive(ctx context.Context, tenantID string) ([]geofe
 
 func (r *GeofenceRepo) Get(ctx context.Context, tenantID, id string) (geofences.Geofence, error) {
 	rows, err := r.Pool.Query(ctx, `
-		SELECT id, tenant_id, name, shape, active, center_lat, center_lng, radius_m, ring
-		FROM geofences WHERE id=$1 AND tenant_id=$2`, id, tenantID)
+		SELECT `+geofenceColumns+`
+		FROM geofences WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`, id, tenantID)
 	if err != nil {
 		return geofences.Geofence{}, err
 	}
@@ -65,7 +67,7 @@ func (r *GeofenceRepo) Update(ctx context.Context, g geofences.Geofence) (geofen
 	ring, _ := json.Marshal(g.Ring)
 	tag, err := r.Pool.Exec(ctx, `
 		UPDATE geofences SET name=$3, shape=$4, active=$5, center_lat=$6, center_lng=$7, radius_m=$8, ring=$9
-		WHERE id=$1 AND tenant_id=$2`,
+		WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`,
 		g.ID, g.TenantID, g.Name, g.Shape, g.Active, g.CenterLat, g.CenterLng, g.RadiusM, ring)
 	if err != nil {
 		return geofences.Geofence{}, err
@@ -77,7 +79,22 @@ func (r *GeofenceRepo) Update(ctx context.Context, g geofences.Geofence) (geofen
 }
 
 func (r *GeofenceRepo) Delete(ctx context.Context, tenantID, id string) error {
-	tag, err := r.Pool.Exec(ctx, `DELETE FROM geofences WHERE id=$1 AND tenant_id=$2`, id, tenantID)
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE geofences SET deleted_at=now()
+		WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`, id, tenantID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("geofence")
+	}
+	return nil
+}
+
+func (r *GeofenceRepo) Restore(ctx context.Context, tenantID, id string) error {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE geofences SET deleted_at=NULL
+		WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NOT NULL`, id, tenantID)
 	if err != nil {
 		return err
 	}
@@ -129,6 +146,9 @@ func (s *GeofenceService) Update(ctx context.Context, tenantID, id string, in ge
 func (s *GeofenceService) Delete(ctx context.Context, tenantID, id string) error {
 	return s.Repo.Delete(ctx, tenantID, id)
 }
+func (s *GeofenceService) Restore(ctx context.Context, tenantID, id string) error {
+	return s.Repo.Restore(ctx, tenantID, id)
+}
 func (s *GeofenceService) SetActive(ctx context.Context, tenantID, id string, active bool) (geofences.Geofence, error) {
 	g, err := s.Repo.Get(ctx, tenantID, id)
 	if err != nil {
@@ -147,7 +167,7 @@ func scanGeofences(rows interface {
 	for rows.Next() {
 		var g geofences.Geofence
 		var ring []byte
-		if err := rows.Scan(&g.ID, &g.TenantID, &g.Name, &g.Shape, &g.Active, &g.CenterLat, &g.CenterLng, &g.RadiusM, &ring); err != nil {
+		if err := rows.Scan(&g.ID, &g.TenantID, &g.Name, &g.Shape, &g.Active, &g.CenterLat, &g.CenterLng, &g.RadiusM, &ring, &g.DeletedAt); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(ring, &g.Ring)

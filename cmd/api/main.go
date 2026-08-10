@@ -41,6 +41,8 @@ import (
 	drivercompliancepg "github.com/ostoul/ostoul-api/internal/drivercompliance/postgres"
 	maintenancepg "github.com/ostoul/ostoul-api/internal/maintenance/postgres"
 	rolespg "github.com/ostoul/ostoul-api/internal/roles/postgres"
+	savedviewspg "github.com/ostoul/ostoul-api/internal/savedviews/postgres"
+	retentionpg "github.com/ostoul/ostoul-api/internal/retention/postgres"
 	onboardingpg "github.com/ostoul/ostoul-api/internal/onboarding/postgres"
 	"github.com/ostoul/ostoul-api/internal/notifications"
 	notifypg "github.com/ostoul/ostoul-api/internal/notifications/postgres"
@@ -255,6 +257,8 @@ func main() {
 		rolesSvc := &rolespg.Service{Pool: pool}
 		maintenanceSvc := &maintenancepg.Service{Pool: pool, Log: log}
 		driverComplianceSvc := &drivercompliancepg.Service{Pool: pool, Log: log}
+		savedViewsSvc := &savedviewspg.Service{Pool: pool}
+		retentionSvc := &retentionpg.Service{Pool: pool}
 		if smtp, ok := notifySender.Email.(*smtpmail.Sender); ok {
 			supportSvc.Mailer = smtp
 			supportSvc.NotifyTo = cfg.Email.From
@@ -290,6 +294,8 @@ func main() {
 			Maintenance:   maintenanceSvc,
 			DriverCompliance: driverComplianceSvc,
 			DispatchOps:      dispatchOpsSvc,
+			SavedViews:       savedViewsSvc,
+			Retention:        retentionSvc,
 			LocaleStore:        &authpg.LocaleRepo{Pool: pool},
 			PublicTrackLimiter: ratelimit.NewShared(pool, time.Minute, 60, "track:"),
 			AuthLoginLimiter:   ratelimit.NewShared(pool, time.Minute, cfg.AuthLoginRatePerMin, "login:"),
