@@ -4249,6 +4249,10 @@ paths:
       operationId: createDeviceModel
       tags: [DeviceModels]
       summary: Create device model
+      description: >
+        Basic fields available on all plans. Set catalogDepth=true with capability flags /
+        certifications / protocolNotes / compatibilityRules to write catalogue depth
+        (requires entitlement hardware_catalog, Professional+).
       requestBody:
         required: true
         content:
@@ -4274,6 +4278,9 @@ paths:
       operationId: updateDeviceModel
       tags: [DeviceModels]
       summary: Update device model
+      description: >
+        Without catalogDepth, depth columns are preserved. With catalogDepth=true,
+        depth fields are applied (requires hardware_catalog).
       requestBody:
         required: true
         content:
@@ -4339,7 +4346,7 @@ paths:
                   example: 2.4.1
                 model:
                   type: string
-                  example: OST-T400
+                  example: FMC130
                 notes:
                   type: string
                 file:
@@ -7037,11 +7044,29 @@ components:
         decoder:
           type: [string, 'null']
         capabilities:
-          type: array
-          items:
-            type: string
+          type: string
+          description: Legacy freeform capability tags
         firmwareCompat:
           type: [string, 'null']
+        capCan:
+          type: boolean
+        capFuelProbe:
+          type: boolean
+        capCamera:
+          type: boolean
+        capTemp:
+          type: boolean
+        capIo:
+          type: boolean
+        capBackupBattery:
+          type: boolean
+        certifications:
+          type: string
+        protocolNotes:
+          type: string
+        compatibilityRules:
+          type: string
+          description: JSON object serialized as a string (e.g. minFirmware, sim, vehicleClasses)
 
     DeviceModelWrite:
       type: object
@@ -7056,11 +7081,31 @@ components:
         decoder:
           type: string
         capabilities:
-          type: array
-          items:
-            type: string
+          type: string
         firmwareCompat:
           type: string
+        catalogDepth:
+          type: boolean
+          description: When true, apply depth fields; requires hardware_catalog entitlement
+        capCan:
+          type: boolean
+        capFuelProbe:
+          type: boolean
+        capCamera:
+          type: boolean
+        capTemp:
+          type: boolean
+        capIo:
+          type: boolean
+        capBackupBattery:
+          type: boolean
+        certifications:
+          type: string
+        protocolNotes:
+          type: string
+        compatibilityRules:
+          type: string
+          description: JSON object as string; empty becomes {}
 
     FirmwareRelease:
       type: object

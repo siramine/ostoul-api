@@ -34,6 +34,7 @@ const (
 	EntitlementMaintenanceDepth = "maintenance_depth"
 	EntitlementDriverCompliance = "driver_compliance"
 	EntitlementDispatchOps      = "dispatch_ops"
+	EntitlementHardwareCatalog  = "hardware_catalog"
 )
 
 // Subscription describes a tenant commercial plan.
@@ -127,6 +128,7 @@ func PlanEntitlements(plan string) []string {
 			EntitlementFuelAnalytics, EntitlementOnboarding, EntitlementInstallWorkflow,
 			EntitlementHardwareStock, EntitlementWarranty, EntitlementSupport,
 			EntitlementMaintenanceDepth, EntitlementDriverCompliance, EntitlementDispatchOps,
+			EntitlementHardwareCatalog,
 		}
 	case "enterprise":
 		return []string{
@@ -137,6 +139,7 @@ func PlanEntitlements(plan string) []string {
 			EntitlementOnboarding, EntitlementInstallWorkflow,
 			EntitlementHardwareStock, EntitlementWarranty, EntitlementSupport,
 			EntitlementMaintenanceDepth, EntitlementDriverCompliance, EntitlementDispatchOps,
+			EntitlementHardwareCatalog,
 			EntitlementBranches, EntitlementCustomRoles,
 		}
 	default:

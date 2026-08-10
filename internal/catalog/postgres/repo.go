@@ -296,7 +296,10 @@ func (r *CatalogRepo) ListWebhooks(ctx context.Context, tenantID string) ([]cata
 
 func (r *CatalogRepo) ListDeviceModels(ctx context.Context, tenantID string) ([]catalog.DeviceModel, error) {
 	rows, err := r.Pool.Query(ctx, `
-		SELECT id, tenant_id, name, manufacturer, protocol, decoder, capabilities, firmware_compat
+		SELECT id, tenant_id, name, manufacturer, protocol, decoder, capabilities, firmware_compat,
+			COALESCE(cap_can,false), COALESCE(cap_fuel_probe,false), COALESCE(cap_camera,false),
+			COALESCE(cap_temp,false), COALESCE(cap_io,false), COALESCE(cap_backup_battery,false),
+			COALESCE(certifications,''), COALESCE(protocol_notes,''), COALESCE(compatibility_rules::text,'{}')
 		FROM device_models WHERE tenant_id=$1 ORDER BY name`, tenantID)
 	if err != nil {
 		return nil, err
@@ -305,12 +308,36 @@ func (r *CatalogRepo) ListDeviceModels(ctx context.Context, tenantID string) ([]
 	var out []catalog.DeviceModel
 	for rows.Next() {
 		var m catalog.DeviceModel
-		if err := rows.Scan(&m.ID, &m.TenantID, &m.Name, &m.Manufacturer, &m.Protocol, &m.Decoder, &m.Capabilities, &m.FirmwareCompat); err != nil {
+		if err := rows.Scan(
+			&m.ID, &m.TenantID, &m.Name, &m.Manufacturer, &m.Protocol, &m.Decoder, &m.Capabilities, &m.FirmwareCompat,
+			&m.CapCAN, &m.CapFuelProbe, &m.CapCamera, &m.CapTemp, &m.CapIO, &m.CapBackupBattery,
+			&m.Certifications, &m.ProtocolNotes, &m.CompatibilityRules,
+		); err != nil {
 			return nil, err
 		}
+		m.CompatibilityRules = normalizeCompatRules(m.CompatibilityRules)
 		out = append(out, m)
 	}
 	return out, rows.Err()
+}
+
+func (r *CatalogRepo) GetDeviceModel(ctx context.Context, tenantID, id string) (catalog.DeviceModel, error) {
+	var m catalog.DeviceModel
+	err := r.Pool.QueryRow(ctx, `
+		SELECT id, tenant_id, name, manufacturer, protocol, decoder, capabilities, firmware_compat,
+			COALESCE(cap_can,false), COALESCE(cap_fuel_probe,false), COALESCE(cap_camera,false),
+			COALESCE(cap_temp,false), COALESCE(cap_io,false), COALESCE(cap_backup_battery,false),
+			COALESCE(certifications,''), COALESCE(protocol_notes,''), COALESCE(compatibility_rules::text,'{}')
+		FROM device_models WHERE id=$1 AND tenant_id=$2`, id, tenantID).Scan(
+		&m.ID, &m.TenantID, &m.Name, &m.Manufacturer, &m.Protocol, &m.Decoder, &m.Capabilities, &m.FirmwareCompat,
+		&m.CapCAN, &m.CapFuelProbe, &m.CapCamera, &m.CapTemp, &m.CapIO, &m.CapBackupBattery,
+		&m.Certifications, &m.ProtocolNotes, &m.CompatibilityRules,
+	)
+	if err != nil {
+		return catalog.DeviceModel{}, apperr.NotFound("device model")
+	}
+	m.CompatibilityRules = normalizeCompatRules(m.CompatibilityRules)
+	return m, nil
 }
 
 func (r *CatalogRepo) ListFirmware(ctx context.Context, tenantID string) ([]catalog.FirmwareRelease, error) {

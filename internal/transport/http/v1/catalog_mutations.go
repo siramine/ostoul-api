@@ -430,6 +430,9 @@ func (h *Handler) createDeviceModel(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	if body.CatalogDepth && !h.requireEntitlement(w, r, billing.EntitlementHardwareCatalog) {
+		return
+	}
 	h.catalogCreate(w, r, "device_model.create", func(tid string) (any, error) {
 		return h.deps.Catalog.CreateDeviceModel(r.Context(), tid, body)
 	})
@@ -442,6 +445,9 @@ func (h *Handler) updateDeviceModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body.ID = r.PathValue("id")
+	if body.CatalogDepth && !h.requireEntitlement(w, r, billing.EntitlementHardwareCatalog) {
+		return
+	}
 	h.catalogWrite(w, r, "device_model.update", func(tid string) (any, error) {
 		return h.deps.Catalog.UpdateDeviceModel(r.Context(), tid, body)
 	})

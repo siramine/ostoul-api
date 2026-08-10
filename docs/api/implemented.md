@@ -97,8 +97,8 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET/POST | `/webhooks` | implemented | |
 | GET/PATCH/DELETE | `/webhooks/{id}` | implemented | |
 | GET | `/webhooks/{id}/deliveries` | implemented | Delivery attempts; worker POSTs pending rows |
-| GET/POST | `/device-models` | implemented | |
-| PATCH/DELETE | `/device-models/{id}` | implemented | |
+| GET/POST | `/device-models` | implemented | O9: capability flags, certifications, protocol notes, compatibility rules; depth write needs `hardware_catalog` |
+| PATCH/DELETE | `/device-models/{id}` | implemented | `catalogDepth: true` applies depth fields (entitlement) |
 | GET/POST | `/firmware` | implemented | |
 | GET/POST | `/ota/campaigns` | implemented | Campaign rows in Postgres; seeds device list |
 | GET | `/ota/campaigns/{id}` | implemented | |

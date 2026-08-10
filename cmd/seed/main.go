@@ -77,7 +77,8 @@ func main() {
 	fmt.Println("  fleet/vehicles/devices/positions/trips/alerts/geofences linked")
 	fmt.Println("  branches + sites on real Morocco hubs (A1 / A7 corridors)")
 	fmt.Println("  catalog domains seeded with matching plates, drivers, sites, models")
-	fmt.Println("  field ops: inventory, warranty/RMA, tickets, custom roles, maintenance depth")
+	fmt.Println("  hardware catalogue: curated Traccar devices (FMC130/FMB920 fleet + gt06/osmand/…)")
+	fmt.Println("  field ops: inventory, warranty/RMA, tickets, maintenance, dispatch ops, hardware catalogue")
 	fmt.Println("  daily ops: jobs, stops, messages, shifts, fuel, hitch, DVIR, gates")
 	fmt.Println("  login: dispatcher@atlas-transport.ma / password")
 	fmt.Println("  login: admin@atlas-transport.ma / password")
@@ -124,6 +125,7 @@ func clearSeedData(ctx context.Context, tx pgx.Tx) error {
 		`DELETE FROM device_assignments WHERE device_id LIKE 'seed_%' OR vehicle_id LIKE 'seed_%' OR id LIKE 'asg_backfill_seed_%' OR id LIKE 'asg_seed_%'`,
 		`DELETE FROM vehicle_current_state WHERE vehicle_id LIKE 'seed_%'`,
 		`DELETE FROM device_mappings WHERE ostoul_device_id LIKE 'seed_%'`,
+		`DELETE FROM installation_sessions WHERE id LIKE 'seed_%' OR device_id LIKE 'seed_%' OR vehicle_id LIKE 'seed_%'`,
 		`DELETE FROM devices WHERE id LIKE 'seed_%'`,
 		`DELETE FROM vehicles WHERE id LIKE 'seed_%'`,
 		`DELETE FROM fleets WHERE id LIKE 'seed_%'`,
@@ -151,6 +153,10 @@ func clearSeedData(ctx context.Context, tx pgx.Tx) error {
 		`DELETE FROM ota_campaigns WHERE id LIKE 'seed_%'`,
 		`DELETE FROM firmware_releases WHERE id LIKE 'seed_%'`,
 		`DELETE FROM device_models WHERE id LIKE 'seed_%'`,
+		// Drop legacy first-party demo SKUs if any remain from older seeds.
+		`DELETE FROM device_models WHERE name IN ('OST-T400','OST-T200')`,
+		`DELETE FROM firmware_releases WHERE model IN ('OST-T400','OST-T200')`,
+		`DELETE FROM ota_campaigns WHERE model IN ('OST-T400','OST-T200')`,
 		`DELETE FROM org_users WHERE id LIKE 'seed_%' OR id IN ('user_dispatcher','user_viewer','user_admin','user_driver','user_ops')`,
 		`DELETE FROM tenant_memberships WHERE user_id IN ('user_driver','user_ops')`,
 		`DELETE FROM users WHERE id IN ('user_driver','user_ops')`,
@@ -239,11 +245,11 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		tplPrevent  = "seed_mt_1"
 		tplBrake    = "seed_mt_2"
 
-		modelT400    = "OST-T400"
-		modelT200    = "OST-T200"
-		fwT400Stable = "2.4.1"
-		fwT400Staged = "2.4.2"
-		fwT200       = "2.2.8"
+		modelPrimary   = "FMC130"  // Teltonika 4G+CAN — majority Atlas fleet
+		modelSecondary = "FMB920"  // Teltonika compact — light / coastal units
+		fwPrimaryStable = "03.28.07.Rev.00"
+		fwPrimaryStaged = "03.28.08.Rev.00"
+		fwSecondary     = "03.27.10.Rev.00"
 	)
 
 	plate := map[string]string{
@@ -360,19 +366,68 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 	}
 
 	if err := mustExec(`
-		INSERT INTO device_models (id, tenant_id, name, manufacturer, protocol, decoder, capabilities, firmware_compat) VALUES
-		('seed_dm_1',$1,$2,'Ostoul','Ostoul-TCP','v3','ignition,fuel,can','2.4.x'),
-		('seed_dm_2',$1,$3,'Ostoul','Ostoul-TCP','v2','ignition,gps','2.2.x')
-	`, tenant, modelT400, modelT200); err != nil {
+		INSERT INTO device_models (
+			id, tenant_id, name, manufacturer, protocol, decoder, capabilities, firmware_compat,
+			cap_can, cap_fuel_probe, cap_camera, cap_temp, cap_io, cap_backup_battery,
+			certifications, protocol_notes, compatibility_rules
+		) VALUES
+		-- Curated Traccar-supported catalogue (source: https://www.traccar.org/devices).
+		-- Protocol + port match Traccar defaults. Capability flags are conservative (hardware may need accessories).
+		-- Fleet devices / OTA / stock use FMC130 (primary) and FMB920 (secondary).
+		('seed_dm_osmand',$1,'Traccar Client','Traccar','osmand','http','gps','',
+			FALSE, FALSE, FALSE, FALSE, FALSE, FALSE,
+			'', 'OsmAnd HTTP protocol (port 5055). Used by ostoul-simulate and Traccar Client app.',
+			'{"traccarProtocol":"osmand","traccarPort":5055,"source":"https://www.traccar.org/devices","device":"Traccar Client"}'::jsonb),
+		('seed_dm_fmb920',$1,'FMB920','Teltonika','teltonika','codec8','ignition,gps,io','03.27.x',
+			FALSE, FALSE, FALSE, FALSE, TRUE, TRUE,
+			'CE, E-mark', 'Teltonika Codec (port 5027). Compact 2G tracker; I/O + backup battery typical.',
+			'{"traccarProtocol":"teltonika","traccarPort":5027,"source":"https://www.traccar.org/devices","device":"FMB920"}'::jsonb),
+		('seed_dm_fmb125',$1,'FMB125','Teltonika','teltonika','codec8','ignition,gps,io,1wire','03.27.x',
+			FALSE, TRUE, FALSE, FALSE, TRUE, TRUE,
+			'CE, E-mark', 'Teltonika Codec (port 5027). RS232/1-Wire — fuel probe when accessory fitted.',
+			'{"traccarProtocol":"teltonika","traccarPort":5027,"source":"https://www.traccar.org/devices","device":"FMB125","accessories":["1wire_fuel_probe"]}'::jsonb),
+		('seed_dm_fmb140',$1,'FMB140','Teltonika','teltonika','codec8','ignition,gps,can,io','03.27.x',
+			TRUE, FALSE, FALSE, FALSE, TRUE, TRUE,
+			'CE, E-mark', 'Teltonika Codec (port 5027). Built-in CAN reader for fleet trucks/vans.',
+			'{"traccarProtocol":"teltonika","traccarPort":5027,"source":"https://www.traccar.org/devices","device":"FMB140"}'::jsonb),
+		('seed_dm_fmc130',$1,'FMC130','Teltonika','teltonika','codec8','ignition,gps,can,io,4g','03.28.x',
+			TRUE, FALSE, FALSE, FALSE, TRUE, TRUE,
+			'CE, E-mark', 'Teltonika Codec (port 5027). 4G LTE + CAN; primary Atlas fleet SKU.',
+			'{"traccarProtocol":"teltonika","traccarPort":5027,"source":"https://www.traccar.org/devices","device":"FMC130","sim":"4G","notes":"Atlas primary — Casablanca metro"}'::jsonb),
+		('seed_dm_gt06n',$1,'GT06N','Concox','gt06','gt06','ignition,gps','',
+			FALSE, FALSE, FALSE, FALSE, TRUE, TRUE,
+			'CE', 'GT06 binary (port 5023). Widely cloned family — configure device to GT06, not clones port guessing.',
+			'{"traccarProtocol":"gt06","traccarPort":5023,"source":"https://www.traccar.org/devices","device":"GT06N"}'::jsonb),
+		('seed_dm_jmvl03',$1,'JM-VL03','Jimi','gt06','gt06','ignition,gps,4g','',
+			FALSE, FALSE, FALSE, FALSE, TRUE, TRUE,
+			'CE', 'GT06 (port 5023). 4G vehicle tracker common in MENA retail installs.',
+			'{"traccarProtocol":"gt06","traccarPort":5023,"source":"https://www.traccar.org/devices","device":"JM-VL03","sim":"4G"}'::jsonb),
+		('seed_dm_gps103',$1,'GPS-103','Coban','gps103','gps103','gps','',
+			FALSE, FALSE, FALSE, FALSE, FALSE, TRUE,
+			'', 'GPS103 text protocol (port 5001). Legacy Coban-style trackers.',
+			'{"traccarProtocol":"gps103","traccarPort":5001,"source":"https://www.traccar.org/devices","device":"GPS-103"}'::jsonb),
+		('seed_dm_st901',$1,'Sinotrack ST-901','Sinotrack','h02','h02','gps','',
+			FALSE, FALSE, FALSE, FALSE, FALSE, TRUE,
+			'CE', 'H02 text/binary mix (port 5013). Common low-cost wired tracker in Maghreb market.',
+			'{"traccarProtocol":"h02","traccarPort":5013,"source":"https://www.traccar.org/devices","device":"Sinotrack ST-901"}'::jsonb),
+		('seed_dm_gl300',$1,'GL300','Queclink','gl200','gl200','gps,battery','',
+			FALSE, FALSE, FALSE, FALSE, FALSE, TRUE,
+			'CE, PTCRB', 'Queclink GL200 family (port 5004). Portable/asset tracker — not a hardwired ignition unit.',
+			'{"traccarProtocol":"gl200","traccarPort":5004,"source":"https://www.traccar.org/devices","device":"GL300","vehicleClasses":["asset","trailer"]}'::jsonb),
+		('seed_dm_vl502',$1,'Jimi IoT VL502','Jimi','jt808','jt808','ignition,gps,4g','',
+			FALSE, FALSE, FALSE, FALSE, TRUE, TRUE,
+			'CE', 'JT808 / Huabao family (port 5015). 4G OBD-style / vehicle unit.',
+			'{"traccarProtocol":"jt808","traccarPort":5015,"source":"https://www.traccar.org/devices","device":"Jimi IoT VL502","sim":"4G"}'::jsonb)
+	`, tenant); err != nil {
 		return err
 	}
 
 	if err := mustExec(`
 		INSERT INTO firmware_releases (id, tenant_id, version, model, rollout, size, released, notes) VALUES
-		('seed_fw_1',$1,$2,$3,'stable','4.2 MB','2026-06-01','Fuel sampling fix'),
-		('seed_fw_2',$1,$4,$3,'staged','4.3 MB','2026-07-10','CAN debounce'),
-		('seed_fw_3',$1,$5,$6,'stable','3.1 MB','2026-05-15','Baseline GPS stack')
-	`, tenant, fwT400Stable, modelT400, fwT400Staged, fwT200, modelT200); err != nil {
+		('seed_fw_1',$1,$2,$3,'stable','4.2 MB','2026-06-01','FMC130 CAN debounce + LTE modem stability'),
+		('seed_fw_2',$1,$4,$3,'staged','4.3 MB','2026-07-10','FMC130 staged — ignition sampling fix'),
+		('seed_fw_3',$1,$5,$6,'stable','3.1 MB','2026-05-15','FMB920 baseline GPS stack')
+	`, tenant, fwPrimaryStable, modelPrimary, fwPrimaryStaged, fwSecondary, modelSecondary); err != nil {
 		return err
 	}
 
@@ -488,7 +543,7 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 	maintTarget := max(1, vehicleCount/50)  // ~2% — 1 for 50, 10 for 500
 	applyLoadStatuses(vehicles, parkedTarget, maintTarget)
 
-	t400Count, t200Count := 0, 0
+	primaryCount, secondaryCount := 0, 0
 	for i, v := range vehicles {
 		branchID := brCasa
 		if v.fleetID == fleetNorthID {
@@ -507,13 +562,13 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		case "maintenance":
 			state = "delayed"
 		}
-		// Critical / every 50th vehicle uses older T200; others on T400 stable.
-		model, firmware := modelT400, fwT400Stable
+		// Majority on FMC130 (4G+CAN); light/coastal minority on FMB920.
+		model, firmware := modelPrimary, fwPrimaryStable
 		if v.id == veh7 || (i > 0 && (i+1)%50 == 7) {
-			model, firmware = modelT200, fwT200
-			t200Count++
+			model, firmware = modelSecondary, fwSecondary
+			secondaryCount++
 		} else {
-			t400Count++
+			primaryCount++
 		}
 		if err := mustExec(`
 			INSERT INTO devices (id, tenant_id, imei, serial, model, vehicle_id, state, firmware, last_message_at)
@@ -848,9 +903,9 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 	// OTA targets match device model counts.
 	if err := mustExec(`
 		INSERT INTO ota_campaigns (id, tenant_id, name, model, firmware, targets, progress, success, failed, status, created_by) VALUES
-		('seed_ota_1',$1,'July T400 rollout',$2,$3,$4,55,3,1,'running','Amine Kaabouch'),
-		('seed_ota_2',$1,'T200 baseline',$5,$6,$7,100,1,0,'completed','System')
-	`, tenant, modelT400, fwT400Staged, t400Count, modelT200, fwT200, t200Count); err != nil {
+		('seed_ota_1',$1,'July FMC130 rollout',$2,$3,$4,55,3,1,'running','Amine Kaabouch'),
+		('seed_ota_2',$1,'FMB920 baseline',$5,$6,$7,100,1,0,'completed','System')
+	`, tenant, modelPrimary, fwPrimaryStaged, primaryCount, modelSecondary, fwSecondary, secondaryCount); err != nil {
 		return err
 	}
 
@@ -1144,12 +1199,12 @@ func seedDailyOps(
 	// --- Field ops O1–O3: inventory, warranty/RMA, support tickets ---
 	if err := mustExec(`
 		INSERT INTO hardware_stock_items (id, tenant_id, site_id, sku, model, serial, imei, status, device_id, vehicle_id, notes, created_at, updated_at) VALUES
-		('seed_hwi_1',$1,$2,'OST-T400','OST-T400','OST-STOCK-1001','356938035650001','in_stock',NULL,NULL,'Spare T400 at Casa DC',$8,$8),
-		('seed_hwi_2',$1,$2,'OST-T400','OST-T400','OST-STOCK-1002','356938035650002','reserved',NULL,NULL,'Reserved for new Ford Transit',$8,$8),
-		('seed_hwi_3',$1,$3,'OST-T200','OST-T200','OST-STOCK-2001','356938035650003','in_stock',NULL,NULL,'Port Med spare',$8,$8),
-		('seed_hwi_4',$1,$4,'OST-T400','OST-T400','OST-8821','356938035643801','assigned',$5,$6,'Installed on seed_veh_1',$8,$8),
-		('seed_hwi_5',$1,$7,'OST-T400','OST-T400','OST-STOCK-3001','356938035650004','in_stock',NULL,NULL,'Agadir yard spare',$8,$8),
-		('seed_hwi_6',$1,$9,'OST-T400','OST-T400','OST-STOCK-4001','356938035650005','in_stock',NULL,NULL,'Kenitra staging spare',$8,$8)
+		('seed_hwi_1',$1,$2,'FMC130','FMC130','TLK-STOCK-1001','356938035650001','in_stock',NULL,NULL,'Spare FMC130 at Casa DC',$8,$8),
+		('seed_hwi_2',$1,$2,'FMC130','FMC130','TLK-STOCK-1002','356938035650002','reserved',NULL,NULL,'Reserved for new Ford Transit',$8,$8),
+		('seed_hwi_3',$1,$3,'FMB920','FMB920','TLK-STOCK-2001','356938035650003','in_stock',NULL,NULL,'Port Med spare FMB920',$8,$8),
+		('seed_hwi_4',$1,$4,'FMC130','FMC130','OST-8821','356938035643801','assigned',$5,$6,'Installed on seed_veh_1',$8,$8),
+		('seed_hwi_5',$1,$7,'FMC130','FMC130','TLK-STOCK-3001','356938035650004','in_stock',NULL,NULL,'Agadir yard spare',$8,$8),
+		('seed_hwi_6',$1,$9,'FMC130','FMC130','TLK-STOCK-4001','356938035650005','in_stock',NULL,NULL,'Kenitra staging spare',$8,$8)
 	`, tenant, siteCasa, siteTangier, siteCasa, dev1, veh1, siteAgadir, now, siteKenitra); err != nil {
 		return err
 	}
@@ -1161,9 +1216,9 @@ func seedDailyOps(
 	if err := mustExec(`
 		INSERT INTO hardware_stock_sims (id, tenant_id, site_id, iccid, msisdn, carrier, status, item_id, device_id, notes, created_at, updated_at) VALUES
 		('seed_hws_1',$1,$2,'8921200000000000001','+212612000001','Maroc Telecom','in_stock',NULL,NULL,'Spare SIM Casa',$5,$5),
-		('seed_hws_2',$1,$2,'8921200000000000002','+212612000002','Orange MA','reserved',NULL,NULL,'Held for reserved T400',$5,$5),
+		('seed_hws_2',$1,$2,'8921200000000000002','+212612000002','Orange MA','reserved',NULL,NULL,'Held for reserved FMC130',$5,$5),
 		('seed_hws_3',$1,$3,'8921200000000000003','+212612000003','Inwi','in_stock',NULL,NULL,'Port Med spare',$5,$5),
-		('seed_hws_4',$1,$2,'8921200000000000004','+212612000004','Maroc Telecom','assigned','seed_hwi_4',$4,'Paired with installed T400',$5,$5)
+		('seed_hws_4',$1,$2,'8921200000000000004','+212612000004','Maroc Telecom','assigned','seed_hwi_4',$4,'Paired with installed FMC130',$5,$5)
 	`, tenant, siteCasa, siteTangier, dev1, now); err != nil {
 		return err
 	}

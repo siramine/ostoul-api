@@ -38,7 +38,7 @@ Content-Type: application/json
 ## Provision device
 
 ```json
-{ "imei": "356938035643809", "serial": "OST-8821", "model": "OST-T400" }
+{ "imei": "356938035643809", "serial": "OST-8821", "model": "FMC130" }
 ```
 
 ## Acknowledge alert

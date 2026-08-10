@@ -152,6 +152,18 @@ type DeviceModel struct {
 	Decoder        string `json:"decoder"`
 	Capabilities   string `json:"capabilities"`
 	FirmwareCompat string `json:"firmwareCompat"`
+	// Catalogue depth (O9) — structured SKU metadata for installers/sales.
+	CapCAN             bool   `json:"capCan"`
+	CapFuelProbe       bool   `json:"capFuelProbe"`
+	CapCamera          bool   `json:"capCamera"`
+	CapTemp            bool   `json:"capTemp"`
+	CapIO              bool   `json:"capIo"`
+	CapBackupBattery   bool   `json:"capBackupBattery"`
+	Certifications     string `json:"certifications"`
+	ProtocolNotes      string `json:"protocolNotes"`
+	CompatibilityRules string `json:"compatibilityRules"` // JSON object as string; empty → {}
+	// CatalogDepth: when true on create/update, apply depth fields (requires hardware_catalog).
+	CatalogDepth bool `json:"catalogDepth,omitempty"`
 }
 
 type FirmwareRelease struct {

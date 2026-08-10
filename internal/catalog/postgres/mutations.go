@@ -489,18 +489,40 @@ func (r *CatalogRepo) CreateDeviceModel(ctx context.Context, m catalog.DeviceMod
 	if m.ID == "" {
 		m.ID = ids.New("model")
 	}
-	_, err := r.Pool.Exec(ctx, `
-		INSERT INTO device_models (id, tenant_id, name, manufacturer, protocol, decoder, capabilities, firmware_compat)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-		m.ID, m.TenantID, m.Name, m.Manufacturer, m.Protocol, m.Decoder, m.Capabilities, m.FirmwareCompat)
-	return m, err
+	rules, err := normalizeCompatRulesJSON(m.CompatibilityRules)
+	if err != nil {
+		return catalog.DeviceModel{}, err
+	}
+	m.CompatibilityRules = rules
+	_, err = r.Pool.Exec(ctx, `
+		INSERT INTO device_models (
+			id, tenant_id, name, manufacturer, protocol, decoder, capabilities, firmware_compat,
+			cap_can, cap_fuel_probe, cap_camera, cap_temp, cap_io, cap_backup_battery,
+			certifications, protocol_notes, compatibility_rules
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb)`,
+		m.ID, m.TenantID, m.Name, m.Manufacturer, m.Protocol, m.Decoder, m.Capabilities, m.FirmwareCompat,
+		m.CapCAN, m.CapFuelProbe, m.CapCamera, m.CapTemp, m.CapIO, m.CapBackupBattery,
+		m.Certifications, m.ProtocolNotes, rules)
+	if err != nil {
+		return catalog.DeviceModel{}, err
+	}
+	return m, nil
 }
 
 func (r *CatalogRepo) UpdateDeviceModel(ctx context.Context, m catalog.DeviceModel) (catalog.DeviceModel, error) {
+	rules, err := normalizeCompatRulesJSON(m.CompatibilityRules)
+	if err != nil {
+		return catalog.DeviceModel{}, err
+	}
+	m.CompatibilityRules = rules
 	tag, err := r.Pool.Exec(ctx, `
-		UPDATE device_models SET name=$3, manufacturer=$4, protocol=$5, decoder=$6, capabilities=$7, firmware_compat=$8
+		UPDATE device_models SET name=$3, manufacturer=$4, protocol=$5, decoder=$6, capabilities=$7, firmware_compat=$8,
+			cap_can=$9, cap_fuel_probe=$10, cap_camera=$11, cap_temp=$12, cap_io=$13, cap_backup_battery=$14,
+			certifications=$15, protocol_notes=$16, compatibility_rules=$17::jsonb
 		WHERE id=$1 AND tenant_id=$2`,
-		m.ID, m.TenantID, m.Name, m.Manufacturer, m.Protocol, m.Decoder, m.Capabilities, m.FirmwareCompat)
+		m.ID, m.TenantID, m.Name, m.Manufacturer, m.Protocol, m.Decoder, m.Capabilities, m.FirmwareCompat,
+		m.CapCAN, m.CapFuelProbe, m.CapCamera, m.CapTemp, m.CapIO, m.CapBackupBattery,
+		m.Certifications, m.ProtocolNotes, rules)
 	if err != nil {
 		return catalog.DeviceModel{}, err
 	}
@@ -1335,14 +1357,95 @@ func (s *CatalogService) DeleteWebhook(ctx context.Context, tenantID, id string)
 func (s *CatalogService) CreateDeviceModel(ctx context.Context, tenantID string, m catalog.DeviceModel) (catalog.DeviceModel, error) {
 	m.ID = ""
 	m.TenantID = tenantID
+	if !m.CatalogDepth {
+		clearDeviceModelDepth(&m)
+	}
 	return s.Repo.CreateDeviceModel(ctx, m)
 }
 func (s *CatalogService) UpdateDeviceModel(ctx context.Context, tenantID string, m catalog.DeviceModel) (catalog.DeviceModel, error) {
 	m.TenantID = tenantID
-	return s.Repo.UpdateDeviceModel(ctx, m)
+	cur, err := s.Repo.GetDeviceModel(ctx, tenantID, m.ID)
+	if err != nil {
+		return catalog.DeviceModel{}, err
+	}
+	if m.Name != "" {
+		cur.Name = m.Name
+	}
+	if m.Manufacturer != "" {
+		cur.Manufacturer = m.Manufacturer
+	}
+	if m.Protocol != "" {
+		cur.Protocol = m.Protocol
+	}
+	// Optional legacy strings: apply when non-empty so basic PATCH does not wipe them.
+	if m.Decoder != "" {
+		cur.Decoder = m.Decoder
+	}
+	if m.Capabilities != "" {
+		cur.Capabilities = m.Capabilities
+	}
+	if m.FirmwareCompat != "" {
+		cur.FirmwareCompat = m.FirmwareCompat
+	}
+	if m.CatalogDepth {
+		cur.CapCAN = m.CapCAN
+		cur.CapFuelProbe = m.CapFuelProbe
+		cur.CapCamera = m.CapCamera
+		cur.CapTemp = m.CapTemp
+		cur.CapIO = m.CapIO
+		cur.CapBackupBattery = m.CapBackupBattery
+		cur.Certifications = m.Certifications
+		cur.ProtocolNotes = m.ProtocolNotes
+		cur.CompatibilityRules = m.CompatibilityRules
+	}
+	return s.Repo.UpdateDeviceModel(ctx, cur)
 }
 func (s *CatalogService) DeleteDeviceModel(ctx context.Context, tenantID, id string) error {
 	return s.Repo.DeleteDeviceModel(ctx, tenantID, id)
+}
+
+func clearDeviceModelDepth(m *catalog.DeviceModel) {
+	m.CapCAN = false
+	m.CapFuelProbe = false
+	m.CapCamera = false
+	m.CapTemp = false
+	m.CapIO = false
+	m.CapBackupBattery = false
+	m.Certifications = ""
+	m.ProtocolNotes = ""
+	m.CompatibilityRules = "{}"
+}
+
+// normalizeCompatRules trims DB text to a JSON object string for API responses.
+func normalizeCompatRules(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" || s == "null" {
+		return "{}"
+	}
+	return s
+}
+
+// normalizeCompatRulesJSON validates compatibility rules JSON (object) for persistence.
+func normalizeCompatRulesJSON(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" || s == "null" {
+		return "{}", nil
+	}
+	var v any
+	if err := json.Unmarshal([]byte(s), &v); err != nil {
+		return "", apperr.Validation("compatibilityRules must be valid JSON")
+	}
+	switch v.(type) {
+	case map[string]any:
+		// ok
+	default:
+		return "", apperr.Validation("compatibilityRules must be a JSON object")
+	}
+	compact, err := json.Marshal(v)
+	if err != nil {
+		return "", apperr.Validation("compatibilityRules must be valid JSON")
+	}
+	return string(compact), nil
 }
 
 func (s *CatalogService) CreateFirmware(ctx context.Context, tenantID string, f catalog.FirmwareRelease) (catalog.FirmwareRelease, error) {
