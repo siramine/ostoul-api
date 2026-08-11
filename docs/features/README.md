@@ -2,7 +2,7 @@
 
 Every product capability starts as a document in `docs/features/`.
 
-**Planned multi-epic tracks:** [ops-crud-commercial-expansion.md](../ops-crud-commercial-expansion.md) (O1–O11 done — **Event changes: None**; O12 optional), [commercial-expansion-plan.md](../commercial-expansion-plan.md).
+**Planned multi-epic tracks:** [ops-crud-commercial-expansion.md](../ops-crud-commercial-expansion.md) (O1–O11 done — **Event changes: None**; O12 optional registry), [o12-verticals-implementation-plan.md](../o12-verticals-implementation-plan.md) (full rental + school, **includes events**; school driver/parent mobile APIs), [commercial-expansion-plan.md](../commercial-expansion-plan.md). School mobile contract: [school-mobile-apps.md](school-mobile-apps.md).
 
 ## Lifecycle statuses
 

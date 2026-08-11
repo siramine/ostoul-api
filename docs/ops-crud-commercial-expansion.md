@@ -1,8 +1,10 @@
 # Ops & Enterprise CRUD Expansion (No Event Engine)
 
-**Status:** Wave 1–4 done (O1–O11); O12 optional  
+**Status:** Wave 1–4 done (O1–O11); O12 optional (registry stub here)  
 **Created:** 2026-08-09  
 **Goal:** Ship high commercial-value capabilities from the competitive assessment **without** changing the telemetry → outbox → Kafka → worker path.
+
+**O12 full verticals (rental + school, including events):** see [o12-verticals-implementation-plan.md](o12-verticals-implementation-plan.md) — that doc supersedes the registry-only O12 brief below when implementing the complete product.
 
 This plan is for features that are **missing or scaffolded**, implementable as Postgres + REST + web forms/screens, and safe to build in parallel with ingest/alert/trip work.
 
@@ -245,7 +247,9 @@ Each epic gets a `docs/features/<kebab>.md` at implementation time (`Event chang
 **Build (rental):** contracts, rates, checkout/return forms, damage checklist files.  
 **Build (school):** routes, students, guardians, assigned vehicle — **no** boarding events.
 
-**Event impact:** None for registry. Explicitly defer trip-based usage billing and boarding geofences.
+**Full dual-vertical plan (including school Driver/Parent mobile APIs + events):** [o12-verticals-implementation-plan.md](o12-verticals-implementation-plan.md) · [school-mobile-apps.md](features/school-mobile-apps.md).
+
+**Event impact:** None for registry. Explicitly defer trip-based usage billing and boarding geofences **in this ops-CRUD track only**.
 
 ---
 
@@ -297,7 +301,7 @@ Each epic gets a `docs/features/<kebab>.md` at implementation time (`Event chang
 | O9 Catalogue metadata | done | [hardware-catalogue-metadata.md](features/hardware-catalogue-metadata.md) | Extends `/device-models`; entitlement `hardware_catalog` |
 | O10 Branding/saved views | done | [org-branding-saved-views.md](features/org-branding-saved-views.md) | `org_branding` + `saved_views` (Professional+) |
 | O11 Soft delete/retention UI | done | [soft-delete-retention.md](features/soft-delete-retention.md) | `data_governance` (Enterprise); prune-telemetry per-tenant |
-| O12 Vertical registry | optional | — | Pick rental *or* school |
+| O12 Vertical registry | optional | — | Registry stub only; **full dual plan:** [o12-verticals-implementation-plan.md](o12-verticals-implementation-plan.md) |
 
 Update status in place: `planned` → `doing` → `done`.
 
