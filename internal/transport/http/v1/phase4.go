@@ -132,7 +132,7 @@ func (h *Handler) streamAlerts(w http.ResponseWriter, r *http.Request) {
 		if h.deps.Alerts == nil {
 			return true
 		}
-		res, err := h.deps.Alerts.List(r.Context(), tid, paging.Params{Page: 1, PageSize: 100}.Normalize())
+		res, err := h.deps.Alerts.List(r.Context(), tid, paging.Params{Page: 1, PageSize: 100}.Normalize(), "")
 		if err != nil {
 			return false
 		}
@@ -302,7 +302,7 @@ func (h *Handler) fleetWebSocket(w http.ResponseWriter, r *http.Request) {
 			_ = writeWS(ctx, conn, map[string]any{"type": "alert", "payload": a})
 			return
 		}
-		res, err := h.deps.Alerts.List(ctx, tid, paging.Params{Page: 1, PageSize: 50}.Normalize())
+		res, err := h.deps.Alerts.List(ctx, tid, paging.Params{Page: 1, PageSize: 50}.Normalize(), "")
 		if err != nil {
 			return
 		}

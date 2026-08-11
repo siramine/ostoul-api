@@ -58,7 +58,7 @@ type Alert struct {
 
 // Service is the alerts application boundary.
 type Service interface {
-	List(ctx context.Context, tenantID string, p paging.Params) (paging.Result[Alert], error)
+	List(ctx context.Context, tenantID string, p paging.Params, status Status) (paging.Result[Alert], error)
 	Get(ctx context.Context, tenantID, id string) (Alert, error)
 	Acknowledge(ctx context.Context, tenantID, id, actorID string) (Alert, error)
 	Resolve(ctx context.Context, tenantID, id, actorID string) (Alert, error)
@@ -68,7 +68,7 @@ type Service interface {
 
 // Repository persists alerts.
 type Repository interface {
-	List(ctx context.Context, tenantID string, p paging.Params) (paging.Result[Alert], error)
+	List(ctx context.Context, tenantID string, p paging.Params, status Status) (paging.Result[Alert], error)
 	Get(ctx context.Context, tenantID, id string) (Alert, error)
 	Update(ctx context.Context, a Alert) (Alert, error)
 	Create(ctx context.Context, a Alert) (Alert, error)

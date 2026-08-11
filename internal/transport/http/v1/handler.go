@@ -1553,7 +1553,14 @@ func (h *Handler) listAlerts(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
-	res, err := h.deps.Alerts.List(r.Context(), tid, httpx.PageParams(r))
+	status := alerts.Status(strings.TrimSpace(r.URL.Query().Get("status")))
+	switch status {
+	case "", alerts.StatusActive, alerts.StatusAcknowledged, alerts.StatusResolved:
+	default:
+		httpx.WriteError(w, apperr.Validation("status must be active, acknowledged, or resolved"))
+		return
+	}
+	res, err := h.deps.Alerts.List(r.Context(), tid, httpx.PageParams(r), status)
 	if err != nil {
 		httpx.WriteError(w, err)
 		return

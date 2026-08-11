@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -80,13 +81,24 @@ func (r *AlertRepo) Get(ctx context.Context, tenantID, id string) (alerts.Alert,
 	return a, nil
 }
 
-func (r *AlertRepo) List(ctx context.Context, tenantID string, p paging.Params) (paging.Result[alerts.Alert], error) {
+func (r *AlertRepo) List(ctx context.Context, tenantID string, p paging.Params, status alerts.Status) (paging.Result[alerts.Alert], error) {
 	p = p.Normalize()
+	args := []any{tenantID}
+	where := `WHERE a.tenant_id=$1`
+	countWhere := `WHERE tenant_id=$1`
+	if status != "" {
+		args = append(args, string(status))
+		where += ` AND a.status=$2`
+		countWhere += ` AND status=$2`
+	}
 	var total int
-	_ = r.Pool.QueryRow(ctx, `SELECT count(*) FROM alerts WHERE tenant_id=$1`, tenantID).Scan(&total)
+	_ = r.Pool.QueryRow(ctx, `SELECT count(*) FROM alerts `+countWhere, args...).Scan(&total)
+	limitIdx := len(args) + 1
+	offsetIdx := len(args) + 2
+	args = append(args, p.PageSize, p.Offset())
 	rows, err := r.Pool.Query(ctx, alertSelect+`
-		WHERE a.tenant_id=$1 ORDER BY a.created_at DESC LIMIT $2 OFFSET $3`,
-		tenantID, p.PageSize, p.Offset())
+		`+where+fmt.Sprintf(` ORDER BY a.created_at DESC LIMIT $%d OFFSET $%d`, limitIdx, offsetIdx),
+		args...)
 	if err != nil {
 		return paging.Result[alerts.Alert]{}, err
 	}
@@ -143,8 +155,8 @@ func (r *AlertRepo) ListRecent(ctx context.Context, tenantID string, limit int) 
 
 type AlertService struct{ Repo *AlertRepo }
 
-func (s *AlertService) List(ctx context.Context, tenantID string, p paging.Params) (paging.Result[alerts.Alert], error) {
-	return s.Repo.List(ctx, tenantID, p)
+func (s *AlertService) List(ctx context.Context, tenantID string, p paging.Params, status alerts.Status) (paging.Result[alerts.Alert], error) {
+	return s.Repo.List(ctx, tenantID, p, status)
 }
 func (s *AlertService) Get(ctx context.Context, tenantID, id string) (alerts.Alert, error) {
 	return s.Repo.Get(ctx, tenantID, id)
