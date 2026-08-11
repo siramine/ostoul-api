@@ -121,11 +121,11 @@ flowchart LR
 | Multi-tenant admin | P0 | PARTIAL | 3 | 3 | 3 | 3 | Mostly | No | No org create; MFA/billing gaps |
 | APIs / webhooks / imports | P0 | MOSTLY_COMPLETE | 4 | 4 | 3 | 3 | Yes | No | No webhook HMAC |
 | Cold-chain | P1 | MISSING | 0 | 0 | 0 | 0 | N/A | No | Absent |
-| Remote immobilization | P1 | MISSING | 0 | 0 | 0 | 0 | N/A | No | Only configure/reboot |
+| Remote immobilization | P1 | MOSTLY_COMPLETE | 4 | 4 | 3 | 3 | Yes | Mostly | Safety gate + live Traccar; soft-delete deferred |
 | Route optimization | P2 | MISSING | 0 | 0 | 0 | 0 | N/A | No | Manual stop order only |
 | Construction / heavy | P2 | MISSING | 0 | 0 | 0 | 0 | N/A | No | Generic assets only |
 | School / passenger | P2 | MISSING | 0 | 0 | 0 | 0 | N/A | No | Absent |
-| Vehicle rental | P2 | MISSING | 0 | 0 | 0 | 0 | N/A | No | Absent |
+| Vehicle rental | P2 | MOSTLY_COMPLETE | 4 | 4 | 4 | 3 | Yes | Mostly | R0–R5; no Stripe; soft-delete deferred; attribution join |
 | Video telematics | P3 | MISSING | 0 | 0 | 0 | 0 | N/A | No | Absent |
 | Waste / municipal | P2 | MISSING | 0 | 0 | 0 | 0 | N/A | No | Absent |
 | Hardware catalogue / OTA | P1 | MOSTLY_COMPLETE | 3 | 4 | 3 | 3 | Yes | Mostly | Catalogue + OTA real |
@@ -436,11 +436,11 @@ HMAC + backoff S–M
 | Vertical | Status | Score | Notes |
 | -------- | ------ | ----: | ----- |
 | Cold-chain | MISSING | 0 | No temperature pipeline |
-| Remote immobilization | MISSING | 0 | Configure/reboot only via Traccar |
+| Remote immobilization | MOSTLY_COMPLETE | 4 | Safety-gated approve + live Traccar engineStop/Resume; two-person policy |
 | Route optimization | MISSING | 0 | Manual stop reorder only |
 | Construction | MISSING | 0 | Generic assets/hitch only |
 | School / passenger | MISSING | 0 | Absent |
-| Vehicle rental | MISSING | 0 | Absent |
+| Vehicle rental | MOSTLY_COMPLETE | 4 | Agreements→limits→charges→stolen; attribution join; no Stripe |
 | Video telematics | MISSING | 0 | Absent |
 | Waste / municipal | MISSING | 0 | Absent |
 

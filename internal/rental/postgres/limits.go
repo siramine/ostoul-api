@@ -208,7 +208,124 @@ func (s *Service) RecordBreach(ctx context.Context, tenantID string, in rental.R
 	return b, true, nil
 }
 
-// FindActiveByVehicle returns the active agreement for a vehicle at asOf (attribution join).
+// FindAttributionByVehicle returns rental agreement + customer for a vehicle at asOf
+// within [checkout_at, return_at) (open-ended if not returned). Historical statuses included.
+func (s *Service) FindAttributionByVehicle(ctx context.Context, tenantID, vehicleID string, asOf time.Time) (rental.Attribution, bool, error) {
+	vehicleID = strings.TrimSpace(vehicleID)
+	if vehicleID == "" {
+		return rental.Attribution{}, false, nil
+	}
+	if asOf.IsZero() {
+		asOf = time.Now().UTC()
+	}
+	var agreementID, customerID string
+	err := s.Pool.QueryRow(ctx, `
+		SELECT a.id, a.customer_id
+		FROM rental_agreements a
+		INNER JOIN rental_checkouts c ON c.agreement_id = a.id AND c.tenant_id = a.tenant_id
+		LEFT JOIN rental_returns r ON r.agreement_id = a.id AND r.tenant_id = a.tenant_id
+		WHERE a.tenant_id=$1 AND a.vehicle_id=$2
+			AND a.status IN ('active', 'returned', 'stolen')
+			AND c.checked_out_at <= $3
+			AND (r.returned_at IS NULL OR r.returned_at > $3)
+		ORDER BY c.checked_out_at DESC
+		LIMIT 1`,
+		tenantID, vehicleID, asOf.UTC(),
+	).Scan(&agreementID, &customerID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return rental.Attribution{}, false, nil
+	}
+	if err != nil {
+		return rental.Attribution{}, false, err
+	}
+	return rental.Attribution{AgreementID: agreementID, CustomerID: customerID}, true, nil
+}
+
+// FindAttributionByVehicles batch-resolves attribution keys (map keyed by AttributionMapKey).
+func (s *Service) FindAttributionByVehicles(ctx context.Context, tenantID string, keys []rental.AttributionKey) (map[string]rental.Attribution, error) {
+	out := make(map[string]rental.Attribution, len(keys))
+	if len(keys) == 0 {
+		return out, nil
+	}
+	vehicleSet := map[string]struct{}{}
+	var vehicleIDs []string
+	for _, k := range keys {
+		vid := strings.TrimSpace(k.VehicleID)
+		if vid == "" {
+			continue
+		}
+		if _, ok := vehicleSet[vid]; ok {
+			continue
+		}
+		vehicleSet[vid] = struct{}{}
+		vehicleIDs = append(vehicleIDs, vid)
+	}
+	if len(vehicleIDs) == 0 {
+		return out, nil
+	}
+	rows, err := s.Pool.Query(ctx, `
+		SELECT a.id, a.customer_id, a.vehicle_id, c.checked_out_at, r.returned_at
+		FROM rental_agreements a
+		INNER JOIN rental_checkouts c ON c.agreement_id = a.id AND c.tenant_id = a.tenant_id
+		LEFT JOIN rental_returns r ON r.agreement_id = a.id AND r.tenant_id = a.tenant_id
+		WHERE a.tenant_id=$1 AND a.vehicle_id = ANY($2)
+			AND a.status IN ('active', 'returned', 'stolen')
+		ORDER BY c.checked_out_at DESC`,
+		tenantID, vehicleIDs,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	type window struct {
+		agreementID, customerID, vehicleID string
+		checkoutAt                         time.Time
+		returnedAt                         *time.Time
+	}
+	var windows []window
+	for rows.Next() {
+		var w window
+		if err := rows.Scan(&w.agreementID, &w.customerID, &w.vehicleID, &w.checkoutAt, &w.returnedAt); err != nil {
+			return nil, err
+		}
+		windows = append(windows, w)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, k := range keys {
+		vid := strings.TrimSpace(k.VehicleID)
+		if vid == "" {
+			continue
+		}
+		asOf := k.AsOf
+		if asOf.IsZero() {
+			asOf = time.Now().UTC()
+		} else {
+			asOf = asOf.UTC()
+		}
+		for _, w := range windows {
+			if w.vehicleID != vid {
+				continue
+			}
+			if w.checkoutAt.After(asOf) {
+				continue
+			}
+			if w.returnedAt != nil && !w.returnedAt.After(asOf) {
+				continue
+			}
+			out[rental.AttributionMapKey(vid, k.AsOf)] = rental.Attribution{
+				AgreementID: w.agreementID,
+				CustomerID:  w.customerID,
+			}
+			break
+		}
+	}
+	return out, nil
+}
+
+// FindActiveByVehicle returns the active agreement for a vehicle at asOf (limits worker).
 func (s *Service) FindActiveByVehicle(ctx context.Context, tenantID, vehicleID string, asOf time.Time) (rental.Agreement, bool, error) {
 	vehicleID = strings.TrimSpace(vehicleID)
 	if vehicleID == "" {

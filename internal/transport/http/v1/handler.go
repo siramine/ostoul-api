@@ -1153,6 +1153,7 @@ func (h *Handler) overviewRecentAlerts(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.enrichAlertAttribution(r, tid, items)
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
@@ -1183,6 +1184,7 @@ func (h *Handler) listPositions(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.enrichPositionAttribution(r, tid, items)
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
@@ -1565,6 +1567,7 @@ func (h *Handler) listAlerts(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.enrichAlertAttribution(r, tid, res.Items)
 	httpx.WriteJSON(w, http.StatusOK, res)
 }
 
@@ -1579,6 +1582,7 @@ func (h *Handler) getAlert(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.enrichOneAlertAttribution(r, tid, &a)
 	httpx.WriteJSON(w, http.StatusOK, a)
 }
 
@@ -1723,6 +1727,7 @@ func (h *Handler) listTrips(w http.ResponseWriter, r *http.Request) {
 			h.deps.TripPlay.EnrichLight(r.Context(), tid, &items[i])
 		}
 	}
+	h.enrichTripAttribution(r, tid, items)
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
@@ -1740,6 +1745,7 @@ func (h *Handler) getTrip(w http.ResponseWriter, r *http.Request) {
 	if h.deps.TripPlay != nil {
 		h.deps.TripPlay.Enrich(r.Context(), tid, &t)
 	}
+	h.enrichOneTripAttribution(r, tid, &t)
 	httpx.WriteJSON(w, http.StatusOK, t)
 }
 

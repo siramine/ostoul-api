@@ -54,6 +54,10 @@ type Alert struct {
 	DriverName string `json:"driverName,omitempty"`
 	City       string `json:"city,omitempty"`
 	Location   string `json:"location,omitempty"`
+
+	// Rental attribution (join by checkout/return window; omit when none).
+	RentalAgreementID string `json:"rentalAgreementId,omitempty"`
+	CustomerID        string `json:"customerId,omitempty"`
 }
 
 // Service is the alerts application boundary.

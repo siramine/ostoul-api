@@ -36,6 +36,10 @@ type Trip struct {
 	IdleMinutes float64 `json:"idleMinutes,omitempty"`
 	FuelUsedL   float64 `json:"fuelUsedL,omitempty"`
 	Stops       int     `json:"stops,omitempty"`
+
+	// Rental attribution (join by checkout/return window; omit when none).
+	RentalAgreementID string `json:"rentalAgreementId,omitempty"`
+	CustomerID        string `json:"customerId,omitempty"`
 }
 
 type RoutePoint struct {

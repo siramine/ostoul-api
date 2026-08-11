@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | in_progress |
+| **Status** | approved |
 | **Owner** | platform |
 | **Created** | 2026-08-11 |
 | **Updated** | 2026-08-11 |
@@ -10,6 +10,8 @@
 | **Parent plan** | [o12-verticals-implementation-plan.md](../o12-verticals-implementation-plan.md) |
 
 **Locked defaults (parent plan):** D5 immobilize Enterprise + device capability; D8 charges = CSV / draft lines only (no Stripe invoice items); D10 region limits = geofence set only.
+
+**Closeout (2026-08-11):** R0–R5 shipped; customer attribution join on alerts/trips/positions; trust HTTP tests; worker unit tests for mileage/geofence/region/overdue. Soft-delete / retention for rental PII remains open (O11 align).
 
 ## Goal / problem statement
 
@@ -176,7 +178,7 @@ Billing label en/fr/ar for `rental`.
 - Cross-tenant IDs → 404
 - Viewer cannot mutate; actions audited
 - Moving vehicle immobilize → 409 `unsafe_to_immobilize` (shared module)
-- Attribution: join by `[checkout_at, return_at]` on agreement `vehicle_id` — never rewrite telemetry
+- Attribution: join by `[checkout_at, return_at]` on agreement `vehicle_id` — never rewrite telemetry (**shipped** on alerts/trips/positions)
 - Plan without `rental` → 403
 
 ## Rollout plan

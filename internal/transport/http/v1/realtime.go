@@ -76,6 +76,7 @@ func (h *Handler) streamPositions(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return false
 		}
+		h.enrichPositionAttribution(r, tid, items)
 		for _, p := range items {
 			if !emitOne(p) {
 				return false
@@ -91,7 +92,9 @@ func (h *Handler) streamPositions(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return true
 		}
-		return emitOne(p)
+		items := []telemetry.Position{p}
+		h.enrichPositionAttribution(r, tid, items)
+		return emitOne(items[0])
 	}
 
 	if !emitSnapshot() {

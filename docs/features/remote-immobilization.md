@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | in_progress |
+| **Status** | approved |
 | **Owner** | platform |
 | **Created** | 2026-08-11 |
 | **Updated** | 2026-08-11 |
@@ -10,6 +10,8 @@
 | **Parent plan** | [o12-verticals-implementation-plan.md](../o12-verticals-implementation-plan.md) |
 
 **Locked defaults (parent plan):** D5 — Enterprise entitlement + device capability; rental may *request* when both `rental` and `immobilize` are on.
+
+**Closeout (2026-08-11):** R0 scaffold + R5 live Traccar path shipped with speed/capability gates, audit, and trust tests. Soft-delete deferred.
 
 ## Goal / problem statement
 

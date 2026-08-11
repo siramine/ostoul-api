@@ -498,6 +498,27 @@ type Service interface {
 	GetStolenCase(ctx context.Context, tenantID, caseID string) (StolenCase, error)
 	ListStolenCases(ctx context.Context, tenantID string, f StolenListFilter) ([]StolenCase, error)
 	LinkStolenImmobilizeRequest(ctx context.Context, tenantID, caseID, immobilizeRequestID string) (StolenCase, error)
+
+	// Attribution joins (read-time; do not rewrite telemetry).
+	FindAttributionByVehicle(ctx context.Context, tenantID, vehicleID string, asOf time.Time) (Attribution, bool, error)
+	FindAttributionByVehicles(ctx context.Context, tenantID string, keys []AttributionKey) (map[string]Attribution, error)
+}
+
+// Attribution is the rental agreement/customer for a vehicle at a point in time.
+type Attribution struct {
+	AgreementID string `json:"agreementId"`
+	CustomerID  string `json:"customerId"`
+}
+
+// AttributionKey identifies a vehicle + time for batch attribution lookups.
+type AttributionKey struct {
+	VehicleID string
+	AsOf      time.Time
+}
+
+// AttributionMapKey builds a stable map key for FindAttributionByVehicles results.
+func AttributionMapKey(vehicleID string, asOf time.Time) string {
+	return vehicleID + "@" + asOf.UTC().Format(time.RFC3339Nano)
 }
 
 // EffectiveMileageLimitKm returns the hard mileage cap for an agreement.

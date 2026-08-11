@@ -29,10 +29,10 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET | `/overview/status-distribution` | implemented | Vehicle status counts; `analytics` |
 | GET | `/overview/distance-trend` | implemented | Daily trip distance series; `analytics` |
 | GET | `/overview/active-trips` | implemented | Enriched active trip strip; `analytics` |
-| GET | `/overview/recent-alerts` | implemented | Enriched recent alerts; `analytics` |
-| GET | `/vehicles/positions` | implemented | Latest positions |
-| GET | `/stream/positions` | implemented | SSE; LISTEN/NOTIFY wake + 45s reconcile (I15); auth Bearer or `access_token` (**streams/WS only**) |
-| GET | `/stream/alerts` | implemented | SSE; LISTEN/NOTIFY wake + 45s reconcile (I15) |
+| GET | `/overview/recent-alerts` | implemented | Enriched recent alerts; `analytics`; optional rental attribution join |
+| GET | `/vehicles/positions` | implemented | Latest positions; optional `rentalAgreementId`/`customerId` when `rental` entitlement |
+| GET | `/stream/positions` | implemented | SSE; LISTEN/NOTIFY wake + 45s reconcile (I15); auth Bearer or `access_token` (**streams/WS only**); rental attribution enrich |
+| GET | `/stream/alerts` | implemented | SSE; LISTEN/NOTIFY wake + 45s reconcile (I15); rental attribution enrich |
 | GET | `/ws/fleet` | implemented | WebSocket; LISTEN/NOTIFY multiplex (I15); flag `experimental.ws_fleet` |
 | GET | `/map/cities` | implemented | Unique cities from sites (Morocco XY→lat/lng) |
 | GET/POST | `/fleets` | implemented | |
@@ -47,16 +47,16 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | POST | `/devices/{id}/configure` | implemented | Traccar `custom` when token set; else 503 |
 | POST | `/devices/{id}/reboot` | implemented | Traccar `deviceReboot` when token set; else 503 |
 | POST | `/devices/{id}/unassign` | implemented | |
-| GET | `/alerts` | implemented | Enriched (plate/driver/city); ack/resolve timestamps |
+| GET | `/alerts` | implemented | Enriched (plate/driver/city); ack/resolve timestamps; optional rental attribution |
 | POST | `/alerts/bulk-acknowledge` | implemented | |
 | POST | `/alerts/bulk-resolve` | implemented | |
-| GET | `/alerts/{id}` | implemented | Enriched |
+| GET | `/alerts/{id}` | implemented | Enriched; optional rental attribution |
 | POST | `/alerts/{id}/acknowledge` | implemented | Sets acknowledgedAt |
 | POST | `/alerts/{id}/resolve` | implemented | Sets resolvedAt |
 | POST | `/alerts/{id}/assign` | implemented | |
 | PATCH | `/alerts/{id}/notes` | implemented | Persist dispatcher notes (I10) |
-| GET | `/trips` | implemented | Enriched list (plate/driver/from/to) |
-| GET | `/trips/{id}` | implemented | Enriched trip detail |
+| GET | `/trips` | implemented | Enriched list (plate/driver/from/to); optional rental attribution |
+| GET | `/trips/{id}` | implemented | Enriched trip detail; optional rental attribution |
 | GET | `/trips/{id}/route` | implemented | GPS breadcrumbs for playback |
 | GET | `/trips/{id}/events` | implemented | Start/end + geofence/alert timeline |
 | GET | `/trips/{id}/series` | implemented | Speed/fuel series from positions |

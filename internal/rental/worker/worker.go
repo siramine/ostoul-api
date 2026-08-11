@@ -6,15 +6,13 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ostoul/ostoul-api/internal/alerts"
-	alertspg "github.com/ostoul/ostoul-api/internal/alerts/postgres"
 	"github.com/ostoul/ostoul-api/internal/eventbus"
 	"github.com/ostoul/ostoul-api/internal/geofences"
-	geopg "github.com/ostoul/ostoul-api/internal/geofences/postgres"
 	"github.com/ostoul/ostoul-api/internal/outbox"
 	"github.com/ostoul/ostoul-api/internal/rental"
-	rentalpg "github.com/ostoul/ostoul-api/internal/rental/postgres"
 	"github.com/ostoul/ostoul-api/pkg/ids"
 )
 
@@ -23,14 +21,66 @@ const (
 	ConsumerRentalOverdue = "rental-overdue"
 )
 
+// LimitsRental is the rental surface used by LimitsWorker.
+type LimitsRental interface {
+	FindActiveByVehicle(ctx context.Context, tenantID, vehicleID string, asOf time.Time) (rental.Agreement, bool, error)
+	GetRatePlan(ctx context.Context, tenantID, id string) (rental.RatePlan, error)
+	TripDistanceSinceCheckout(ctx context.Context, tenantID, agreementID string) (float64, error)
+	RecordBreach(ctx context.Context, tenantID string, in rental.RecordBreachInput) (rental.LimitBreach, bool, error)
+}
+
+// OverdueRental is the rental surface used by OverdueWorker.
+type OverdueRental interface {
+	ListDueOverdue(ctx context.Context, limit int) ([]rental.OverdueAgreement, error)
+	RecordBreach(ctx context.Context, tenantID string, in rental.RecordBreachInput) (rental.LimitBreach, bool, error)
+}
+
+// AlertCreator creates alert rows for breaches.
+type AlertCreator interface {
+	Create(ctx context.Context, a alerts.Alert) (alerts.Alert, error)
+}
+
+// GeofenceGetter loads geofences for region checks.
+type GeofenceGetter interface {
+	Get(ctx context.Context, tenantID, id string) (geofences.Geofence, error)
+}
+
+// Execer runs optional alert_id backfill SQL (nil-safe in tests).
+type Execer interface {
+	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
+}
+
 // LimitsWorker evaluates mileage / geofence / region limits for active rentals.
 type LimitsWorker struct {
-	Pool    *pgxpool.Pool
-	Rental  *rentalpg.Service
-	Alerts  *alertspg.AlertRepo
-	Geo     *geopg.GeofenceRepo
-	Bus     eventbus.Bus
-	Log     *slog.Logger
+	Pool   *pgxpool.Pool
+	Rental LimitsRental
+	Alerts AlertCreator
+	Geo    GeofenceGetter
+	Bus    eventbus.Bus
+	Log    *slog.Logger
+	// ClaimIdempotency overrides outbox.ClaimIdempotency when set (tests).
+	ClaimIdempotency func(ctx context.Context, consumer, key string) (bool, error)
+}
+
+func (w *LimitsWorker) claim(ctx context.Context, consumer, key string) (bool, error) {
+	if w.ClaimIdempotency != nil {
+		return w.ClaimIdempotency(ctx, consumer, key)
+	}
+	if w.Pool == nil {
+		return true, nil
+	}
+	return outbox.ClaimIdempotency(ctx, w.Pool, consumer, key)
+}
+
+func (w *LimitsWorker) exec(ctx context.Context, sql string, args ...any) {
+	var ex Execer
+	if w.Pool != nil {
+		ex = w.Pool
+	}
+	if ex == nil {
+		return
+	}
+	_, _ = ex.Exec(ctx, sql, args...)
 }
 
 func (w *LimitsWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
@@ -47,7 +97,7 @@ func (w *LimitsWorker) Handle(ctx context.Context, evt eventbus.Envelope) error 
 }
 
 func (w *LimitsWorker) handleTripEnded(ctx context.Context, evt eventbus.Envelope) error {
-	ok, err := outbox.ClaimIdempotency(ctx, w.Pool, ConsumerRentalLimits, evt.IdempotencyKey+":mileage")
+	ok, err := w.claim(ctx, ConsumerRentalLimits, evt.IdempotencyKey+":mileage")
 	if err != nil || !ok {
 		return err
 	}
@@ -87,7 +137,7 @@ func (w *LimitsWorker) handleTripEnded(ctx context.Context, evt eventbus.Envelop
 }
 
 func (w *LimitsWorker) handleGeofenceExited(ctx context.Context, evt eventbus.Envelope) error {
-	ok, err := outbox.ClaimIdempotency(ctx, w.Pool, ConsumerRentalLimits, evt.IdempotencyKey+":geofence")
+	ok, err := w.claim(ctx, ConsumerRentalLimits, evt.IdempotencyKey+":geofence")
 	if err != nil || !ok {
 		return err
 	}
@@ -142,18 +192,20 @@ func (w *LimitsWorker) handlePosition(ctx context.Context, evt eventbus.Envelope
 	if err != nil || !found || len(a.GeofenceIDs) == 0 {
 		return err
 	}
-	// Throttle region checks (~5 minutes per agreement).
 	at := evt.OccurredAt.UTC()
 	if at.IsZero() {
 		at = time.Now().UTC()
 	}
 	bucket := at.Truncate(5 * time.Minute).Format(time.RFC3339)
-	ok, err := outbox.ClaimIdempotency(ctx, w.Pool, ConsumerRentalLimits, "pos:"+a.ID+":"+bucket)
+	ok, err := w.claim(ctx, ConsumerRentalLimits, "pos:"+a.ID+":"+bucket)
 	if err != nil || !ok {
 		return err
 	}
 	insideAny := false
 	for _, gid := range a.GeofenceIDs {
+		if w.Geo == nil {
+			continue
+		}
 		g, err := w.Geo.Get(ctx, evt.TenantID, gid)
 		if err != nil {
 			continue
@@ -200,7 +252,6 @@ func (w *LimitsWorker) emitBreach(
 	if !created {
 		return nil
 	}
-	alertID := ""
 	if w.Alerts != nil {
 		al, err := w.Alerts.Create(ctx, alerts.Alert{
 			TenantID:  tenantID,
@@ -213,10 +264,9 @@ func (w *LimitsWorker) emitBreach(
 		if err != nil {
 			return err
 		}
-		alertID = al.ID
-		_, _ = w.Pool.Exec(ctx, `UPDATE rental_limit_breaches SET alert_id=$1 WHERE id=$2 AND tenant_id=$3`,
-			alertID, b.ID, tenantID)
-		payload["alertId"] = alertID
+		w.exec(ctx, `UPDATE rental_limit_breaches SET alert_id=$1 WHERE id=$2 AND tenant_id=$3`,
+			al.ID, b.ID, tenantID)
+		payload["alertId"] = al.ID
 		_ = w.publish(ctx, eventbus.TypeAlertCreated, tenantID, al.ID+":"+string(evtType), map[string]any{
 			"alertId": al.ID, "type": alertType, "vehicleId": a.VehicleID,
 			"agreementId": a.ID, "customerId": a.CustomerID,
@@ -239,10 +289,29 @@ func (w *LimitsWorker) publish(ctx context.Context, typ eventbus.Type, tenantID,
 // OverdueWorker polls active agreements past end_at + grace.
 type OverdueWorker struct {
 	Pool   *pgxpool.Pool
-	Rental *rentalpg.Service
-	Alerts *alertspg.AlertRepo
+	Rental OverdueRental
+	Alerts AlertCreator
 	Bus    eventbus.Bus
 	Log    *slog.Logger
+	// ClaimIdempotency overrides outbox.ClaimIdempotency when set (tests).
+	ClaimIdempotency func(ctx context.Context, consumer, key string) (bool, error)
+}
+
+func (w *OverdueWorker) claim(ctx context.Context, consumer, key string) (bool, error) {
+	if w.ClaimIdempotency != nil {
+		return w.ClaimIdempotency(ctx, consumer, key)
+	}
+	if w.Pool == nil {
+		return true, nil
+	}
+	return outbox.ClaimIdempotency(ctx, w.Pool, consumer, key)
+}
+
+func (w *OverdueWorker) exec(ctx context.Context, sql string, args ...any) {
+	if w.Pool == nil {
+		return
+	}
+	_, _ = w.Pool.Exec(ctx, sql, args...)
 }
 
 func (w *OverdueWorker) Run(ctx context.Context, every time.Duration) {
@@ -278,13 +347,18 @@ func (w *OverdueWorker) tick(ctx context.Context) error {
 	return nil
 }
 
+// TickForTest runs one overdue poll cycle (unit tests).
+func (w *OverdueWorker) TickForTest(ctx context.Context) error {
+	return w.tick(ctx)
+}
+
 func (w *OverdueWorker) processOne(ctx context.Context, o rental.OverdueAgreement) error {
 	endUnix := int64(0)
 	if o.EndAt != nil {
 		endUnix = o.EndAt.UTC().Unix()
 	}
 	dedupe := fmt.Sprintf("rental.overdue:%s:%d", o.ID, endUnix)
-	ok, err := outbox.ClaimIdempotency(ctx, w.Pool, ConsumerRentalOverdue, dedupe)
+	ok, err := w.claim(ctx, ConsumerRentalOverdue, dedupe)
 	if err != nil || !ok {
 		return err
 	}
@@ -294,7 +368,7 @@ func (w *OverdueWorker) processOne(ctx context.Context, o rental.OverdueAgreemen
 	}
 	b, created, err := w.Rental.RecordBreach(ctx, o.TenantID, rental.RecordBreachInput{
 		AgreementID: o.ID, Kind: rental.BreachOverdue, DedupeKey: dedupe,
-		Detail: map[string]any{"endAt": endAtStr, "graceEndsAt": o.GraceEndsAt.UTC().Format(time.RFC3339)},
+		Detail:     map[string]any{"endAt": endAtStr, "graceEndsAt": o.GraceEndsAt.UTC().Format(time.RFC3339)},
 		OccurredAt: time.Now().UTC(),
 	})
 	if err != nil {
@@ -319,7 +393,7 @@ func (w *OverdueWorker) processOne(ctx context.Context, o rental.OverdueAgreemen
 		if err != nil {
 			return err
 		}
-		_, _ = w.Pool.Exec(ctx, `UPDATE rental_limit_breaches SET alert_id=$1 WHERE id=$2 AND tenant_id=$3`,
+		w.exec(ctx, `UPDATE rental_limit_breaches SET alert_id=$1 WHERE id=$2 AND tenant_id=$3`,
 			al.ID, b.ID, o.TenantID)
 		payload["alertId"] = al.ID
 		_ = w.publish(ctx, eventbus.TypeAlertCreated, o.TenantID, al.ID+":overdue", map[string]any{

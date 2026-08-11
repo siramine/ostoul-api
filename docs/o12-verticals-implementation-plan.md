@@ -1,11 +1,11 @@
 # O12 — Full Verticals Implementation Plan (Rental + School)
 
-**Status:** planned (docs only) — **verified 2026-08-11** against codebase  
+**Status:** planned — rental R0–R5 **done** (closeout 2026-08-11); school S1+ still planned  
 **Created:** 2026-08-11  
 **Updated:** 2026-08-11  
 **Supersedes for O12:** registry-only brief in [ops-crud-commercial-expansion.md](ops-crud-commercial-expansion.md) §O12  
 **Competitive refs:** [§10.5 School](competitive-assessment.md#105-school-and-passenger-transport), [§10.6 Rental](competitive-assessment.md#106-vehicle-rental), [§10.2 Immobilization](competitive-assessment.md#102-remote-immobilization)  
-**Assessment:** School / passenger + Vehicle rental = **MISSING** ([scorecard](OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md))
+**Assessment:** Vehicle rental + Remote immobilization = **MOSTLY_COMPLETE**; School / passenger = **MISSING** ([scorecard](OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md))
 
 ### Readiness (pre-coding)
 
@@ -212,11 +212,11 @@ Append to [events.md](events.md) and `internal/eventbus` constants:
 
 ### 3.4 Cross-cutting acceptance
 
-- [ ] Tenant isolation tests on every list/get
-- [ ] Audit on every mutating Admin/Dispatcher (and immobilize) action
-- [ ] OpenAPI + [api/implemented.md](api/implemented.md)
-- [ ] en / fr / ar strings
-- [ ] Entitlement 403 when plan lacks flag
+- [x] Tenant isolation tests on every list/get *(rental/immobilize trust tests; school TBD)*
+- [x] Audit on every mutating Admin/Dispatcher (and immobilize) action *(incl. `rental.stolen.immobilize`)*
+- [x] OpenAPI + [api/implemented.md](api/implemented.md) *(rental attribution fields documented)*
+- [x] en / fr / ar strings *(rental attribution labels)*
+- [x] Entitlement 403 when plan lacks flag *(rental + immobilize trust tests)*
 - [ ] Soft-delete / retention hooks for PII entities (align O11 `data_governance`)
 
 ---
@@ -341,17 +341,19 @@ Screens: agreement detail (timeline + map snippet + breaches + charges), checkou
 
 For any alert/trip/position in `[checkout_at, return_at]` on the agreement’s `vehicle_id`, UI and APIs expose `rentalAgreementId` + `customerId` (join, not rewrite telemetry).
 
+**Shipped:** read-time join via `FindAttributionByVehicle(s)`; enrich on alerts/trips/positions (+ streams + overview recent-alerts); ostoul-web surfaces customer on alerts drawer, trips, map when present.
+
 ### 4.8 Rental acceptance criteria
 
-- [ ] Create customer + rate plan + agreement; reserve vehicle blocks calendar conflict  
-- [ ] Checkout → active; return → returned with odo/fuel/photos; damage attached  
-- [ ] Mileage cap breach from trip distance creates breach + alert  
-- [ ] Exit allowed geofence creates breach + alert  
-- [ ] Past end_at → overdue alert within cron interval  
+- [x] Create customer + rate plan + agreement; reserve vehicle blocks calendar conflict *(create path in trust tests; reserve conflict covered by R1 service)*
+- [ ] Checkout → active; return → returned with odo/fuel/photos; damage attached *(R2 shipped; no dedicated HTTP smoke in closeout)*
+- [x] Mileage cap breach from trip distance creates breach + alert *(worker unit test)*
+- [x] Exit allowed geofence creates breach + alert *(worker unit test)*
+- [x] Past end_at → overdue alert within cron interval *(OverdueWorker unit test)*
 - [x] Stolen case + optional immobilize request; moving vehicle rejected  
 - [x] Charges recompute: base + excess km + overtime + damage lines (R4; drafts/CSV only — D8)
-- [ ] Cross-tenant IDs 404; Viewer cannot mutate; actions audited  
-- [ ] Assessment **Vehicle rental** → at least PARTIAL after R1–R2, MOSTLY after R3–R5  
+- [x] Cross-tenant IDs 404; Viewer cannot mutate; actions audited  
+- [x] Assessment **Vehicle rental** → at least PARTIAL after R1–R2, MOSTLY after R3–R5  
 
 ---
 

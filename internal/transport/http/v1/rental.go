@@ -1291,6 +1291,9 @@ func (h *Handler) requestStolenImmobilize(w http.ResponseWriter, r *http.Request
 		httpx.WriteError(w, apperr.Conflict(item.ImmobilizeSkippedReason))
 		return
 	}
+	if item.ImmobilizeRequestID != "" {
+		h.recordAudit(r, tid, "rental.stolen.immobilize", item.ID)
+	}
 	httpx.WriteJSON(w, http.StatusOK, item)
 }
 

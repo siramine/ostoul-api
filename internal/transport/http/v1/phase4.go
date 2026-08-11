@@ -136,6 +136,7 @@ func (h *Handler) streamAlerts(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return false
 		}
+		h.enrichAlertAttribution(r, tid, res.Items)
 		for _, a := range res.Items {
 			if !emitOne(a) {
 				return false
@@ -151,6 +152,7 @@ func (h *Handler) streamAlerts(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return true
 		}
+		h.enrichOneAlertAttribution(r, tid, &a)
 		return emitOne(a)
 	}
 

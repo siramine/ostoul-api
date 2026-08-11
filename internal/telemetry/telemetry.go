@@ -20,6 +20,10 @@ type Position struct {
 	RecordedAt time.Time      `json:"recordedAt"`
 	ReceivedAt time.Time      `json:"receivedAt"`
 	Attributes map[string]any `json:"attributes,omitempty"`
+
+	// Rental attribution (join by checkout/return window; omit when none).
+	RentalAgreementID string `json:"rentalAgreementId,omitempty"`
+	CustomerID        string `json:"customerId,omitempty"`
 }
 
 // Store persists and queries positions.

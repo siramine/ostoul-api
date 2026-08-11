@@ -7700,6 +7700,12 @@ components:
         updatedAt:
           type: string
           format: date-time
+        rentalAgreementId:
+          type: string
+          description: Active rental agreement for vehicle at recordedAt (join; omit when none)
+        customerId:
+          type: string
+          description: Rental customer id when rentalAgreementId is set
 
     Trip:
       type: object
@@ -7731,6 +7737,12 @@ components:
           type: integer
         status:
           $ref: '#/components/schemas/TripStatus'
+        rentalAgreementId:
+          type: string
+          description: Rental agreement covering trip start (join; omit when none)
+        customerId:
+          type: string
+          description: Rental customer id when rentalAgreementId is set
 
     TripDetail:
       allOf:
@@ -7841,6 +7853,12 @@ components:
         notes:
           type: string
           description: Dispatcher-only free text persisted on the alert
+        rentalAgreementId:
+          type: string
+          description: Rental agreement at alert time (join; omit when none)
+        customerId:
+          type: string
+          description: Rental customer id when rentalAgreementId is set
         lat:
           type: [number, 'null']
           description: Vehicle latitude at alert trigger time
