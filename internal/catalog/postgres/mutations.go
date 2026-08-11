@@ -562,11 +562,11 @@ func (r *CatalogRepo) CreateDeviceModel(ctx context.Context, m catalog.DeviceMod
 	_, err = r.Pool.Exec(ctx, `
 		INSERT INTO device_models (
 			id, tenant_id, name, manufacturer, protocol, decoder, capabilities, firmware_compat,
-			cap_can, cap_fuel_probe, cap_camera, cap_temp, cap_io, cap_backup_battery,
+			cap_can, cap_fuel_probe, cap_camera, cap_temp, cap_io, cap_backup_battery, cap_immobilize,
 			certifications, protocol_notes, compatibility_rules
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb)`,
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::jsonb)`,
 		m.ID, m.TenantID, m.Name, m.Manufacturer, m.Protocol, m.Decoder, m.Capabilities, m.FirmwareCompat,
-		m.CapCAN, m.CapFuelProbe, m.CapCamera, m.CapTemp, m.CapIO, m.CapBackupBattery,
+		m.CapCAN, m.CapFuelProbe, m.CapCamera, m.CapTemp, m.CapIO, m.CapBackupBattery, m.CapImmobilize,
 		m.Certifications, m.ProtocolNotes, rules)
 	if err != nil {
 		return catalog.DeviceModel{}, err
@@ -582,11 +582,11 @@ func (r *CatalogRepo) UpdateDeviceModel(ctx context.Context, m catalog.DeviceMod
 	m.CompatibilityRules = rules
 	tag, err := r.Pool.Exec(ctx, `
 		UPDATE device_models SET name=$3, manufacturer=$4, protocol=$5, decoder=$6, capabilities=$7, firmware_compat=$8,
-			cap_can=$9, cap_fuel_probe=$10, cap_camera=$11, cap_temp=$12, cap_io=$13, cap_backup_battery=$14,
-			certifications=$15, protocol_notes=$16, compatibility_rules=$17::jsonb
+			cap_can=$9, cap_fuel_probe=$10, cap_camera=$11, cap_temp=$12, cap_io=$13, cap_backup_battery=$14, cap_immobilize=$15,
+			certifications=$16, protocol_notes=$17, compatibility_rules=$18::jsonb
 		WHERE id=$1 AND tenant_id=$2`,
 		m.ID, m.TenantID, m.Name, m.Manufacturer, m.Protocol, m.Decoder, m.Capabilities, m.FirmwareCompat,
-		m.CapCAN, m.CapFuelProbe, m.CapCamera, m.CapTemp, m.CapIO, m.CapBackupBattery,
+		m.CapCAN, m.CapFuelProbe, m.CapCamera, m.CapTemp, m.CapIO, m.CapBackupBattery, m.CapImmobilize,
 		m.Certifications, m.ProtocolNotes, rules)
 	if err != nil {
 		return catalog.DeviceModel{}, err
@@ -1477,6 +1477,7 @@ func (s *CatalogService) UpdateDeviceModel(ctx context.Context, tenantID string,
 		cur.CapTemp = m.CapTemp
 		cur.CapIO = m.CapIO
 		cur.CapBackupBattery = m.CapBackupBattery
+		cur.CapImmobilize = m.CapImmobilize
 		cur.Certifications = m.Certifications
 		cur.ProtocolNotes = m.ProtocolNotes
 		cur.CompatibilityRules = m.CompatibilityRules
@@ -1494,6 +1495,7 @@ func clearDeviceModelDepth(m *catalog.DeviceModel) {
 	m.CapTemp = false
 	m.CapIO = false
 	m.CapBackupBattery = false
+	m.CapImmobilize = false
 	m.Certifications = ""
 	m.ProtocolNotes = ""
 	m.CompatibilityRules = "{}"

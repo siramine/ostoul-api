@@ -163,6 +163,7 @@ type DeviceModel struct {
 	CapTemp            bool   `json:"capTemp"`
 	CapIO              bool   `json:"capIo"`
 	CapBackupBattery   bool   `json:"capBackupBattery"`
+	CapImmobilize      bool   `json:"capImmobilize"`
 	Certifications     string `json:"certifications"`
 	ProtocolNotes      string `json:"protocolNotes"`
 	CompatibilityRules string `json:"compatibilityRules"` // JSON object as string; empty → {}

@@ -79,6 +79,8 @@ func main() {
 	fmt.Println("  catalog domains seeded with matching plates, drivers, sites, models")
 	fmt.Println("  hardware catalogue: curated Traccar devices (FMC130/FMB920 fleet + gt06/osmand/…)")
 	fmt.Println("  field ops: inventory, warranty/RMA, tickets, maintenance, dispatch ops, hardware catalogue")
+	fmt.Println("  rental: customers → plans → agreements (draft/reserved/active/overdue/returned/stolen)")
+	fmt.Println("  rental: checkout/return/damage, limits/breaches, charges, stolen↔immobilize linked")
 	fmt.Println("  daily ops: jobs, stops, messages, shifts, fuel, hitch, DVIR, gates")
 	fmt.Println("  login: dispatcher@atlas-transport.ma / password")
 	fmt.Println("  login: admin@atlas-transport.ma / password")
@@ -107,13 +109,19 @@ func clearSeedData(ctx context.Context, tx pgx.Tx) error {
 		`DELETE FROM notifications WHERE id LIKE 'seed_%' OR source_id LIKE 'seed_%'`,
 		`DELETE FROM support_ticket_notes WHERE id LIKE 'seed_%' OR ticket_id LIKE 'seed_%'`,
 		`DELETE FROM support_tickets WHERE id LIKE 'seed_%' OR vehicle_id LIKE 'seed_%' OR device_id LIKE 'seed_%'`,
+		`DELETE FROM rental_stolen_cases WHERE id LIKE 'seed_%' OR agreement_id LIKE 'seed_%'`,
+		`DELETE FROM rental_limit_breaches WHERE id LIKE 'seed_%' OR agreement_id LIKE 'seed_%'`,
+		`DELETE FROM rental_agreement_geofences WHERE agreement_id LIKE 'seed_%'`,
 		`DELETE FROM rental_vehicle_blocks WHERE id LIKE 'seed_%' OR agreement_id LIKE 'seed_%' OR vehicle_id LIKE 'seed_%'`,
+		`DELETE FROM rental_usage_charges WHERE id LIKE 'seed_%' OR agreement_id LIKE 'seed_%'`,
 		`DELETE FROM rental_checkouts WHERE id LIKE 'seed_%' OR agreement_id LIKE 'seed_%'`,
 		`DELETE FROM rental_returns WHERE id LIKE 'seed_%' OR agreement_id LIKE 'seed_%'`,
 		`DELETE FROM rental_damage_reports WHERE id LIKE 'seed_%' OR agreement_id LIKE 'seed_%'`,
 		`DELETE FROM rental_agreements WHERE id LIKE 'seed_%' OR customer_id LIKE 'seed_%' OR vehicle_id LIKE 'seed_%'`,
 		`DELETE FROM rental_rate_plans WHERE id LIKE 'seed_%'`,
 		`DELETE FROM rental_customers WHERE id LIKE 'seed_%'`,
+		`DELETE FROM immobilize_requests WHERE id LIKE 'seed_%' OR vehicle_id LIKE 'seed_%' OR agreement_id LIKE 'seed_%'`,
+		`DELETE FROM immobilize_tenant_policy WHERE tenant_id = 'org_atlas'`,
 		`DELETE FROM rma_cases WHERE id LIKE 'seed_%' OR device_id LIKE 'seed_%' OR warranty_id LIKE 'seed_%'`,
 		`DELETE FROM device_warranties WHERE id LIKE 'seed_%' OR device_id LIKE 'seed_%'`,
 		`UPDATE hardware_stock_items SET sim_id=NULL WHERE id LIKE 'seed_%' OR site_id LIKE 'seed_%' OR device_id LIKE 'seed_%'`,
@@ -255,8 +263,8 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		tplPrevent  = "seed_mt_1"
 		tplBrake    = "seed_mt_2"
 
-		modelPrimary   = "FMC130"  // Teltonika 4G+CAN — majority Atlas fleet
-		modelSecondary = "FMB920"  // Teltonika compact — light / coastal units
+		modelPrimary    = "FMC130" // Teltonika 4G+CAN — majority Atlas fleet
+		modelSecondary  = "FMB920" // Teltonika compact — light / coastal units
 		fwPrimaryStable = "03.28.07.Rev.00"
 		fwPrimaryStaged = "03.28.08.Rev.00"
 		fwSecondary     = "03.27.10.Rev.00"
@@ -428,6 +436,13 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 			FALSE, FALSE, FALSE, FALSE, TRUE, TRUE,
 			'CE', 'JT808 / Huabao family (port 5015). 4G OBD-style / vehicle unit.',
 			'{"traccarProtocol":"jt808","traccarPort":5015,"source":"https://www.traccar.org/devices","device":"Jimi IoT VL502","sim":"4G"}'::jsonb)
+	`, tenant); err != nil {
+		return err
+	}
+	// D5: Enterprise immobilize capability on primary fleet SKUs (Teltonika).
+	if err := mustExec(`
+		UPDATE device_models SET cap_immobilize=TRUE
+		WHERE tenant_id=$1 AND name IN ('FMC130','FMB920','FMB140','FMB125')
 	`, tenant); err != nil {
 		return err
 	}
@@ -728,8 +743,8 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		path        [][2]float64
 		syncLivePos bool
 	}{
-		{"seed_trip_1", byID[veh1], tripStart, now, 12, routeCasaToRabat(), true},         // A1 Casa → Rabat
-		{"seed_trip_2", byID[veh2], tripStart, now, 14, routeRabatToTangier(), true},      // A1 Rabat → Tangier
+		{"seed_trip_1", byID[veh1], tripStart, now, 12, routeCasaToRabat(), true},                // A1 Casa → Rabat
+		{"seed_trip_2", byID[veh2], tripStart, now, 14, routeRabatToTangier(), true},             // A1 Rabat → Tangier
 		{"seed_trip_3", byID[veh8], tripEarlier, tripStart, 14, routeAgadirToMarrakech(), false}, // A7 Agadir → Marrakech
 	}
 	for _, rt := range routes {
@@ -1323,7 +1338,8 @@ func seedDailyOps(
 	if err := mustExec(`
 		INSERT INTO rental_customers (id, tenant_id, name, email, phone, national_id, license_no, docs_notes, blacklisted, notes, created_at, updated_at) VALUES
 		('seed_rcu_1',$1,'Sara El Amrani','sara.elamrani@example.ma','+212661000111','BE123456','L-998877','Passport copy on file',false,'Corporate account',$2,$2),
-		('seed_rcu_2',$1,'Youssef Benali','y.benali@example.ma','+212661000222','CD654321','L-112233','',true,'Do not rent — unpaid prior agreement',$2,$2)
+		('seed_rcu_2',$1,'Youssef Benali','y.benali@example.ma','+212661000222','CD654321','L-112233','',true,'Do not rent — unpaid prior agreement',$2,$2),
+		('seed_rcu_3',$1,'Atlas Logistics SARL','fleet@atlas-logistics.ma','+212522000333','ICE-998877','L-445566','Trade register + insurance cert',false,'B2B monthly account',$2,$2)
 	`, tenant, now); err != nil {
 		return err
 	}
@@ -1334,45 +1350,246 @@ func seedDailyOps(
 	`, tenant, now); err != nil {
 		return err
 	}
+
 	rentStart := now.Add(24 * time.Hour)
 	rentEnd := now.Add(72 * time.Hour)
+	activeStart := now.Add(-48 * time.Hour)
+	activeEnd := now.Add(24 * time.Hour)
+	returnedStart := now.Add(-10 * 24 * time.Hour)
+	returnedEnd := now.Add(-3 * 24 * time.Hour)
+	overdueStart := now.Add(-5 * 24 * time.Hour)
+	overdueEnd := now.Add(-2 * 24 * time.Hour)
+	stolenStart := now.Add(-3 * 24 * time.Hour)
+	stolenEnd := now.Add(4 * 24 * time.Hour)
+
+	// R1 registry: draft + reserved (vehicle block linked).
 	if err := mustExec(`
-		INSERT INTO rental_agreements (id, tenant_id, customer_id, vehicle_id, rate_plan_id, branch_id, status, start_at, end_at, deposit_cents, currency, notes, created_at, updated_at) VALUES
+		INSERT INTO rental_agreements (
+			id, tenant_id, customer_id, vehicle_id, rate_plan_id, branch_id, status,
+			start_at, end_at, deposit_cents, currency, notes, created_at, updated_at
+		) VALUES
 		('seed_rag_1',$1,'seed_rcu_1',$2,'seed_rrp_1',$3,'reserved',$4,$5,200000,'MAD','Demo reserved weekend hire',$6,$6),
 		('seed_rag_2',$1,'seed_rcu_1','','seed_rrp_2',$3,'draft',NULL,NULL,0,'MAD','Draft awaiting vehicle',$6,$6)
-	`, tenant, veh2, brCasa, rentStart, rentEnd, now); err != nil {
+	`, tenant, "seed_veh_2", brCasa, rentStart, rentEnd, now); err != nil {
 		return err
 	}
 	if err := mustExec(`
 		INSERT INTO rental_vehicle_blocks (id, tenant_id, vehicle_id, agreement_id, kind, start_at, end_at, notes, created_at) VALUES
-		('seed_rvb_1',$1,$2,'seed_rag_1','reserved',$3,$4,'Seed reserved block',$5)
-	`, tenant, veh2, rentStart, rentEnd, now); err != nil {
+		('seed_rvb_1',$1,'seed_veh_2','seed_rag_1','reserved',$2,$3,'Seed reserved block',$4)
+	`, tenant, rentStart, rentEnd, now); err != nil {
 		return err
 	}
+
+	// R2–R4 active hire: checkout + damage + geofence limit + mileage breach + draft charges.
 	if err := mustExec(`
-		INSERT INTO rental_agreements (id, tenant_id, customer_id, vehicle_id, rate_plan_id, branch_id, status, start_at, end_at, deposit_cents, currency, odo_baseline_km, fuel_baseline, notes, created_at, updated_at) VALUES
-		('seed_rag_3',$1,'seed_rcu_1',$2,'seed_rrp_1',$3,'active',$4,$5,150000,'MAD',42100,'3/4','Active hire with checkout',$6,$6)
-	`, tenant, veh6, brCasa, now.Add(-48*time.Hour), now.Add(24*time.Hour), now); err != nil {
+		INSERT INTO rental_agreements (
+			id, tenant_id, customer_id, vehicle_id, rate_plan_id, branch_id, status,
+			start_at, end_at, deposit_cents, currency, odo_baseline_km, fuel_baseline,
+			mileage_limit_km, overdue_grace_minutes, notes, created_at, updated_at
+		) VALUES
+		('seed_rag_3',$1,'seed_rcu_1',$2,'seed_rrp_1',$3,'active',$4,$5,150000,'MAD',42100,'3/4',
+		 450,60,'Active hire with checkout, limits, and draft charges',$6,$6)
+	`, tenant, "seed_veh_6", brCasa, activeStart, activeEnd, now); err != nil {
 		return err
 	}
 	if err := mustExec(`
 		INSERT INTO rental_vehicle_blocks (id, tenant_id, vehicle_id, agreement_id, kind, start_at, end_at, notes, created_at) VALUES
-		('seed_rvb_3',$1,$2,'seed_rag_3','out',$3,$4,'Active out block',$5)
-	`, tenant, veh6, now.Add(-48*time.Hour), now.Add(24*time.Hour), now); err != nil {
+		('seed_rvb_3',$1,'seed_veh_6','seed_rag_3','out',$2,$3,'Active out block',$4)
+	`, tenant, activeStart, activeEnd, now); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO rental_agreement_geofences (agreement_id, tenant_id, geofence_id) VALUES
+		('seed_rag_3',$1,'seed_gf_1'),
+		('seed_rag_3',$1,'seed_gf_3')
+	`, tenant); err != nil {
 		return err
 	}
 	if err := mustExec(`
 		INSERT INTO rental_checkouts (id, tenant_id, agreement_id, checked_out_at, odo_km, fuel_level, photo_keys, signature_key, checklist, notes, created_by, created_at) VALUES
 		('seed_rco_3',$1,'seed_rag_3',$2,42100,'3/4','["rental/seed/checkout_front.jpg"]'::jsonb,'rental/seed/sig_checkout.png',
 		 '{"tires":"ok","lights":"ok"}'::jsonb,'Handover at Casa branch','user_ops',$3)
-	`, tenant, now.Add(-48*time.Hour), now); err != nil {
+	`, tenant, activeStart, now); err != nil {
 		return err
 	}
 	if err := mustExec(`
 		INSERT INTO rental_damage_reports (id, tenant_id, agreement_id, checklist, photo_keys, cost_lines, total_cents, currency, notes, reported_at, created_by, created_at) VALUES
 		('seed_rdm_3',$1,'seed_rag_3','{"bumper":"scuff"}'::jsonb,'["rental/seed/damage_bumper.jpg"]'::jsonb,
 		 '[{"label":"Front bumper polish","amountCents":35000}]'::jsonb,35000,'MAD','Minor scuff noted at pickup',$2,'user_ops',$2)
-	`, tenant, now.Add(-47*time.Hour)); err != nil {
+	`, tenant, activeStart.Add(time.Hour)); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO alerts (id, tenant_id, severity, type, vehicle_id, status, assigned_to, created_at) VALUES
+		('seed_al_rental_mileage',$1,'warning','rental_mileage_exceeded','seed_veh_6','active','dispatcher@atlas-transport.ma',$2),
+		('seed_al_rental_geo',$1,'warning','rental_geofence_limit','seed_veh_6','active','dispatcher@atlas-transport.ma',$2)
+	`, tenant, now.Add(-6*time.Hour)); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO rental_limit_breaches (
+			id, tenant_id, agreement_id, kind, geofence_id, distance_km, limit_km, detail, alert_id, dedupe_key, occurred_at, created_at
+		) VALUES
+		('seed_rlb_mileage',$1,'seed_rag_3','mileage','',520,450,
+		 '{"distanceKm":520,"limitKm":450}'::jsonb,'seed_al_rental_mileage','rental.mileage:seed_rag_3',$2,$2),
+		('seed_rlb_geo',$1,'seed_rag_3','geofence','seed_gf_1',NULL,NULL,
+		 '{"geofenceId":"seed_gf_1","event":"exited"}'::jsonb,'seed_al_rental_geo','rental.geofence:seed_rag_3:seed_gf_1',$3,$3)
+	`, tenant, now.Add(-6*time.Hour), now.Add(-5*time.Hour)); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO rental_usage_charges (
+			id, tenant_id, agreement_id, kind, label, quantity, unit_cents, amount_cents, currency, meta, created_at
+		) VALUES
+		('seed_ruc_3_base',$1,'seed_rag_3','base','Base daily (2d)',2,45000,90000,'MAD','{"days":2}'::jsonb,$2),
+		('seed_ruc_3_excess',$1,'seed_rag_3','excess_km','Excess km (70)',70,150,10500,'MAD','{"usedKm":520,"includedKm":400}'::jsonb,$2),
+		('seed_ruc_3_damage',$1,'seed_rag_3','damage','Front bumper polish',1,35000,35000,'MAD','{"damageReportId":"seed_rdm_3"}'::jsonb,$2)
+	`, tenant, now); err != nil {
+		return err
+	}
+
+	// R4 returned agreement: full checkout → return → charges (utilization row).
+	if err := mustExec(`
+		INSERT INTO rental_agreements (
+			id, tenant_id, customer_id, vehicle_id, rate_plan_id, branch_id, status,
+			start_at, end_at, deposit_cents, currency, odo_baseline_km, fuel_baseline,
+			mileage_limit_km, overdue_grace_minutes, notes, created_at, updated_at
+		) VALUES
+		('seed_rag_4',$1,'seed_rcu_3','seed_veh_8','seed_rrp_1',$2,'returned',$3,$4,250000,'MAD',88100,'full',
+		 1400,60,'Returned B2B hire — utilization sample',$5,$5)
+	`, tenant, brCasa, returnedStart, returnedEnd, now); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO rental_checkouts (id, tenant_id, agreement_id, checked_out_at, odo_km, fuel_level, photo_keys, signature_key, checklist, notes, created_by, created_at) VALUES
+		('seed_rco_4',$1,'seed_rag_4',$2,88100,'full','["rental/seed/checkout_rag4.jpg"]'::jsonb,'rental/seed/sig_rag4_out.png',
+		 '{"body":"clean"}'::jsonb,'Departed Agadir corridor','user_dispatcher',$3)
+	`, tenant, returnedStart, now); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO rental_returns (id, tenant_id, agreement_id, returned_at, odo_km, fuel_level, photo_keys, signature_key, checklist, notes, created_by, created_at) VALUES
+		('seed_rrt_4',$1,'seed_rag_4',$2,89240,'3/4','["rental/seed/return_rag4.jpg"]'::jsonb,'rental/seed/sig_rag4_in.png',
+		 '{"body":"ok"}'::jsonb,'Returned to Casa DC','user_ops',$3)
+	`, tenant, returnedEnd, now); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO rental_usage_charges (
+			id, tenant_id, agreement_id, kind, label, quantity, unit_cents, amount_cents, currency, meta, created_at
+		) VALUES
+		('seed_ruc_4_base',$1,'seed_rag_4','base','Base daily (7d)',7,45000,315000,'MAD','{"days":7}'::jsonb,$2),
+		('seed_ruc_4_excess',$1,'seed_rag_4','excess_km','Excess km (0)',0,150,0,'MAD','{"usedKm":1140,"includedKm":1400}'::jsonb,$2)
+	`, tenant, returnedEnd); err != nil {
+		return err
+	}
+
+	// R3 overdue board: active past end_at + grace.
+	if err := mustExec(`
+		INSERT INTO rental_agreements (
+			id, tenant_id, customer_id, vehicle_id, rate_plan_id, branch_id, status,
+			start_at, end_at, deposit_cents, currency, odo_baseline_km, fuel_baseline,
+			mileage_limit_km, overdue_grace_minutes, notes, created_at, updated_at
+		) VALUES
+		('seed_rag_5',$1,'seed_rcu_3','seed_veh_4','seed_rrp_2',$2,'active',$3,$4,100000,'MAD',31200,'1/2',
+		 600,60,'Overdue — grace elapsed (Overdue board)',$5,$5)
+	`, tenant, brCasa, overdueStart, overdueEnd, now); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO rental_vehicle_blocks (id, tenant_id, vehicle_id, agreement_id, kind, start_at, end_at, notes, created_at) VALUES
+		('seed_rvb_5',$1,'seed_veh_4','seed_rag_5','out',$2,$3,'Overdue out block',$4)
+	`, tenant, overdueStart, overdueEnd.Add(7*24*time.Hour), now); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO rental_checkouts (id, tenant_id, agreement_id, checked_out_at, odo_km, fuel_level, photo_keys, signature_key, checklist, notes, created_by, created_at) VALUES
+		('seed_rco_5',$1,'seed_rag_5',$2,31200,'1/2','[]'::jsonb,'',
+		 '{}'::jsonb,'Short-term promo hire','user_ops',$3)
+	`, tenant, overdueStart, now); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO alerts (id, tenant_id, severity, type, vehicle_id, status, assigned_to, created_at) VALUES
+		('seed_al_rental_overdue',$1,'warning','rental_overdue','seed_veh_4','active','dispatcher@atlas-transport.ma',$2)
+	`, tenant, overdueEnd.Add(90*time.Minute)); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO rental_limit_breaches (
+			id, tenant_id, agreement_id, kind, geofence_id, distance_km, limit_km, detail, alert_id, dedupe_key, occurred_at, created_at
+		) VALUES
+		('seed_rlb_overdue',$1,'seed_rag_5','overdue','',NULL,NULL,
+		 '{"endAt":true,"graceMinutes":60}'::jsonb,'seed_al_rental_overdue','rental.overdue:seed_rag_5',$2,$2)
+	`, tenant, overdueEnd.Add(90*time.Minute)); err != nil {
+		return err
+	}
+
+	// R5 stolen + linked immobilize (vehicle held stationary for safety gate demos).
+	if err := mustExec(`
+		INSERT INTO rental_agreements (
+			id, tenant_id, customer_id, vehicle_id, rate_plan_id, branch_id, status,
+			start_at, end_at, deposit_cents, currency, odo_baseline_km, fuel_baseline,
+			mileage_limit_km, overdue_grace_minutes, notes, created_at, updated_at
+		) VALUES
+		('seed_rag_6',$1,'seed_rcu_1','seed_veh_7','seed_rrp_1',$2,'stolen',$3,$4,300000,'MAD',19850,'full',
+		 800,60,'Stolen case demo — immobilize linked',$5,$5)
+	`, tenant, brCasa, stolenStart, stolenEnd, now); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO rental_vehicle_blocks (id, tenant_id, vehicle_id, agreement_id, kind, start_at, end_at, notes, created_at) VALUES
+		('seed_rvb_6',$1,'seed_veh_7','seed_rag_6','out',$2,$3,'Stolen — still blocked out',$4)
+	`, tenant, stolenStart, stolenEnd, now); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO rental_checkouts (id, tenant_id, agreement_id, checked_out_at, odo_km, fuel_level, photo_keys, signature_key, checklist, notes, created_by, created_at) VALUES
+		('seed_rco_6',$1,'seed_rag_6',$2,19850,'full','[]'::jsonb,'',
+		 '{}'::jsonb,'Checked out before theft report','user_dispatcher',$3)
+	`, tenant, stolenStart, now); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		UPDATE vehicle_current_state SET speed_kmh=0, ignition=false WHERE tenant_id=$1 AND vehicle_id='seed_veh_7'
+	`, tenant); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO immobilize_tenant_policy (tenant_id, two_person_required, school_allowed, updated_at)
+		VALUES ($1,false,false,$2)
+		ON CONFLICT (tenant_id) DO UPDATE SET two_person_required=false, school_allowed=false, updated_at=EXCLUDED.updated_at
+	`, tenant, now); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO immobilize_requests (
+			id, tenant_id, vehicle_id, agreement_id, reason, status,
+			requester_user_id, approver_user_id, speed_kmh_at_request, speed_kmh_at_approve,
+			command_id, command_stubbed, created_at, updated_at, approved_at, acked_at
+		) VALUES
+		('seed_imr_stolen',$1,'seed_veh_7','seed_rag_6','Stolen case seed_rsc_1 — engine stop after recover report',
+		 'acked','user_dispatcher','user_admin',0,0,'traccar-cmd-seed-7703',false,$2,$2,$3,$4),
+		('seed_imr_pending',$1,'seed_veh_6','seed_rag_3','Optional immobilize on active hire (approve when stationary)',
+		 'pending_approval','user_ops','',0,NULL,'',false,$2,$2,NULL,NULL)
+	`, tenant, now.Add(-20*time.Hour), now.Add(-19*time.Hour), now.Add(-18*time.Hour)); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO alerts (id, tenant_id, severity, type, vehicle_id, status, assigned_to, created_at) VALUES
+		('seed_al_rental_stolen',$1,'critical','rental_stolen','seed_veh_7','active','admin@atlas-transport.ma',$2)
+	`, tenant, now.Add(-20*time.Hour)); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO rental_stolen_cases (
+			id, tenant_id, agreement_id, vehicle_id, customer_id, status, notes, police_ref,
+			immobilize_request_id, alert_id, declared_by, declared_at, created_at, updated_at
+		) VALUES
+		('seed_rsc_1',$1,'seed_rag_6','seed_veh_7','seed_rcu_1','open',
+		 'Customer reported vehicle missing from Casa hotel parking. Tracker last seen near DC.',
+		 'PV-2026-88421','seed_imr_stolen','seed_al_rental_stolen','user_dispatcher',$2,$2,$2)
+	`, tenant, now.Add(-20*time.Hour)); err != nil {
 		return err
 	}
 

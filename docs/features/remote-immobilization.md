@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | approved |
+| **Status** | in_progress |
 | **Owner** | platform |
 | **Created** | 2026-08-11 |
 | **Updated** | 2026-08-11 |
@@ -45,6 +45,10 @@ Operators (especially rental / stolen workflows) need a **safety-gated** remote 
 | **R0** | Module + policy + API stub + events scaffold; command path no-op or dry-run |
 | **R5** | Live Traccar command + ack/timeout + restore; stolen workflow integration |
 
+**R0 shipped:** `internal/immobilize` + HTTP under `/api/v1/immobilize/…`; hard reject when `speedKmh > 0` → 409 `unsafe_to_immobilize`; device `capImmobilize` (D5); stub worker (superseded by R5).
+
+**R5 shipped:** live Traccar `engineStop` / `engineResume` via immobilize worker; ack/timeout/failure → `immobilize.acked` | `immobilize.failed` + alert `immobilize_failed`; restore → `restore_pending` → worker → `immobilize.restored`; rental stolen workflow links optional immobilize requests; ostoul-web confirm modal + Stolen cases.
+
 ## Entitlement choice
 
 **`immobilize` (Enterprise only)** — same packaging tier as `branches` / `custom_roles` / `data_governance`.
@@ -85,17 +89,7 @@ Base: `/api/v1/immobilize` — entitlement `immobilize`; Admin (and policy roles
 
 ## Event changes
 
-**Planned** (document in [events.md](../events.md); constants with first producer PR):
-
-| Type | Producer | Consumers |
-|------|----------|-----------|
-| `immobilize.requested` | immobilize API | notifications, audit fan-out |
-| `immobilize.approved` | immobilize API | immobilize worker |
-| `immobilize.acked` | immobilize worker | notifications, rental |
-| `immobilize.failed` | immobilize worker | notifications, alerts |
-| `immobilize.restored` | immobilize API/worker | notifications |
-
-**Alert type (new):** `immobilize_failed`.
+**Event changes:** `immobilize.requested` / `approved` / `acked` / `failed` / `restore_requested` / `restored` producers shipped (R5 live command path).
 
 ## Hard safety rules
 

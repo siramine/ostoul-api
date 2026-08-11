@@ -25,6 +25,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/fuelanalytics"
 	"github.com/ostoul/ostoul-api/internal/gdpr"
 	"github.com/ostoul/ostoul-api/internal/geofences"
+	"github.com/ostoul/ostoul-api/internal/immobilize"
 	"github.com/ostoul/ostoul-api/internal/installations"
 	"github.com/ostoul/ostoul-api/internal/inventory"
 	"github.com/ostoul/ostoul-api/internal/maintenance"
@@ -71,9 +72,9 @@ type TripPlayback interface {
 }
 
 type Dependencies struct {
-	Auth               auth.Authenticator
-	AuthSvc            auth.Service
-	Membership         auth.UserLookup
+	Auth       auth.Authenticator
+	AuthSvc    auth.Service
+	Membership auth.UserLookup
 	// Orgs updates tenant display profile (optional; nil when store is memory-only).
 	Orgs               auth.OrgProfile
 	Fleets             fleets.Service
@@ -93,6 +94,7 @@ type Dependencies struct {
 	Warranty           warranty.Service
 	Support            support.Service
 	Rental             rental.Service
+	Immobilize         immobilize.Service
 	Branches           branches.Service
 	Roles              roles.Service
 	Maintenance        maintenance.Service
@@ -114,10 +116,10 @@ type Dependencies struct {
 	// Identity handles verify / reset / change-password / invite accept.
 	Identity *auth.IdentityService
 	// ReadyCheck probes dependencies for GET /ready (nil = always ready).
-	ReadyCheck func(ctx context.Context) error
-	Positions        PositionLister
-	VehicleStates    VehicleStateLister
-	TripPlay         TripPlayback
+	ReadyCheck    func(ctx context.Context) error
+	Positions     PositionLister
+	VehicleStates VehicleStateLister
+	TripPlay      TripPlayback
 	// Audit is an optional narrow inserter for tests; Catalog is used when Audit is nil.
 	Audit            AuditInserter
 	Catalog          catalog.Service
@@ -387,8 +389,25 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/rental/agreements/{id}/breaches", h.withAuth(h.listRentalBreaches))
 	h.mux.Handle("PUT /api/v1/rental/agreements/{id}/limits", h.withWrite(h.setRentalAgreementLimits))
 	h.mux.Handle("GET /api/v1/rental/agreements/{id}/geofences", h.withAuth(h.listRentalAgreementGeofences))
+	h.mux.Handle("GET /api/v1/rental/agreements/{id}/charges", h.withAuth(h.listRentalCharges))
+	h.mux.Handle("POST /api/v1/rental/agreements/{id}/charges/recompute", h.withWrite(h.recomputeRentalCharges))
+	h.mux.Handle("POST /api/v1/rental/agreements/{id}/stolen", h.withWrite(h.declareRentalStolen))
+	h.mux.Handle("GET /api/v1/rental/stolen", h.withAuth(h.listRentalStolen))
+	h.mux.Handle("GET /api/v1/rental/stolen/{id}", h.withAuth(h.getRentalStolen))
+	h.mux.Handle("POST /api/v1/rental/stolen/{id}/resolve", h.withWrite(h.resolveRentalStolen))
+	h.mux.Handle("POST /api/v1/rental/stolen/{id}/immobilize", h.withWrite(h.requestStolenImmobilize))
 	h.mux.Handle("GET /api/v1/rental/overdue", h.withAuth(h.listRentalOverdue))
+	h.mux.Handle("GET /api/v1/rental/reports/utilization", h.withAuth(h.listRentalUtilization))
 	h.mux.Handle("GET /api/v1/rental/availability", h.withAuth(h.listRentalAvailability))
+
+	h.mux.Handle("GET /api/v1/immobilize/requests", h.withAuth(h.listImmobilizeRequests))
+	h.mux.Handle("POST /api/v1/immobilize/requests", h.withWrite(h.createImmobilizeRequest))
+	h.mux.Handle("GET /api/v1/immobilize/requests/{id}", h.withAuth(h.getImmobilizeRequest))
+	h.mux.Handle("POST /api/v1/immobilize/requests/{id}/approve", h.withWrite(h.approveImmobilizeRequest))
+	h.mux.Handle("POST /api/v1/immobilize/requests/{id}/reject", h.withWrite(h.rejectImmobilizeRequest))
+	h.mux.Handle("POST /api/v1/immobilize/requests/{id}/restore", h.withWrite(h.restoreImmobilizeRequest))
+	h.mux.Handle("GET /api/v1/immobilize/policy", h.withAuth(h.getImmobilizePolicy))
+	h.mux.Handle("PATCH /api/v1/immobilize/policy", h.withWrite(h.patchImmobilizePolicy))
 
 	h.mux.Handle("GET /api/v1/branches", h.withAuth(h.listBranches))
 	h.mux.Handle("POST /api/v1/branches", h.withAdmin(h.createBranch))
@@ -932,7 +951,7 @@ func (h *Handler) allowAuthAttempt(w http.ResponseWriter, r *http.Request, email
 		return true
 	}
 	ip := clientIP(r)
-	if !h.deps.AuthLoginLimiter.Allow("ip:"+ip) {
+	if !h.deps.AuthLoginLimiter.Allow("ip:" + ip) {
 		writeRateLimited(w)
 		return false
 	}

@@ -18,36 +18,33 @@ import (
 	"github.com/ostoul/ostoul-api/internal/billing"
 	billingpg "github.com/ostoul/ostoul-api/internal/billing/postgres"
 	"github.com/ostoul/ostoul-api/internal/bootstrap"
+	branchespg "github.com/ostoul/ostoul-api/internal/branches/postgres"
 	catalogpg "github.com/ostoul/ostoul-api/internal/catalog/postgres"
 	otaworker "github.com/ostoul/ostoul-api/internal/catalog/worker"
 	"github.com/ostoul/ostoul-api/internal/devices"
 	devicespg "github.com/ostoul/ostoul-api/internal/devices/postgres"
 	dispatchpg "github.com/ostoul/ostoul-api/internal/dispatch/postgres"
 	dispatchopspg "github.com/ostoul/ostoul-api/internal/dispatchops/postgres"
+	drivercompliancepg "github.com/ostoul/ostoul-api/internal/drivercompliance/postgres"
 	membus "github.com/ostoul/ostoul-api/internal/eventbus/memory"
 	exportspg "github.com/ostoul/ostoul-api/internal/exports/postgres"
 	exportworker "github.com/ostoul/ostoul-api/internal/exports/worker"
 	"github.com/ostoul/ostoul-api/internal/flags"
 	flagspg "github.com/ostoul/ostoul-api/internal/flags/postgres"
 	fleetspg "github.com/ostoul/ostoul-api/internal/fleets/postgres"
+	fuelanalyticspg "github.com/ostoul/ostoul-api/internal/fuelanalytics/postgres"
 	gdprpg "github.com/ostoul/ostoul-api/internal/gdpr/postgres"
 	gdprworker "github.com/ostoul/ostoul-api/internal/gdpr/worker"
 	geopg "github.com/ostoul/ostoul-api/internal/geofences/postgres"
-	fuelanalyticspg "github.com/ostoul/ostoul-api/internal/fuelanalytics/postgres"
+	immobilizepg "github.com/ostoul/ostoul-api/internal/immobilize/postgres"
 	"github.com/ostoul/ostoul-api/internal/ingestion"
 	installationpg "github.com/ostoul/ostoul-api/internal/installations/postgres"
 	inventorypg "github.com/ostoul/ostoul-api/internal/inventory/postgres"
-	branchespg "github.com/ostoul/ostoul-api/internal/branches/postgres"
-	rentalpg "github.com/ostoul/ostoul-api/internal/rental/postgres"
-	drivercompliancepg "github.com/ostoul/ostoul-api/internal/drivercompliance/postgres"
 	maintenancepg "github.com/ostoul/ostoul-api/internal/maintenance/postgres"
-	rolespg "github.com/ostoul/ostoul-api/internal/roles/postgres"
-	savedviewspg "github.com/ostoul/ostoul-api/internal/savedviews/postgres"
-	retentionpg "github.com/ostoul/ostoul-api/internal/retention/postgres"
-	onboardingpg "github.com/ostoul/ostoul-api/internal/onboarding/postgres"
 	"github.com/ostoul/ostoul-api/internal/notifications"
 	notifypg "github.com/ostoul/ostoul-api/internal/notifications/postgres"
 	"github.com/ostoul/ostoul-api/internal/notifications/smtpmail"
+	onboardingpg "github.com/ostoul/ostoul-api/internal/onboarding/postgres"
 	"github.com/ostoul/ostoul-api/internal/outbox"
 	"github.com/ostoul/ostoul-api/internal/platform/config"
 	"github.com/ostoul/ostoul-api/internal/platform/db"
@@ -60,13 +57,17 @@ import (
 	"github.com/ostoul/ostoul-api/internal/platform/storage"
 	"github.com/ostoul/ostoul-api/internal/realtime"
 	reliabilitypg "github.com/ostoul/ostoul-api/internal/reliability/postgres"
+	rentalpg "github.com/ostoul/ostoul-api/internal/rental/postgres"
 	reportspg "github.com/ostoul/ostoul-api/internal/reports/postgres"
+	retentionpg "github.com/ostoul/ostoul-api/internal/retention/postgres"
+	rolespg "github.com/ostoul/ostoul-api/internal/roles/postgres"
+	savedviewspg "github.com/ostoul/ostoul-api/internal/savedviews/postgres"
 	"github.com/ostoul/ostoul-api/internal/scim"
 	supportpg "github.com/ostoul/ostoul-api/internal/support/postgres"
-	trackinglinkspg "github.com/ostoul/ostoul-api/internal/trackinglinks/postgres"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
 	telempg "github.com/ostoul/ostoul-api/internal/telemetry/postgres"
 	"github.com/ostoul/ostoul-api/internal/traccar"
+	trackinglinkspg "github.com/ostoul/ostoul-api/internal/trackinglinks/postgres"
 	v1 "github.com/ostoul/ostoul-api/internal/transport/http/v1"
 	tripspg "github.com/ostoul/ostoul-api/internal/trips/postgres"
 	vehiclespg "github.com/ostoul/ostoul-api/internal/vehicles/postgres"
@@ -135,8 +136,8 @@ func main() {
 			Devices: memory.NewDeviceService(), Alerts: memory.NewAlertService(),
 			Storage: blobStore, MaxImageBytes: cfg.Storage.MaxImageBytes, MaxDocumentBytes: cfg.Storage.MaxDocumentBytes,
 			Env: cfg.Env, WSAllowedOrigins: cfg.WSAllowedOrigins,
-			AuthLoginLimiter: ratelimit.New(time.Minute, cfg.AuthLoginRatePerMin),
-			SignupEnabled:    false,
+			AuthLoginLimiter:      ratelimit.New(time.Minute, cfg.AuthLoginRatePerMin),
+			SignupEnabled:         false,
 			AllowBillingPlanPatch: cfg.AllowBillingPlanPatch,
 		}
 	} else {
@@ -234,12 +235,12 @@ func main() {
 		}
 		reportsSvc := &reportspg.Service{Pool: pool, Mailer: htmlMailer}
 		ssoLogin := &auth.SsoLoginService{
-			Connections:  &catalogpg.SsoLoginAdapter{Repo: catalogRepo},
-			Users:        users,
-			Provisioner:  users,
-			Entitlements: billingSvc,
-			Auditor:      v1.CatalogAuditor{Catalog: catalogSvc},
-			JWT:          jwtMgr,
+			Connections:    &catalogpg.SsoLoginAdapter{Repo: catalogRepo},
+			Users:          users,
+			Provisioner:    users,
+			Entitlements:   billingSvc,
+			Auditor:        v1.CatalogAuditor{Catalog: catalogSvc},
+			JWT:            jwtMgr,
 			EntitlementSSO: billing.EntitlementSSO,
 		}
 		flagSvc := &flags.Service{Flags: &flagspg.FlagRepo{Pool: pool}}
@@ -255,7 +256,8 @@ func main() {
 		warrantySvc := &warrantypg.Service{Pool: pool, Devices: deviceSvc}
 		supportSvc := &supportpg.Service{Pool: pool}
 		vehicleSvc := &vehiclespg.VehicleService{Repo: &vehiclespg.VehicleRepo{Pool: pool}}
-		rentalSvc := &rentalpg.Service{Pool: pool, Vehicles: vehicleSvc, Bus: outBus}
+		rentalSvc := &rentalpg.Service{Pool: pool, Vehicles: vehicleSvc, Bus: outBus, Alerts: &alertspg.AlertRepo{Pool: pool}}
+		immobilizeSvc := &immobilizepg.Service{Pool: pool, Bus: outBus}
 		branchesSvc := &branchespg.Service{Pool: pool}
 		rolesSvc := &rolespg.Service{Pool: pool}
 		maintenanceSvc := &maintenancepg.Service{Pool: pool, Log: log}
@@ -269,54 +271,55 @@ func main() {
 			driverComplianceSvc.Mailer = smtp
 		}
 		apiDeps = v1.Dependencies{
-			Auth:             composite,
-			AuthSvc:          authSvc,
-			Membership:       users,
-			Orgs:             users,
-			Fleets:           &fleetspg.FleetService{Repo: &fleetspg.FleetRepo{Pool: pool}},
-			Vehicles:         vehicleSvc,
-			VehicleStates:    stateStore,
-			Devices:          deviceSvc,
-			Alerts:           &alertspg.AlertService{Repo: &alertspg.AlertRepo{Pool: pool}},
-			Trips:            &tripspg.TripService{Repo: &tripspg.TripRepo{Pool: pool}},
-			Geofences:        &geopg.GeofenceService{Repo: &geopg.GeofenceRepo{Pool: pool}},
-			Analytics:        &analyticspg.AnalyticsService{Pool: pool},
-			Reliability:      &reliabilitypg.Service{Pool: pool},
-			TrackingLinks:    &trackinglinkspg.Service{Pool: pool},
-			Onboarding:       &onboardingpg.Service{Pool: pool},
-			Reports:          reportsSvc,
+			Auth:          composite,
+			AuthSvc:       authSvc,
+			Membership:    users,
+			Orgs:          users,
+			Fleets:        &fleetspg.FleetService{Repo: &fleetspg.FleetRepo{Pool: pool}},
+			Vehicles:      vehicleSvc,
+			VehicleStates: stateStore,
+			Devices:       deviceSvc,
+			Alerts:        &alertspg.AlertService{Repo: &alertspg.AlertRepo{Pool: pool}},
+			Trips:         &tripspg.TripService{Repo: &tripspg.TripRepo{Pool: pool}},
+			Geofences:     &geopg.GeofenceService{Repo: &geopg.GeofenceRepo{Pool: pool}},
+			Analytics:     &analyticspg.AnalyticsService{Pool: pool},
+			Reliability:   &reliabilitypg.Service{Pool: pool},
+			TrackingLinks: &trackinglinkspg.Service{Pool: pool},
+			Onboarding:    &onboardingpg.Service{Pool: pool},
+			Reports:       reportsSvc,
 			FuelAnalytics: &fuelanalyticspg.Service{
 				Pool: pool, Fuel: dispatchSvc, Storage: blobStore,
 			},
-			Installations: installSvc,
-			Inventory:     inventorySvc,
-			Warranty:      warrantySvc,
-			Support:       supportSvc,
-			Rental:        rentalSvc,
-			Branches:      branchesSvc,
-			Roles:         rolesSvc,
-			Maintenance:   maintenanceSvc,
-			DriverCompliance: driverComplianceSvc,
-			DispatchOps:      dispatchOpsSvc,
-			SavedViews:       savedViewsSvc,
-			Retention:        retentionSvc,
-			LocaleStore:        &authpg.LocaleRepo{Pool: pool},
-			PublicTrackLimiter: ratelimit.NewShared(pool, time.Minute, 60, "track:"),
-			AuthLoginLimiter:   ratelimit.NewShared(pool, time.Minute, cfg.AuthLoginRatePerMin, "login:"),
-			SignupEnabled:      cfg.SignupEnabled,
+			Installations:         installSvc,
+			Inventory:             inventorySvc,
+			Warranty:              warrantySvc,
+			Support:               supportSvc,
+			Rental:                rentalSvc,
+			Immobilize:            immobilizeSvc,
+			Branches:              branchesSvc,
+			Roles:                 rolesSvc,
+			Maintenance:           maintenanceSvc,
+			DriverCompliance:      driverComplianceSvc,
+			DispatchOps:           dispatchOpsSvc,
+			SavedViews:            savedViewsSvc,
+			Retention:             retentionSvc,
+			LocaleStore:           &authpg.LocaleRepo{Pool: pool},
+			PublicTrackLimiter:    ratelimit.NewShared(pool, time.Minute, 60, "track:"),
+			AuthLoginLimiter:      ratelimit.NewShared(pool, time.Minute, cfg.AuthLoginRatePerMin, "login:"),
+			SignupEnabled:         cfg.SignupEnabled,
 			AllowBillingPlanPatch: cfg.AllowBillingPlanPatch,
 			Signup: bootstrap.HTTPSignup(bootstrap.SignupDeps{
 				Pool:                pool,
 				Identity:            identitySvc,
 				RequireVerification: cfg.Email.Configured(),
 			}),
-			Identity:           identitySvc,
-			Env:                cfg.Env,
-			WSAllowedOrigins:   cfg.WSAllowedOrigins,
+			Identity:         identitySvc,
+			Env:              cfg.Env,
+			WSAllowedOrigins: cfg.WSAllowedOrigins,
 			ReadyCheck: func(ctx context.Context) error {
 				return pool.Ping(ctx)
 			},
-			Positions:          stateStore,
+			Positions:        stateStore,
 			TripPlay:         &tripspg.Playback{Pool: pool, Positions: posStore},
 			Catalog:          catalogSvc,
 			Dispatch:         dispatchSvc,
@@ -344,7 +347,7 @@ func main() {
 			Log:      log,
 		}).Run(ctx)
 		go (&gdprworker.Worker{
-			Store: gdprStore,
+			Store:     gdprStore,
 			Processor: &gdprpg.Processor{Pool: pool, Storage: blobStore},
 			Log:       log,
 		}).Run(ctx)

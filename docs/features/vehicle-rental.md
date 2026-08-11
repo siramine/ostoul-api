@@ -36,7 +36,7 @@ Rental fleets need agreements, availability, checkout/return, mileage & geofence
 
 - Stripe invoice line items / payment capture for rental charges (D8)
 - Reverse-geocode country region limits (D10 — geofence set only)
-- Live Traccar immobilize command (R5; scaffold in [remote-immobilization.md](remote-immobilization.md))
+- Live Traccar immobilize command (covered in [remote-immobilization.md](remote-immobilization.md) R5)
 - Video / ADAS, route optimization
 - Rewriting position/trip history for attribution
 
@@ -55,6 +55,10 @@ Do **not** start R1 domain code until F0 (this doc + entitlements + planned even
 **R2 shipped:** checkout / return / extend / damage APIs; outbox events `rental.agreement_activated`, `rental.checked_out`, `rental.returned`, `rental.damage_reported`. Photo/signature keys are storage object keys (upload via existing storage paths).
 
 **R3 shipped:** mileage / geofence / region / overdue limits; workers `rental-overdue` + `rental-limits`; events `rental.overdue`, `rental.mileage_exceeded`, `rental.geofence_violated`, `rental.region_violated`; alert types `rental_overdue`, `rental_mileage_exceeded`, `rental_geofence_limit`, `rental_region_limit`; GET breaches + overdue board + limit surfaces in ostoul-web.
+
+**R4 shipped:** usage charge drafts (`GET/POST …/charges` + recompute); utilization report (`GET …/reports/utilization`, CSV via `?format=csv`); meters trip distance since checkout; base + excess km + overtime + damage lines (D8 — no Stripe); best-effort recompute on return; ostoul-web Utilization list + charges on agreement FormSpec.
+
+**R5 shipped:** stolen cases (`POST …/stolen`, list/get/resolve); event `rental.stolen_declared` + alert `rental_stolen`; optional immobilize link on declare; live Traccar `engineStop`/`engineResume` via immobilize worker (ack/fail + `immobilize_failed`); ostoul-web Stolen cases list/detail + immobilize confirm modal (live messaging).
 
 ## Entitlement choice
 
@@ -154,7 +158,7 @@ Migrations land with each wave’s first producer PR. Soft-delete / retention ho
 | `rental.stolen_declared` | stolen API | notifications, immobilize suggest |
 | `rental.damage_reported` | damage create | notifications |
 
-**R3 producers shipped:** workers `rental-overdue` (poll) + `rental-limits` (Kafka: `trip.ended`, `geofence.exited`, throttled `position.received`). Alert types: `rental_overdue`, `rental_mileage_exceeded`, `rental_geofence_limit`, `rental_region_limit`. Remaining planned alerts: `rental_stolen`, `immobilize_failed`. Immobilize events: see [remote-immobilization.md](remote-immobilization.md).
+**R3 producers shipped:** workers `rental-overdue` (poll) + `rental-limits` (Kafka: `trip.ended`, `geofence.exited`, throttled `position.received`). Alert types: `rental_overdue`, `rental_mileage_exceeded`, `rental_geofence_limit`, `rental_region_limit`. **R5:** `rental_stolen`, `immobilize_failed`. Immobilize events: see [remote-immobilization.md](remote-immobilization.md).
 
 ## UI changes
 
@@ -164,7 +168,7 @@ Screens: agreement detail (timeline + map snippet + breaches + charges), checkou
 
 Billing label en/fr/ar for `rental`.
 
-**DoD:** Each wave ships matching admin UI in the same delivery as the API (see parent plan §7). R1–R3 admin UI shipped in ostoul-web (Rental nav + agreement actions + Overdue board + breaches).
+**DoD:** Each wave ships matching admin UI in the same delivery as the API (see parent plan §7). R1–R5 admin UI shipped in ostoul-web (Rental nav + agreement actions + Overdue + Stolen cases + Utilization + charges + Immobilize).
 
 ## Edge cases
 

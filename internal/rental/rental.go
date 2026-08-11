@@ -2,6 +2,8 @@ package rental
 
 import (
 	"context"
+	"math"
+	"strings"
 	"time"
 )
 
@@ -31,20 +33,27 @@ const (
 
 const DefaultOverdueGraceMinutes = 60
 
+const (
+	ChargeBase     = "base"
+	ChargeExcessKm = "excess_km"
+	ChargeOvertime = "overtime"
+	ChargeDamage   = "damage"
+)
+
 // Customer is a rental renter record.
 type Customer struct {
-	ID         string    `json:"id"`
-	TenantID   string    `json:"tenantId"`
-	Name       string    `json:"name"`
-	Email      string    `json:"email,omitempty"`
-	Phone      string    `json:"phone,omitempty"`
-	NationalID string    `json:"nationalId,omitempty"`
-	LicenseNo  string    `json:"licenseNo,omitempty"`
-	DocsNotes  string    `json:"docsNotes,omitempty"`
-	Blacklisted bool     `json:"blacklisted"`
-	Notes      string    `json:"notes,omitempty"`
-	CreatedAt  time.Time `json:"createdAt"`
-	UpdatedAt  time.Time `json:"updatedAt"`
+	ID          string    `json:"id"`
+	TenantID    string    `json:"tenantId"`
+	Name        string    `json:"name"`
+	Email       string    `json:"email,omitempty"`
+	Phone       string    `json:"phone,omitempty"`
+	NationalID  string    `json:"nationalId,omitempty"`
+	LicenseNo   string    `json:"licenseNo,omitempty"`
+	DocsNotes   string    `json:"docsNotes,omitempty"`
+	Blacklisted bool      `json:"blacklisted"`
+	Notes       string    `json:"notes,omitempty"`
+	CreatedAt   time.Time `json:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt"`
 }
 
 // RatePlan prices a rental agreement.
@@ -67,25 +76,25 @@ type RatePlan struct {
 
 // Agreement is a rental contract status machine.
 type Agreement struct {
-	ID                   string     `json:"id"`
-	TenantID             string     `json:"tenantId"`
-	CustomerID           string     `json:"customerId"`
-	VehicleID            string     `json:"vehicleId,omitempty"`
-	RatePlanID           string     `json:"ratePlanId,omitempty"`
-	BranchID             string     `json:"branchId,omitempty"`
-	Status               string     `json:"status"`
-	StartAt              *time.Time `json:"startAt,omitempty"`
-	EndAt                *time.Time `json:"endAt,omitempty"`
-	DepositCents         int64      `json:"depositCents"`
-	Currency             string     `json:"currency"`
-	OdoBaselineKm        *float64   `json:"odoBaselineKm,omitempty"`
-	FuelBaseline         string     `json:"fuelBaseline,omitempty"`
-	MileageLimitKm       *float64   `json:"mileageLimitKm,omitempty"`
-	OverdueGraceMinutes  int        `json:"overdueGraceMinutes"`
-	GeofenceIDs          []string   `json:"geofenceIds,omitempty"`
-	Notes                string     `json:"notes,omitempty"`
-	CreatedAt            time.Time  `json:"createdAt"`
-	UpdatedAt            time.Time  `json:"updatedAt"`
+	ID                  string     `json:"id"`
+	TenantID            string     `json:"tenantId"`
+	CustomerID          string     `json:"customerId"`
+	VehicleID           string     `json:"vehicleId,omitempty"`
+	RatePlanID          string     `json:"ratePlanId,omitempty"`
+	BranchID            string     `json:"branchId,omitempty"`
+	Status              string     `json:"status"`
+	StartAt             *time.Time `json:"startAt,omitempty"`
+	EndAt               *time.Time `json:"endAt,omitempty"`
+	DepositCents        int64      `json:"depositCents"`
+	Currency            string     `json:"currency"`
+	OdoBaselineKm       *float64   `json:"odoBaselineKm,omitempty"`
+	FuelBaseline        string     `json:"fuelBaseline,omitempty"`
+	MileageLimitKm      *float64   `json:"mileageLimitKm,omitempty"`
+	OverdueGraceMinutes int        `json:"overdueGraceMinutes"`
+	GeofenceIDs         []string   `json:"geofenceIds,omitempty"`
+	Notes               string     `json:"notes,omitempty"`
+	CreatedAt           time.Time  `json:"createdAt"`
+	UpdatedAt           time.Time  `json:"updatedAt"`
 }
 
 // LimitBreach records a mileage / geofence / region / overdue violation.
@@ -307,14 +316,66 @@ type DamageReport struct {
 	CreatedAt   time.Time        `json:"createdAt"`
 }
 
+const (
+	StolenStatusOpen     = "open"
+	StolenStatusResolved = "resolved"
+)
+
+const (
+	StolenResolutionRecovered  = "recovered"
+	StolenResolutionWrittenOff = "written_off"
+	StolenResolutionOther      = "other"
+)
+
+// StolenCase is a rental theft / loss case linked to an agreement.
+type StolenCase struct {
+	ID                  string     `json:"id"`
+	TenantID            string     `json:"tenantId"`
+	AgreementID         string     `json:"agreementId"`
+	VehicleID           string     `json:"vehicleId,omitempty"`
+	CustomerID          string     `json:"customerId,omitempty"`
+	Status              string     `json:"status"`
+	Notes               string     `json:"notes,omitempty"`
+	PoliceRef           string     `json:"policeRef,omitempty"`
+	ImmobilizeRequestID string     `json:"immobilizeRequestId,omitempty"`
+	AlertID             string     `json:"alertId,omitempty"`
+	DeclaredBy          string     `json:"declaredBy,omitempty"`
+	ResolvedBy          string     `json:"resolvedBy,omitempty"`
+	Resolution          string     `json:"resolution,omitempty"`
+	DeclaredAt          time.Time  `json:"declaredAt"`
+	ResolvedAt          *time.Time `json:"resolvedAt,omitempty"`
+	CreatedAt           time.Time  `json:"createdAt"`
+	UpdatedAt           time.Time  `json:"updatedAt"`
+	// ImmobilizeSkippedReason is set when requestImmobilize was asked but create failed (not persisted).
+	ImmobilizeSkippedReason string `json:"immobilizeSkippedReason,omitempty"`
+}
+
+type DeclareStolenInput struct {
+	Notes             string `json:"notes"`
+	PoliceRef         string `json:"policeRef"`
+	RequestImmobilize bool   `json:"requestImmobilize"`
+}
+
+type ResolveStolenInput struct {
+	Resolution      string `json:"resolution"` // recovered | written_off | other
+	Notes           string `json:"notes"`
+	AgreementStatus string `json:"agreementStatus"` // closed (default) | active
+}
+
+type StolenListFilter struct {
+	Status      string
+	AgreementID string
+	Limit       int
+}
+
 type CheckoutInput struct {
-	CheckedOutAt *time.Time      `json:"checkedOutAt"`
-	OdoKm        *float64        `json:"odoKm"`
-	FuelLevel    string          `json:"fuelLevel"`
-	PhotoKeys    []string        `json:"photoKeys"`
-	SignatureKey string          `json:"signatureKey"`
-	Checklist    map[string]any  `json:"checklist"`
-	Notes        string          `json:"notes"`
+	CheckedOutAt *time.Time     `json:"checkedOutAt"`
+	OdoKm        *float64       `json:"odoKm"`
+	FuelLevel    string         `json:"fuelLevel"`
+	PhotoKeys    []string       `json:"photoKeys"`
+	SignatureKey string         `json:"signatureKey"`
+	Checklist    map[string]any `json:"checklist"`
+	Notes        string         `json:"notes"`
 }
 
 type ReturnInput struct {
@@ -340,7 +401,59 @@ type CreateDamageInput struct {
 	ReportedAt *time.Time       `json:"reportedAt"`
 }
 
-// Service is the rental application boundary (R1 registry + R2 ops + R3 limits).
+// UsageCharge is a draft billing line (CSV/export only — D8, no Stripe).
+type UsageCharge struct {
+	ID          string         `json:"id"`
+	TenantID    string         `json:"tenantId"`
+	AgreementID string         `json:"agreementId"`
+	Kind        string         `json:"kind"`
+	Label       string         `json:"label"`
+	Quantity    float64        `json:"quantity"`
+	UnitCents   int64          `json:"unitCents"`
+	AmountCents int64          `json:"amountCents"`
+	Currency    string         `json:"currency"`
+	Meta        map[string]any `json:"meta,omitempty"`
+	CreatedAt   time.Time      `json:"createdAt"`
+}
+
+// UsageChargeDraft is an unsaved charge line from metering math.
+type UsageChargeDraft struct {
+	Kind        string
+	Label       string
+	Quantity    float64
+	UnitCents   int64
+	AmountCents int64
+	Currency    string
+	Meta        map[string]any
+}
+
+// UtilizationFilter scopes the utilization report.
+type UtilizationFilter struct {
+	From      time.Time
+	To        time.Time
+	BranchID  string
+	VehicleID string
+	Limit     int
+}
+
+// UtilizationRow is one agreement's utilization / draft-charge summary in a window.
+type UtilizationRow struct {
+	AgreementID      string     `json:"agreementId"`
+	CustomerID       string     `json:"customerId"`
+	VehicleID        string     `json:"vehicleId,omitempty"`
+	BranchID         string     `json:"branchId,omitempty"`
+	Status           string     `json:"status"`
+	StartAt          *time.Time `json:"startAt,omitempty"`
+	EndAt            *time.Time `json:"endAt,omitempty"`
+	CheckedOutAt     *time.Time `json:"checkedOutAt,omitempty"`
+	ReturnedAt       *time.Time `json:"returnedAt,omitempty"`
+	DaysOut          float64    `json:"daysOut"`
+	DistanceKm       float64    `json:"distanceKm"`
+	DraftChargeCents int64      `json:"draftChargeCents"`
+	Currency         string     `json:"currency"`
+}
+
+// Service is the rental application boundary (R1–R4).
 type Service interface {
 	CreateCustomer(ctx context.Context, tenantID string, in CreateCustomerInput) (Customer, error)
 	GetCustomer(ctx context.Context, tenantID, id string) (Customer, error)
@@ -375,6 +488,16 @@ type Service interface {
 	ListAgreementGeofences(ctx context.Context, tenantID, agreementID string) ([]string, error)
 	ListBreaches(ctx context.Context, tenantID, agreementID string) ([]LimitBreach, error)
 	ListOverdueAgreements(ctx context.Context, tenantID string, limit int) ([]OverdueAgreement, error)
+
+	ListCharges(ctx context.Context, tenantID, agreementID string) ([]UsageCharge, error)
+	RecomputeCharges(ctx context.Context, tenantID, agreementID string) ([]UsageCharge, error)
+	ListUtilization(ctx context.Context, tenantID string, f UtilizationFilter) ([]UtilizationRow, error)
+
+	DeclareStolen(ctx context.Context, tenantID, agreementID, actorID string, in DeclareStolenInput) (StolenCase, error)
+	ResolveStolen(ctx context.Context, tenantID, caseID, actorID string, in ResolveStolenInput) (StolenCase, error)
+	GetStolenCase(ctx context.Context, tenantID, caseID string) (StolenCase, error)
+	ListStolenCases(ctx context.Context, tenantID string, f StolenListFilter) ([]StolenCase, error)
+	LinkStolenImmobilizeRequest(ctx context.Context, tenantID, caseID, immobilizeRequestID string) (StolenCase, error)
 }
 
 // EffectiveMileageLimitKm returns the hard mileage cap for an agreement.
@@ -399,7 +522,7 @@ func EffectiveMileageLimitKm(a Agreement, includedKmPerDay int, at time.Time) (f
 		days = 1
 	} else {
 		// Bill full days (ceil).
-		days = float64(int(days+0.999999))
+		days = float64(int(days + 0.999999))
 	}
 	return float64(includedKmPerDay) * days, true
 }
@@ -432,4 +555,164 @@ func CanTransition(from, to string) bool {
 	default:
 		return false
 	}
+}
+
+// BillingWindow returns the metering interval from checkout/start through return/now.
+func BillingWindow(a Agreement, checkout *Checkout, ret *Return, now time.Time) (start, end time.Time, ok bool) {
+	if now.IsZero() {
+		now = time.Now().UTC()
+	} else {
+		now = now.UTC()
+	}
+	if checkout != nil {
+		start = checkout.CheckedOutAt.UTC()
+	} else if a.StartAt != nil {
+		start = a.StartAt.UTC()
+	} else {
+		return time.Time{}, time.Time{}, false
+	}
+	if ret != nil {
+		end = ret.ReturnedAt.UTC()
+	} else {
+		end = now
+	}
+	if end.Before(start) {
+		end = start
+	}
+	return start, end, true
+}
+
+// CeilDays returns whole billable days for a duration (minimum 1 when duration > 0).
+func CeilDays(d time.Duration) int {
+	if d <= 0 {
+		return 0
+	}
+	days := int(math.Ceil(d.Hours() / 24))
+	if days < 1 {
+		days = 1
+	}
+	return days
+}
+
+// CeilHours returns whole billable hours for a duration (minimum 1 when duration > 0).
+func CeilHours(d time.Duration) int {
+	if d <= 0 {
+		return 0
+	}
+	h := int(math.Ceil(d.Hours()))
+	if h < 1 {
+		h = 1
+	}
+	return h
+}
+
+// BuildUsageCharges computes draft lines: base + excess km + overtime + damage (D8 drafts).
+func BuildUsageCharges(
+	a Agreement,
+	plan RatePlan,
+	checkout *Checkout,
+	ret *Return,
+	distanceKm float64,
+	damage []DamageReport,
+	now time.Time,
+) []UsageChargeDraft {
+	currency := strings.TrimSpace(plan.Currency)
+	if currency == "" {
+		currency = strings.TrimSpace(a.Currency)
+	}
+	if currency == "" {
+		currency = "MAD"
+	}
+	out := make([]UsageChargeDraft, 0, 4+len(damage))
+
+	start, end, ok := BillingWindow(a, checkout, ret, now)
+	if ok {
+		dur := end.Sub(start)
+		if plan.DailyCents > 0 {
+			days := CeilDays(dur)
+			if days > 0 {
+				out = append(out, UsageChargeDraft{
+					Kind: ChargeBase, Label: "Base rental",
+					Quantity: float64(days), UnitCents: plan.DailyCents,
+					AmountCents: int64(days) * plan.DailyCents, Currency: currency,
+					Meta: map[string]any{"unit": "day", "from": start.Format(time.RFC3339), "to": end.Format(time.RFC3339)},
+				})
+			}
+		} else if plan.HourlyCents > 0 {
+			hours := CeilHours(dur)
+			if hours > 0 {
+				out = append(out, UsageChargeDraft{
+					Kind: ChargeBase, Label: "Base rental (hourly)",
+					Quantity: float64(hours), UnitCents: plan.HourlyCents,
+					AmountCents: int64(hours) * plan.HourlyCents, Currency: currency,
+					Meta: map[string]any{"unit": "hour", "from": start.Format(time.RFC3339), "to": end.Format(time.RFC3339)},
+				})
+			}
+		}
+
+		included, hasLimit := EffectiveMileageLimitKm(a, plan.IncludedKmPerDay, end)
+		if distanceKm < 0 {
+			distanceKm = 0
+		}
+		if plan.ExcessKmCents > 0 && hasLimit {
+			excess := distanceKm - included
+			if excess > 0 {
+				qty := math.Ceil(excess*100) / 100
+				out = append(out, UsageChargeDraft{
+					Kind: ChargeExcessKm, Label: "Excess mileage",
+					Quantity: qty, UnitCents: plan.ExcessKmCents,
+					AmountCents: int64(math.Ceil(excess)) * plan.ExcessKmCents, Currency: currency,
+					Meta: map[string]any{
+						"distanceKm": distanceKm, "includedKm": included, "excessKm": excess,
+					},
+				})
+			}
+		}
+
+		if a.EndAt != nil && plan.OvertimeCents > 0 && end.After(a.EndAt.UTC()) {
+			ot := end.Sub(a.EndAt.UTC())
+			hours := CeilHours(ot)
+			if hours > 0 {
+				out = append(out, UsageChargeDraft{
+					Kind: ChargeOvertime, Label: "Overtime",
+					Quantity: float64(hours), UnitCents: plan.OvertimeCents,
+					AmountCents: int64(hours) * plan.OvertimeCents, Currency: currency,
+					Meta: map[string]any{
+						"endAt":   a.EndAt.UTC().Format(time.RFC3339),
+						"billEnd": end.Format(time.RFC3339),
+					},
+				})
+			}
+		}
+	}
+
+	for _, d := range damage {
+		cur := strings.TrimSpace(d.Currency)
+		if cur == "" {
+			cur = currency
+		}
+		if len(d.CostLines) == 0 && d.TotalCents > 0 {
+			out = append(out, UsageChargeDraft{
+				Kind: ChargeDamage, Label: "Damage",
+				Quantity: 1, UnitCents: d.TotalCents, AmountCents: d.TotalCents, Currency: cur,
+				Meta: map[string]any{"damageReportId": d.ID},
+			})
+			continue
+		}
+		for i, line := range d.CostLines {
+			if line.AmountCents == 0 {
+				continue
+			}
+			label := strings.TrimSpace(line.Label)
+			if label == "" {
+				label = "Damage"
+			}
+			out = append(out, UsageChargeDraft{
+				Kind: ChargeDamage, Label: label,
+				Quantity: 1, UnitCents: line.AmountCents, AmountCents: line.AmountCents, Currency: cur,
+				Meta: map[string]any{"damageReportId": d.ID, "lineIndex": i},
+			})
+		}
+	}
+	return out
 }

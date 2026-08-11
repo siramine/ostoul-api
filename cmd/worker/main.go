@@ -11,6 +11,8 @@ import (
 	alertspg "github.com/ostoul/ostoul-api/internal/alerts/postgres"
 	alertworker "github.com/ostoul/ostoul-api/internal/alerts/worker"
 	analyticsworker "github.com/ostoul/ostoul-api/internal/analytics/worker"
+	"github.com/ostoul/ostoul-api/internal/devices"
+	devicespg "github.com/ostoul/ostoul-api/internal/devices/postgres"
 	devicesworker "github.com/ostoul/ostoul-api/internal/devices/worker"
 	dispatchpg "github.com/ostoul/ostoul-api/internal/dispatch/postgres"
 	dispatchworker "github.com/ostoul/ostoul-api/internal/dispatch/worker"
@@ -19,6 +21,8 @@ import (
 	"github.com/ostoul/ostoul-api/internal/geofences"
 	geopg "github.com/ostoul/ostoul-api/internal/geofences/postgres"
 	geoworker "github.com/ostoul/ostoul-api/internal/geofences/worker"
+	immobilizepg "github.com/ostoul/ostoul-api/internal/immobilize/postgres"
+	immobilizeworker "github.com/ostoul/ostoul-api/internal/immobilize/worker"
 	"github.com/ostoul/ostoul-api/internal/notifications"
 	notifypg "github.com/ostoul/ostoul-api/internal/notifications/postgres"
 	notifyworker "github.com/ostoul/ostoul-api/internal/notifications/worker"
@@ -30,6 +34,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/platform/ttlcache"
 	rentalpg "github.com/ostoul/ostoul-api/internal/rental/postgres"
 	rentalworker "github.com/ostoul/ostoul-api/internal/rental/worker"
+	"github.com/ostoul/ostoul-api/internal/traccar"
 	tripspg "github.com/ostoul/ostoul-api/internal/trips/postgres"
 	tripworker "github.com/ostoul/ostoul-api/internal/trips/worker"
 	vehiclespg "github.com/ostoul/ostoul-api/internal/vehicles/postgres"
@@ -95,13 +100,35 @@ func main() {
 	}
 	dispatchSvc := &dispatchpg.Service{Repo: &dispatchpg.JobRepo{Pool: pool}, Bus: publishBus}
 	etaW := &dispatchworker.ETAWorker{Pool: pool, Svc: dispatchSvc}
-	rentalSvc := &rentalpg.Service{Pool: pool, Bus: publishBus}
+	rentalSvc := &rentalpg.Service{Pool: pool, Bus: publishBus, Alerts: &alertspg.AlertRepo{Pool: pool}}
 	rentalLimitsW := &rentalworker.LimitsWorker{
 		Pool: pool, Rental: rentalSvc, Alerts: &alertspg.AlertRepo{Pool: pool},
 		Geo: &geopg.GeofenceRepo{Pool: pool}, Bus: publishBus, Log: log,
 	}
 	rentalOverdueW := &rentalworker.OverdueWorker{
 		Pool: pool, Rental: rentalSvc, Alerts: &alertspg.AlertRepo{Pool: pool}, Bus: publishBus, Log: log,
+	}
+	immobilizeSvc := &immobilizepg.Service{Pool: pool, Bus: publishBus}
+	var immobilizeCmds devices.CommandPort
+	if cfg.Traccar.APIToken != "" {
+		var mapper devices.Mapper = &devicespg.Mapper{Pool: pool}
+		if cfg.Traccar.MappingCacheTTL >= 0 {
+			ttl := cfg.Traccar.MappingCacheTTL
+			if ttl == 0 {
+				ttl = 5 * time.Minute
+			}
+			mapper = devices.NewCachedMapper(mapper, ttl)
+		}
+		httpClient := traccar.NewHTTPCommandClient(cfg.Traccar.BaseURL, cfg.Traccar.APIToken)
+		immobilizeCmds = &traccar.DeviceCommands{Mapper: mapper, Client: httpClient, Devices: httpClient}
+		log.Info("immobilize worker Traccar commands enabled")
+	} else {
+		log.Warn("immobilize worker Traccar API token not set; commands will fail until configured")
+	}
+	alertRepo := &alertspg.AlertRepo{Pool: pool}
+	immobilizeW := &immobilizeworker.Worker{
+		Pool: pool, Svc: immobilizeSvc, Commands: immobilizeCmds,
+		Alerts: alertRepo, Bus: publishBus, Log: log,
 	}
 
 	handlers := []struct {
@@ -188,11 +215,19 @@ func main() {
 		{
 			name: rentalworker.ConsumerRentalLimits,
 			accept: map[eventbus.Type]struct{}{
-				eventbus.TypeTripEnded:         {},
-				eventbus.TypeGeofenceExited:    {},
-				eventbus.TypePositionReceived:  {},
+				eventbus.TypeTripEnded:        {},
+				eventbus.TypeGeofenceExited:   {},
+				eventbus.TypePositionReceived: {},
 			},
 			fn: rentalLimitsW.Handle,
+		},
+		{
+			name: immobilizeworker.ConsumerImmobilize,
+			accept: map[eventbus.Type]struct{}{
+				eventbus.TypeImmobilizeApproved:         {},
+				eventbus.TypeImmobilizeRestoreRequested: {},
+			},
+			fn: immobilizeW.Handle,
 		},
 	}
 

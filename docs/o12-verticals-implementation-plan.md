@@ -15,7 +15,7 @@
 | School S1 (registry only) | **Yes** after F0 | ~5/10 | Students / routes / assignments — no phone/push yet |
 | School S2b–S3 mobile apps | **Not yet** | ~4/10 | Needs F0 + P-mobile (refresh, OTP, push design locked) |
 | Phone GPS S3b | **Not yet** | ~4/10 | Needs ingest adapter design in §5.7 locked |
-| Rental R5 live immobilize | **Later** | ~4/10 | Stub R0 first; live Traccar cmd after R3 |
+| Rental R5 live immobilize | **Done** | — | Stolen + live Traccar after R0/R3 |
 
 **Do this before any vertical PR:** §3.0 Foundation F0 (feature docs + entitlements + open-question defaults below).
 
@@ -348,8 +348,8 @@ For any alert/trip/position in `[checkout_at, return_at]` on the agreement’s `
 - [ ] Mileage cap breach from trip distance creates breach + alert  
 - [ ] Exit allowed geofence creates breach + alert  
 - [ ] Past end_at → overdue alert within cron interval  
-- [ ] Stolen case + optional immobilize request; moving vehicle rejected  
-- [ ] Charges recompute: base + excess km + overtime + damage lines  
+- [x] Stolen case + optional immobilize request; moving vehicle rejected  
+- [x] Charges recompute: base + excess km + overtime + damage lines (R4; drafts/CSV only — D8)
 - [ ] Cross-tenant IDs 404; Viewer cannot mutate; actions audited  
 - [ ] Assessment **Vehicle rental** → at least PARTIAL after R1–R2, MOSTLY after R3–R5  
 
@@ -694,12 +694,12 @@ gantt
 | F-docs | done | vehicle-rental.md, school-transport.md, remote-immobilization.md, school-mobile-apps.md | Approved 2026-08-11 |
 | F-entitlements | done | — | `rental`, `school_transport` (Pro+); `immobilize` (Enterprise) in `PlanEntitlements` |
 | P-mobile | planned | school-mobile-apps.md | Refresh + guardian auth + push stub (before S2b apps) |
-| R0 Immobilize scaffold | planned | remote-immobilization.md | Safety rules + API stub |
+| R0 Immobilize scaffold | done | remote-immobilization.md | Safety rules + API stub + web confirm modal; live Traccar = R5 |
 | R1 Registry | done | vehicle-rental.md | API + ostoul-web Customers / Rate plans / Agreements / Availability |
 | R2 Checkout/return/damage | done | vehicle-rental.md | Events + agreement action FormSpec (checkout/return/extend/damage) |
 | R3 Limits + events | done | vehicle-rental.md | Workers + breaches + Overdue board; events `rental.overdue` / mileage / geofence / region |
-| R4 Usage billing | planned | vehicle-rental.md | |
-| R5 Stolen + immobilize live | planned | remote-immobilization.md | Traccar cmd |
+| R4 Usage billing | done | vehicle-rental.md | Charge drafts + utilization report (CSV); web Utilization + charges on agreement |
+| R5 Stolen + immobilize live | done | remote-immobilization.md | Stolen cases + live Traccar engineStop/engineResume; web Stolen + immobilize confirm |
 | S1 Registry | planned | school-transport.md | |
 | S2 Driver run APIs | planned | school-mobile-apps.md | External Driver app unblocked after S2b |
 | S2b Mobile auth + push | planned | school-mobile-apps.md | Refresh + guardian OTP + push tokens |

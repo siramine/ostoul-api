@@ -254,8 +254,20 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET | `/rental/agreements/{id}/breaches` | implemented | R3 limit breaches (mileage / geofence / region / overdue) |
 | PUT | `/rental/agreements/{id}/limits` | implemented | Mileage cap, overdue grace, allowed geofence set |
 | GET | `/rental/agreements/{id}/geofences` | implemented | Allowed geofence IDs (D10 region = geofence set) |
+| GET | `/rental/agreements/{id}/charges` | implemented | R4 draft charge lines; `?format=csv` (D8 — no Stripe) |
+| POST | `/rental/agreements/{id}/charges/recompute` | implemented | Base + excess km + overtime + damage; meters trips since checkout |
+| POST | `/rental/agreements/{id}/stolen` | implemented | R5; active → stolen; emits `rental.stolen_declared` + alert `rental_stolen`; optional `requestImmobilize` links immobilize request (speed/capability 409 → skipped reason) |
+| GET | `/rental/stolen` | implemented | Stolen cases list (`status`, `agreementId`, `limit`) |
+| GET | `/rental/stolen/{id}` | implemented | Stolen case detail |
+| POST | `/rental/stolen/{id}/resolve` | implemented | Resolve case; agreement → closed (default) or active |
+| POST | `/rental/stolen/{id}/immobilize` | implemented | Create + link immobilize request for open case (speed/capability gated) |
 | GET | `/rental/overdue` | implemented | Active agreements past endAt + grace |
+| GET | `/rental/reports/utilization` | implemented | `?from=&to=` RFC3339; optional `branchId`, `vehicleId`, `format=csv` |
 | GET | `/rental/availability` | implemented | `?from=&to=` RFC3339; optional `branchId`, `vehicleId` |
+| GET/POST | `/immobilize/requests` | implemented | Entitlement `immobilize` (Enterprise); create → `pending_approval`; 409 `meta.reason=unsafe_to_immobilize` when speedKmh>0; 409 `device_not_capable` without `capImmobilize` |
+| GET | `/immobilize/requests/{id}` | implemented | |
+| POST | `/immobilize/requests/{id}/approve\|reject\|restore` | implemented | Approve re-checks speed gate; approve/restore dispatch live Traccar `engineStop`/`engineResume` via immobilize worker (R5); ack/timeout/fail → `immobilize.acked` / `immobilize.failed` + alert `immobilize_failed` |
+| GET/PATCH | `/immobilize/policy` | implemented | Two-person + school_allowed defaults |
 | GET/POST | `/branches` | implemented | Entitlement `branches` (Enterprise); Admin write |
 | GET/PATCH/DELETE | `/branches/{id}` | implemented | |
 | GET/PUT | `/branches/{id}/members` | implemented | Replace membership set |

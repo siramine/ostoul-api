@@ -53,6 +53,8 @@ tags:
     description: Daily logistics jobs, stops, POD, exceptions, DVIR, fuel
   - name: Rental
     description: Vehicle rental registry (customers, rate plans, agreements)
+  - name: Immobilize
+    description: Remote immobilization safety workflow (entitlement immobilize, Enterprise)
   - name: Sites
   - name: Geofences
   - name: Devices
@@ -4499,6 +4501,256 @@ paths:
                     items:
                       $ref: '#/components/schemas/RentalOverdueAgreement'
 
+  /rental/agreements/{id}/stolen:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      operationId: declareRentalStolen
+      tags: [Rental]
+      summary: Declare agreement stolen (active → stolen)
+      description: |
+        Creates a stolen case, emits `rental.stolen_declared` and alert `rental_stolen`.
+        Optional `requestImmobilize` creates a linked immobilize request when entitlement
+        `immobilize` is present; speed/capability conflicts set `immobilizeSkippedReason`
+        without failing the stolen case.
+      x-ostoul-status: implemented
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                notes: { type: string }
+                policeRef: { type: string }
+                requestImmobilize: { type: boolean }
+      responses:
+        '201':
+          description: Stolen case created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalStolenCase'
+        '409':
+          description: Invalid agreement status or open case already exists
+
+  /rental/stolen:
+    get:
+      operationId: listRentalStolen
+      tags: [Rental]
+      summary: List stolen cases
+      x-ostoul-status: implemented
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [open, resolved] }
+        - name: agreementId
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Stolen cases
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RentalStolenCase'
+
+  /rental/stolen/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getRentalStolen
+      tags: [Rental]
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Stolen case
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalStolenCase'
+
+  /rental/stolen/{id}/resolve:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      operationId: resolveRentalStolen
+      tags: [Rental]
+      summary: Resolve stolen case
+      description: Closes the case and transitions agreement to `closed` (default) or `active`.
+      x-ostoul-status: implemented
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                resolution: { type: string, enum: [recovered, written_off, other] }
+                notes: { type: string }
+                agreementStatus: { type: string, enum: [closed, active] }
+      responses:
+        '200':
+          description: Resolved case
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalStolenCase'
+        '409':
+          description: Case already resolved
+
+  /rental/stolen/{id}/immobilize:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      operationId: requestStolenImmobilize
+      tags: [Rental]
+      summary: Create and link immobilize request for an open stolen case
+      description: |
+        Requires both `rental` and `immobilize` entitlements. Hard speed gate and device
+        capability still apply (409 with skipped reason mapped to conflict when requested here).
+      x-ostoul-status: implemented
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string }
+      responses:
+        '200':
+          description: Stolen case with linked immobilizeRequestId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalStolenCase'
+        '409':
+          description: Unsafe, not capable, missing entitlement, or case resolved
+
+  /rental/agreements/{id}/charges:
+    get:
+      operationId: listRentalCharges
+      tags: [Rental]
+      summary: List draft usage charge lines for an agreement
+      description: |
+        Draft billing lines only (D8) — CSV export via `?format=csv` or `Accept: text/csv`.
+        No Stripe invoice items.
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: format
+          in: query
+          schema: { type: string, enum: [json, csv] }
+      responses:
+        '200':
+          description: Charge drafts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RentalUsageCharge'
+            text/csv:
+              schema: { type: string }
+
+  /rental/agreements/{id}/charges/recompute:
+    post:
+      operationId: recomputeRentalCharges
+      tags: [Rental]
+      summary: Recompute draft charges (base + excess km + overtime + damage)
+      description: |
+        Meters trip distance since checkout within the agreement window.
+        Replaces existing draft lines. No Stripe (D8).
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Recomputed drafts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RentalUsageCharge'
+
+  /rental/reports/utilization:
+    get:
+      operationId: listRentalUtilization
+      tags: [Rental]
+      summary: Utilization report for agreements overlapping a window
+      description: Requires `from` and `to` as RFC3339. Optional CSV via `?format=csv`.
+      x-ostoul-status: implemented
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: branchId
+          in: query
+          schema: { type: string }
+        - name: vehicleId
+          in: query
+          schema: { type: string }
+        - name: format
+          in: query
+          schema: { type: string, enum: [json, csv] }
+      responses:
+        '200':
+          description: Utilization rows
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RentalUtilizationRow'
+            text/csv:
+              schema: { type: string }
+
   /rental/availability:
     get:
       operationId: listRentalAvailability
@@ -4534,6 +4786,188 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/RentalVehicleBlock'
+
+  /immobilize/requests:
+    get:
+      operationId: listImmobilizeRequests
+      tags: [Immobilize]
+      summary: List immobilize requests
+      description: Entitlement `immobilize` (Enterprise). Optional filters `vehicleId`, `agreementId`, `status`, `limit`.
+      x-ostoul-status: implemented
+      parameters:
+        - name: vehicleId
+          in: query
+          schema: { type: string }
+        - name: agreementId
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending_approval, approved, rejected, acked, failed, restore_pending, restored]
+        - name: limit
+          in: query
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Requests
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ImmobilizeRequest'
+    post:
+      operationId: createImmobilizeRequest
+      tags: [Immobilize]
+      summary: Create immobilize request (pending approval)
+      description: |
+        Safety-gated: rejects with 409 when `speedKmh > 0` (`meta.reason=unsafe_to_immobilize`)
+        or device lacks `capImmobilize` (`meta.reason=device_not_capable`).
+        Live Traccar command is stubbed until R5.
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [vehicleId, reason]
+              properties:
+                vehicleId: { type: string }
+                reason: { type: string }
+                agreementId: { type: string }
+      responses:
+        '201':
+          description: Pending approval
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImmobilizeRequest'
+        '409':
+          description: Unsafe to immobilize or device not capable
+
+  /immobilize/requests/{id}:
+    get:
+      operationId: getImmobilizeRequest
+      tags: [Immobilize]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImmobilizeRequest'
+
+  /immobilize/requests/{id}/approve:
+    post:
+      operationId: approveImmobilizeRequest
+      tags: [Immobilize]
+      summary: Approve pending request (re-checks speed gate)
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Approved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImmobilizeRequest'
+        '409':
+          description: Unsafe, wrong status, or two-person policy
+
+  /immobilize/requests/{id}/reject:
+    post:
+      operationId: rejectImmobilizeRequest
+      tags: [Immobilize]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string }
+      responses:
+        '200':
+          description: Rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImmobilizeRequest'
+
+  /immobilize/requests/{id}/restore:
+    post:
+      operationId: restoreImmobilizeRequest
+      tags: [Immobilize]
+      summary: Restore mobility (queues live Traccar engineResume)
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Restore pending (worker sends engineResume)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImmobilizeRequest'
+
+  /immobilize/policy:
+    get:
+      operationId: getImmobilizePolicy
+      tags: [Immobilize]
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Tenant policy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImmobilizePolicy'
+    patch:
+      operationId: patchImmobilizePolicy
+      tags: [Immobilize]
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                twoPersonRequired: { type: boolean }
+                schoolAllowed: { type: boolean }
+      responses:
+        '200':
+          description: Updated policy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImmobilizePolicy'
 
   /branches:
     get:
@@ -8046,6 +8480,9 @@ components:
           type: boolean
         capBackupBattery:
           type: boolean
+        capImmobilize:
+          type: boolean
+          description: Hardware supports remote engine stop / immobilize (D5)
         certifications:
           type: string
         protocolNotes:
@@ -8085,6 +8522,9 @@ components:
           type: boolean
         capBackupBattery:
           type: boolean
+        capImmobilize:
+          type: boolean
+          description: Hardware supports remote engine stop / immobilize (D5)
         certifications:
           type: string
         protocolNotes:
@@ -8789,6 +9229,42 @@ components:
             overdueSince: { type: string, format: date-time }
             graceEndsAt: { type: string, format: date-time }
 
+    RentalUsageCharge:
+      type: object
+      required: [id, tenantId, agreementId, kind, amountCents, currency]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        agreementId: { type: string }
+        kind:
+          type: string
+          enum: [base, excess_km, overtime, damage]
+        label: { type: string }
+        quantity: { type: number }
+        unitCents: { type: integer }
+        amountCents: { type: integer }
+        currency: { type: string }
+        meta: { type: object, additionalProperties: true }
+        createdAt: { type: string, format: date-time }
+
+    RentalUtilizationRow:
+      type: object
+      required: [agreementId, customerId, status, daysOut, distanceKm, draftChargeCents]
+      properties:
+        agreementId: { type: string }
+        customerId: { type: string }
+        vehicleId: { type: string }
+        branchId: { type: string }
+        status: { type: string }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        checkedOutAt: { type: string, format: date-time }
+        returnedAt: { type: string, format: date-time }
+        daysOut: { type: number }
+        distanceKm: { type: number }
+        draftChargeCents: { type: integer }
+        currency: { type: string }
+
     RentalVehicleBlock:
       type: object
       required: [id, tenantId, vehicleId, kind, startAt, endAt]
@@ -8801,6 +9277,67 @@ components:
         startAt: { type: string, format: date-time }
         endAt: { type: string, format: date-time }
         notes: { type: string }
+
+    ImmobilizeRequest:
+      type: object
+      required: [id, tenantId, vehicleId, reason, status, commandStubbed, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        vehicleId: { type: string }
+        agreementId: { type: string }
+        reason: { type: string }
+        status:
+          type: string
+          enum: [pending_approval, approved, rejected, acked, failed, restore_pending, restored]
+        requesterUserId: { type: string }
+        approverUserId: { type: string }
+        rejectorUserId: { type: string }
+        restorerUserId: { type: string }
+        speedKmhAtRequest: { type: number }
+        speedKmhAtApprove: { type: number }
+        commandId: { type: string }
+        commandStubbed: { type: boolean }
+        failureReason: { type: string }
+        rejectedReason: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        approvedAt: { type: string, format: date-time }
+        rejectedAt: { type: string, format: date-time }
+        ackedAt: { type: string, format: date-time }
+        restoredAt: { type: string, format: date-time }
+
+    ImmobilizePolicy:
+      type: object
+      required: [tenantId, twoPersonRequired, schoolAllowed]
+      properties:
+        tenantId: { type: string }
+        twoPersonRequired: { type: boolean }
+        schoolAllowed: { type: boolean }
+        updatedAt: { type: string, format: date-time }
+
+    RentalStolenCase:
+      type: object
+      required: [id, tenantId, agreementId, status, declaredAt, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        agreementId: { type: string }
+        vehicleId: { type: string }
+        customerId: { type: string }
+        status: { type: string, enum: [open, resolved] }
+        notes: { type: string }
+        policeRef: { type: string }
+        immobilizeRequestId: { type: string }
+        alertId: { type: string }
+        declaredBy: { type: string }
+        resolvedBy: { type: string }
+        resolution: { type: string, enum: [recovered, written_off, other] }
+        declaredAt: { type: string, format: date-time }
+        resolvedAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        immobilizeSkippedReason: { type: string }
 
     RentalCheckout:
       type: object

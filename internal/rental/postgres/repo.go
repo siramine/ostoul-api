@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	alertspg "github.com/ostoul/ostoul-api/internal/alerts/postgres"
 	"github.com/ostoul/ostoul-api/internal/eventbus"
 	"github.com/ostoul/ostoul-api/internal/rental"
 	"github.com/ostoul/ostoul-api/internal/vehicles"
@@ -21,6 +22,7 @@ type Service struct {
 	Pool     *pgxpool.Pool
 	Vehicles vehicles.Service
 	Bus      eventbus.Bus
+	Alerts   *alertspg.AlertRepo
 }
 
 func (s *Service) CreateCustomer(ctx context.Context, tenantID string, in rental.CreateCustomerInput) (rental.Customer, error) {
@@ -962,6 +964,8 @@ func (s *Service) ReturnAgreement(ctx context.Context, tenantID, id, actorID str
 	s.publish(ctx, eventbus.TypeRentalReturned, tenantID, "rental.return:"+ret.ID, map[string]any{
 		"agreementId": a.ID, "vehicleId": a.VehicleID, "returnId": ret.ID, "returnAt": ret.ReturnedAt.Format(time.RFC3339),
 	})
+	// Best-effort usage recompute after return (R4 drafts; D8 — no Stripe).
+	_, _ = s.RecomputeCharges(ctx, tenantID, id)
 	return ret, nil
 }
 

@@ -56,6 +56,13 @@ All domain events use the `eventbus.Envelope` shape:
 | `rental.mileage_exceeded` | rental-limits worker | alerts, charges | `agreementId`, `vehicleId`, `distanceKm`, `limitKm`, `breachId` |
 | `rental.geofence_violated` | rental-limits worker | alerts | `agreementId`, `vehicleId`, `geofenceId`, `breachId` |
 | `rental.region_violated` | rental-limits worker | alerts | `agreementId`, `vehicleId`, `lat`, `lng`, `breachId` |
+| `rental.stolen_declared` | rental API | notifications, immobilize suggest | `caseId`, `agreementId`, `vehicleId`, `customerId` |
+| `immobilize.requested` | immobilize API | notifications, audit fan-out | `requestId`, `vehicleId`, `agreementId?`, `reason` |
+| `immobilize.approved` | immobilize API | immobilize worker | `requestId`, `vehicleId`, `approverUserId` |
+| `immobilize.acked` | immobilize worker | notifications, rental | `requestId`, `vehicleId`, `commandId` |
+| `immobilize.failed` | immobilize worker | notifications, alerts | `requestId`, `vehicleId`, `error` |
+| `immobilize.restore_requested` | immobilize API | immobilize worker | `requestId`, `vehicleId`, `restorerUserId` |
+| `immobilize.restored` | immobilize worker | notifications | `requestId`, `vehicleId`, `commandId` |
 
 ## Planned (O12 verticals)
 
@@ -65,11 +72,12 @@ Listed for design lock. **Do not** add `internal/eventbus` constants until the f
 
 | Type | Producer | Intended consumers | Payload (sketch) | Status |
 |------|----------|--------------------|------------------|--------|
-| `immobilize.requested` | immobilize API | notifications, audit fan-out | `requestId`, `vehicleId`, `agreementId?`, `reason` | planned |
-| `immobilize.approved` | immobilize API | immobilize worker | `requestId`, `vehicleId`, `approverUserId` | planned |
-| `immobilize.acked` | immobilize worker | notifications, rental | `requestId`, `vehicleId`, `commandId` | planned |
-| `immobilize.failed` | immobilize worker | notifications, alerts | `requestId`, `vehicleId`, `error` | planned |
-| `immobilize.restored` | immobilize API/worker | notifications | `requestId`, `vehicleId` | planned |
+| `immobilize.requested` | immobilize API | notifications, audit fan-out | `requestId`, `vehicleId`, `agreementId?`, `reason` | implemented (R0) |
+| `immobilize.approved` | immobilize API | immobilize worker | `requestId`, `vehicleId`, `approverUserId` | implemented (R0) |
+| `immobilize.acked` | immobilize worker | notifications, rental | `requestId`, `vehicleId`, `commandId` | implemented (R5 live) |
+| `immobilize.failed` | immobilize worker | notifications, alerts | `requestId`, `vehicleId`, `error` | implemented (R5) |
+| `immobilize.restore_requested` | immobilize API | immobilize worker | `requestId`, `vehicleId`, `restorerUserId` | implemented (R5) |
+| `immobilize.restored` | immobilize worker | notifications | `requestId`, `vehicleId`, `commandId` | implemented (R5 live) |
 
 ### Rental
 
@@ -82,7 +90,7 @@ Listed for design lock. **Do not** add `internal/eventbus` constants until the f
 | `rental.mileage_exceeded` | rental-limits worker | alerts, charges | `agreementId`, `vehicleId`, `distanceKm`, `limitKm` | implemented (R3) |
 | `rental.geofence_violated` | rental-limits / geofence consumer | alerts, optional immobilize policy | `agreementId`, `vehicleId`, `geofenceId` | implemented (R3) |
 | `rental.region_violated` | rental-limits (geofence-set) | alerts | `agreementId`, `vehicleId`, `geofenceId` | implemented (R3) |
-| `rental.stolen_declared` | rental API | notifications, immobilize suggest | `caseId`, `agreementId`, `vehicleId` | planned |
+| `rental.stolen_declared` | rental API | notifications, immobilize suggest | `caseId`, `agreementId`, `vehicleId` | implemented (R5) |
 | `rental.damage_reported` | rental API | notifications | `agreementId`, `damageReportId` | implemented (R2) |
 
 ### School

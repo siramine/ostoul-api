@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"encoding/csv"
 	"net/http"
 	"strconv"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/ostoul/ostoul-api/internal/auth"
 	"github.com/ostoul/ostoul-api/internal/billing"
+	"github.com/ostoul/ostoul-api/internal/immobilize"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
 	"github.com/ostoul/ostoul-api/internal/rental"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
@@ -322,20 +324,20 @@ func (h *Handler) createRentalAgreement(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var raw struct {
-		CustomerID          string    `json:"customerId"`
-		VehicleID           string    `json:"vehicleId"`
-		RatePlanID          string    `json:"ratePlanId"`
-		BranchID            string    `json:"branchId"`
-		StartAt             string    `json:"startAt"`
-		EndAt               string    `json:"endAt"`
-		DepositCents        int64     `json:"depositCents"`
-		Currency            string    `json:"currency"`
-		OdoBaselineKm       *float64  `json:"odoBaselineKm"`
-		FuelBaseline        string    `json:"fuelBaseline"`
-		MileageLimitKm      *float64  `json:"mileageLimitKm"`
-		OverdueGraceMinutes *int      `json:"overdueGraceMinutes"`
-		GeofenceIDs         []string  `json:"geofenceIds"`
-		Notes               string    `json:"notes"`
+		CustomerID          string   `json:"customerId"`
+		VehicleID           string   `json:"vehicleId"`
+		RatePlanID          string   `json:"ratePlanId"`
+		BranchID            string   `json:"branchId"`
+		StartAt             string   `json:"startAt"`
+		EndAt               string   `json:"endAt"`
+		DepositCents        int64    `json:"depositCents"`
+		Currency            string   `json:"currency"`
+		OdoBaselineKm       *float64 `json:"odoBaselineKm"`
+		FuelBaseline        string   `json:"fuelBaseline"`
+		MileageLimitKm      *float64 `json:"mileageLimitKm"`
+		OverdueGraceMinutes *int     `json:"overdueGraceMinutes"`
+		GeofenceIDs         []string `json:"geofenceIds"`
+		Notes               string   `json:"notes"`
 	}
 	if err := httpx.DecodeJSON(r, &raw); err != nil {
 		httpx.WriteError(w, err)
@@ -931,6 +933,365 @@ func (h *Handler) listRentalAvailability(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) listRentalCharges(w http.ResponseWriter, r *http.Request) {
+	if !h.requireRental(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	svc := h.rentalSvc(w)
+	if svc == nil {
+		return
+	}
+	items, err := svc.ListCharges(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if wantsCSV(r) {
+		writeRentalChargesCSV(w, items)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) recomputeRentalCharges(w http.ResponseWriter, r *http.Request) {
+	if !h.requireRental(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	svc := h.rentalSvc(w)
+	if svc == nil {
+		return
+	}
+	items, err := svc.RecomputeCharges(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.recordAudit(r, tid, "rental.agreement.charges.recompute", r.PathValue("id"))
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) listRentalUtilization(w http.ResponseWriter, r *http.Request) {
+	if !h.requireRental(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	svc := h.rentalSvc(w)
+	if svc == nil {
+		return
+	}
+	fromRaw := strings.TrimSpace(r.URL.Query().Get("from"))
+	toRaw := strings.TrimSpace(r.URL.Query().Get("to"))
+	from, err := time.Parse(time.RFC3339, fromRaw)
+	if err != nil {
+		httpx.WriteError(w, apperr.Validation("from must be RFC3339", apperr.FieldIssue{Field: "from", Issue: "invalid"}))
+		return
+	}
+	to, err := time.Parse(time.RFC3339, toRaw)
+	if err != nil {
+		httpx.WriteError(w, apperr.Validation("to must be RFC3339", apperr.FieldIssue{Field: "to", Issue: "invalid"}))
+		return
+	}
+	items, err := svc.ListUtilization(r.Context(), tid, rental.UtilizationFilter{
+		From: from, To: to,
+		BranchID:  strings.TrimSpace(r.URL.Query().Get("branchId")),
+		VehicleID: strings.TrimSpace(r.URL.Query().Get("vehicleId")),
+		Limit:     200,
+	})
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if wantsCSV(r) {
+		writeRentalUtilizationCSV(w, items)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func wantsCSV(r *http.Request) bool {
+	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("format")), "csv") {
+		return true
+	}
+	accept := strings.ToLower(r.Header.Get("Accept"))
+	return strings.Contains(accept, "text/csv")
+}
+
+func writeRentalChargesCSV(w http.ResponseWriter, items []rental.UsageCharge) {
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="rental-charges.csv"`)
+	w.WriteHeader(http.StatusOK)
+	cw := csv.NewWriter(w)
+	_ = cw.Write([]string{"id", "agreementId", "kind", "label", "quantity", "unitCents", "amountCents", "currency", "createdAt"})
+	for _, c := range items {
+		_ = cw.Write([]string{
+			c.ID, c.AgreementID, c.Kind, c.Label,
+			strconv.FormatFloat(c.Quantity, 'f', -1, 64),
+			strconv.FormatInt(c.UnitCents, 10),
+			strconv.FormatInt(c.AmountCents, 10),
+			c.Currency,
+			c.CreatedAt.UTC().Format(time.RFC3339),
+		})
+	}
+	cw.Flush()
+}
+
+func writeRentalUtilizationCSV(w http.ResponseWriter, items []rental.UtilizationRow) {
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="rental-utilization.csv"`)
+	w.WriteHeader(http.StatusOK)
+	cw := csv.NewWriter(w)
+	_ = cw.Write([]string{
+		"agreementId", "customerId", "vehicleId", "branchId", "status",
+		"startAt", "endAt", "checkedOutAt", "returnedAt", "daysOut", "distanceKm", "draftChargeCents", "currency",
+	})
+	for _, row := range items {
+		_ = cw.Write([]string{
+			row.AgreementID, row.CustomerID, row.VehicleID, row.BranchID, row.Status,
+			formatOptTime(row.StartAt), formatOptTime(row.EndAt),
+			formatOptTime(row.CheckedOutAt), formatOptTime(row.ReturnedAt),
+			strconv.FormatFloat(row.DaysOut, 'f', 4, 64),
+			strconv.FormatFloat(row.DistanceKm, 'f', 3, 64),
+			strconv.FormatInt(row.DraftChargeCents, 10),
+			row.Currency,
+		})
+	}
+	cw.Flush()
+}
+
+func formatOptTime(t *time.Time) string {
+	if t == nil {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
+}
+
+func (h *Handler) listRentalStolen(w http.ResponseWriter, r *http.Request) {
+	if !h.requireRental(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	svc := h.rentalSvc(w)
+	if svc == nil {
+		return
+	}
+	f := rental.StolenListFilter{
+		Status:      strings.TrimSpace(r.URL.Query().Get("status")),
+		AgreementID: strings.TrimSpace(r.URL.Query().Get("agreementId")),
+	}
+	if v := strings.TrimSpace(r.URL.Query().Get("limit")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			f.Limit = n
+		}
+	}
+	items, err := svc.ListStolenCases(r.Context(), tid, f)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) getRentalStolen(w http.ResponseWriter, r *http.Request) {
+	if !h.requireRental(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	svc := h.rentalSvc(w)
+	if svc == nil {
+		return
+	}
+	item, err := svc.GetStolenCase(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, item)
+}
+
+func (h *Handler) declareRentalStolen(w http.ResponseWriter, r *http.Request) {
+	if !h.requireRental(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	svc := h.rentalSvc(w)
+	if svc == nil {
+		return
+	}
+	var in rental.DeclareStolenInput
+	if err := httpx.DecodeJSON(r, &in); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	actor := ""
+	if p, ok := auth.FromContext(r.Context()); ok {
+		actor = p.UserID
+	}
+	item, err := svc.DeclareStolen(r.Context(), tid, r.PathValue("id"), actor, in)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.recordAudit(r, tid, "rental.stolen.declare", item.ID)
+
+	if in.RequestImmobilize {
+		item = h.tryLinkStolenImmobilize(r, tid, actor, item)
+	}
+	httpx.WriteJSON(w, http.StatusCreated, item)
+}
+
+func (h *Handler) tryLinkStolenImmobilize(r *http.Request, tid, actor string, item rental.StolenCase) rental.StolenCase {
+	return h.tryLinkStolenImmobilizeWithReason(r, tid, actor, item, "")
+}
+
+func (h *Handler) tryLinkStolenImmobilizeWithReason(r *http.Request, tid, actor string, item rental.StolenCase, reasonOverride string) rental.StolenCase {
+	if item.ImmobilizeRequestID != "" {
+		return item
+	}
+	if h.deps.Immobilize == nil {
+		item.ImmobilizeSkippedReason = "immobilize_unavailable"
+		return item
+	}
+	if h.deps.Billing != nil {
+		if err := h.deps.Billing.Require(r.Context(), tid, billing.EntitlementImmobilize); err != nil {
+			item.ImmobilizeSkippedReason = "immobilize_entitlement_required"
+			return item
+		}
+	}
+	if item.VehicleID == "" {
+		item.ImmobilizeSkippedReason = "vehicle_required"
+		return item
+	}
+	reason := strings.TrimSpace(reasonOverride)
+	if reason == "" {
+		reason = "Stolen case " + item.ID
+		if item.PoliceRef != "" {
+			reason += " (police: " + item.PoliceRef + ")"
+		}
+	}
+	req, err := h.deps.Immobilize.CreateRequest(r.Context(), tid, actor, immobilize.CreateRequestInput{
+		VehicleID:   item.VehicleID,
+		Reason:      reason,
+		AgreementID: item.AgreementID,
+	})
+	if err != nil {
+		item.ImmobilizeSkippedReason = immobilizeSkipReason(err)
+		return item
+	}
+	linked, lerr := h.deps.Rental.LinkStolenImmobilizeRequest(r.Context(), tid, item.ID, req.ID)
+	if lerr != nil {
+		item.ImmobilizeRequestID = req.ID
+		item.ImmobilizeSkippedReason = "link_failed"
+		return item
+	}
+	h.recordAudit(r, tid, "immobilize.request.create", req.ID)
+	return linked
+}
+
+func immobilizeSkipReason(err error) string {
+	if ae, ok := err.(*apperr.Error); ok && ae.Meta != nil {
+		if r := ae.Meta["reason"]; r != "" {
+			return r
+		}
+	}
+	return "immobilize_request_failed"
+}
+
+func (h *Handler) resolveRentalStolen(w http.ResponseWriter, r *http.Request) {
+	if !h.requireRental(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	svc := h.rentalSvc(w)
+	if svc == nil {
+		return
+	}
+	var in rental.ResolveStolenInput
+	_ = httpx.DecodeJSON(r, &in) // body optional fields
+	actor := ""
+	if p, ok := auth.FromContext(r.Context()); ok {
+		actor = p.UserID
+	}
+	item, err := svc.ResolveStolen(r.Context(), tid, r.PathValue("id"), actor, in)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.recordAudit(r, tid, "rental.stolen.resolve", item.ID)
+	httpx.WriteJSON(w, http.StatusOK, item)
+}
+
+func (h *Handler) requestStolenImmobilize(w http.ResponseWriter, r *http.Request) {
+	if !h.requireRental(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	svc := h.rentalSvc(w)
+	if svc == nil {
+		return
+	}
+	item, err := svc.GetStolenCase(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if item.Status != rental.StolenStatusOpen {
+		httpx.WriteError(w, apperr.Conflict("stolen case is already resolved"))
+		return
+	}
+	actor := ""
+	if p, ok := auth.FromContext(r.Context()); ok {
+		actor = p.UserID
+	}
+	var body struct {
+		Reason string `json:"reason"`
+	}
+	_ = httpx.DecodeJSON(r, &body)
+	if reason := strings.TrimSpace(body.Reason); reason != "" {
+		item = h.tryLinkStolenImmobilizeWithReason(r, tid, actor, item, reason)
+	} else {
+		item = h.tryLinkStolenImmobilize(r, tid, actor, item)
+	}
+	if item.ImmobilizeRequestID == "" && item.ImmobilizeSkippedReason != "" {
+		httpx.WriteError(w, apperr.Conflict(item.ImmobilizeSkippedReason))
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, item)
 }
 
 func jsonInt64(v any) (int64, bool) {
