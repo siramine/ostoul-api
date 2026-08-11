@@ -107,6 +107,13 @@ func clearSeedData(ctx context.Context, tx pgx.Tx) error {
 		`DELETE FROM notifications WHERE id LIKE 'seed_%' OR source_id LIKE 'seed_%'`,
 		`DELETE FROM support_ticket_notes WHERE id LIKE 'seed_%' OR ticket_id LIKE 'seed_%'`,
 		`DELETE FROM support_tickets WHERE id LIKE 'seed_%' OR vehicle_id LIKE 'seed_%' OR device_id LIKE 'seed_%'`,
+		`DELETE FROM rental_vehicle_blocks WHERE id LIKE 'seed_%' OR agreement_id LIKE 'seed_%' OR vehicle_id LIKE 'seed_%'`,
+		`DELETE FROM rental_checkouts WHERE id LIKE 'seed_%' OR agreement_id LIKE 'seed_%'`,
+		`DELETE FROM rental_returns WHERE id LIKE 'seed_%' OR agreement_id LIKE 'seed_%'`,
+		`DELETE FROM rental_damage_reports WHERE id LIKE 'seed_%' OR agreement_id LIKE 'seed_%'`,
+		`DELETE FROM rental_agreements WHERE id LIKE 'seed_%' OR customer_id LIKE 'seed_%' OR vehicle_id LIKE 'seed_%'`,
+		`DELETE FROM rental_rate_plans WHERE id LIKE 'seed_%'`,
+		`DELETE FROM rental_customers WHERE id LIKE 'seed_%'`,
 		`DELETE FROM rma_cases WHERE id LIKE 'seed_%' OR device_id LIKE 'seed_%' OR warranty_id LIKE 'seed_%'`,
 		`DELETE FROM device_warranties WHERE id LIKE 'seed_%' OR device_id LIKE 'seed_%'`,
 		`UPDATE hardware_stock_items SET sim_id=NULL WHERE id LIKE 'seed_%' OR site_id LIKE 'seed_%' OR device_id LIKE 'seed_%'`,
@@ -1310,6 +1317,62 @@ func seedDailyOps(
 		('seed_tkn_1',$1,'seed_tkt_1','user_ops','Opened RMA seed_rma_1; waiting for bench confirmation.',true,$2),
 		('seed_tkn_2',$1,'seed_tkt_3','user_dispatcher','Asked Marrakech Depot to verify battery voltage.',true,$2)
 	`, tenant, now.Add(-1*time.Hour)); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		INSERT INTO rental_customers (id, tenant_id, name, email, phone, national_id, license_no, docs_notes, blacklisted, notes, created_at, updated_at) VALUES
+		('seed_rcu_1',$1,'Sara El Amrani','sara.elamrani@example.ma','+212661000111','BE123456','L-998877','Passport copy on file',false,'Corporate account',$2,$2),
+		('seed_rcu_2',$1,'Youssef Benali','y.benali@example.ma','+212661000222','CD654321','L-112233','',true,'Do not rent — unpaid prior agreement',$2,$2)
+	`, tenant, now); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO rental_rate_plans (id, tenant_id, name, currency, daily_cents, hourly_cents, per_km_cents, overtime_cents, excess_km_cents, included_km_per_day, active, notes, created_at, updated_at) VALUES
+		('seed_rrp_1',$1,'Standard daily','MAD',45000,5000,120,8000,150,200,true,'Includes 200 km/day',$2,$2),
+		('seed_rrp_2',$1,'Weekend promo','MAD',35000,4000,100,7000,120,150,true,'Fri–Mon special',$2,$2)
+	`, tenant, now); err != nil {
+		return err
+	}
+	rentStart := now.Add(24 * time.Hour)
+	rentEnd := now.Add(72 * time.Hour)
+	if err := mustExec(`
+		INSERT INTO rental_agreements (id, tenant_id, customer_id, vehicle_id, rate_plan_id, branch_id, status, start_at, end_at, deposit_cents, currency, notes, created_at, updated_at) VALUES
+		('seed_rag_1',$1,'seed_rcu_1',$2,'seed_rrp_1',$3,'reserved',$4,$5,200000,'MAD','Demo reserved weekend hire',$6,$6),
+		('seed_rag_2',$1,'seed_rcu_1','','seed_rrp_2',$3,'draft',NULL,NULL,0,'MAD','Draft awaiting vehicle',$6,$6)
+	`, tenant, veh2, brCasa, rentStart, rentEnd, now); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO rental_vehicle_blocks (id, tenant_id, vehicle_id, agreement_id, kind, start_at, end_at, notes, created_at) VALUES
+		('seed_rvb_1',$1,$2,'seed_rag_1','reserved',$3,$4,'Seed reserved block',$5)
+	`, tenant, veh2, rentStart, rentEnd, now); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO rental_agreements (id, tenant_id, customer_id, vehicle_id, rate_plan_id, branch_id, status, start_at, end_at, deposit_cents, currency, odo_baseline_km, fuel_baseline, notes, created_at, updated_at) VALUES
+		('seed_rag_3',$1,'seed_rcu_1',$2,'seed_rrp_1',$3,'active',$4,$5,150000,'MAD',42100,'3/4','Active hire with checkout',$6,$6)
+	`, tenant, veh6, brCasa, now.Add(-48*time.Hour), now.Add(24*time.Hour), now); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO rental_vehicle_blocks (id, tenant_id, vehicle_id, agreement_id, kind, start_at, end_at, notes, created_at) VALUES
+		('seed_rvb_3',$1,$2,'seed_rag_3','out',$3,$4,'Active out block',$5)
+	`, tenant, veh6, now.Add(-48*time.Hour), now.Add(24*time.Hour), now); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO rental_checkouts (id, tenant_id, agreement_id, checked_out_at, odo_km, fuel_level, photo_keys, signature_key, checklist, notes, created_by, created_at) VALUES
+		('seed_rco_3',$1,'seed_rag_3',$2,42100,'3/4','["rental/seed/checkout_front.jpg"]'::jsonb,'rental/seed/sig_checkout.png',
+		 '{"tires":"ok","lights":"ok"}'::jsonb,'Handover at Casa branch','user_ops',$3)
+	`, tenant, now.Add(-48*time.Hour), now); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO rental_damage_reports (id, tenant_id, agreement_id, checklist, photo_keys, cost_lines, total_cents, currency, notes, reported_at, created_by, created_at) VALUES
+		('seed_rdm_3',$1,'seed_rag_3','{"bumper":"scuff"}'::jsonb,'["rental/seed/damage_bumper.jpg"]'::jsonb,
+		 '[{"label":"Front bumper polish","amountCents":35000}]'::jsonb,35000,'MAD','Minor scuff noted at pickup',$2,'user_ops',$2)
+	`, tenant, now.Add(-47*time.Hour)); err != nil {
 		return err
 	}
 

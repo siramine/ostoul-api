@@ -51,6 +51,8 @@ tags:
   - name: Maintenance
   - name: Dispatch
     description: Daily logistics jobs, stops, POD, exceptions, DVIR, fuel
+  - name: Rental
+    description: Vehicle rental registry (customers, rate plans, agreements)
   - name: Sites
   - name: Geofences
   - name: Devices
@@ -3851,6 +3853,687 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SupportTicket'
+
+  /rental/customers:
+    get:
+      operationId: listRentalCustomers
+      tags: [Rental]
+      summary: List rental customers
+      description: Requires entitlement `rental` (Professional+).
+      x-ostoul-status: implemented
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: blacklisted
+          in: query
+          schema: { type: boolean }
+      responses:
+        '200':
+          description: Customers
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RentalCustomer'
+    post:
+      operationId: createRentalCustomer
+      tags: [Rental]
+      summary: Create rental customer
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                email: { type: string }
+                phone: { type: string }
+                nationalId: { type: string }
+                licenseNo: { type: string }
+                docsNotes: { type: string }
+                blacklisted: { type: boolean }
+                notes: { type: string }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalCustomer'
+
+  /rental/customers/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getRentalCustomer
+      tags: [Rental]
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Customer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalCustomer'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: patchRentalCustomer
+      tags: [Rental]
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                email: { type: string }
+                phone: { type: string }
+                nationalId: { type: string }
+                licenseNo: { type: string }
+                docsNotes: { type: string }
+                blacklisted: { type: boolean }
+                notes: { type: string }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalCustomer'
+
+  /rental/rate-plans:
+    get:
+      operationId: listRentalRatePlans
+      tags: [Rental]
+      summary: List rental rate plans
+      x-ostoul-status: implemented
+      parameters:
+        - name: active
+          in: query
+          schema: { type: boolean }
+      responses:
+        '200':
+          description: Rate plans
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RentalRatePlan'
+    post:
+      operationId: createRentalRatePlan
+      tags: [Rental]
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                currency: { type: string }
+                dailyCents: { type: integer }
+                hourlyCents: { type: integer }
+                perKmCents: { type: integer }
+                overtimeCents: { type: integer }
+                excessKmCents: { type: integer }
+                includedKmPerDay: { type: integer }
+                active: { type: boolean }
+                notes: { type: string }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalRatePlan'
+
+  /rental/rate-plans/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getRentalRatePlan
+      tags: [Rental]
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Rate plan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalRatePlan'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: patchRentalRatePlan
+      tags: [Rental]
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalRatePlan'
+
+  /rental/agreements:
+    get:
+      operationId: listRentalAgreements
+      tags: [Rental]
+      summary: List rental agreements
+      x-ostoul-status: implemented
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: customerId
+          in: query
+          schema: { type: string }
+        - name: vehicleId
+          in: query
+          schema: { type: string }
+        - name: overdue
+          in: query
+          schema: { type: boolean }
+          description: When true, only active agreements past endAt + grace
+      responses:
+        '200':
+          description: Agreements
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RentalAgreement'
+    post:
+      operationId: createRentalAgreement
+      tags: [Rental]
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [customerId]
+              properties:
+                customerId: { type: string }
+                vehicleId: { type: string }
+                ratePlanId: { type: string }
+                branchId: { type: string }
+                startAt: { type: string, format: date-time }
+                endAt: { type: string, format: date-time }
+                depositCents: { type: integer }
+                currency: { type: string }
+                odoBaselineKm: { type: number }
+                fuelBaseline: { type: string }
+                notes: { type: string }
+      responses:
+        '201':
+          description: Created (draft)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalAgreement'
+
+  /rental/agreements/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getRentalAgreement
+      tags: [Rental]
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Agreement
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalAgreement'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: patchRentalAgreement
+      tags: [Rental]
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalAgreement'
+
+  /rental/agreements/{id}/reserve:
+    post:
+      operationId: reserveRentalAgreement
+      tags: [Rental]
+      summary: Reserve agreement (creates vehicle block)
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Reserved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalAgreement'
+        '409':
+          description: Calendar conflict or invalid transition
+
+  /rental/agreements/{id}/activate:
+    post:
+      operationId: activateRentalAgreement
+      tags: [Rental]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Active
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalAgreement'
+
+  /rental/agreements/{id}/cancel:
+    post:
+      operationId: cancelRentalAgreement
+      tags: [Rental]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Cancelled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalAgreement'
+
+  /rental/agreements/{id}/close:
+    post:
+      operationId: closeRentalAgreement
+      tags: [Rental]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Closed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalAgreement'
+
+  /rental/agreements/{id}/checkout:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getRentalCheckout
+      tags: [Rental]
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Checkout record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalCheckout'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: checkoutRentalAgreement
+      tags: [Rental]
+      summary: Checkout vehicle (activates agreement)
+      x-ostoul-status: implemented
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                checkedOutAt: { type: string, format: date-time }
+                odoKm: { type: number }
+                fuelLevel: { type: string }
+                photoKeys: { type: array, items: { type: string } }
+                signatureKey: { type: string }
+                checklist: { type: object, additionalProperties: true }
+                notes: { type: string }
+      responses:
+        '201':
+          description: Checkout created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalCheckout'
+        '409':
+          description: Invalid status or checkout already exists
+
+  /rental/agreements/{id}/return:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getRentalReturn
+      tags: [Rental]
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Return record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalReturn'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: returnRentalAgreement
+      tags: [Rental]
+      summary: Return vehicle
+      x-ostoul-status: implemented
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                returnedAt: { type: string, format: date-time }
+                odoKm: { type: number }
+                fuelLevel: { type: string }
+                photoKeys: { type: array, items: { type: string } }
+                signatureKey: { type: string }
+                checklist: { type: object, additionalProperties: true }
+                notes: { type: string }
+      responses:
+        '201':
+          description: Return created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalReturn'
+
+  /rental/agreements/{id}/extend:
+    post:
+      operationId: extendRentalAgreement
+      tags: [Rental]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [endAt]
+              properties:
+                endAt: { type: string, format: date-time }
+      responses:
+        '200':
+          description: Extended
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalAgreement'
+        '409':
+          description: Calendar conflict or invalid status
+
+  /rental/agreements/{id}/damage:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: listRentalDamage
+      tags: [Rental]
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Damage reports
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RentalDamageReport'
+    post:
+      operationId: createRentalDamage
+      tags: [Rental]
+      x-ostoul-status: implemented
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                checklist: { type: object, additionalProperties: true }
+                photoKeys: { type: array, items: { type: string } }
+                costLines:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      label: { type: string }
+                      amountCents: { type: integer }
+                currency: { type: string }
+                notes: { type: string }
+                reportedAt: { type: string, format: date-time }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalDamageReport'
+
+  /rental/agreements/{id}/breaches:
+    get:
+      operationId: listRentalBreaches
+      tags: [Rental]
+      summary: List limit breaches for an agreement
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Breaches
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RentalLimitBreach'
+
+  /rental/agreements/{id}/limits:
+    put:
+      operationId: setRentalAgreementLimits
+      tags: [Rental]
+      summary: Set mileage / overdue grace / allowed geofences
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mileageLimitKm: { type: number }
+                clearMileageLimit: { type: boolean }
+                overdueGraceMinutes: { type: integer }
+                geofenceIds:
+                  type: array
+                  items: { type: string }
+      responses:
+        '200':
+          description: Updated agreement
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalAgreement'
+
+  /rental/agreements/{id}/geofences:
+    get:
+      operationId: listRentalAgreementGeofences
+      tags: [Rental]
+      summary: Allowed geofence IDs for an agreement
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Geofence IDs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { type: string }
+
+  /rental/overdue:
+    get:
+      operationId: listRentalOverdue
+      tags: [Rental]
+      summary: Active agreements past endAt + grace
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Overdue agreements
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RentalOverdueAgreement'
+
+  /rental/availability:
+    get:
+      operationId: listRentalAvailability
+      tags: [Rental]
+      summary: Vehicle blocks overlapping a window
+      description: Requires `from` and `to` as RFC3339.
+      x-ostoul-status: implemented
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: branchId
+          in: query
+          schema: { type: string }
+        - name: vehicleId
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Blocks
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RentalVehicleBlock'
 
   /branches:
     get:
@@ -8021,6 +8704,154 @@ components:
         provider: { type: string }
         terms: { type: string }
         status: { type: string, enum: [active, expired, void] }
+
+    RentalCustomer:
+      type: object
+      required: [id, tenantId, name, blacklisted]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        name: { type: string }
+        email: { type: string }
+        phone: { type: string }
+        nationalId: { type: string }
+        licenseNo: { type: string }
+        docsNotes: { type: string }
+        blacklisted: { type: boolean }
+        notes: { type: string }
+
+    RentalRatePlan:
+      type: object
+      required: [id, tenantId, name, currency, active]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        name: { type: string }
+        currency: { type: string }
+        dailyCents: { type: integer }
+        hourlyCents: { type: integer }
+        perKmCents: { type: integer }
+        overtimeCents: { type: integer }
+        excessKmCents: { type: integer }
+        includedKmPerDay: { type: integer }
+        active: { type: boolean }
+        notes: { type: string }
+
+    RentalAgreement:
+      type: object
+      required: [id, tenantId, customerId, status]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        customerId: { type: string }
+        vehicleId: { type: string }
+        ratePlanId: { type: string }
+        branchId: { type: string }
+        status:
+          type: string
+          enum: [draft, reserved, active, returned, closed, cancelled, stolen]
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        depositCents: { type: integer }
+        currency: { type: string }
+        odoBaselineKm: { type: number }
+        fuelBaseline: { type: string }
+        mileageLimitKm: { type: number }
+        overdueGraceMinutes: { type: integer }
+        geofenceIds:
+          type: array
+          items: { type: string }
+        notes: { type: string }
+
+    RentalLimitBreach:
+      type: object
+      required: [id, tenantId, agreementId, kind, occurredAt]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        agreementId: { type: string }
+        kind:
+          type: string
+          enum: [mileage, geofence, region, overdue]
+        geofenceId: { type: string }
+        distanceKm: { type: number }
+        limitKm: { type: number }
+        detail: { type: object, additionalProperties: true }
+        alertId: { type: string }
+        occurredAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+
+    RentalOverdueAgreement:
+      allOf:
+        - $ref: '#/components/schemas/RentalAgreement'
+        - type: object
+          properties:
+            overdueSince: { type: string, format: date-time }
+            graceEndsAt: { type: string, format: date-time }
+
+    RentalVehicleBlock:
+      type: object
+      required: [id, tenantId, vehicleId, kind, startAt, endAt]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        vehicleId: { type: string }
+        agreementId: { type: string }
+        kind: { type: string, enum: [reserved, out, maintenance, blocked] }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        notes: { type: string }
+
+    RentalCheckout:
+      type: object
+      required: [id, tenantId, agreementId, checkedOutAt]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        agreementId: { type: string }
+        checkedOutAt: { type: string, format: date-time }
+        odoKm: { type: number }
+        fuelLevel: { type: string }
+        photoKeys: { type: array, items: { type: string } }
+        signatureKey: { type: string }
+        checklist: { type: object, additionalProperties: true }
+        notes: { type: string }
+
+    RentalReturn:
+      type: object
+      required: [id, tenantId, agreementId, returnedAt]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        agreementId: { type: string }
+        returnedAt: { type: string, format: date-time }
+        odoKm: { type: number }
+        fuelLevel: { type: string }
+        photoKeys: { type: array, items: { type: string } }
+        signatureKey: { type: string }
+        checklist: { type: object, additionalProperties: true }
+        notes: { type: string }
+
+    RentalDamageReport:
+      type: object
+      required: [id, tenantId, agreementId, totalCents, currency, reportedAt]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        agreementId: { type: string }
+        checklist: { type: object, additionalProperties: true }
+        photoKeys: { type: array, items: { type: string } }
+        costLines:
+          type: array
+          items:
+            type: object
+            properties:
+              label: { type: string }
+              amountCents: { type: integer }
+        totalCents: { type: integer }
+        currency: { type: string }
+        notes: { type: string }
+        reportedAt: { type: string, format: date-time }
 
     RmaCase:
       type: object

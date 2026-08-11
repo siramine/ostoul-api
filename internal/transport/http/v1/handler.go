@@ -36,6 +36,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/platform/storage"
 	"github.com/ostoul/ostoul-api/internal/realtime"
 	"github.com/ostoul/ostoul-api/internal/reliability"
+	"github.com/ostoul/ostoul-api/internal/rental"
 	"github.com/ostoul/ostoul-api/internal/reports"
 	"github.com/ostoul/ostoul-api/internal/retention"
 	"github.com/ostoul/ostoul-api/internal/roles"
@@ -91,6 +92,7 @@ type Dependencies struct {
 	Inventory          inventory.Service
 	Warranty           warranty.Service
 	Support            support.Service
+	Rental             rental.Service
 	Branches           branches.Service
 	Roles              roles.Service
 	Maintenance        maintenance.Service
@@ -358,6 +360,35 @@ func (h *Handler) routes() {
 	h.mux.Handle("POST /api/v1/support/tickets/{id}/close", h.withWrite(h.closeSupportTicket))
 	h.mux.Handle("GET /api/v1/support/tickets/{id}/notes", h.withAuth(h.listSupportTicketNotes))
 	h.mux.Handle("POST /api/v1/support/tickets/{id}/notes", h.withWrite(h.addSupportTicketNote))
+
+	h.mux.Handle("GET /api/v1/rental/customers", h.withAuth(h.listRentalCustomers))
+	h.mux.Handle("POST /api/v1/rental/customers", h.withWrite(h.createRentalCustomer))
+	h.mux.Handle("GET /api/v1/rental/customers/{id}", h.withAuth(h.getRentalCustomer))
+	h.mux.Handle("PATCH /api/v1/rental/customers/{id}", h.withWrite(h.patchRentalCustomer))
+	h.mux.Handle("GET /api/v1/rental/rate-plans", h.withAuth(h.listRentalRatePlans))
+	h.mux.Handle("POST /api/v1/rental/rate-plans", h.withWrite(h.createRentalRatePlan))
+	h.mux.Handle("GET /api/v1/rental/rate-plans/{id}", h.withAuth(h.getRentalRatePlan))
+	h.mux.Handle("PATCH /api/v1/rental/rate-plans/{id}", h.withWrite(h.patchRentalRatePlan))
+	h.mux.Handle("GET /api/v1/rental/agreements", h.withAuth(h.listRentalAgreements))
+	h.mux.Handle("POST /api/v1/rental/agreements", h.withWrite(h.createRentalAgreement))
+	h.mux.Handle("GET /api/v1/rental/agreements/{id}", h.withAuth(h.getRentalAgreement))
+	h.mux.Handle("PATCH /api/v1/rental/agreements/{id}", h.withWrite(h.patchRentalAgreement))
+	h.mux.Handle("POST /api/v1/rental/agreements/{id}/reserve", h.withWrite(h.reserveRentalAgreement))
+	h.mux.Handle("POST /api/v1/rental/agreements/{id}/activate", h.withWrite(h.activateRentalAgreement))
+	h.mux.Handle("POST /api/v1/rental/agreements/{id}/cancel", h.withWrite(h.cancelRentalAgreement))
+	h.mux.Handle("POST /api/v1/rental/agreements/{id}/close", h.withWrite(h.closeRentalAgreement))
+	h.mux.Handle("POST /api/v1/rental/agreements/{id}/checkout", h.withWrite(h.checkoutRentalAgreement))
+	h.mux.Handle("GET /api/v1/rental/agreements/{id}/checkout", h.withAuth(h.getRentalCheckout))
+	h.mux.Handle("POST /api/v1/rental/agreements/{id}/return", h.withWrite(h.returnRentalAgreement))
+	h.mux.Handle("GET /api/v1/rental/agreements/{id}/return", h.withAuth(h.getRentalReturn))
+	h.mux.Handle("POST /api/v1/rental/agreements/{id}/extend", h.withWrite(h.extendRentalAgreement))
+	h.mux.Handle("GET /api/v1/rental/agreements/{id}/damage", h.withAuth(h.listRentalDamage))
+	h.mux.Handle("POST /api/v1/rental/agreements/{id}/damage", h.withWrite(h.createRentalDamage))
+	h.mux.Handle("GET /api/v1/rental/agreements/{id}/breaches", h.withAuth(h.listRentalBreaches))
+	h.mux.Handle("PUT /api/v1/rental/agreements/{id}/limits", h.withWrite(h.setRentalAgreementLimits))
+	h.mux.Handle("GET /api/v1/rental/agreements/{id}/geofences", h.withAuth(h.listRentalAgreementGeofences))
+	h.mux.Handle("GET /api/v1/rental/overdue", h.withAuth(h.listRentalOverdue))
+	h.mux.Handle("GET /api/v1/rental/availability", h.withAuth(h.listRentalAvailability))
 
 	h.mux.Handle("GET /api/v1/branches", h.withAuth(h.listBranches))
 	h.mux.Handle("POST /api/v1/branches", h.withAdmin(h.createBranch))

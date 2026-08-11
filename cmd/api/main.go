@@ -38,6 +38,7 @@ import (
 	installationpg "github.com/ostoul/ostoul-api/internal/installations/postgres"
 	inventorypg "github.com/ostoul/ostoul-api/internal/inventory/postgres"
 	branchespg "github.com/ostoul/ostoul-api/internal/branches/postgres"
+	rentalpg "github.com/ostoul/ostoul-api/internal/rental/postgres"
 	drivercompliancepg "github.com/ostoul/ostoul-api/internal/drivercompliance/postgres"
 	maintenancepg "github.com/ostoul/ostoul-api/internal/maintenance/postgres"
 	rolespg "github.com/ostoul/ostoul-api/internal/roles/postgres"
@@ -253,6 +254,8 @@ func main() {
 		inventorySvc := &inventorypg.Service{Pool: pool, Devices: deviceSvc}
 		warrantySvc := &warrantypg.Service{Pool: pool, Devices: deviceSvc}
 		supportSvc := &supportpg.Service{Pool: pool}
+		vehicleSvc := &vehiclespg.VehicleService{Repo: &vehiclespg.VehicleRepo{Pool: pool}}
+		rentalSvc := &rentalpg.Service{Pool: pool, Vehicles: vehicleSvc, Bus: outBus}
 		branchesSvc := &branchespg.Service{Pool: pool}
 		rolesSvc := &rolespg.Service{Pool: pool}
 		maintenanceSvc := &maintenancepg.Service{Pool: pool, Log: log}
@@ -271,7 +274,7 @@ func main() {
 			Membership:       users,
 			Orgs:             users,
 			Fleets:           &fleetspg.FleetService{Repo: &fleetspg.FleetRepo{Pool: pool}},
-			Vehicles:         &vehiclespg.VehicleService{Repo: &vehiclespg.VehicleRepo{Pool: pool}},
+			Vehicles:         vehicleSvc,
 			VehicleStates:    stateStore,
 			Devices:          deviceSvc,
 			Alerts:           &alertspg.AlertService{Repo: &alertspg.AlertRepo{Pool: pool}},
@@ -289,6 +292,7 @@ func main() {
 			Inventory:     inventorySvc,
 			Warranty:      warrantySvc,
 			Support:       supportSvc,
+			Rental:        rentalSvc,
 			Branches:      branchesSvc,
 			Roles:         rolesSvc,
 			Maintenance:   maintenanceSvc,

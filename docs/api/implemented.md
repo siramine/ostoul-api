@@ -238,6 +238,24 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET/PATCH | `/support/tickets/{id}` | implemented | |
 | GET/POST | `/support/tickets/{id}/notes` | implemented | Internal notes |
 | POST | `/support/tickets/{id}/resolve\|close` | implemented | Optional SMTP notify |
+| GET/POST | `/rental/customers` | implemented | Entitlement `rental` (Pro+); O12 R1 |
+| GET/PATCH | `/rental/customers/{id}` | implemented | |
+| GET/POST | `/rental/rate-plans` | implemented | |
+| GET/PATCH | `/rental/rate-plans/{id}` | implemented | |
+| GET/POST | `/rental/agreements` | implemented | Status machine; draft create |
+| GET/PATCH | `/rental/agreements/{id}` | implemented | Patch draft/reserved only |
+| POST | `/rental/agreements/{id}/reserve\|activate\|cancel\|close` | implemented | Reserve creates vehicle block; conflict → 409 |
+| POST | `/rental/agreements/{id}/checkout` | implemented | R2; reserved/active → active; emits `rental.checked_out` |
+| GET | `/rental/agreements/{id}/checkout` | implemented | |
+| POST | `/rental/agreements/{id}/return` | implemented | active → returned; emits `rental.returned` |
+| GET | `/rental/agreements/{id}/return` | implemented | |
+| POST | `/rental/agreements/{id}/extend` | implemented | Extend endAt + block; conflict → 409 |
+| GET/POST | `/rental/agreements/{id}/damage` | implemented | Checklist + cost lines; emits `rental.damage_reported` |
+| GET | `/rental/agreements/{id}/breaches` | implemented | R3 limit breaches (mileage / geofence / region / overdue) |
+| PUT | `/rental/agreements/{id}/limits` | implemented | Mileage cap, overdue grace, allowed geofence set |
+| GET | `/rental/agreements/{id}/geofences` | implemented | Allowed geofence IDs (D10 region = geofence set) |
+| GET | `/rental/overdue` | implemented | Active agreements past endAt + grace |
+| GET | `/rental/availability` | implemented | `?from=&to=` RFC3339; optional `branchId`, `vehicleId` |
 | GET/POST | `/branches` | implemented | Entitlement `branches` (Enterprise); Admin write |
 | GET/PATCH/DELETE | `/branches/{id}` | implemented | |
 | GET/PUT | `/branches/{id}/members` | implemented | Replace membership set |

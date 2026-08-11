@@ -653,10 +653,22 @@ gantt
 6. **Phone GPS** must enter via `ingestion.Pipeline` only — no direct `vehicle_current_state` hack that skips trips/geofences.  
 7. **Workers:** new consumers in `cmd/worker` with `processed_events` idempotency; prefer vehicleId partition key.  
 8. **School domain ≠ dispatch jobs** — separate packages; do not overload `jobs` for bus runs.  
-9. **Web:** admin School nav only; native apps own driver/parent UX.  
+9. **Web is not optional:** every rental/school/immobilize wave’s definition of done includes the matching **ostoul-web** admin screens (nav + list + FormSpec create/edit + entitlement gate + en/fr/ar). Do **not** mark a wave `done` on API-only. Native Driver/Parent apps stay in external repos; ostoul-web is admin/ops only.  
 10. **i18n** en/fr/ar for admin + push/email copy templates.  
 11. Register routes in [api/implemented.md](api/implemented.md) + OpenAPI when shipped; keep [school-mobile-apps.md](features/school-mobile-apps.md) in sync for external teams.  
 12. **Mobile auth:** ship refresh tokens before asking app teams for production builds.
+
+### Wave definition of done (api + web)
+
+| Wave | API | ostoul-web (required same wave) |
+|------|-----|----------------------------------|
+| R1 | customers, rate plans, agreements, availability | Rental nav: Customers, Rate plans, Agreements, Availability |
+| R2 | checkout, return, extend, damage | Agreement actions FormSpec (checkout/return/extend/damage) |
+| R3 | limits + overdue workers | Overdue board + breach surfaces on agreement |
+| R4 | usage charges / utilization | Utilization + charges on agreement |
+| R5 / R0 | immobilize + stolen | Stolen cases + immobilize confirm modal |
+| S1 | school registry | School nav: Students, Guardians, Routes, Assignments |
+| S2–S5 | runs / mobile / safety | Admin run monitor, settings, invites, reports (S5 polish OK for some) |
 
 ---
 
@@ -679,13 +691,13 @@ gantt
 
 | ID | Status | Feature doc | Notes |
 |----|--------|-------------|-------|
-| F-docs | planned | — | **F0 blocker:** write/approve rental, school-transport, immobilize; approve school-mobile-apps |
-| F-entitlements | planned | — | **F0 blocker:** `rental`, `school_transport`, `immobilize` |
+| F-docs | done | vehicle-rental.md, school-transport.md, remote-immobilization.md, school-mobile-apps.md | Approved 2026-08-11 |
+| F-entitlements | done | — | `rental`, `school_transport` (Pro+); `immobilize` (Enterprise) in `PlanEntitlements` |
 | P-mobile | planned | school-mobile-apps.md | Refresh + guardian auth + push stub (before S2b apps) |
 | R0 Immobilize scaffold | planned | remote-immobilization.md | Safety rules + API stub |
-| R1 Registry | planned | vehicle-rental.md | |
-| R2 Checkout/return/damage | planned | vehicle-rental.md | |
-| R3 Limits + events | planned | vehicle-rental.md | Touches eventbus |
+| R1 Registry | done | vehicle-rental.md | API + ostoul-web Customers / Rate plans / Agreements / Availability |
+| R2 Checkout/return/damage | done | vehicle-rental.md | Events + agreement action FormSpec (checkout/return/extend/damage) |
+| R3 Limits + events | done | vehicle-rental.md | Workers + breaches + Overdue board; events `rental.overdue` / mileage / geofence / region |
 | R4 Usage billing | planned | vehicle-rental.md | |
 | R5 Stolen + immobilize live | planned | remote-immobilization.md | Traccar cmd |
 | S1 Registry | planned | school-transport.md | |

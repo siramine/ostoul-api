@@ -48,6 +48,59 @@ All domain events use the `eventbus.Envelope` shape:
 | `dvir.submitted` | dispatch API | notifications | `submissionId`, `vehicleId`, `status` |
 | `dvir.failed` | dispatch API | notifications, gates | `submissionId`, `vehicleId` |
 | `fuel.logged` | dispatch API | (analytics later) | `fuelLogId`, `vehicleId`, `liters` |
+| `rental.agreement_activated` | rental API | notifications | `agreementId`, `vehicleId`, `customerId` |
+| `rental.checked_out` | rental API | analytics later | `agreementId`, `vehicleId`, `checkoutId`, `checkoutAt` |
+| `rental.returned` | rental API | usage recompute | `agreementId`, `vehicleId`, `returnId`, `returnAt` |
+| `rental.damage_reported` | rental API | notifications | `agreementId`, `damageReportId`, `totalCents` |
+| `rental.overdue` | rental-overdue worker | alerts, notifications | `agreementId`, `vehicleId`, `endAt`, `breachId` |
+| `rental.mileage_exceeded` | rental-limits worker | alerts, charges | `agreementId`, `vehicleId`, `distanceKm`, `limitKm`, `breachId` |
+| `rental.geofence_violated` | rental-limits worker | alerts | `agreementId`, `vehicleId`, `geofenceId`, `breachId` |
+| `rental.region_violated` | rental-limits worker | alerts | `agreementId`, `vehicleId`, `lat`, `lng`, `breachId` |
+
+## Planned (O12 verticals)
+
+Listed for design lock. **Do not** add `internal/eventbus` constants until the first producer PR for each type. Feature docs: [vehicle-rental.md](features/vehicle-rental.md), [school-transport.md](features/school-transport.md), [remote-immobilization.md](features/remote-immobilization.md), [school-mobile-apps.md](features/school-mobile-apps.md).
+
+### Immobilize
+
+| Type | Producer | Intended consumers | Payload (sketch) | Status |
+|------|----------|--------------------|------------------|--------|
+| `immobilize.requested` | immobilize API | notifications, audit fan-out | `requestId`, `vehicleId`, `agreementId?`, `reason` | planned |
+| `immobilize.approved` | immobilize API | immobilize worker | `requestId`, `vehicleId`, `approverUserId` | planned |
+| `immobilize.acked` | immobilize worker | notifications, rental | `requestId`, `vehicleId`, `commandId` | planned |
+| `immobilize.failed` | immobilize worker | notifications, alerts | `requestId`, `vehicleId`, `error` | planned |
+| `immobilize.restored` | immobilize API/worker | notifications | `requestId`, `vehicleId` | planned |
+
+### Rental
+
+| Type | Producer | Intended consumers | Payload (sketch) | Status |
+|------|----------|--------------------|------------------|--------|
+| `rental.agreement_activated` | rental API | notifications | `agreementId`, `vehicleId`, `customerId` | implemented (R2) |
+| `rental.checked_out` | rental API | analytics later | `agreementId`, `vehicleId`, `checkoutId`, `checkoutAt` | implemented (R2) |
+| `rental.returned` | rental API | usage recompute | `agreementId`, `vehicleId`, `returnId`, `returnAt` | implemented (R2) |
+| `rental.overdue` | rental-overdue worker | alerts, notifications | `agreementId`, `vehicleId`, `endAt` | implemented (R3) |
+| `rental.mileage_exceeded` | rental-limits worker | alerts, charges | `agreementId`, `vehicleId`, `distanceKm`, `limitKm` | implemented (R3) |
+| `rental.geofence_violated` | rental-limits / geofence consumer | alerts, optional immobilize policy | `agreementId`, `vehicleId`, `geofenceId` | implemented (R3) |
+| `rental.region_violated` | rental-limits (geofence-set) | alerts | `agreementId`, `vehicleId`, `geofenceId` | implemented (R3) |
+| `rental.stolen_declared` | rental API | notifications, immobilize suggest | `caseId`, `agreementId`, `vehicleId` | planned |
+| `rental.damage_reported` | rental API | notifications | `agreementId`, `damageReportId` | implemented (R2) |
+
+### School
+
+| Type | Producer | Intended consumers | Payload (sketch) | Status |
+|------|----------|--------------------|------------------|--------|
+| `school.run_started` | school driver/admin API | push ops | `runId`, `vehicleId`, `driverId` | planned |
+| `school.run_completed` | school driver/admin API | reports | `runId`, `vehicleId` | planned |
+| `school.stop_arrived` | school API / geofence assist | attendance assist | `runId`, `stopId`, `vehicleId` | planned |
+| `school.stop_departed` | school API / geofence assist | missed-pickup check | `runId`, `stopId`, `vehicleId` | planned |
+| `school.student_boarded` | school driver API | parent push (opt-in) | `runId`, `studentId`, `stopId` | planned |
+| `school.student_alighted` | school driver API | parent push | `runId`, `studentId`, `stopId` | planned |
+| `school.missed_pickup` | school-boarding worker | parent + driver + ops | `runId`, `studentId`, `stopId` | planned |
+| `school.arrival_imminent` | school-arrival worker | parent push | `runId`, `studentId`, `etaAt` | planned |
+| `school.route_deviated` | school-deviation worker | alerts, ops, policy parent | `runId`, `vehicleId` | planned |
+| `school.sos` | school driver API | alerts, high-sev push | `runId`, `vehicleId`, `driverId` | planned |
+
+**Phone GPS:** reuse existing `position.received` (Pipeline `Producer: "ingestion"`); set `Attributes.source=mobile_driver`. No separate phone-position event type.
 
 ## Dead-letter handling
 

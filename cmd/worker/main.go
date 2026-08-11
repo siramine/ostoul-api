@@ -28,6 +28,8 @@ import (
 	"github.com/ostoul/ostoul-api/internal/platform/logx"
 	"github.com/ostoul/ostoul-api/internal/platform/observ"
 	"github.com/ostoul/ostoul-api/internal/platform/ttlcache"
+	rentalpg "github.com/ostoul/ostoul-api/internal/rental/postgres"
+	rentalworker "github.com/ostoul/ostoul-api/internal/rental/worker"
 	tripspg "github.com/ostoul/ostoul-api/internal/trips/postgres"
 	tripworker "github.com/ostoul/ostoul-api/internal/trips/worker"
 	vehiclespg "github.com/ostoul/ostoul-api/internal/vehicles/postgres"
@@ -93,6 +95,14 @@ func main() {
 	}
 	dispatchSvc := &dispatchpg.Service{Repo: &dispatchpg.JobRepo{Pool: pool}, Bus: publishBus}
 	etaW := &dispatchworker.ETAWorker{Pool: pool, Svc: dispatchSvc}
+	rentalSvc := &rentalpg.Service{Pool: pool, Bus: publishBus}
+	rentalLimitsW := &rentalworker.LimitsWorker{
+		Pool: pool, Rental: rentalSvc, Alerts: &alertspg.AlertRepo{Pool: pool},
+		Geo: &geopg.GeofenceRepo{Pool: pool}, Bus: publishBus, Log: log,
+	}
+	rentalOverdueW := &rentalworker.OverdueWorker{
+		Pool: pool, Rental: rentalSvc, Alerts: &alertspg.AlertRepo{Pool: pool}, Bus: publishBus, Log: log,
+	}
 
 	handlers := []struct {
 		name   string
@@ -175,6 +185,15 @@ func main() {
 			},
 			fn: etaW.Handle,
 		},
+		{
+			name: rentalworker.ConsumerRentalLimits,
+			accept: map[eventbus.Type]struct{}{
+				eventbus.TypeTripEnded:         {},
+				eventbus.TypeGeofenceExited:    {},
+				eventbus.TypePositionReceived:  {},
+			},
+			fn: rentalLimitsW.Handle,
+		},
 	}
 
 	if cfg.EventBus.Driver != "kafka" {
@@ -210,6 +229,7 @@ func main() {
 	}
 
 	go vehicleStateW.RunStaleLoop(ctx, 30*time.Second)
+	go rentalOverdueW.Run(ctx, 60*time.Second)
 
 	<-ctx.Done()
 	log.Info("worker shutdown")

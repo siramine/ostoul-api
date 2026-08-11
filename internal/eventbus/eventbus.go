@@ -31,6 +31,15 @@ const (
 	TypeDVIRSubmitted    Type = "dvir.submitted"
 	TypeDVIRFailed       Type = "dvir.failed"
 	TypeFuelLogged       Type = "fuel.logged"
+
+	TypeRentalAgreementActivated Type = "rental.agreement_activated"
+	TypeRentalCheckedOut         Type = "rental.checked_out"
+	TypeRentalReturned           Type = "rental.returned"
+	TypeRentalDamageReported     Type = "rental.damage_reported"
+	TypeRentalOverdue            Type = "rental.overdue"
+	TypeRentalMileageExceeded    Type = "rental.mileage_exceeded"
+	TypeRentalGeofenceViolated   Type = "rental.geofence_violated"
+	TypeRentalRegionViolated     Type = "rental.region_violated"
 )
 
 // Envelope is the transport-independent event contract.
