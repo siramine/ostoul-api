@@ -319,7 +319,7 @@ No separate “phone position” event type.
 - Publish paths under OpenAPI tag `SchoolDriver`, `SchoolParent` (**S2b**).
 - **Required header:** `Authorization: Bearer <access_token>` on all authenticated routes.
 - **Recommended header (document only; not enforced yet):** `X-Ostoul-App: school-driver/1.x` or `school-parent/1.x`.
-- **EventSource:** Parent SSE may pass `?access_token=` on `/students/{id}/live/stream` only (same pattern as fleet `/stream/*`).
+- **EventSource:** Parent SSE may pass `?access_token=` on `/students/{id}/live/stream` only (temporary exception; org fleet `/stream/*` and `/ws/fleet` reject query JWT in production).
 - Breaking changes: additive within v1; else `/api/v2`.
 - Contract tests: golden JSON fixtures for board + live payloads under `internal/transport/http/v1/testdata/`.
 

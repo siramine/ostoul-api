@@ -56,6 +56,7 @@ func (h *Handler) revokeAllTokens(w http.ResponseWriter, r *http.Request) {
 	if p, ok := auth.FromContext(r.Context()); ok {
 		h.recordAudit(r, p.TenantID, "auth.revoke_all", p.UserID)
 	}
+	h.clearRefreshCookie(w)
 	w.WriteHeader(http.StatusNoContent)
 }
 

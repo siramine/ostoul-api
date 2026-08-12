@@ -120,7 +120,8 @@ func (r *UserRepo) ListOrgs(ctx context.Context, userID string) ([]auth.Org, err
 		SELECT t.id, t.name, COALESCE(t.plan, ''), m.role,
 			COALESCE(t.currency, 'MAD'),
 			COALESCE(t.report_header, ''), COALESCE(t.report_footer, ''),
-			COALESCE(t.logo_storage_key, '')
+			COALESCE(t.logo_storage_key, ''),
+			COALESCE(t.mfa_required, false)
 		FROM tenant_memberships m
 		JOIN tenants t ON t.id = m.tenant_id
 		WHERE m.user_id = $1
@@ -133,7 +134,7 @@ func (r *UserRepo) ListOrgs(ctx context.Context, userID string) ([]auth.Org, err
 	for rows.Next() {
 		var o auth.Org
 		var logoKey string
-		if err := rows.Scan(&o.ID, &o.Name, &o.Plan, &o.Role, &o.Currency, &o.ReportHeader, &o.ReportFooter, &logoKey); err != nil {
+		if err := rows.Scan(&o.ID, &o.Name, &o.Plan, &o.Role, &o.Currency, &o.ReportHeader, &o.ReportFooter, &logoKey, &o.MFARequired); err != nil {
 			return nil, err
 		}
 		o.LogoKey = logoKey
@@ -153,9 +154,10 @@ func (r *UserRepo) GetOrg(ctx context.Context, tenantID string) (auth.Org, error
 	err := r.Pool.QueryRow(ctx, `
 		SELECT id, name, COALESCE(plan, ''), COALESCE(currency, 'MAD'),
 			COALESCE(report_header, ''), COALESCE(report_footer, ''),
-			COALESCE(logo_storage_key, '')
+			COALESCE(logo_storage_key, ''),
+			COALESCE(mfa_required, false)
 		FROM tenants WHERE id=$1`, tenantID).
-		Scan(&o.ID, &o.Name, &o.Plan, &o.Currency, &o.ReportHeader, &o.ReportFooter, &logoKey)
+		Scan(&o.ID, &o.Name, &o.Plan, &o.Currency, &o.ReportHeader, &o.ReportFooter, &logoKey, &o.MFARequired)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return auth.Org{}, apperr.NotFound("organization")
@@ -233,6 +235,15 @@ func (r *UserRepo) UpdateOrg(ctx context.Context, tenantID string, in auth.OrgUp
 	}
 	if rowsAffected == 0 {
 		return auth.Org{}, apperr.NotFound("organization")
+	}
+	if in.MFARequired != nil {
+		tag, execErr := r.Pool.Exec(ctx, `UPDATE tenants SET mfa_required=$2 WHERE id=$1`, tenantID, *in.MFARequired)
+		if execErr != nil {
+			return auth.Org{}, execErr
+		}
+		if tag.RowsAffected() == 0 {
+			return auth.Org{}, apperr.NotFound("organization")
+		}
 	}
 	return r.GetOrg(ctx, tenantID)
 }

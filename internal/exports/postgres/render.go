@@ -17,12 +17,12 @@ type Renderer struct {
 	Pool *pgxpool.Pool
 }
 
-func (r *Renderer) Render(ctx context.Context, tenantID, resource, format string, _ json.RawMessage) (string, []byte, error) {
+func (r *Renderer) Render(ctx context.Context, tenantID, resource, format string, filters json.RawMessage) (string, []byte, error) {
 	format = strings.ToLower(strings.TrimSpace(format))
 	if format == "" || format == "xlsx" {
 		format = "csv"
 	}
-	headers, rows, err := r.query(ctx, tenantID, resource)
+	headers, rows, err := r.query(ctx, tenantID, resource, filters)
 	if err != nil {
 		return "", nil, err
 	}
@@ -49,7 +49,7 @@ func (r *Renderer) Render(ctx context.Context, tenantID, resource, format string
 	}
 }
 
-func (r *Renderer) query(ctx context.Context, tenantID, resource string) ([]string, [][]string, error) {
+func (r *Renderer) query(ctx context.Context, tenantID, resource string, filters json.RawMessage) ([]string, [][]string, error) {
 	switch strings.ToLower(resource) {
 	case "vehicles":
 		return r.scan(ctx, `
@@ -92,6 +92,8 @@ func (r *Renderer) query(ctx context.Context, tenantID, resource string) ([]stri
 			SELECT id, entity, entity_type, doc, expiry, status
 			FROM compliance_docs WHERE tenant_id=$1 ORDER BY entity`, tenantID,
 			[]string{"id", "entity", "entityType", "doc", "expiry", "status"})
+	case "ifta":
+		return r.queryIfta(ctx, tenantID, filters)
 	case "overview", "generic", "":
 		return r.scan(ctx, `
 			SELECT 'vehicles' AS resource, COUNT(*)::text AS count FROM vehicles WHERE tenant_id=$1
@@ -105,8 +107,37 @@ func (r *Renderer) query(ctx context.Context, tenantID, resource string) ([]stri
 	}
 }
 
+func (r *Renderer) queryIfta(ctx context.Context, tenantID string, filters json.RawMessage) ([]string, [][]string, error) {
+	periodStart, periodEnd := "", ""
+	if len(filters) > 0 {
+		var f map[string]any
+		if err := json.Unmarshal(filters, &f); err == nil {
+			periodStart, _ = f["periodStart"].(string)
+			periodEnd, _ = f["periodEnd"].(string)
+		}
+	}
+	periodStart = strings.TrimSpace(periodStart)
+	periodEnd = strings.TrimSpace(periodEnd)
+	headers := []string{"id", "plate", "fromJuris", "toJuris", "date", "odo"}
+	if periodStart != "" && periodEnd != "" {
+		return r.scanArgs(ctx, `
+			SELECT id, plate, from_juris, to_juris, date, odo
+			FROM ifta_crossings
+			WHERE tenant_id=$1 AND date >= $2 AND date <= $3
+			ORDER BY date DESC, plate`,
+			[]any{tenantID, periodStart, periodEnd}, headers)
+	}
+	return r.scan(ctx, `
+		SELECT id, plate, from_juris, to_juris, date, odo
+		FROM ifta_crossings WHERE tenant_id=$1 ORDER BY date DESC, plate`, tenantID, headers)
+}
+
 func (r *Renderer) scan(ctx context.Context, sql string, tenantID string, headers []string) ([]string, [][]string, error) {
-	rows, err := r.Pool.Query(ctx, sql, tenantID)
+	return r.scanArgs(ctx, sql, []any{tenantID}, headers)
+}
+
+func (r *Renderer) scanArgs(ctx context.Context, sql string, args []any, headers []string) ([]string, [][]string, error) {
+	rows, err := r.Pool.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, nil, err
 	}

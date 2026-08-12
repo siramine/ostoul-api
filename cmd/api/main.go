@@ -21,6 +21,7 @@ import (
 	branchespg "github.com/ostoul/ostoul-api/internal/branches/postgres"
 	catalogpg "github.com/ostoul/ostoul-api/internal/catalog/postgres"
 	otaworker "github.com/ostoul/ostoul-api/internal/catalog/worker"
+	compliancefilingpg "github.com/ostoul/ostoul-api/internal/compliancefiling/postgres"
 	"github.com/ostoul/ostoul-api/internal/devices"
 	devicespg "github.com/ostoul/ostoul-api/internal/devices/postgres"
 	dispatchpg "github.com/ostoul/ostoul-api/internal/dispatch/postgres"
@@ -136,12 +137,15 @@ func main() {
 			Fleets: memory.NewFleetService(), Vehicles: memory.NewVehicleService(),
 			Devices: memory.NewDeviceService(), Alerts: memory.NewAlertService(),
 			Pipeline: pipeline,
-			Storage: blobStore, MaxImageBytes: cfg.Storage.MaxImageBytes, MaxDocumentBytes: cfg.Storage.MaxDocumentBytes,
+			Storage:  blobStore, MaxImageBytes: cfg.Storage.MaxImageBytes, MaxDocumentBytes: cfg.Storage.MaxDocumentBytes,
 			Env: cfg.Env, WSAllowedOrigins: cfg.WSAllowedOrigins,
 			AuthLoginLimiter:      ratelimit.New(time.Minute, cfg.AuthLoginRatePerMin),
 			SchoolPosLimiter:      ratelimit.New(time.Minute, 60),
 			SignupEnabled:         false,
 			AllowBillingPlanPatch: cfg.AllowBillingPlanPatch,
+			AllowQueryAccessToken: cfg.AllowQueryAccessToken,
+			SessionCookies:        cfg.SessionCookies,
+			Metrics:               metrics,
 		}
 	} else {
 		if cfg.AutoMigrate {
@@ -216,6 +220,8 @@ func main() {
 		authSvc := &auth.AppService{
 			Users: users, Passwords: users, JWT: jwtMgr, Authn: composite, Denylist: denylist,
 			Refresh: &authpg.RefreshRepo{Pool: pool}, RefreshTTL: cfg.JWTRefreshTTL,
+			MFA: &authpg.MFARepo{Pool: pool}, Secrets: catalogSecrets,
+			RequireSecretsKey: cfg.Env == "production",
 		}
 		billingSvc := &billingpg.Service{Pool: pool, Stripe: cfg.Stripe}
 		notifySender := notifications.NewSenderFromConfig(cfg)
@@ -247,6 +253,8 @@ func main() {
 			Entitlements:   billingSvc,
 			Auditor:        v1.CatalogAuditor{Catalog: catalogSvc},
 			JWT:            jwtMgr,
+			Refresh:        authSvc.Refresh,
+			RefreshTTL:     cfg.JWTRefreshTTL,
 			EntitlementSSO: billing.EntitlementSSO,
 		}
 		flagSvc := &flags.Service{Flags: &flagspg.FlagRepo{Pool: pool}}
@@ -266,7 +274,7 @@ func main() {
 		schoolSvc := &schoolpg.Service{
 			Pool: pool, Vehicles: vehicleSvc, Bus: outBus, Alerts: &alertspg.AlertRepo{Pool: pool},
 			Positions: stateStore,
-			Mail: identityMail, JWT: jwtMgr, Refresh: authSvc.Refresh, RefreshTTL: cfg.JWTRefreshTTL,
+			Mail:      identityMail, JWT: jwtMgr, Refresh: authSvc.Refresh, RefreshTTL: cfg.JWTRefreshTTL,
 			WebBase: cfg.WebBaseURL, Billing: billingSvc,
 		}
 		authSvc.GuardianLookup = schoolSvc
@@ -275,6 +283,11 @@ func main() {
 		rolesSvc := &rolespg.Service{Pool: pool}
 		maintenanceSvc := &maintenancepg.Service{Pool: pool, Log: log}
 		driverComplianceSvc := &drivercompliancepg.Service{Pool: pool, Log: log}
+		complianceFilingsSvc := &compliancefilingpg.Service{
+			Pool:     pool,
+			Exports:  exportRepo,
+			Renderer: &exportspg.Renderer{Pool: pool},
+		}
 		savedViewsSvc := &savedviewspg.Service{Pool: pool}
 		retentionSvc := &retentionpg.Service{Pool: pool}
 		if smtp, ok := notifySender.Email.(*smtpmail.Sender); ok {
@@ -315,6 +328,7 @@ func main() {
 			Roles:                 rolesSvc,
 			Maintenance:           maintenanceSvc,
 			DriverCompliance:      driverComplianceSvc,
+			ComplianceFilings:     complianceFilingsSvc,
 			DispatchOps:           dispatchOpsSvc,
 			SavedViews:            savedViewsSvc,
 			Retention:             retentionSvc,
@@ -324,6 +338,9 @@ func main() {
 			SchoolPosLimiter:      ratelimit.NewShared(pool, time.Minute, 60, "schoolpos:"),
 			SignupEnabled:         cfg.SignupEnabled,
 			AllowBillingPlanPatch: cfg.AllowBillingPlanPatch,
+			AllowQueryAccessToken: cfg.AllowQueryAccessToken,
+			SessionCookies:        cfg.SessionCookies,
+			Metrics:               metrics,
 			Signup: bootstrap.HTTPSignup(bootstrap.SignupDeps{
 				Pool:                pool,
 				Identity:            identitySvc,

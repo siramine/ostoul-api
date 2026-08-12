@@ -7,6 +7,7 @@ Canonical contract: [`../openapi.yaml`](../openapi.yaml). Status values:
 - **planned** — in OpenAPI only; not registered in Go (see `x-ostoul-status: planned`)
 
 Source of truth for registration: `internal/transport/http/v1/handler.go` `routes()`.
+Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W12).
 
 ## Product routes (`/api/v1`)
 
@@ -14,58 +15,62 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 |--------|------|--------|-------|
 | GET | `/health`, `/api/v1/health` | implemented | Liveness (no DB) |
 | GET | `/ready`, `/api/v1/ready` | implemented | Readiness; Postgres ping when store=postgres |
-| POST | `/auth/login` | implemented | Local JWT + refresh token (D2 JSON body); rejects non-`active` / unverified email; rate-limited |
-| POST | `/auth/refresh` | implemented | O12 S2b; rotate refresh → new access + refresh (`{ refreshToken }`); user + guardian subjects |
-| POST | `/auth/signup` | implemented | Self-serve tenant + Admin (starter); requires `acceptTerms`; consent rows; `OSTOUL_SIGNUP_ENABLED`; email verify when SMTP set |
+| POST | `/auth/login` | implemented | Local JWT + refresh token (D2 JSON body); optional `ostoul_refresh` cookie when `OSTOUL_SESSION_COOKIES=1`; rejects non-`active` / unverified email; rate-limited; MFA enrolled → `{ mfaRequired, mfaToken }`; tenant `mfa_required` + not enrolled → `{ mfaEnrollmentRequired, mfaToken }` (IPC W2) |
+| POST | `/auth/refresh` | implemented | O12 S2b / IPC W1; rotate refresh → new access + refresh (`{ refreshToken }` and/or cookie); user + guardian subjects |
+| POST | `/auth/signup` | implemented | Self-serve tenant + Admin (starter); requires `acceptTerms`; consent rows; `OSTOUL_SIGNUP_ENABLED`; email verify when SMTP set; returns refresh when store configured |
 | POST | `/auth/verify-email` | implemented | One-time token confirm |
 | POST | `/auth/resend-verification` | implemented | Always 200 (no enumeration) |
 | POST | `/auth/forgot-password` | implemented | Always 200; email when SMTP set |
 | POST | `/auth/reset-password` | implemented | Token + new password (≥12) |
 | POST | `/auth/change-password` | implemented | Authenticated current→new |
-| POST | `/auth/accept-invite` | implemented | Invite token → active + JWT |
-| GET | `/auth/me` | implemented | |
-| POST | `/auth/logout` | implemented | Denylists JWT `jti` (I13) |
-| POST | `/auth/revoke-all` | implemented | User-wide JWT revoke watermark |
+| POST | `/auth/accept-invite` | implemented | Invite token → active + JWT + refresh |
+| POST | `/auth/mfa/totp/setup` | implemented | IPC W2; pending secret + otpauth URI; session or enroll `mfaToken`; encrypt with `OSTOUL_SECRETS_KEY` (fail closed in production) |
+| POST | `/auth/mfa/totp/confirm` | implemented | Enable MFA + backup codes once; enroll token also issues session |
+| POST | `/auth/mfa/totp/disable` | implemented | Password or backup code |
+| POST | `/auth/mfa/totp/verify` | implemented | Challenge `mfaToken` + TOTP/backup → access + refresh; rate-limited; audit ok/fail |
+| GET | `/auth/me` | implemented | Includes `mfaEnabled` |
+| POST | `/auth/logout` | implemented | Denylists JWT `jti` (I13) + revokes refresh for subject; clears cookie when session cookies on |
+| POST | `/auth/revoke-all` | implemented | User-wide JWT revoke watermark + refresh revoke |
 | GET | `/overview/stats` | implemented | Requires `analytics` entitlement (Pro+) |
 | GET | `/overview/status-distribution` | implemented | Vehicle status counts; `analytics` |
 | GET | `/overview/distance-trend` | implemented | Daily trip distance series; `analytics` |
 | GET | `/overview/active-trips` | implemented | Enriched active trip strip; `analytics` |
 | GET | `/overview/recent-alerts` | implemented | Enriched recent alerts; `analytics`; optional rental attribution join |
-| GET | `/vehicles/positions` | implemented | Latest positions; optional `rentalAgreementId`/`customerId` when `rental` entitlement |
-| GET | `/stream/positions` | implemented | SSE; LISTEN/NOTIFY wake + 45s reconcile (I15); auth Bearer or `access_token` (**streams/WS only**); rental attribution enrich |
-| GET | `/stream/alerts` | implemented | SSE; LISTEN/NOTIFY wake + 45s reconcile (I15); rental attribution enrich |
-| GET | `/ws/fleet` | implemented | WebSocket; LISTEN/NOTIFY multiplex (I15); flag `experimental.ws_fleet` |
-| GET | `/map/cities` | implemented | Unique cities from sites (Morocco XY→lat/lng) |
-| GET/POST | `/fleets` | implemented | |
-| GET | `/fleets/{id}` | implemented | |
+| GET | `/vehicles/positions` | implemented | Entitlement `fleet`; optional `rentalAgreementId`/`customerId` when `rental` entitlement |
+| GET | `/stream/positions` | implemented | SSE; LISTEN/NOTIFY wake + 45s reconcile (I15); auth Bearer / `X-Api-Key` (org `?access_token=` rejected in production; non-prod gated by `OSTOUL_ALLOW_QUERY_ACCESS_TOKEN`); entitlement `fleet`; rental attribution enrich |
+| GET | `/stream/alerts` | implemented | SSE; LISTEN/NOTIFY wake + 45s reconcile (I15); same org stream auth as positions; entitlement `alerts` |
+| GET | `/ws/fleet` | implemented | WebSocket; LISTEN/NOTIFY multiplex (I15); flag `experimental.ws_fleet`; auth Bearer / `Sec-WebSocket-Protocol` `bearer.<jwt>` (org query JWT gated like streams); entitlement `fleet` |
+| GET | `/map/cities` | implemented | Unique cities from sites (Morocco XY→lat/lng); entitlement `fleet` |
+| GET/POST | `/fleets` | implemented | Entitlement `fleet` (all paid plans) |
+| GET | `/fleets/{id}` | implemented | Entitlement `fleet` |
 | GET/POST | `/vehicles` | implemented | Expanded create fields + photo |
 | GET/PATCH | `/vehicles/{id}` | implemented | Expanded update fields; S5 `schoolPositionSource` optional override (empty = tenant school default) |
 | PUT/DELETE | `/vehicles/{id}/photo` | implemented | Profile photo multipart |
 | POST | `/vehicles/{id}/assign-driver` | implemented | |
 | GET | `/files/{entityType}/{entityId}/photo` | implemented | Auth photo stream |
-| GET/POST | `/devices` | implemented | |
-| GET | `/devices/{id}` | implemented | |
-| POST | `/devices/{id}/configure` | implemented | Traccar `custom` when token set; else 503 |
-| POST | `/devices/{id}/reboot` | implemented | Traccar `deviceReboot` when token set; else 503 |
-| POST | `/devices/{id}/unassign` | implemented | |
-| GET | `/alerts` | implemented | Enriched (plate/driver/city); ack/resolve timestamps; optional rental attribution |
-| POST | `/alerts/bulk-acknowledge` | implemented | |
-| POST | `/alerts/bulk-resolve` | implemented | |
-| GET | `/alerts/{id}` | implemented | Enriched; optional rental attribution |
-| POST | `/alerts/{id}/acknowledge` | implemented | Sets acknowledgedAt |
-| POST | `/alerts/{id}/resolve` | implemented | Sets resolvedAt |
-| POST | `/alerts/{id}/assign` | implemented | |
-| PATCH | `/alerts/{id}/notes` | implemented | Persist dispatcher notes (I10) |
-| GET | `/trips` | implemented | Enriched list (plate/driver/from/to); optional rental attribution |
-| GET | `/trips/{id}` | implemented | Enriched trip detail; optional rental attribution |
-| GET | `/trips/{id}/route` | implemented | GPS breadcrumbs for playback |
-| GET | `/trips/{id}/events` | implemented | Start/end + geofence/alert timeline |
-| GET | `/trips/{id}/series` | implemented | Speed/fuel series from positions |
-| GET/POST | `/geofences` | implemented | |
-| GET/PATCH/DELETE | `/geofences/{id}` | implemented | |
-| PATCH | `/geofences/{id}/active` | implemented | |
-| GET/POST | `/alert-rules` | implemented | |
-| PATCH/DELETE | `/alert-rules/{id}` | implemented | |
+| GET/POST | `/devices` | implemented | Entitlement `fleet` |
+| GET | `/devices/{id}` | implemented | Entitlement `fleet` |
+| POST | `/devices/{id}/configure` | implemented | Entitlement `fleet`; Traccar `custom` when token set; else 503 |
+| POST | `/devices/{id}/reboot` | implemented | Entitlement `fleet`; Traccar `deviceReboot` when token set; else 503 |
+| POST | `/devices/{id}/unassign` | implemented | Entitlement `fleet` |
+| GET | `/alerts` | implemented | Entitlement `alerts`; enriched (plate/driver/city); ack/resolve timestamps; optional rental attribution |
+| POST | `/alerts/bulk-acknowledge` | implemented | Entitlement `alerts` |
+| POST | `/alerts/bulk-resolve` | implemented | Entitlement `alerts` |
+| GET | `/alerts/{id}` | implemented | Entitlement `alerts`; enriched; optional rental attribution |
+| POST | `/alerts/{id}/acknowledge` | implemented | Entitlement `alerts`; sets acknowledgedAt |
+| POST | `/alerts/{id}/resolve` | implemented | Entitlement `alerts`; sets resolvedAt |
+| POST | `/alerts/{id}/assign` | implemented | Entitlement `alerts` |
+| PATCH | `/alerts/{id}/notes` | implemented | Entitlement `alerts`; persist dispatcher notes (I10) |
+| GET | `/trips` | implemented | Entitlement `trips`; enriched list (plate/driver/from/to); optional rental attribution |
+| GET | `/trips/{id}` | implemented | Entitlement `trips`; enriched trip detail; optional rental attribution |
+| GET | `/trips/{id}/route` | implemented | Entitlement `trips`; GPS breadcrumbs for playback |
+| GET | `/trips/{id}/events` | implemented | Entitlement `trips`; start/end + geofence/alert timeline |
+| GET | `/trips/{id}/series` | implemented | Entitlement `trips`; speed/fuel series from positions |
+| GET/POST | `/geofences` | implemented | Entitlement `fleet` |
+| GET/PATCH/DELETE | `/geofences/{id}` | implemented | Entitlement `fleet` |
+| PATCH | `/geofences/{id}/active` | implemented | Entitlement `fleet` |
+| GET/POST | `/alert-rules` | implemented | Entitlement `alerts` |
+| PATCH/DELETE | `/alert-rules/{id}` | implemented | Entitlement `alerts` |
 | GET/POST | `/drivers` | implemented | Expanded create fields + photo; O7: employeeId, employmentStatus, email |
 | GET/PATCH | `/drivers/{id}` | implemented | |
 | GET/PATCH | `/drivers/reminder-settings` | implemented | Entitlement `driver_compliance` (Pro+); API hourly ticker |
@@ -95,6 +100,11 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET/POST | `/compliance/documents` | implemented | Multipart file upload + JSON metadata fallback |
 | GET | `/compliance/documents/{id}/download` | implemented | Auth file stream |
 | GET | `/compliance/ifta/crossings` | implemented | |
+| GET/POST | `/compliance/filings` | implemented | IPC W5 draft list/create; workflow only (no EDI) |
+| POST | `/compliance/filings/{id}/package` | implemented | Links `export_jobs` resource `ifta` for period |
+| POST | `/compliance/filings/{id}/submit` | implemented | Manual mark submitted + optional `externalRef` |
+| POST | `/compliance/filings/{id}/archive` | implemented | |
+| GET | `/compliance/filings/{id}/download` | implemented | Streams package artifact |
 | GET/POST | `/webhooks` | implemented | |
 | GET/PATCH/DELETE | `/webhooks/{id}` | implemented | |
 | GET | `/webhooks/{id}/deliveries` | implemented | Delivery attempts; worker POSTs pending rows |
@@ -125,7 +135,7 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | PATCH/DELETE | `/feature-flags/{id}` | implemented | |
 | GET/POST | `/gdpr/requests` | implemented | Worker completes/holds; export stores artifact (I14) |
 | GET | `/orgs` | implemented | Orgs the user can access (includes branding fields + `currency` when set) |
-| PATCH | `/orgs` | implemented | Admin; name always; optional `currency` (ISO 4217); `updateBranding` + header/footer needs `org_branding` |
+| PATCH | `/orgs` | implemented | Admin; name always; optional `currency` (ISO 4217); optional `mfaRequired` (IPC W2); `updateBranding` + header/footer needs `org_branding` |
 | PUT/DELETE | `/orgs/logo` | implemented | Admin + `org_branding`; jpeg/png/webp |
 | GET | `/orgs/logo` | implemented | Authenticated tenant member; inline image |
 | GET/POST | `/saved-views` | implemented | O10; user list presets; requires `saved_views`; `?view=` required on list |
@@ -163,7 +173,7 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 
 | Method | Path | Status | Notes |
 |--------|------|--------|-------|
-| GET/POST | `/jobs` | implemented | List/create jobs; optional requiredPayloadKg / requiredLicenseClass |
+| GET/POST | `/jobs` | implemented | Entitlement `dispatch`; list/create jobs; optional requiredPayloadKg / requiredLicenseClass |
 | GET/PATCH | `/jobs/{id}` | implemented | |
 | POST | `/jobs/{id}/assign` | implemented | Gates → 409 + blockers (incl. capacity/licence O8) |
 | POST | `/jobs/{id}/status` | implemented | Optional `failureReasonCode` when failing |
@@ -182,7 +192,7 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | POST | `/jobs/{id}/stops/{stopId}/arrive\|complete\|skip` | implemented | Delivery complete requires POD |
 | POST | `/jobs/{id}/stops/{stopId}/pod` | implemented | Multipart POD |
 | GET | `/jobs/pods/{podId}/{kind}` | implemented | photo\|signature stream |
-| GET | `/drivers/me/jobs` | implemented | Driver-linked via `users.driver_id` |
+| GET | `/drivers/me/jobs` | implemented | Entitlement `dispatch`; driver-linked via `users.driver_id` |
 | GET | `/ops/exceptions` | implemented | Exception board |
 | GET | `/reliability/summary` | implemented | Fleet health counts; entitlement `reliability` |
 | GET | `/reliability/vehicles` | implemented | Vehicle health list; filter `presence` |
@@ -313,7 +323,7 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET | `/school/parent/students` | implemented | Linked children only (display fields) |
 | GET | `/school/parent/students/{id}/today` | implemented | Today's run/stop/attendance snapshot; 404 if unlinked |
 | GET | `/school/parent/students/{id}/live` | implemented | Poll primary (D9); snapped VCS location + distance/ETA to child's stop |
-| GET | `/school/parent/students/{id}/live/stream` | implemented | SSE `event: live`; `?access_token=` allowed for EventSource |
+| GET | `/school/parent/students/{id}/live/stream` | implemented | SSE `event: live`; temporary `?access_token=` for EventSource (school mobile follow-up) |
 | GET | `/school/parent/students/{id}/attendance` | implemented | History `?from=&to=`; linked student only |
 | POST | `/school/parent/push-tokens` | implemented | Parent JWT; register (`school_parent`) |
 | DELETE | `/school/parent/push-tokens/{id}` | implemented | Unregister parent push token |
@@ -396,10 +406,10 @@ I15 scale-realtime: Postgres LISTEN/NOTIFY → SSE/WS; optional Traccar position
 ## Auth notes
 
 - Local JWT login is real (`POST /auth/login`). Self-serve signup (`POST /auth/signup`) creates a starter tenant + Admin and returns a JWT (`OSTOUL_SIGNUP_ENABLED`, default true). OIDC JWKS verifier parses RSA keys when `OSTOUL_OIDC_ISSUER` is set. Keycloak: compose profile `oidc` (ADR-0009).
-- SSO login: `GET /auth/sso/discover`, `POST /auth/sso/start`, `POST /auth/sso/callback` issue Ostoul JWTs after IdP code exchange. Discover/start/callback require Enterprise `sso` entitlement. Missing local users are JIT-provisioned on Enterprise.
-- Logout denylists JWT `jti`; `POST /auth/revoke-all` invalidates all tokens for the user.
+- Logout denylists JWT `jti` and revokes refresh tokens for the subject; `POST /auth/revoke-all` invalidates JWTs + refresh. Optional Phase B: `OSTOUL_SESSION_COOKIES=1` sets HttpOnly `ostoul_refresh` (see [session-refresh-web](../features/session-refresh-web.md)).
+- SSO login: `GET /auth/sso/discover`, `POST /auth/sso/start`, `POST /auth/sso/callback` issue Ostoul JWTs + refresh after IdP code exchange. Discover/start/callback require Enterprise `sso` entitlement. Missing local users are JIT-provisioned on Enterprise.
 - SCIM: Bearer `scim_…` from `POST /sso/connections/{id}/scim-token` against `/scim/v2/Users`.
-- Billing: `GET /billing/subscription`; Stripe checkout/portal when configured; admin `PATCH /billing/plan` otherwise. Starter tenants get **403** (`meta.reason=plan_required`) on SSO/OTA/exports/API-key/GDPR create and SSO login. Inactive subscription statuses (`past_due`, `canceled`, `suspended`) return **403** (`meta.reason=subscription_inactive`) on core product APIs; billing routes remain reachable. In `OSTOUL_ENV=production`, a missing billing service returns **503**.
+- Billing: `GET /billing/subscription`; Stripe checkout/portal when configured; admin `PATCH /billing/plan` otherwise. Plan entitlements are enforced on matching routes (IPC W12 — see [entitlement-matrix.md](entitlement-matrix.md)): sold add-ons plus core `fleet` / `alerts` / `trips` / `dispatch`. Starter tenants get **403** (`meta.reason=plan_required`) on Pro+/Enterprise-only surfaces (SSO/OTA/exports/API-key/GDPR/analytics overview/…). Inactive subscription statuses (`past_due`, `canceled`, `suspended`) return **403** (`meta.reason=subscription_inactive`) on core product APIs; billing routes remain reachable. In `OSTOUL_ENV=production`, a missing billing service returns **503**.
 - Machine clients: create an API key, then call protected routes with `X-Api-Key: ost_…` (or `Authorization: Bearer ost_…`). Secret is returned once; hash is stored.
 - RBAC: `Viewer` / `apikey:read` → read; `Dispatcher`/`Manager`/`apikey:write` → fleet mutations; `Admin`/`apikey:admin` → administration + DLQ. Mutations by unauthorized roles return **403**.
 - Seed logins (password `password`): `dispatcher@atlas-transport.ma`, `driver@atlas-transport.ma` (Driver → My Jobs), `viewer@atlas-transport.ma`, `admin@atlas-transport.ma`.

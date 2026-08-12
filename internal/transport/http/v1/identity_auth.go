@@ -148,10 +148,5 @@ func (h *Handler) acceptInvite(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{
-		"accessToken": tok.AccessToken,
-		"tokenType":   tok.TokenType,
-		"expiresIn":   tok.ExpiresIn,
-		"user":        user,
-	})
+	h.writeAuthSession(w, http.StatusOK, tok, user, nil)
 }

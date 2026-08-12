@@ -215,6 +215,7 @@ type OrgUser struct {
 	Role       string `json:"role"`
 	Status     string `json:"status"`
 	MFA        bool   `json:"mfa"`
+	MFAEnabled bool   `json:"mfaEnabled"`
 	LastActive string `json:"lastActive"`
 }
 

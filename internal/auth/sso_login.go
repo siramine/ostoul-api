@@ -43,6 +43,8 @@ type SsoLoginService struct {
 	Entitlements EntitlementGate
 	Auditor      Auditor
 	JWT          *JWTManager
+	Refresh      RefreshStore
+	RefreshTTL   time.Duration
 	Client       *http.Client
 	// EntitlementSSO is the billing flag required for JIT (default "sso").
 	EntitlementSSO string
@@ -220,7 +222,22 @@ func (s *SsoLoginService) Callback(ctx context.Context, code, state, idToken str
 		p.UserID = sub
 	}
 	tok, err := s.JWT.Sign(p)
-	return tok, p, err
+	if err != nil {
+		return TokenPair{}, Principal{}, err
+	}
+	if s.Refresh != nil {
+		ttl := s.RefreshTTL
+		if ttl <= 0 {
+			ttl = DefaultRefreshTTL
+		}
+		raw, _, rerr := s.Refresh.Create(ctx, p.TenantID, RefreshSubjectUser, p.UserID, ttl, nil)
+		if rerr != nil {
+			return TokenPair{}, Principal{}, rerr
+		}
+		tok.RefreshToken = raw
+		tok.RefreshExpiresIn = int(ttl.Seconds())
+	}
+	return tok, p, nil
 }
 
 func (s *SsoLoginService) requireSSO(ctx context.Context, tenantID string) error {

@@ -66,6 +66,11 @@ func parseKey(s string) ([]byte, error) {
 	return nil, fmt.Errorf("OSTOUL_SECRETS_KEY must be 32 raw bytes, 64-char hex, or base64 of 32 bytes")
 }
 
+// HasKey reports whether Encrypt will produce enc:v1: ciphertexts.
+func (b *Box) HasKey() bool {
+	return b != nil && b.gcm != nil
+}
+
 // Encrypt seals plaintext. Empty key → returns plaintext unchanged.
 // Values already prefixed with enc:v1: are returned as-is (idempotent).
 func (b *Box) Encrypt(plaintext string) string {

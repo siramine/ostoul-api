@@ -307,13 +307,9 @@ func (h *Handler) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	// IPC W2 / D3: SSO skips Ostoul TOTP (IdP MFA trusted for MVP).
 	h.recordAuditAs(r, user.TenantID, user.Email, "auth.login.sso", user.UserID)
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{
-		"accessToken": tok.AccessToken,
-		"tokenType":   tok.TokenType,
-		"expiresIn":   tok.ExpiresIn,
-		"user":        user,
-	})
+	h.writeAuthSession(w, http.StatusOK, tok, user, nil)
 }
 
 func (h *Handler) downloadGdprRequest(w http.ResponseWriter, r *http.Request) {

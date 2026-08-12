@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ostoul/ostoul-api/internal/auth"
+	"github.com/ostoul/ostoul-api/internal/billing"
 	"github.com/ostoul/ostoul-api/internal/catalog"
 	"github.com/ostoul/ostoul-api/internal/dispatch"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
@@ -15,7 +16,10 @@ import (
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 )
 
-func (h *Handler) requireDispatch(w http.ResponseWriter) bool {
+func (h *Handler) requireDispatch(w http.ResponseWriter, r *http.Request) bool {
+	if !h.requireEntitlement(w, r, billing.EntitlementDispatch) {
+		return false
+	}
 	if h.deps.Dispatch == nil {
 		httpx.WriteError(w, apperr.Internal("dispatch unavailable", nil))
 		return false
@@ -90,7 +94,7 @@ func parseOptTime(s string) *time.Time {
 }
 
 func (h *Handler) listJobs(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	tid, err := tenant(r)
@@ -132,7 +136,7 @@ func (h *Handler) listJobs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) listMyJobs(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	tid, err := tenant(r)
@@ -154,7 +158,7 @@ func (h *Handler) listMyJobs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getJob(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	tid, err := tenant(r)
@@ -175,7 +179,7 @@ func (h *Handler) getJob(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) createJob(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	tid, err := tenant(r)
@@ -244,7 +248,7 @@ func (h *Handler) createJob(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) updateJob(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	tid, err := tenant(r)
@@ -285,7 +289,7 @@ func (h *Handler) updateJob(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) assignJob(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	tid, err := tenant(r)
@@ -318,7 +322,7 @@ func (h *Handler) assignJob(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) setJobStatus(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	tid, err := tenant(r)
@@ -357,7 +361,7 @@ func (h *Handler) setJobStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) jobTimeline(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	tid, err := tenant(r)
@@ -374,7 +378,7 @@ func (h *Handler) jobTimeline(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) addJobStop(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	tid, err := tenant(r)
@@ -409,7 +413,7 @@ func (h *Handler) addJobStop(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) updateJobStop(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	tid, err := tenant(r)
@@ -444,7 +448,7 @@ func (h *Handler) updateJobStop(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) deleteJobStop(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	tid, err := tenant(r)
@@ -460,7 +464,7 @@ func (h *Handler) deleteJobStop(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) reorderJobStops(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	tid, err := tenant(r)
@@ -498,7 +502,7 @@ func (h *Handler) skipJobStop(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) stopAction(w http.ResponseWriter, r *http.Request, action string) {
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	tid, err := tenant(r)
@@ -535,7 +539,7 @@ func (h *Handler) stopAction(w http.ResponseWriter, r *http.Request, action stri
 }
 
 func (h *Handler) submitPOD(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	if h.deps.Storage == nil {
@@ -612,7 +616,7 @@ func (h *Handler) submitPOD(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getPODFile(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDispatch(w) || h.deps.Storage == nil {
+	if !h.requireDispatch(w, r) || h.deps.Storage == nil {
 		httpx.WriteError(w, apperr.Unavailable("storage not configured"))
 		return
 	}
@@ -648,7 +652,7 @@ func (h *Handler) getPODFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) listExceptions(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	tid, err := tenant(r)
@@ -671,7 +675,7 @@ func (h *Handler) listExceptions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) listDVIRTemplates(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	tid, err := tenant(r)
@@ -688,7 +692,7 @@ func (h *Handler) listDVIRTemplates(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) submitDVIR(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	tid, err := tenant(r)
@@ -714,7 +718,7 @@ func (h *Handler) submitDVIR(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) listVehicleDVIR(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	tid, err := tenant(r)
@@ -785,7 +789,7 @@ func (h *Handler) scheduleVehicleService(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *Handler) createFuelLog(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	tid, err := tenant(r)
@@ -818,7 +822,7 @@ func (h *Handler) createFuelLog(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) listFuelLogs(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	tid, err := tenant(r)
@@ -835,7 +839,7 @@ func (h *Handler) listFuelLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getFuelLogReceipt(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDispatch(w) || h.deps.Storage == nil {
+	if !h.requireDispatch(w, r) || h.deps.Storage == nil {
 		httpx.WriteError(w, apperr.Unavailable("storage not configured"))
 		return
 	}
@@ -866,7 +870,7 @@ func (h *Handler) getFuelLogReceipt(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) hitchVehicle(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	tid, err := tenant(r)
@@ -889,7 +893,7 @@ func (h *Handler) hitchVehicle(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) unhitchVehicle(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	tid, err := tenant(r)
@@ -905,7 +909,7 @@ func (h *Handler) unhitchVehicle(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) createDriverShift(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	tid, err := tenant(r)
@@ -941,7 +945,7 @@ func (h *Handler) createDriverShift(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) listDriverShifts(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	tid, err := tenant(r)
@@ -958,7 +962,7 @@ func (h *Handler) listDriverShifts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) canAssignPreview(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	tid, err := tenant(r)

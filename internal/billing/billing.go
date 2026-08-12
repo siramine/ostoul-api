@@ -41,6 +41,8 @@ const (
 	EntitlementRental           = "rental"
 	EntitlementSchoolTransport  = "school_transport"
 	EntitlementImmobilize       = "immobilize"
+	// EntitlementDriverSafety is Enterprise (IPC W4 handlers; constant reserved in W12).
+	EntitlementDriverSafety = "driver_safety"
 )
 
 // Subscription describes a tenant commercial plan.
@@ -149,6 +151,7 @@ func PlanEntitlements(plan string) []string {
 			EntitlementHardwareCatalog, EntitlementOrgBranding, EntitlementSavedViews,
 			EntitlementBranches, EntitlementCustomRoles, EntitlementDataGovernance,
 			EntitlementRental, EntitlementSchoolTransport, EntitlementImmobilize,
+			EntitlementDriverSafety,
 		}
 	default:
 		// Unknown plans get starter capabilities only.

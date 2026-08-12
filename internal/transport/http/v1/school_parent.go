@@ -19,9 +19,9 @@ import (
 func (h *Handler) withParentAuth(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := bearer(r.Header.Get("Authorization"))
-		// EventSource cannot set Authorization; allow query token on live SSE only.
-		if token == "" && allowsQueryAccessToken(r.URL.Path) {
-			token = strings.TrimSpace(r.URL.Query().Get("access_token"))
+		// EventSource cannot set Authorization; school parent live SSE keeps query JWT (IPC W3).
+		if token == "" {
+			token = h.takeQueryAccessToken(w, r)
 		}
 		if token == "" {
 			httpx.WriteError(w, apperr.Unauthorized(""))

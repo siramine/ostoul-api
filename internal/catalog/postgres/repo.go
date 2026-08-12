@@ -460,8 +460,13 @@ func (r *CatalogRepo) ListOtaCampaigns(ctx context.Context, tenantID string) ([]
 
 func (r *CatalogRepo) ListOrgUsers(ctx context.Context, tenantID string) ([]catalog.OrgUser, error) {
 	rows, err := r.Pool.Query(ctx, `
-		SELECT id, tenant_id, COALESCE(user_id, ''), name, email, role, status, mfa, last_active
-		FROM org_users WHERE tenant_id=$1 ORDER BY name`, tenantID)
+		SELECT ou.id, ou.tenant_id, COALESCE(ou.user_id, ''), ou.name, ou.email, ou.role, ou.status,
+			EXISTS (
+				SELECT 1 FROM user_mfa m
+				WHERE m.user_id = ou.user_id AND m.enabled_at IS NOT NULL
+			) AS mfa_enabled,
+			ou.last_active
+		FROM org_users ou WHERE ou.tenant_id=$1 ORDER BY ou.name`, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -469,9 +474,10 @@ func (r *CatalogRepo) ListOrgUsers(ctx context.Context, tenantID string) ([]cata
 	var out []catalog.OrgUser
 	for rows.Next() {
 		var u catalog.OrgUser
-		if err := rows.Scan(&u.ID, &u.TenantID, &u.UserID, &u.Name, &u.Email, &u.Role, &u.Status, &u.MFA, &u.LastActive); err != nil {
+		if err := rows.Scan(&u.ID, &u.TenantID, &u.UserID, &u.Name, &u.Email, &u.Role, &u.Status, &u.MFAEnabled, &u.LastActive); err != nil {
 			return nil, err
 		}
+		u.MFA = u.MFAEnabled
 		out = append(out, u)
 	}
 	return out, rows.Err()
@@ -480,12 +486,18 @@ func (r *CatalogRepo) ListOrgUsers(ctx context.Context, tenantID string) ([]cata
 func (r *CatalogRepo) GetOrgUser(ctx context.Context, tenantID, id string) (catalog.OrgUser, error) {
 	var u catalog.OrgUser
 	err := r.Pool.QueryRow(ctx, `
-		SELECT id, tenant_id, COALESCE(user_id, ''), name, email, role, status, mfa, last_active
-		FROM org_users WHERE id=$1 AND tenant_id=$2`, id, tenantID).
-		Scan(&u.ID, &u.TenantID, &u.UserID, &u.Name, &u.Email, &u.Role, &u.Status, &u.MFA, &u.LastActive)
+		SELECT ou.id, ou.tenant_id, COALESCE(ou.user_id, ''), ou.name, ou.email, ou.role, ou.status,
+			EXISTS (
+				SELECT 1 FROM user_mfa m
+				WHERE m.user_id = ou.user_id AND m.enabled_at IS NOT NULL
+			) AS mfa_enabled,
+			ou.last_active
+		FROM org_users ou WHERE ou.id=$1 AND ou.tenant_id=$2`, id, tenantID).
+		Scan(&u.ID, &u.TenantID, &u.UserID, &u.Name, &u.Email, &u.Role, &u.Status, &u.MFAEnabled, &u.LastActive)
 	if err != nil {
 		return catalog.OrgUser{}, apperr.NotFound("user")
 	}
+	u.MFA = u.MFAEnabled
 	return u, nil
 }
 

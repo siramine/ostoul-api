@@ -18,6 +18,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/devices"
 	"github.com/ostoul/ostoul-api/internal/dispatch"
 	"github.com/ostoul/ostoul-api/internal/dispatchops"
+	"github.com/ostoul/ostoul-api/internal/compliancefiling"
 	"github.com/ostoul/ostoul-api/internal/drivercompliance"
 	"github.com/ostoul/ostoul-api/internal/exports"
 	"github.com/ostoul/ostoul-api/internal/flags"
@@ -34,6 +35,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/onboarding"
 	"github.com/ostoul/ostoul-api/internal/outbox"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
+	"github.com/ostoul/ostoul-api/internal/platform/observ"
 	"github.com/ostoul/ostoul-api/internal/platform/ratelimit"
 	"github.com/ostoul/ostoul-api/internal/platform/storage"
 	"github.com/ostoul/ostoul-api/internal/realtime"
@@ -75,7 +77,7 @@ type TripPlayback interface {
 
 type Dependencies struct {
 	Auth       auth.Authenticator
-	AuthSvc    auth.Service
+	AuthSvc    *auth.AppService
 	Membership auth.UserLookup
 	// Orgs updates tenant display profile (optional; nil when store is memory-only).
 	Orgs               auth.OrgProfile
@@ -104,6 +106,7 @@ type Dependencies struct {
 	Roles              roles.Service
 	Maintenance        maintenance.Service
 	DriverCompliance   drivercompliance.Service
+	ComplianceFilings  compliancefiling.Service
 	DispatchOps        dispatchops.Service
 	SavedViews         savedviews.Service
 	Retention          retention.Service
@@ -118,6 +121,12 @@ type Dependencies struct {
 	SignupEnabled bool
 	// AllowBillingPlanPatch enables break-glass Admin PATCH /billing/plan when Stripe is configured.
 	AllowBillingPlanPatch bool
+	// AllowQueryAccessToken permits org fleet SSE/WS ?access_token= outside production (IPC W3).
+	AllowQueryAccessToken bool
+	// SessionCookies enables Phase B HttpOnly refresh cookie (OSTOUL_SESSION_COOKIES=1).
+	SessionCookies bool
+	// Metrics records auth_query_token_* counters (optional; nil in most unit tests).
+	Metrics *observ.Registry
 	// Signup provisions tenant + Admin; typically bootstrap.HTTPSignup.
 	Signup func(ctx context.Context, req bootstrap.SignupRequest) (bootstrap.SignupResult, error)
 	// Identity handles verify / reset / change-password / invite accept.
@@ -182,6 +191,9 @@ func NewHandler(deps Dependencies) *Handler {
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !h.enforceCookieCSRF(w, r) {
+		return
+	}
 	h.mux.ServeHTTP(w, r)
 }
 
@@ -200,6 +212,10 @@ func (h *Handler) routes() {
 	h.mux.HandleFunc("POST /api/v1/auth/reset-password", h.resetPassword)
 	h.mux.Handle("POST /api/v1/auth/change-password", h.withAuth(h.changePassword))
 	h.mux.HandleFunc("POST /api/v1/auth/accept-invite", h.acceptInvite)
+	h.mux.HandleFunc("POST /api/v1/auth/mfa/totp/setup", h.mfaTotpSetup)
+	h.mux.HandleFunc("POST /api/v1/auth/mfa/totp/confirm", h.mfaTotpConfirm)
+	h.mux.Handle("POST /api/v1/auth/mfa/totp/disable", h.withAuth(h.mfaTotpDisable))
+	h.mux.HandleFunc("POST /api/v1/auth/mfa/totp/verify", h.mfaTotpVerify)
 	h.mux.HandleFunc("GET /api/v1/auth/sso/discover", h.ssoDiscover)
 	h.mux.HandleFunc("POST /api/v1/auth/sso/start", h.ssoStart)
 	h.mux.HandleFunc("POST /api/v1/auth/sso/callback", h.ssoCallback)
@@ -228,31 +244,31 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/overview/distance-trend", h.withAuth(h.overviewDistanceTrend))
 	h.mux.Handle("GET /api/v1/overview/active-trips", h.withAuth(h.overviewActiveTrips))
 	h.mux.Handle("GET /api/v1/overview/recent-alerts", h.withAuth(h.overviewRecentAlerts))
-	h.mux.Handle("GET /api/v1/vehicles/positions", h.withAuth(h.listPositions))
-	h.mux.Handle("GET /api/v1/stream/positions", h.withAuth(h.streamPositions))
-	h.mux.Handle("GET /api/v1/stream/alerts", h.withAuth(h.streamAlerts))
-	h.mux.Handle("GET /api/v1/ws/fleet", h.withAuth(h.fleetWebSocket))
-	h.mux.Handle("GET /api/v1/map/cities", h.withAuth(h.listMapCities))
+	h.mux.Handle("GET /api/v1/vehicles/positions", h.withAuthEnt(billing.EntitlementFleet, h.listPositions))
+	h.mux.Handle("GET /api/v1/stream/positions", h.withAuthEnt(billing.EntitlementFleet, h.streamPositions))
+	h.mux.Handle("GET /api/v1/stream/alerts", h.withAuthEnt(billing.EntitlementAlerts, h.streamAlerts))
+	h.mux.Handle("GET /api/v1/ws/fleet", h.withAuthEnt(billing.EntitlementFleet, h.fleetWebSocket))
+	h.mux.Handle("GET /api/v1/map/cities", h.withAuthEnt(billing.EntitlementFleet, h.listMapCities))
 
-	h.mux.Handle("GET /api/v1/fleets", h.withAuth(h.listFleets))
-	h.mux.Handle("POST /api/v1/fleets", h.withWrite(h.createFleet))
-	h.mux.Handle("GET /api/v1/fleets/{id}", h.withAuth(h.getFleet))
-	h.mux.Handle("DELETE /api/v1/fleets/{id}", h.withWrite(h.deleteFleet))
-	h.mux.Handle("POST /api/v1/fleets/{id}/restore", h.withAdmin(h.restoreFleet))
+	h.mux.Handle("GET /api/v1/fleets", h.withAuthEnt(billing.EntitlementFleet, h.listFleets))
+	h.mux.Handle("POST /api/v1/fleets", h.withWriteEnt(billing.EntitlementFleet, h.createFleet))
+	h.mux.Handle("GET /api/v1/fleets/{id}", h.withAuthEnt(billing.EntitlementFleet, h.getFleet))
+	h.mux.Handle("DELETE /api/v1/fleets/{id}", h.withWriteEnt(billing.EntitlementFleet, h.deleteFleet))
+	h.mux.Handle("POST /api/v1/fleets/{id}/restore", h.withAdminEnt(billing.EntitlementFleet, h.restoreFleet))
 
-	h.mux.Handle("GET /api/v1/vehicles", h.withAuth(h.listVehicles))
-	h.mux.Handle("POST /api/v1/vehicles", h.withWrite(h.createVehicle))
-	h.mux.Handle("GET /api/v1/vehicles/{id}", h.withAuth(h.getVehicle))
-	h.mux.Handle("PATCH /api/v1/vehicles/{id}", h.withWrite(h.updateVehicle))
-	h.mux.Handle("DELETE /api/v1/vehicles/{id}", h.withWrite(h.deleteVehicle))
-	h.mux.Handle("POST /api/v1/vehicles/{id}/restore", h.withAdmin(h.restoreVehicle))
-	h.mux.Handle("POST /api/v1/vehicles/{id}/assign-driver", h.withWrite(h.assignVehicleDriver))
-	h.mux.Handle("POST /api/v1/vehicles/{id}/schedule-service", h.withWrite(h.scheduleVehicleService))
-	h.mux.Handle("POST /api/v1/vehicles/{id}/hitch", h.withWrite(h.hitchVehicle))
-	h.mux.Handle("POST /api/v1/vehicles/{id}/unhitch", h.withWrite(h.unhitchVehicle))
-	h.mux.Handle("GET /api/v1/vehicles/{id}/dvir", h.withAuth(h.listVehicleDVIR))
-	h.mux.Handle("PUT /api/v1/vehicles/{id}/photo", h.withWrite(h.putVehiclePhoto))
-	h.mux.Handle("DELETE /api/v1/vehicles/{id}/photo", h.withWrite(h.deleteVehiclePhoto))
+	h.mux.Handle("GET /api/v1/vehicles", h.withAuthEnt(billing.EntitlementFleet, h.listVehicles))
+	h.mux.Handle("POST /api/v1/vehicles", h.withWriteEnt(billing.EntitlementFleet, h.createVehicle))
+	h.mux.Handle("GET /api/v1/vehicles/{id}", h.withAuthEnt(billing.EntitlementFleet, h.getVehicle))
+	h.mux.Handle("PATCH /api/v1/vehicles/{id}", h.withWriteEnt(billing.EntitlementFleet, h.updateVehicle))
+	h.mux.Handle("DELETE /api/v1/vehicles/{id}", h.withWriteEnt(billing.EntitlementFleet, h.deleteVehicle))
+	h.mux.Handle("POST /api/v1/vehicles/{id}/restore", h.withAdminEnt(billing.EntitlementFleet, h.restoreVehicle))
+	h.mux.Handle("POST /api/v1/vehicles/{id}/assign-driver", h.withWriteEnt(billing.EntitlementFleet, h.assignVehicleDriver))
+	h.mux.Handle("POST /api/v1/vehicles/{id}/schedule-service", h.withWriteEnt(billing.EntitlementFleet, h.scheduleVehicleService))
+	h.mux.Handle("POST /api/v1/vehicles/{id}/hitch", h.withWriteEnt(billing.EntitlementFleet, h.hitchVehicle))
+	h.mux.Handle("POST /api/v1/vehicles/{id}/unhitch", h.withWriteEnt(billing.EntitlementFleet, h.unhitchVehicle))
+	h.mux.Handle("GET /api/v1/vehicles/{id}/dvir", h.withAuthEnt(billing.EntitlementFleet, h.listVehicleDVIR))
+	h.mux.Handle("PUT /api/v1/vehicles/{id}/photo", h.withWriteEnt(billing.EntitlementFleet, h.putVehiclePhoto))
+	h.mux.Handle("DELETE /api/v1/vehicles/{id}/photo", h.withWriteEnt(billing.EntitlementFleet, h.deleteVehiclePhoto))
 
 	h.mux.Handle("GET /api/v1/files/{entityType}/{entityId}/photo", h.withAuth(h.getEntityPhoto))
 
@@ -545,44 +561,44 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/driver-shifts", h.withAuth(h.listDriverShifts))
 	h.mux.Handle("POST /api/v1/driver-shifts", h.withDriverWrite(h.createDriverShift))
 
-	h.mux.Handle("GET /api/v1/devices", h.withAuth(h.listDevices))
-	h.mux.Handle("POST /api/v1/devices", h.withWrite(h.createDevice))
-	h.mux.Handle("GET /api/v1/devices/{id}", h.withAuth(h.getDevice))
-	h.mux.Handle("DELETE /api/v1/devices/{id}", h.withWrite(h.deleteDevice))
-	h.mux.Handle("POST /api/v1/devices/{id}/restore", h.withAdmin(h.restoreDevice))
-	h.mux.Handle("POST /api/v1/devices/{id}/configure", h.withWrite(h.configureDevice))
-	h.mux.Handle("POST /api/v1/devices/{id}/reboot", h.withWrite(h.rebootDevice))
-	h.mux.Handle("POST /api/v1/devices/{id}/assign", h.withWrite(h.assignDevice))
-	h.mux.Handle("POST /api/v1/devices/{id}/unassign", h.withWrite(h.unassignDevice))
-	h.mux.Handle("GET /api/v1/devices/{id}/assignments", h.withAuth(h.listDeviceAssignments))
+	h.mux.Handle("GET /api/v1/devices", h.withAuthEnt(billing.EntitlementFleet, h.listDevices))
+	h.mux.Handle("POST /api/v1/devices", h.withWriteEnt(billing.EntitlementFleet, h.createDevice))
+	h.mux.Handle("GET /api/v1/devices/{id}", h.withAuthEnt(billing.EntitlementFleet, h.getDevice))
+	h.mux.Handle("DELETE /api/v1/devices/{id}", h.withWriteEnt(billing.EntitlementFleet, h.deleteDevice))
+	h.mux.Handle("POST /api/v1/devices/{id}/restore", h.withAdminEnt(billing.EntitlementFleet, h.restoreDevice))
+	h.mux.Handle("POST /api/v1/devices/{id}/configure", h.withWriteEnt(billing.EntitlementFleet, h.configureDevice))
+	h.mux.Handle("POST /api/v1/devices/{id}/reboot", h.withWriteEnt(billing.EntitlementFleet, h.rebootDevice))
+	h.mux.Handle("POST /api/v1/devices/{id}/assign", h.withWriteEnt(billing.EntitlementFleet, h.assignDevice))
+	h.mux.Handle("POST /api/v1/devices/{id}/unassign", h.withWriteEnt(billing.EntitlementFleet, h.unassignDevice))
+	h.mux.Handle("GET /api/v1/devices/{id}/assignments", h.withAuthEnt(billing.EntitlementFleet, h.listDeviceAssignments))
 
-	h.mux.Handle("GET /api/v1/alerts", h.withAuth(h.listAlerts))
-	h.mux.Handle("POST /api/v1/alerts/bulk-acknowledge", h.withWrite(h.bulkAcknowledgeAlerts))
-	h.mux.Handle("POST /api/v1/alerts/bulk-resolve", h.withWrite(h.bulkResolveAlerts))
-	h.mux.Handle("GET /api/v1/alerts/{id}", h.withAuth(h.getAlert))
-	h.mux.Handle("POST /api/v1/alerts/{id}/acknowledge", h.withWrite(h.ackAlert))
-	h.mux.Handle("POST /api/v1/alerts/{id}/resolve", h.withWrite(h.resolveAlert))
-	h.mux.Handle("POST /api/v1/alerts/{id}/assign", h.withWrite(h.assignAlert))
-	h.mux.Handle("PATCH /api/v1/alerts/{id}/notes", h.withWrite(h.patchAlertNotes))
+	h.mux.Handle("GET /api/v1/alerts", h.withAuthEnt(billing.EntitlementAlerts, h.listAlerts))
+	h.mux.Handle("POST /api/v1/alerts/bulk-acknowledge", h.withWriteEnt(billing.EntitlementAlerts, h.bulkAcknowledgeAlerts))
+	h.mux.Handle("POST /api/v1/alerts/bulk-resolve", h.withWriteEnt(billing.EntitlementAlerts, h.bulkResolveAlerts))
+	h.mux.Handle("GET /api/v1/alerts/{id}", h.withAuthEnt(billing.EntitlementAlerts, h.getAlert))
+	h.mux.Handle("POST /api/v1/alerts/{id}/acknowledge", h.withWriteEnt(billing.EntitlementAlerts, h.ackAlert))
+	h.mux.Handle("POST /api/v1/alerts/{id}/resolve", h.withWriteEnt(billing.EntitlementAlerts, h.resolveAlert))
+	h.mux.Handle("POST /api/v1/alerts/{id}/assign", h.withWriteEnt(billing.EntitlementAlerts, h.assignAlert))
+	h.mux.Handle("PATCH /api/v1/alerts/{id}/notes", h.withWriteEnt(billing.EntitlementAlerts, h.patchAlertNotes))
 
-	h.mux.Handle("GET /api/v1/trips", h.withAuth(h.listTrips))
-	h.mux.Handle("GET /api/v1/trips/{id}", h.withAuth(h.getTrip))
-	h.mux.Handle("GET /api/v1/trips/{id}/route", h.withAuth(h.getTripRoute))
-	h.mux.Handle("GET /api/v1/trips/{id}/events", h.withAuth(h.listTripEvents))
-	h.mux.Handle("GET /api/v1/trips/{id}/series", h.withAuth(h.getTripSeries))
+	h.mux.Handle("GET /api/v1/trips", h.withAuthEnt(billing.EntitlementTrips, h.listTrips))
+	h.mux.Handle("GET /api/v1/trips/{id}", h.withAuthEnt(billing.EntitlementTrips, h.getTrip))
+	h.mux.Handle("GET /api/v1/trips/{id}/route", h.withAuthEnt(billing.EntitlementTrips, h.getTripRoute))
+	h.mux.Handle("GET /api/v1/trips/{id}/events", h.withAuthEnt(billing.EntitlementTrips, h.listTripEvents))
+	h.mux.Handle("GET /api/v1/trips/{id}/series", h.withAuthEnt(billing.EntitlementTrips, h.getTripSeries))
 
-	h.mux.Handle("GET /api/v1/geofences", h.withAuth(h.listGeofences))
-	h.mux.Handle("POST /api/v1/geofences", h.withWrite(h.createGeofence))
-	h.mux.Handle("GET /api/v1/geofences/{id}", h.withAuth(h.getGeofence))
-	h.mux.Handle("PATCH /api/v1/geofences/{id}", h.withWrite(h.updateGeofence))
-	h.mux.Handle("DELETE /api/v1/geofences/{id}", h.withWrite(h.deleteGeofence))
-	h.mux.Handle("POST /api/v1/geofences/{id}/restore", h.withAdmin(h.restoreGeofence))
-	h.mux.Handle("PATCH /api/v1/geofences/{id}/active", h.withWrite(h.setGeofenceActive))
+	h.mux.Handle("GET /api/v1/geofences", h.withAuthEnt(billing.EntitlementFleet, h.listGeofences))
+	h.mux.Handle("POST /api/v1/geofences", h.withWriteEnt(billing.EntitlementFleet, h.createGeofence))
+	h.mux.Handle("GET /api/v1/geofences/{id}", h.withAuthEnt(billing.EntitlementFleet, h.getGeofence))
+	h.mux.Handle("PATCH /api/v1/geofences/{id}", h.withWriteEnt(billing.EntitlementFleet, h.updateGeofence))
+	h.mux.Handle("DELETE /api/v1/geofences/{id}", h.withWriteEnt(billing.EntitlementFleet, h.deleteGeofence))
+	h.mux.Handle("POST /api/v1/geofences/{id}/restore", h.withAdminEnt(billing.EntitlementFleet, h.restoreGeofence))
+	h.mux.Handle("PATCH /api/v1/geofences/{id}/active", h.withWriteEnt(billing.EntitlementFleet, h.setGeofenceActive))
 
-	h.mux.Handle("GET /api/v1/alert-rules", h.withAuth(h.listAlertRules))
-	h.mux.Handle("POST /api/v1/alert-rules", h.withWrite(h.createAlertRule))
-	h.mux.Handle("PATCH /api/v1/alert-rules/{id}", h.withWrite(h.updateAlertRule))
-	h.mux.Handle("DELETE /api/v1/alert-rules/{id}", h.withWrite(h.deleteAlertRule))
+	h.mux.Handle("GET /api/v1/alert-rules", h.withAuthEnt(billing.EntitlementAlerts, h.listAlertRules))
+	h.mux.Handle("POST /api/v1/alert-rules", h.withWriteEnt(billing.EntitlementAlerts, h.createAlertRule))
+	h.mux.Handle("PATCH /api/v1/alert-rules/{id}", h.withWriteEnt(billing.EntitlementAlerts, h.updateAlertRule))
+	h.mux.Handle("DELETE /api/v1/alert-rules/{id}", h.withWriteEnt(billing.EntitlementAlerts, h.deleteAlertRule))
 
 	h.mux.Handle("GET /api/v1/drivers", h.withAuth(h.listDrivers))
 	h.mux.Handle("POST /api/v1/drivers", h.withWrite(h.createDriver))
@@ -611,14 +627,14 @@ func (h *Handler) routes() {
 	h.mux.Handle("DELETE /api/v1/drivers/{id}/incidents/{incidentId}", h.withWrite(h.deleteDriverIncident))
 	h.mux.Handle("POST /api/v1/driver-messages/{id}/read", h.withDriverWrite(h.markDriverMessageRead))
 
-	h.mux.Handle("GET /api/v1/assets", h.withAuth(h.listAssets))
-	h.mux.Handle("POST /api/v1/assets", h.withWrite(h.createAsset))
-	h.mux.Handle("GET /api/v1/assets/{id}", h.withAuth(h.getAsset))
-	h.mux.Handle("PATCH /api/v1/assets/{id}", h.withWrite(h.updateAsset))
-	h.mux.Handle("DELETE /api/v1/assets/{id}", h.withWrite(h.deleteAsset))
-	h.mux.Handle("POST /api/v1/assets/{id}/restore", h.withAdmin(h.restoreAsset))
-	h.mux.Handle("PUT /api/v1/assets/{id}/photo", h.withWrite(h.putAssetPhoto))
-	h.mux.Handle("DELETE /api/v1/assets/{id}/photo", h.withWrite(h.deleteAssetPhoto))
+	h.mux.Handle("GET /api/v1/assets", h.withAuthEnt(billing.EntitlementFleet, h.listAssets))
+	h.mux.Handle("POST /api/v1/assets", h.withWriteEnt(billing.EntitlementFleet, h.createAsset))
+	h.mux.Handle("GET /api/v1/assets/{id}", h.withAuthEnt(billing.EntitlementFleet, h.getAsset))
+	h.mux.Handle("PATCH /api/v1/assets/{id}", h.withWriteEnt(billing.EntitlementFleet, h.updateAsset))
+	h.mux.Handle("DELETE /api/v1/assets/{id}", h.withWriteEnt(billing.EntitlementFleet, h.deleteAsset))
+	h.mux.Handle("POST /api/v1/assets/{id}/restore", h.withAdminEnt(billing.EntitlementFleet, h.restoreAsset))
+	h.mux.Handle("PUT /api/v1/assets/{id}/photo", h.withWriteEnt(billing.EntitlementFleet, h.putAssetPhoto))
+	h.mux.Handle("DELETE /api/v1/assets/{id}/photo", h.withWriteEnt(billing.EntitlementFleet, h.deleteAssetPhoto))
 
 	h.mux.Handle("GET /api/v1/vehicle-classes", h.withAuth(h.listVehicleClasses))
 	h.mux.Handle("POST /api/v1/vehicle-classes", h.withWrite(h.createVehicleClass))
@@ -656,6 +672,12 @@ func (h *Handler) routes() {
 	h.mux.Handle("POST /api/v1/compliance/documents", h.withWrite(h.createComplianceDoc))
 	h.mux.Handle("GET /api/v1/compliance/documents/{id}/download", h.withAuth(h.downloadComplianceDoc))
 	h.mux.Handle("GET /api/v1/compliance/ifta/crossings", h.withAuth(h.listIftaCrossings))
+	h.mux.Handle("GET /api/v1/compliance/filings", h.withAuth(h.listComplianceFilings))
+	h.mux.Handle("POST /api/v1/compliance/filings", h.withWrite(h.createComplianceFiling))
+	h.mux.Handle("POST /api/v1/compliance/filings/{id}/package", h.withWrite(h.packageComplianceFiling))
+	h.mux.Handle("POST /api/v1/compliance/filings/{id}/submit", h.withWrite(h.submitComplianceFiling))
+	h.mux.Handle("POST /api/v1/compliance/filings/{id}/archive", h.withWrite(h.archiveComplianceFiling))
+	h.mux.Handle("GET /api/v1/compliance/filings/{id}/download", h.withAuth(h.downloadComplianceFiling))
 
 	h.mux.Handle("GET /api/v1/webhooks", h.withAuth(h.listWebhooks))
 	h.mux.Handle("POST /api/v1/webhooks", h.withWrite(h.createWebhook))
@@ -813,11 +835,8 @@ func (h *Handler) require(perm auth.Permission, next http.HandlerFunc) http.Hand
 			token = bearerFromWSProtocols(r.Header.Get("Sec-WebSocket-Protocol"))
 		}
 		if token == "" {
-			// Legacy EventSource and WS clients that cannot set Authorization /
-			// Sec-WebSocket-Protocol: allow query token only on streams/WS.
-			if allowsQueryAccessToken(r.URL.Path) {
-				token = strings.TrimSpace(r.URL.Query().Get("access_token"))
-			}
+			// Query JWT only on stream/WS paths; org fleet gated by env (IPC W3).
+			token = h.takeQueryAccessToken(w, r)
 		}
 		p, err := h.deps.Auth.Authenticate(r.Context(), token)
 		if err != nil {
@@ -905,51 +924,59 @@ func bearerFromWSProtocols(header string) string {
 	return ""
 }
 
-func allowsQueryAccessToken(path string) bool {
-	if strings.HasPrefix(path, "/api/v1/stream/") || path == "/api/v1/ws/fleet" {
-		return true
-	}
-	// Parent live SSE (EventSource cannot set Authorization).
+const queryAccessTokenWarn = "query-access-token-deprecated; use Authorization or Sec-WebSocket-Protocol"
+
+func isOrgStreamQueryPath(path string) bool {
+	return strings.HasPrefix(path, "/api/v1/stream/") || path == "/api/v1/ws/fleet"
+}
+
+func isSchoolParentStreamQueryPath(path string) bool {
+	// Parent live SSE (EventSource cannot set Authorization) — temporary IPC W3 exception.
 	return strings.HasSuffix(path, "/live/stream") && strings.Contains(path, "/school/parent/students/")
+}
+
+func allowsQueryAccessToken(path string) bool {
+	return isOrgStreamQueryPath(path) || isSchoolParentStreamQueryPath(path)
+}
+
+// orgQueryAccessTokenAllowed is false in production; otherwise honors AllowQueryAccessToken
+// (default true only in development).
+func (h *Handler) orgQueryAccessTokenAllowed() bool {
+	if strings.EqualFold(strings.TrimSpace(h.deps.Env), "production") {
+		return false
+	}
+	return h.deps.AllowQueryAccessToken
+}
+
+func (h *Handler) incQueryTokenMetric(name, kind string) {
+	if h.deps.Metrics == nil {
+		return
+	}
+	h.deps.Metrics.Inc(name, map[string]string{"kind": kind})
+}
+
+// takeQueryAccessToken returns ?access_token= when the path and env gate allow it.
+// Rejected org query JWTs increment auth_query_token_rejected_total and return "".
+func (h *Handler) takeQueryAccessToken(w http.ResponseWriter, r *http.Request) string {
+	q := strings.TrimSpace(r.URL.Query().Get("access_token"))
+	if q == "" || !allowsQueryAccessToken(r.URL.Path) {
+		return ""
+	}
+	if isSchoolParentStreamQueryPath(r.URL.Path) {
+		h.incQueryTokenMetric("auth_query_token_accepted_total", "school_parent")
+		return q
+	}
+	if !h.orgQueryAccessTokenAllowed() {
+		h.incQueryTokenMetric("auth_query_token_rejected_total", "org")
+		return ""
+	}
+	h.incQueryTokenMetric("auth_query_token_accepted_total", "org")
+	w.Header().Set("X-Ostoul-Warn", queryAccessTokenWarn)
+	return q
 }
 
 func tenant(r *http.Request) (string, error) {
 	return tenants.Require(r.Context())
-}
-
-func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
-	if h.deps.AuthSvc == nil {
-		httpx.WriteError(w, apperr.Internal("auth service unavailable", nil))
-		return
-	}
-	var body struct {
-		Email    string `json:"email"`
-		Password string `json:"password"`
-	}
-	if err := httpx.DecodeJSON(r, &body); err != nil {
-		httpx.WriteError(w, err)
-		return
-	}
-	if !h.allowAuthAttempt(w, r, body.Email) {
-		return
-	}
-	tok, user, err := h.deps.AuthSvc.Login(r.Context(), body.Email, body.Password)
-	if err != nil {
-		httpx.WriteError(w, err)
-		return
-	}
-	h.recordAuditAs(r, user.TenantID, user.Email, "auth.login", user.UserID)
-	resp := map[string]any{
-		"accessToken": tok.AccessToken,
-		"tokenType":   tok.TokenType,
-		"expiresIn":   tok.ExpiresIn,
-		"user":        user,
-	}
-	if tok.RefreshToken != "" {
-		resp["refreshToken"] = tok.RefreshToken
-		resp["refreshExpiresIn"] = tok.RefreshExpiresIn
-	}
-	httpx.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (h *Handler) refreshSession(w http.ResponseWriter, r *http.Request) {
@@ -960,30 +987,25 @@ func (h *Handler) refreshSession(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		RefreshToken string `json:"refreshToken"`
 	}
-	if err := httpx.DecodeJSON(r, &body); err != nil {
+	if err := decodeJSONOptional(r, &body); err != nil {
 		httpx.WriteError(w, err)
+		return
+	}
+	raw := refreshTokenFromRequest(r, body.RefreshToken)
+	if raw == "" {
+		httpx.WriteError(w, apperr.Validation("refreshToken is required", apperr.FieldIssue{Field: "refreshToken", Issue: "required"}))
 		return
 	}
 	if !h.allowAuthAttempt(w, r, "refresh") {
 		return
 	}
-	tok, user, err := h.deps.AuthSvc.RefreshSession(r.Context(), body.RefreshToken)
+	tok, user, err := h.deps.AuthSvc.RefreshSession(r.Context(), raw)
 	if err != nil {
 		httpx.WriteError(w, err)
 		return
 	}
 	h.recordAuditAs(r, user.TenantID, user.Email, "auth.refresh", user.UserID)
-	resp := map[string]any{
-		"accessToken": tok.AccessToken,
-		"tokenType":   tok.TokenType,
-		"expiresIn":   tok.ExpiresIn,
-		"user":        user,
-	}
-	if tok.RefreshToken != "" {
-		resp["refreshToken"] = tok.RefreshToken
-		resp["refreshExpiresIn"] = tok.RefreshExpiresIn
-	}
-	httpx.WriteJSON(w, http.StatusOK, resp)
+	h.writeAuthSession(w, http.StatusOK, tok, user, nil)
 }
 
 func (h *Handler) signup(w http.ResponseWriter, r *http.Request) {
@@ -1064,11 +1086,7 @@ func (h *Handler) signup(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusCreated, map[string]any{
-		"accessToken":               tok.AccessToken,
-		"tokenType":                 tok.TokenType,
-		"expiresIn":                 tok.ExpiresIn,
-		"user":                      user,
+	h.writeAuthSession(w, http.StatusCreated, tok, user, map[string]any{
 		"requiresEmailVerification": false,
 	})
 }
@@ -1111,11 +1129,18 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 			prefs = pr
 		}
 	}
+	mfaEnabled := false
+	if h.deps.AuthSvc != nil {
+		if on, err := h.deps.AuthSvc.MFAEnabled(r.Context(), p.UserID); err == nil {
+			mfaEnabled = on
+		}
+	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"user":              p,
 		"roles":             p.Roles,
 		"notificationPrefs": prefs,
 		"providers":         providers,
+		"mfaEnabled":        mfaEnabled,
 	})
 }
 
@@ -1166,6 +1191,7 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 	if h.deps.AuthSvc != nil {
 		_ = h.deps.AuthSvc.Logout(r.Context(), token)
 	}
+	h.clearRefreshCookie(w)
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -59,6 +59,7 @@ func (h *Handler) patchOrg(w http.ResponseWriter, r *http.Request) {
 		ReportHeader   string `json:"reportHeader"`
 		ReportFooter   string `json:"reportFooter"`
 		Currency       string `json:"currency"`
+		MFARequired    *bool  `json:"mfaRequired"`
 	}
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		httpx.WriteError(w, err)
@@ -73,6 +74,7 @@ func (h *Handler) patchOrg(w http.ResponseWriter, r *http.Request) {
 		ReportHeader:  body.ReportHeader,
 		ReportFooter:  body.ReportFooter,
 		Currency:      body.Currency,
+		MFARequired:   body.MFARequired,
 	})
 	if err != nil {
 		httpx.WriteError(w, err)
@@ -81,6 +83,9 @@ func (h *Handler) patchOrg(w http.ResponseWriter, r *http.Request) {
 	action := "org.update"
 	if body.UpdateBranding {
 		action = "org.branding.update"
+	}
+	if body.MFARequired != nil {
+		action = "org.mfa_required.update"
 	}
 	h.recordAudit(r, tid, action, tid)
 	httpx.WriteJSON(w, http.StatusOK, org)

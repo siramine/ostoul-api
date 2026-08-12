@@ -136,6 +136,24 @@ func TestPlanEntitlements(t *testing.T) {
 	if !billing.HasEntitlement("enterprise", billing.EntitlementImmobilize) {
 		t.Fatal("enterprise must include immobilize")
 	}
+	if billing.HasEntitlement("professional", billing.EntitlementDriverSafety) {
+		t.Fatal("professional must not include driver_safety")
+	}
+	if !billing.HasEntitlement("enterprise", billing.EntitlementDriverSafety) {
+		t.Fatal("enterprise must include driver_safety")
+	}
+	if !billing.HasEntitlement("starter", billing.EntitlementFleet) {
+		t.Fatal("starter must include fleet")
+	}
+	if !billing.HasEntitlement("starter", billing.EntitlementAlerts) {
+		t.Fatal("starter must include alerts")
+	}
+	if !billing.HasEntitlement("starter", billing.EntitlementTrips) {
+		t.Fatal("starter must include trips")
+	}
+	if !billing.HasEntitlement("starter", billing.EntitlementDispatch) {
+		t.Fatal("starter must include dispatch")
+	}
 }
 
 func TestInactiveSubscription(t *testing.T) {

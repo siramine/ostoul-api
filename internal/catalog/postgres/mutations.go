@@ -801,10 +801,12 @@ func (r *CatalogRepo) CreateOrgUser(ctx context.Context, u catalog.OrgUser) (cat
 	}
 
 	u.UserID = authID
+	u.MFA = false
+	u.MFAEnabled = false
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO org_users (id, tenant_id, user_id, name, email, role, status, mfa, last_active)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-		u.ID, u.TenantID, u.UserID, u.Name, u.Email, u.Role, u.Status, u.MFA, u.LastActive); err != nil {
+		u.ID, u.TenantID, u.UserID, u.Name, u.Email, u.Role, u.Status, false, u.LastActive); err != nil {
 		return catalog.OrgUser{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -828,16 +830,26 @@ func (r *CatalogRepo) UpdateOrgUser(ctx context.Context, u catalog.OrgUser) (cat
 		return catalog.OrgUser{}, apperr.NotFound("user")
 	}
 
+	mfaCache := false
+	if linkedUserID != "" {
+		_ = tx.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM user_mfa m WHERE m.user_id=$1 AND m.enabled_at IS NOT NULL
+			)`, linkedUserID).Scan(&mfaCache)
+	}
+
 	tag, err := tx.Exec(ctx, `
 		UPDATE org_users SET name=$3, email=$4, role=$5, status=$6, mfa=$7, last_active=$8
 		WHERE id=$1 AND tenant_id=$2`,
-		u.ID, u.TenantID, u.Name, u.Email, u.Role, u.Status, u.MFA, u.LastActive)
+		u.ID, u.TenantID, u.Name, u.Email, u.Role, u.Status, mfaCache, u.LastActive)
 	if err != nil {
 		return catalog.OrgUser{}, err
 	}
 	if tag.RowsAffected() == 0 {
 		return catalog.OrgUser{}, apperr.NotFound("user")
 	}
+	u.MFA = mfaCache
+	u.MFAEnabled = mfaCache
 
 	if linkedUserID != "" {
 		if _, err := tx.Exec(ctx, `

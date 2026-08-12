@@ -17,7 +17,7 @@ func (h *Handler) createTrackingLink(w http.ResponseWriter, r *http.Request) {
 	if !h.requireEntitlement(w, r, billing.EntitlementTrackingLinks) {
 		return
 	}
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	if h.deps.TrackingLinks == nil {
@@ -78,7 +78,7 @@ func (h *Handler) listTrackingLinks(w http.ResponseWriter, r *http.Request) {
 	if !h.requireEntitlement(w, r, billing.EntitlementTrackingLinks) {
 		return
 	}
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	tid, err := tenant(r)

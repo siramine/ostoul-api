@@ -2,7 +2,7 @@
 
 Living backlog for **ostoul-api** + **ostoul-web**. One source of truth; update statuses in place as work lands.
 
-Related: [architecture](architecture.md) · [events](events.md) · [features](features/) · [openapi](openapi.yaml) · [implementation-plan](implementation-plan.md) · [go-live plan](go-live-plan.md) · [go-live feature gaps](go-live-feature-gaps.md) · [commercial expansion](commercial-expansion-plan.md) · **[ops CRUD expansion](ops-crud-commercial-expansion.md)** (high commercial value, no event/sensor engine) · [competitive assessment](competitive-assessment.md) · web `src/lib/api/client.ts`
+Related: [architecture](architecture.md) · [events](events.md) · [features](features/) · [openapi](openapi.yaml) · [implementation-plan](implementation-plan.md) · [go-live plan](go-live-plan.md) · [go-live feature gaps](go-live-feature-gaps.md) · [commercial expansion](commercial-expansion-plan.md) · **[ops CRUD expansion](ops-crud-commercial-expansion.md)** (high commercial value, no event/sensor engine) · **[incomplete-present closure](incomplete-present-closure-plan.md)** (auth/session, MFA, scoring, fuel probes, PWA, entitlements, …) · [competitive assessment](competitive-assessment.md) · web `src/lib/api/client.ts`
 
 ## How to use
 
@@ -291,22 +291,29 @@ Product iterations **I0–I15** are complete. Engineering/ops cutover (CI, seed 
 | **Ops / enterprise CRUD** (inventory, warranty, support, branches, maintenance depth) | **[ops-crud-commercial-expansion.md](ops-crud-commercial-expansion.md)** | **No — hard rule** |
 | Sensor / scoring / verticals | scoring, cold-chain, probes, immobilize, route opt | Yes / external |
 
+## Next program (incomplete-but-present)
+
+Close honesty / depth gaps that are already half-shipped (sessions web wiring, MFA, stream query JWT, driver scoring, compliance filing workflow, device signal map, fuel probes, alert rules + Web Push, ops PWA, trials, OTel, entitlement enforcement).
+
+**Plan:** [incomplete-present-closure-plan.md](incomplete-present-closure-plan.md) (W1–W12).  
+**Excluded from that plan:** rental Stripe charges, school mobile SMS/FCM, Sentry DSN, scale proof / VPS.
+
 ## Deferred
 
 Until a later iteration pulls them in:
 
 - Multi-cluster Kafka / schema registry
 - Admin cross-tenant break-glass
-- FCM/APNs push providers
+- FCM/APNs push providers (**school / native**; org **Web Push** is in incomplete-present W8)
 - Generated OpenAPI clients under `api/`
 
 Scale path for 500@5s is documented in [scale-500](features/scale-500.md) (ADR-0013/0014/0015).
-- Push provider matrix (FCM/APNs) — SMS in **I11**; push still open
+- Push provider matrix (FCM/APNs) — SMS in **I11**; native push still open
 - Generated clients under `api/`
 - i18n / full a11y audit
 - Partner public API versioning policy beyond `/api/v1`
 - HOS/ELD, route optimization, dedicated reporting hub (new epics — not in I9–I15)
-- Driver scoring engine, cold-chain, fuel probes, immobilization, video (event/sensor track — not [ops CRUD expansion](ops-crud-commercial-expansion.md))
+- Cold-chain, video/ADAS (event/sensor track — not [ops CRUD expansion](ops-crud-commercial-expansion.md)); driver scoring + fuel probes move to [incomplete-present closure](incomplete-present-closure-plan.md)
 
 ## Tracking
 

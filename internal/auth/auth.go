@@ -47,6 +47,22 @@ type UserLookup interface {
 	ListOrgs(ctx context.Context, userID string) ([]Org, error)
 }
 
+// Org is a tenant the authenticated user can access.
+type Org struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Plan         string `json:"plan,omitempty"`
+	Role         string `json:"role,omitempty"`
+	HQ           string `json:"hq,omitempty"`
+	Currency     string `json:"currency,omitempty"`
+	ReportHeader string `json:"reportHeader,omitempty"`
+	ReportFooter string `json:"reportFooter,omitempty"`
+	HasLogo      bool   `json:"hasLogo,omitempty"`
+	MFARequired  bool   `json:"mfaRequired,omitempty"`
+	// LogoKey is storage-internal; omitted from JSON responses.
+	LogoKey string `json:"-"`
+}
+
 // OrgUpdate is a partial organization profile write.
 type OrgUpdate struct {
 	Name string
@@ -56,6 +72,8 @@ type OrgUpdate struct {
 	ReportFooter  string
 	// Currency, when non-empty, updates the tenant default ISO 4217 code.
 	Currency string
+	// MFARequired, when non-nil, updates tenants.mfa_required (Admin policy).
+	MFARequired *bool
 }
 
 // OrgProfile loads and updates the current organization's profile fields.
@@ -85,21 +103,6 @@ type TokenDenylist interface {
 	IsRevoked(ctx context.Context, jti, userID string, issuedAt time.Time) (bool, error)
 	Revoke(ctx context.Context, jti, userID string, expiresAt time.Time) error
 	RevokeAllForUser(ctx context.Context, userID string, before time.Time) error
-}
-
-// Org is a tenant the authenticated user can access.
-type Org struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	Plan         string `json:"plan,omitempty"`
-	Role         string `json:"role,omitempty"`
-	HQ           string `json:"hq,omitempty"`
-	Currency     string `json:"currency,omitempty"`
-	ReportHeader string `json:"reportHeader,omitempty"`
-	ReportFooter string `json:"reportFooter,omitempty"`
-	HasLogo      bool   `json:"hasLogo,omitempty"`
-	// LogoKey is storage-internal; omitted from JSON responses.
-	LogoKey string `json:"-"`
 }
 
 type UserRecord struct {
@@ -135,6 +138,8 @@ type Claims struct {
 	Roles      []string `json:"roles"`
 	DriverID   string   `json:"driver_id,omitempty"`
 	GuardianID string   `json:"guardian_id,omitempty"`
+	// TokenUse marks intermediate MFA JWTs (rejected by Authenticate).
+	TokenUse string `json:"token_use,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -226,6 +231,9 @@ func (m *JWTManager) Authenticate(ctx context.Context, token string) (Principal,
 	if !ok {
 		return Principal{}, apperr.Unauthorized("invalid claims")
 	}
+	if strings.TrimSpace(claims.TokenUse) != "" || claimsHasAudience(claims, AudienceOstoulMFA) {
+		return Principal{}, apperr.Unauthorized("mfa challenge token")
+	}
 	var iat time.Time
 	if claims.IssuedAt != nil {
 		iat = claims.IssuedAt.Time
@@ -290,56 +298,36 @@ func (m *JWTManager) ParseClaims(token string) (*Claims, error) {
 }
 
 type AppService struct {
-	Users          UserLookup
-	Passwords      PasswordStore
-	JWT            *JWTManager
-	Authn          Authenticator
-	Denylist       TokenDenylist
-	Refresh        RefreshStore
-	RefreshTTL     time.Duration
-	GuardianLookup GuardianLookup
+	Users             UserLookup
+	Passwords         PasswordStore
+	JWT               *JWTManager
+	Authn             Authenticator
+	Denylist          TokenDenylist
+	Refresh           RefreshStore
+	RefreshTTL        time.Duration
+	GuardianLookup    GuardianLookup
+	MFA               MFAStore
+	Secrets           SecretBox
+	RequireSecretsKey bool
+	MFAChallengeTTL   time.Duration
+}
+
+// SecretBox encrypts MFA secrets at rest (OSTOUL_SECRETS_KEY).
+type SecretBox interface {
+	Encrypt(plaintext string) string
+	Decrypt(ciphertext string) (string, error)
+	HasKey() bool
 }
 
 func (s *AppService) Login(ctx context.Context, email, password string) (TokenPair, Principal, error) {
-	if s.Users == nil {
-		return TokenPair{}, Principal{}, apperr.Unauthorized("user store unavailable")
-	}
-	u, err := s.Users.FindByEmail(ctx, email)
-	if err != nil {
-		return TokenPair{}, Principal{}, apperr.Unauthorized("invalid credentials")
-	}
-	if err := bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(password)); err != nil {
-		return TokenPair{}, Principal{}, apperr.Unauthorized("invalid credentials")
-	}
-	if !strings.EqualFold(strings.TrimSpace(u.Status), "active") {
-		return TokenPair{}, Principal{}, apperr.Unauthorized("invalid credentials")
-	}
-	if !u.EmailVerified {
-		return TokenPair{}, Principal{}, apperr.Forbidden("email not verified")
-	}
-	tenantID, role, err := s.Users.PrimaryMembership(ctx, u.ID)
-	if err != nil || tenantID == "" {
-		return TokenPair{}, Principal{}, apperr.Forbidden("no organization membership")
-	}
-	p := Principal{
-		UserID:   u.ID,
-		TenantID: tenantID,
-		Email:    u.Email,
-		Name:     u.Name,
-		Roles:    []string{NormalizeRole(role)},
-		DriverID: u.DriverID,
-	}
-	tok, err := s.JWT.Sign(p)
+	res, err := s.LoginWithMFA(ctx, email, password)
 	if err != nil {
 		return TokenPair{}, Principal{}, err
 	}
-	raw, exp, err := s.IssueRefresh(ctx, tenantID, RefreshSubjectUser, u.ID, nil)
-	if err != nil {
-		return TokenPair{}, Principal{}, err
+	if res.MFARequired || res.MFAEnrollmentRequired {
+		return TokenPair{}, Principal{}, apperr.Forbidden("mfa required")
 	}
-	tok.RefreshToken = raw
-	tok.RefreshExpiresIn = exp
-	return tok, p, nil
+	return res.TokenPair, res.Principal, nil
 }
 
 func (s *AppService) Me(ctx context.Context) (Principal, error) {
@@ -351,39 +339,45 @@ func (s *AppService) Me(ctx context.Context) (Principal, error) {
 }
 
 func (s *AppService) Logout(ctx context.Context, accessToken string) error {
-	dl := s.denylist()
-	if dl == nil || s.JWT == nil {
-		return nil
-	}
 	token := strings.TrimSpace(accessToken)
-	if token == "" {
-		return nil
+	var subject string
+	if s.JWT != nil && token != "" {
+		if claims, err := s.JWT.ParseClaims(token); err == nil {
+			subject = claims.Subject
+			if dl := s.denylist(); dl != nil && claims.ID != "" {
+				exp := time.Now().UTC().Add(s.JWT.TTL)
+				if claims.ExpiresAt != nil {
+					exp = claims.ExpiresAt.Time
+				}
+				_ = dl.Revoke(ctx, claims.ID, claims.Subject, exp)
+			}
+		}
 	}
-	claims, err := s.JWT.ParseClaims(token)
-	if err != nil {
-		// Already invalid — treat logout as success.
-		return nil
+	if subject == "" {
+		if p, ok := FromContext(ctx); ok {
+			subject = p.UserID
+		}
 	}
-	if claims.ID == "" {
-		return nil
+	if s.Refresh != nil && subject != "" {
+		_ = s.Refresh.RevokeAllForSubject(ctx, RefreshSubjectUser, subject)
 	}
-	exp := time.Now().UTC().Add(s.JWT.TTL)
-	if claims.ExpiresAt != nil {
-		exp = claims.ExpiresAt.Time
-	}
-	return dl.Revoke(ctx, claims.ID, claims.Subject, exp)
+	return nil
 }
 
 func (s *AppService) RevokeAll(ctx context.Context) error {
-	dl := s.denylist()
-	if dl == nil {
-		return nil
-	}
 	p, ok := FromContext(ctx)
 	if !ok || p.UserID == "" {
 		return apperr.Unauthorized("")
 	}
-	return dl.RevokeAllForUser(ctx, p.UserID, time.Now().UTC())
+	if dl := s.denylist(); dl != nil {
+		if err := dl.RevokeAllForUser(ctx, p.UserID, time.Now().UTC()); err != nil {
+			return err
+		}
+	}
+	if s.Refresh != nil {
+		_ = s.Refresh.RevokeAllForSubject(ctx, RefreshSubjectUser, p.UserID)
+	}
+	return nil
 }
 
 func (s *AppService) denylist() TokenDenylist {

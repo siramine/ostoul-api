@@ -52,6 +52,12 @@ type Config struct {
 	WebBaseURL string
 	// AllowBillingPlanPatch is break-glass for Admin PATCH /billing/plan when Stripe is live.
 	AllowBillingPlanPatch bool
+	// AllowQueryAccessToken permits org fleet SSE/WS auth via ?access_token= (IPC W3).
+	// Default true only when Env=development; ignored when Env=production (always rejected).
+	// School parent /live/stream keeps a temporary EventSource exception regardless.
+	AllowQueryAccessToken bool
+	// SessionCookies enables Phase B HttpOnly refresh cookie (OSTOUL_SESSION_COOKIES).
+	SessionCookies bool
 }
 
 // StripeConfig enables Checkout + Customer Portal when SecretKey is set.
@@ -158,8 +164,9 @@ type OIDCConfig struct {
 func Load() (Config, error) {
 	_ = loadDotEnv(".env")
 
+	env := getenv("OSTOUL_ENV", "development")
 	cfg := Config{
-		Env:                 getenv("OSTOUL_ENV", "development"),
+		Env:                 env,
 		HTTPAddr:            getenv("OSTOUL_HTTP_ADDR", ":8080"),
 		LogLevel:            getenv("OSTOUL_LOG_LEVEL", "info"),
 		DatabaseURL:         os.Getenv("OSTOUL_DATABASE_URL"),
@@ -179,6 +186,9 @@ func Load() (Config, error) {
 		SignupEnabled:       boolEnv("OSTOUL_SIGNUP_ENABLED", true),
 		WebBaseURL:          getenv("OSTOUL_WEB_BASE_URL", ""),
 		AllowBillingPlanPatch: boolEnv("OSTOUL_ALLOW_BILLING_PLAN_PATCH", false),
+		// Org query JWT: default on in development only; staging/prod default off (prod hard-rejects).
+		AllowQueryAccessToken: boolEnv("OSTOUL_ALLOW_QUERY_ACCESS_TOKEN", strings.EqualFold(env, "development")),
+		SessionCookies:        boolEnv("OSTOUL_SESSION_COOKIES", false),
 		Traccar: TraccarConfig{
 			BaseURL:          getenv("OSTOUL_TRACCAR_BASE_URL", "http://localhost:8082"),
 			APIToken:         os.Getenv("OSTOUL_TRACCAR_API_TOKEN"),

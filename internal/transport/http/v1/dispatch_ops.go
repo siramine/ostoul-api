@@ -456,7 +456,7 @@ func (h *Handler) importJobsCSV(w http.ResponseWriter, r *http.Request) {
 
 // wrap setJobStatus to accept failureReasonCode when DispatchOps available.
 func (h *Handler) setJobStatusWithOps(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDispatch(w) {
+	if !h.requireDispatch(w, r) {
 		return
 	}
 	tid, err := tenant(r)

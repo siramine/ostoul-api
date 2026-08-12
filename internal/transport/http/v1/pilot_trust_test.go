@@ -13,6 +13,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/auth"
 	"github.com/ostoul/ostoul-api/internal/billing"
 	"github.com/ostoul/ostoul-api/internal/fleets"
+	"github.com/ostoul/ostoul-api/internal/platform/observ"
 	"github.com/ostoul/ostoul-api/internal/platform/ratelimit"
 	v1 "github.com/ostoul/ostoul-api/internal/transport/http/v1"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
@@ -129,8 +130,10 @@ func TestLoginRejectsDisabledViaHTTP(t *testing.T) {
 }
 
 type stubUsers struct {
-	byEmail map[string]auth.UserRecord
-	primary map[string]struct{ tenant, role string }
+	byEmail    map[string]auth.UserRecord
+	byID       map[string]auth.UserRecord
+	primary    map[string]struct{ tenant, role string }
+	membership map[string]map[string]string // userID -> tenantID -> role
 }
 
 func (s *stubUsers) FindByEmail(_ context.Context, email string) (auth.UserRecord, error) {
@@ -139,6 +142,20 @@ func (s *stubUsers) FindByEmail(_ context.Context, email string) (auth.UserRecor
 		return auth.UserRecord{}, errors.New("not found")
 	}
 	return u, nil
+}
+
+func (s *stubUsers) FindByID(_ context.Context, userID string) (auth.UserRecord, error) {
+	if s.byID != nil {
+		if u, ok := s.byID[userID]; ok {
+			return u, nil
+		}
+	}
+	for _, u := range s.byEmail {
+		if u.ID == userID {
+			return u, nil
+		}
+	}
+	return auth.UserRecord{}, errors.New("not found")
 }
 
 func (s *stubUsers) PrimaryMembership(_ context.Context, userID string) (string, string, error) {
@@ -150,8 +167,21 @@ func (s *stubUsers) PrimaryMembership(_ context.Context, userID string) (string,
 }
 
 func (s *stubUsers) ListOrgs(context.Context, string) ([]auth.Org, error) { return nil, nil }
-func (s *stubUsers) HasMembership(context.Context, string, string) (string, bool, error) {
+func (s *stubUsers) HasMembership(_ context.Context, userID, tenantID string) (string, bool, error) {
+	if s.membership != nil {
+		if roles, ok := s.membership[userID]; ok {
+			if role, ok := roles[tenantID]; ok {
+				return role, true, nil
+			}
+		}
+	}
 	return "", false, nil
+}
+
+func (s *stubUsers) UpdatePasswordHash(context.Context, string, string) error { return nil }
+func (s *stubUsers) MarkEmailVerified(context.Context, string) error          { return nil }
+func (s *stubUsers) ActivateInvitedUser(context.Context, string, string) error {
+	return nil
 }
 
 type statusBilling struct {
@@ -213,6 +243,9 @@ func TestQueryAccessTokenRestrictedToStreams(t *testing.T) {
 	if !v1.AllowsQueryAccessTokenForTest("/api/v1/ws/fleet") {
 		t.Fatal("ws/fleet should allow query token")
 	}
+	if !v1.AllowsQueryAccessTokenForTest("/api/v1/school/parent/students/sst_1/live/stream") {
+		t.Fatal("school parent live stream should allow query token")
+	}
 	if v1.AllowsQueryAccessTokenForTest("/api/v1/fleets") {
 		t.Fatal("fleets must not allow query token")
 	}
@@ -256,6 +289,83 @@ func TestQueryAccessTokenRestrictedToStreams(t *testing.T) {
 	h.ServeHTTP(recBearer, reqBearer)
 	if recBearer.Code != http.StatusOK {
 		t.Fatalf("fleets with bearer: expected 200, got %d body=%s", recBearer.Code, recBearer.Body.String())
+	}
+}
+
+func TestOrgStreamQueryAccessTokenEnvGate(t *testing.T) {
+	jwt := auth.NewJWTManager("query-token-gate-secret", time.Hour)
+	tok, err := jwt.Sign(auth.Principal{
+		UserID: "user_1", Email: "u@example.com", TenantID: "org_1", Roles: []string{"Admin"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bill := statusBilling{status: "active", plan: "enterprise"}
+	metrics := observ.NewRegistry("test")
+
+	// Production hard-rejects org query JWT even if AllowQueryAccessToken is true.
+	hProd := v1.NewHandler(v1.Dependencies{
+		Auth: jwt, Billing: bill, Env: "production",
+		AllowQueryAccessToken: true,
+		Metrics:               metrics,
+	})
+	recProd := httptest.NewRecorder()
+	reqProd := httptest.NewRequest(http.MethodGet, "/api/v1/stream/positions?access_token="+tok.AccessToken, nil)
+	hProd.ServeHTTP(recProd, reqProd)
+	if recProd.Code != http.StatusUnauthorized {
+		t.Fatalf("production query token: expected 401, got %d body=%s", recProd.Code, recProd.Body.String())
+	}
+
+	// Staging defaults deny when AllowQueryAccessToken is false.
+	hStaging := v1.NewHandler(v1.Dependencies{
+		Auth: jwt, Billing: bill, Env: "staging",
+		AllowQueryAccessToken: false,
+		Metrics:               metrics,
+	})
+	recSt := httptest.NewRecorder()
+	reqSt := httptest.NewRequest(http.MethodGet, "/api/v1/stream/alerts?access_token="+tok.AccessToken, nil)
+	hStaging.ServeHTTP(recSt, reqSt)
+	if recSt.Code != http.StatusUnauthorized {
+		t.Fatalf("staging deny query token: expected 401, got %d", recSt.Code)
+	}
+
+	// Development + allow: query accepted (cancel context so SSE loop exits).
+	hDev := v1.NewHandler(v1.Dependencies{
+		Auth: jwt, Billing: bill, Env: "development",
+		AllowQueryAccessToken: true,
+		Metrics:               metrics,
+	})
+	ctxDev, cancelDev := context.WithCancel(context.Background())
+	cancelDev()
+	recDev := httptest.NewRecorder()
+	reqDev := httptest.NewRequest(http.MethodGet, "/api/v1/stream/positions?access_token="+tok.AccessToken, nil).WithContext(ctxDev)
+	hDev.ServeHTTP(recDev, reqDev)
+	if recDev.Code == http.StatusUnauthorized {
+		t.Fatal("development query token should authenticate")
+	}
+	if warn := recDev.Header().Get("X-Ostoul-Warn"); !strings.Contains(warn, "query-access-token-deprecated") {
+		t.Fatalf("expected deprecation warn header, got %q", warn)
+	}
+
+	// Bearer still works in production without query.
+	ctxBearer, cancelBearer := context.WithCancel(context.Background())
+	cancelBearer()
+	recBearer := httptest.NewRecorder()
+	reqBearer := httptest.NewRequest(http.MethodGet, "/api/v1/stream/positions", nil).WithContext(ctxBearer)
+	reqBearer.Header.Set("Authorization", "Bearer "+tok.AccessToken)
+	hProd.ServeHTTP(recBearer, reqBearer)
+	if recBearer.Code == http.StatusUnauthorized {
+		t.Fatal("production bearer should authenticate")
+	}
+
+	recMetrics := httptest.NewRecorder()
+	metrics.Handler().ServeHTTP(recMetrics, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	body := recMetrics.Body.String()
+	if !strings.Contains(body, "auth_query_token_rejected_total") {
+		t.Fatalf("missing rejected metric: %s", body)
+	}
+	if !strings.Contains(body, "auth_query_token_accepted_total") {
+		t.Fatalf("missing accepted metric: %s", body)
 	}
 }
 

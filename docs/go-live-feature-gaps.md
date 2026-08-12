@@ -112,9 +112,9 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | MFA boolean writable / display-only; no TOTP/WebAuthn challenge | Badge **hidden** in Users list until real MFA | Closed (honesty) | **C** if marketed | Real MFA or keep badge hidden |
 | Access token only; configurable TTL via `OSTOUL_JWT_TTL` (default **24h** development / **1h** otherwise); **no refresh tokens** | `config.JWTTTL` + `cmd/api` `NewJWTManager`; residual localStorage XSS still open | **Partial (shorter TTL closed)**; refresh rotation still open | C | Refresh rotation or HttpOnly cookies |
 | No HttpOnly cookie session — **CSP + 401→login accepted** | `nginx.conf` CSP; `onUnauthorized` → login shell | **Closed (D3 interim)** | — | HttpOnly cookies still optional hardening |
-| JWT accepted from **`?access_token=` on SSE/WS only** | `allowsQueryAccessToken` in `handler.go` | **Closed (A6)** | — | — |
+| JWT accepted from **`?access_token=` on SSE/WS paths only** | `allowsQueryAccessToken` + env gate in `handler.go` | **Closed (A6 + IPC W3)** | Org query JWT rejected in production; non-prod `OSTOUL_ALLOW_QUERY_ACCESS_TOKEN` (default off outside development); school parent `/live/stream` temporary exception |
 | Web: JWT in `localStorage` (residual XSS) | `client.ts` | Hardening | C | Cookie session later |
-| Web/SSE/WS also put token in query string | **Partial:** web SSE uses fetch + `Authorization`/`X-Org-Id` (no query JWT); WS prefers `Sec-WebSocket-Protocol` `bearer.<jwt>` with query fallback; API still allows `?access_token=` on streams/WS for legacy | **Partial** | B,C | Cookie session or drop query fallback later |
+| Web/SSE/WS also put token in query string | **Closed (IPC W3):** web SSE header-only; WS `Sec-WebSocket-Protocol` only (no query fallback) | **Closed** | — | — |
 | ~~Login/SSO + public track in-process only~~ | Postgres `rate_limit_hits` shared limiter (`000042`) | **Closed (gap #7)** | — | — |
 | ~~Web 401 does not force login shell~~ | `onUnauthorized` in `OstoulProvider` | **Closed (D3)** | — | — |
 | ~~Avatar click = instant logout (no account menu)~~ | Topbar account menu (settings / org profile / change password / sign out) | **Closed** | — | — |
@@ -148,7 +148,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | Gap | Evidence | Severity | Blocks | Close via |
 |-----|----------|----------|--------|-----------|
 | `Require` blocks `canceled` / `suspended` / **`past_due`**; core routes gated via `requireActiveSubscription` | `billing/postgres/service.go`; `handler.require` | **Closed (A7)** | — | — |
-| Core entitlements still soft on plan features (fleet/alerts/… flags unused for plan tiers on every route) — status gate is global | Sold add-ons gated (`ota`/`sso`/`api_keys`/`gdpr`/`exports`/`analytics` overview + existing reliability/tracking/reports/fuel/install/onboarding); starter overview shows upgrade empty state (keeps jobs/map); core fleet/alerts/trips still soft (all paid plans include them) | **Partial (add-ons + analytics overview gate + starter honesty closed)** | C | Core fleet flags remain soft by design |
+| Core entitlements soft on plan features (fleet/alerts/trips/dispatch) | **Closed (IPC W12)** — `with*Ent` / `requireDispatch` enforce core flags; sold add-ons already gated; matrix in [entitlement-matrix.md](api/entitlement-matrix.md); starter vs pro denial + gate coverage tests | **Closed** | — | — |
 | Billing nil / unset → **503 in production**; Enterprise fake only in non-prod | `commercial.go` | **Closed (A7)** | — | — |
 | `PATCH /billing/plan` always available to Admin (Stripe bypass) | Stripe live → break-glass only (`OSTOUL_ALLOW_BILLING_PLAN_PATCH` + `X-Ostoul-Break-Glass: billing-plan`) + audit | **Closed** | — | — |
 | No seat / device / user limits | `billing.PlanLimits` + createVehicle/Device/OrgUser quotas | **Closed (D5)** | — | — |
@@ -259,7 +259,7 @@ Everything in B, plus:
 - Password reset + email verification + SMTP
 - Session posture: HttpOnly cookies **or** strict CSP + XSS review; stop query-string JWT on general API; 401 → login shell
 - MFA if marketed; otherwise remove misleading badge
-- Billing: live Stripe, `past_due`/dunning, core route entitlement enforcement, seats if sold, honest Billing UI
+- Billing: live Stripe, `past_due`/dunning, seats if sold, honest Billing UI (core route entitlements closed in IPC W12)
 - Legal: Terms, Privacy, cookie/consent; GDPR erase quality + org offboarding
 - Load gate at marketed scale; SLOs + on-call; multi-broker/managed Kafka; shared rate limiter
 - Remove Help→roadmap, seed copy, always-green billing, dead onboarding step

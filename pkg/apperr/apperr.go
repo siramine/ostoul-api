@@ -107,6 +107,11 @@ func IsUnavailable(err error) bool {
 	return errors.As(err, &ae) && ae.Code == CodeUnavailable
 }
 
+func IsNotFound(err error) bool {
+	var ae *Error
+	return errors.As(err, &ae) && ae.Code == CodeNotFound
+}
+
 // Envelope is the JSON error response body.
 type Envelope struct {
 	Error *Error `json:"error"`

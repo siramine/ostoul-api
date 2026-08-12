@@ -6,6 +6,8 @@ Every product capability starts as a document in `docs/features/`.
 
 **O12 feature docs (F0):** [vehicle-rental.md](vehicle-rental.md), [school-transport.md](school-transport.md), [remote-immobilization.md](remote-immobilization.md), [school-mobile-apps.md](school-mobile-apps.md).
 
+**IPC:** [session-refresh-web.md](session-refresh-web.md) (W1), [mfa-totp.md](mfa-totp.md) (W2), [compliance-filing-workflow.md](compliance-filing-workflow.md) (W5).
+
 ## Lifecycle statuses
 
 | Status | Meaning |

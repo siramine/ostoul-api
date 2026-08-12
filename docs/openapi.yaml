@@ -117,6 +117,144 @@ paths:
               password: '********'
       responses:
         '200':
+          description: Authenticated session, or MFA intermediate
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/AuthTokenResponse'
+                  - type: object
+                    required: [mfaToken, expiresIn]
+                    properties:
+                      mfaRequired: { type: boolean }
+                      mfaEnrollmentRequired: { type: boolean }
+                      mfaToken: { type: string }
+                      expiresIn: { type: integer }
+                      tokenType: { type: string }
+                      user:
+                        type: object
+                        properties:
+                          userId: { type: string }
+                          tenantId: { type: string }
+                          email: { type: string }
+                          name: { type: string }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /auth/mfa/totp/setup:
+    post:
+      operationId: mfaTotpSetup
+      tags: [Auth]
+      summary: Start TOTP MFA enrollment
+      description: |
+        Creates a pending `user_mfa` secret (encrypted with `OSTOUL_SECRETS_KEY`).
+        Accepts a normal session Bearer **or** an enroll-scoped `mfaToken` from password login
+        when `tenants.mfa_required` and the user is not yet enrolled (IPC W2 / D3).
+      responses:
+        '200':
+          description: Pending secret + otpauth URI
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [secret, otpauthUri]
+                properties:
+                  secret: { type: string }
+                  otpauthUri: { type: string }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: MFA already enabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '503':
+          description: MFA unavailable (e.g. production without secrets key)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /auth/mfa/totp/confirm:
+    post:
+      operationId: mfaTotpConfirm
+      tags: [Auth]
+      summary: Confirm TOTP enrollment
+      description: Enables MFA and returns backup codes once. With enroll `mfaToken`, also issues access + refresh.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string }
+      responses:
+        '200':
+          description: Enabled (session when enroll token)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/AuthTokenResponse'
+                  - type: object
+                    properties:
+                      backupCodes:
+                        type: array
+                        items: { type: string }
+                      mfaEnabled: { type: boolean }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/mfa/totp/disable:
+    post:
+      operationId: mfaTotpDisable
+      tags: [Auth]
+      summary: Disable TOTP MFA
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password: { type: string }
+                backupCode: { type: string }
+      responses:
+        '200':
+          description: Disabled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  mfaEnabled: { type: boolean }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/mfa/totp/verify:
+    post:
+      operationId: mfaTotpVerify
+      tags: [Auth]
+      security: []
+      summary: Complete MFA login challenge
+      description: Exchanges `mfaToken` + TOTP/backup code for access + refresh. Rate-limited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mfaToken, code]
+              properties:
+                mfaToken: { type: string }
+                code: { type: string }
+      responses:
+        '200':
           description: Authenticated session
           content:
             application/json:
@@ -124,26 +262,36 @@ paths:
                 $ref: '#/components/schemas/AuthTokenResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '422':
-          $ref: '#/components/responses/ValidationError'
+        '429':
+          description: Rate limited
 
   /auth/refresh:
     post:
       operationId: refreshSession
       tags: [Auth]
       security: []
-      summary: Rotate refresh token (D2 JSON body)
+      summary: Rotate refresh token (D2 JSON body; optional cookie)
       description: |
         Exchanges a refresh token for a new access token and a rotated refresh token.
         Supports org users (`subject=user`) and school guardians (`subject=guardian`).
-        Native apps store the refresh token in secure storage (not HttpOnly cookie).
+        Primary contract is JSON body `{ refreshToken }` (D1/D2 — native apps and web).
+
+        When `OSTOUL_SESSION_COOKIES=1` (IPC W1 Phase B), the API also accepts the
+        HttpOnly `ostoul_refresh` cookie (body wins if both present) and sets a new
+        cookie on success. Mutating requests that carry the cookie must send
+        `X-Ostoul-Requested-With`.
+      parameters:
+        - name: X-Ostoul-Requested-With
+          in: header
+          required: false
+          description: Required when the ostoul_refresh cookie is present (Phase B CSRF)
+          schema: { type: string }
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema:
               type: object
-              required: [refreshToken]
               properties:
                 refreshToken:
                   type: string
@@ -156,8 +304,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuthTokenResponse'
+          headers:
+            Set-Cookie:
+              description: ostoul_refresh when OSTOUL_SESSION_COOKIES=1
+              schema: { type: string }
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Missing X-Ostoul-Requested-With when refresh cookie present
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
         '422':
           $ref: '#/components/responses/ValidationError'
         '429':
@@ -344,8 +502,10 @@ paths:
       tags: [Auth]
       summary: Invalidate current session
       description: |
-        Denylists the current local JWT `jti` until expiry (I13). Clients should
-        discard the token; subsequent Bearer use returns 401.
+        Denylists the current local JWT `jti` until expiry (I13) and revokes refresh
+        tokens for the subject (IPC W1). Clients should discard access + refresh;
+        subsequent Bearer use returns 401. When `OSTOUL_SESSION_COOKIES=1`, clears
+        the `ostoul_refresh` cookie.
       responses:
         '204':
           description: Logged out
@@ -357,7 +517,8 @@ paths:
       summary: Revoke all JWTs for the current user
       description: |
         Sets a user-wide `revoked_before` watermark so all tokens issued at or
-        before now fail authentication (I13).
+        before now fail authentication (I13). Also revokes refresh tokens for the
+        subject (IPC W1). Clears `ostoul_refresh` cookie when session cookies are on.
       responses:
         '204':
           description: All sessions revoked
@@ -634,6 +795,7 @@ paths:
       operationId: listFleets
       tags: [Fleets]
       summary: List fleets
+      description: Requires entitlement `fleet` (all paid plans).
       responses:
         '200':
           description: Fleet list
@@ -738,6 +900,14 @@ paths:
                 reportFooter:
                   type: string
                   maxLength: 500
+                currency:
+                  type: string
+                  minLength: 3
+                  maxLength: 3
+                  description: Tenant default ISO 4217 currency
+                mfaRequired:
+                  type: boolean
+                  description: When set, password login requires Ostoul TOTP enrollment (IPC W2); SSO skips Ostoul MFA
       responses:
         '200':
           description: Updated organization
@@ -1236,6 +1406,7 @@ paths:
       x-ostoul-status: implemented
       tags: [Dispatch]
       summary: List dispatch jobs
+      description: Requires entitlement `dispatch` (all paid plans).
       responses:
         '200':
           description: Job page
@@ -1784,6 +1955,7 @@ paths:
       operationId: listTrips
       tags: [Trips]
       summary: List trips
+      description: Requires entitlement `trips` (all paid plans).
       parameters:
         - $ref: '#/components/parameters/Query'
         - $ref: '#/components/parameters/Page'
@@ -1891,6 +2063,7 @@ paths:
       operationId: listAlerts
       tags: [Alerts]
       summary: List alerts
+      description: Requires entitlement `alerts` (all paid plans).
       parameters:
         - $ref: '#/components/parameters/Query'
         - $ref: '#/components/parameters/Page'
@@ -2485,6 +2658,144 @@ paths:
                         type: array
                         items:
                           $ref: '#/components/schemas/IftaCrossing'
+
+  /compliance/filings:
+    get:
+      operationId: listComplianceFilings
+      tags: [Compliance]
+      summary: List jurisdiction mileage filing workflow records
+      description: |
+        Quarter (or custom period) packages. Statuses are operator workflow only —
+        Ostoul does not electronically file with any authority.
+      responses:
+        '200':
+          description: Filings
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ComplianceFiling'
+    post:
+      operationId: createComplianceFiling
+      tags: [Compliance]
+      summary: Create a draft filing for a period
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComplianceFilingCreate'
+      responses:
+        '201':
+          description: Created draft
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplianceFiling'
+
+  /compliance/filings/{id}/package:
+    post:
+      operationId: packageComplianceFiling
+      tags: [Compliance]
+      summary: Create quarter package (export artifact)
+      description: |
+        Reuses export_jobs with resource `ifta` filtered to the filing period.
+        Does not submit to any authority.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Packaged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplianceFiling'
+        '409':
+          description: Invalid status transition
+
+  /compliance/filings/{id}/submit:
+    post:
+      operationId: submitComplianceFiling
+      tags: [Compliance]
+      summary: Mark filing as submitted (manual confirmation)
+      description: Operator-confirmed mark only. No EDI / electronic filing.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComplianceFilingSubmit'
+      responses:
+        '200':
+          description: Marked submitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplianceFiling'
+        '409':
+          description: Invalid status transition
+
+  /compliance/filings/{id}/archive:
+    post:
+      operationId: archiveComplianceFiling
+      tags: [Compliance]
+      summary: Archive a packaged or submitted filing
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Archived
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplianceFiling'
+        '409':
+          description: Invalid status transition
+
+  /compliance/filings/{id}/download:
+    get:
+      operationId: downloadComplianceFiling
+      tags: [Compliance]
+      summary: Download packaged jurisdiction mileage export
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Package bytes (CSV/JSON)
+          content:
+            text/csv:
+              schema:
+                type: string
+                format: binary
+            application/json:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: Artifact not ready
 
   /compliance/documents:
     get:
@@ -6523,7 +6834,9 @@ paths:
       description: |
         Server-Sent Events stream of the same privacy-safe live payload as poll.
         Event name `live`. Keepalive comments every 15s. EventSource clients may pass
-        `?access_token=` (Authorization header preferred when available).
+        `?access_token=` (temporary exception until school mobile owns cookie/EventSource
+        auth; Authorization header preferred when available). Org fleet streams do not
+        share this exception in production.
       x-ostoul-status: implemented
       parameters:
         - name: id
@@ -8716,7 +9029,10 @@ paths:
       description: |
         Server-Sent Events. Each event `data` is a `VehiclePosition` JSON object.
         Wakes via Postgres LISTEN/NOTIFY on `vehicle_current_state` (I15 / ADR-0012)
-        with a long-interval reconcile poll; auth via Bearer or `access_token` query.
+        with a long-interval reconcile poll. Auth via Bearer or `X-Api-Key`. Prefer
+        Authorization header (fetch SSE). Org `?access_token=` is rejected when
+        `OSTOUL_ENV=production` and defaults off outside development
+        (`OSTOUL_ALLOW_QUERY_ACCESS_TOKEN`).
       responses:
         '200':
           description: text/event-stream
@@ -8736,7 +9052,8 @@ paths:
       summary: SSE stream of new/updated alerts
       description: |
         Wakes via Postgres LISTEN/NOTIFY on `alerts` (I15 / ADR-0012) with a
-        long-interval reconcile poll. Auth via Bearer or `access_token` query (EventSource).
+        long-interval reconcile poll. Auth same as `/stream/positions` (Bearer preferred;
+        org `?access_token=` gated / rejected in production).
       responses:
         '200':
           description: text/event-stream
@@ -8757,7 +9074,9 @@ paths:
         `experimental.ws_fleet` enabled (opt-in). Client may subscribe to channels:
         `positions`, `alerts`, `devices`, `ota`.
         Message envelope: `{ "type": "...", "payload": { ... } }`.
-        Auth via Bearer or `access_token` (+ optional `org` for X-Org-Id override).
+        Auth via Bearer, `X-Api-Key`, or `Sec-WebSocket-Protocol` `bearer.<jwt>`
+        (+ optional `org` for X-Org-Id override). Org `?access_token=` is rejected in
+        production and gated by `OSTOUL_ALLOW_QUERY_ACCESS_TOKEN` otherwise.
       responses:
         '101':
           description: Switching Protocols
@@ -9075,7 +9394,10 @@ components:
           description: Seconds until access token expiry
         refreshToken:
           type: string
-          description: Opaque refresh token (D2); omit when refresh store unavailable
+          description: |
+            Opaque refresh token (D2 JSON body primary). Also set as HttpOnly
+            cookie `ostoul_refresh` when OSTOUL_SESSION_COOKIES=1. Omit when
+            refresh store unavailable.
         refreshExpiresIn:
           type: integer
           description: Seconds until refresh token expiry
@@ -9167,6 +9489,12 @@ components:
           example: Confidential · Atlas Transport SARL
         hasLogo:
           type: boolean
+        currency:
+          type: string
+          example: MAD
+        mfaRequired:
+          type: boolean
+          description: Tenant policy — password login requires Ostoul TOTP (IPC W2)
 
     SavedListView:
       type: object
@@ -9913,6 +10241,65 @@ components:
         distanceKm:
           type: number
 
+    ComplianceFiling:
+      type: object
+      required: [id, tenantId, periodStart, periodEnd, status, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+        tenantId:
+          type: string
+        periodStart:
+          type: string
+          format: date
+        periodEnd:
+          type: string
+          format: date
+        status:
+          type: string
+          enum: [draft, packaged, submitted, archived]
+        exportArtifactId:
+          type: string
+          description: Linked export_jobs id
+        submittedAt:
+          type: string
+          format: date-time
+        externalRef:
+          type: string
+          description: Operator-entered authority reference (manual)
+        notes:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        downloadUrl:
+          type: string
+          format: uri
+
+    ComplianceFilingCreate:
+      type: object
+      required: [periodStart, periodEnd]
+      properties:
+        periodStart:
+          type: string
+          format: date
+        periodEnd:
+          type: string
+          format: date
+        notes:
+          type: string
+
+    ComplianceFilingSubmit:
+      type: object
+      properties:
+        externalRef:
+          type: string
+        notes:
+          type: string
+
     ComplianceDocument:
       type: object
       required: [id, entityType, entityId, doc, status]
@@ -10582,6 +10969,10 @@ components:
           $ref: '#/components/schemas/UserStatus'
         mfa:
           type: boolean
+          description: Derived from user_mfa enrollment (cache/compat); prefer mfaEnabled
+        mfaEnabled:
+          type: boolean
+          description: True when user_mfa.enabled_at is set (IPC W2 source of truth)
         lastActiveAt:
           type: [string, 'null']
           format: date-time
@@ -10607,6 +10998,7 @@ components:
           $ref: '#/components/schemas/UserStatus'
         mfa:
           type: boolean
+          description: Ignored on write — enrollment is via /auth/mfa/totp/* only
 
     SsoConnection:
       type: object
@@ -10889,7 +11281,7 @@ components:
       properties:
         resource:
           type: string
-          enum: [overview, trips, alerts, vehicles, drivers, devices, audit, ota, compliance]
+          enum: [overview, trips, alerts, vehicles, drivers, devices, audit, ota, compliance, ifta]
         format:
           type: string
           enum: [csv, xlsx, json]
