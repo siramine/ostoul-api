@@ -1,0 +1,14 @@
+{
+  "studentId": "sst_1",
+  "runId": "srn_1",
+  "runStatus": "in_progress",
+  "vehicle": {
+    "lat": 33.57,
+    "lng": -7.62,
+    "precisionM": 50
+  },
+  "attendance": {
+    "status": "waiting",
+    "boardedAt": null
+  }
+}

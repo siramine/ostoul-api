@@ -1,0 +1,28 @@
+{
+  "runId": "srn_1",
+  "status": "in_progress",
+  "runDate": "2026-08-12",
+  "route": {
+    "id": "srt_1",
+    "name": "Casa Morning A"
+  },
+  "vehicle": {
+    "id": "veh_1",
+    "label": "veh_1"
+  },
+  "positionSource": "hybrid",
+  "stops": [
+    {
+      "id": "ssp_1",
+      "seq": 0,
+      "name": "Depot",
+      "status": "pending",
+      "students": [
+        {
+          "id": "sst_1",
+          "displayName": "Amina Alaoui"
+        }
+      ]
+    }
+  ]
+}

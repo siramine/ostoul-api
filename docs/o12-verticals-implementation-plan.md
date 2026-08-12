@@ -1,11 +1,11 @@
 # O12 — Full Verticals Implementation Plan (Rental + School)
 
-**Status:** planned — rental R0–R5 **done**; school **S1–S5 done** (2026-08-12)  
+**Status:** planned — rental R0–R5 **done**; school **S1–S5 done** + polish/deferred follow-up (SSE, share links, GDPR, §5.12) (2026-08-12)  
 **Created:** 2026-08-11  
 **Updated:** 2026-08-12  
 **Supersedes for O12:** registry-only brief in [ops-crud-commercial-expansion.md](ops-crud-commercial-expansion.md) §O12  
 **Competitive refs:** [§10.5 School](competitive-assessment.md#105-school-and-passenger-transport), [§10.6 Rental](competitive-assessment.md#106-vehicle-rental), [§10.2 Immobilization](competitive-assessment.md#102-remote-immobilization)  
-**Assessment:** Vehicle rental + Remote immobilization = **MOSTLY_COMPLETE**; School / passenger = **MOSTLY** after S1–S5 ([scorecard](OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md))
+**Assessment:** Vehicle rental + Remote immobilization = **MOSTLY_COMPLETE**; School / passenger = **MOSTLY** after S1–S5 + follow-up ([scorecard](OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md))
 
 ### Readiness (pre-coding)
 
@@ -13,7 +13,7 @@
 |-------|----------------|-------|------------------|
 | Rental R1–R2 (registry + checkout) | **Yes** after F0 | ~6/10 | Customers / agreements / checkout — no mobile platform needed |
 | School S1 (registry only) | **Yes** after F0 | ~5/10 | Students / routes / assignments — no phone/push yet |
-| School S2b–S3 mobile apps | **S3–S4 done** | ~8/10 | Safety workers + push hooks; SSE still open |
+| School S2b–S3 mobile apps | **S3–S5 + follow-up done** | ~9/10 | SSE + share links shipped; SMS OTP / real FCM still open |
 | Phone GPS S3b | **Done** | — | Driver positions → Pipeline + virtual devices + hybrid D3 |
 | Rental R5 live immobilize | **Done** | — | Stolen + live Traccar after R0/R3 |
 
@@ -506,7 +506,7 @@ DELETE /api/v1/school/parent/push-tokens/{id}
 - Notification preferences; push for arrival / boarded / missed pickup  
 - Multi-child switcher (linked students only)  
 
-Optional fallback: tokenized HTTPS parent links **deferred** (D6); if needed, new `school_share_links` — not job `tracking_links`.
+Optional fallback: tokenized HTTPS parent links — **shipped** as `school_share_links` (not job `tracking_links`). SMS delivery of the URL remains optional.
 
 ### 5.7 Phone GPS vs hardware trackers
 
@@ -584,12 +584,14 @@ No requirement to build a full driver/parent PWA — native apps own those surfa
 - [x] `POST /auth/refresh` (or school-specific refresh) shipped  
 - [x] Guardian OTP + invite deep links *(email magic-link; SMS OTP later)*  
 - [x] Driver run board + attendance + SOS *(S2)*  
-- [x] Parent live + attendance history *(poll; SSE follow-up)*  
-- [x] Phone GPS → Pipeline + virtual device *(S3b; rate limits still TBD)*  
+- [x] Parent live + attendance history *(poll + SSE `/live/stream`)*  
+- [x] Phone GPS → Pipeline + virtual device *(S3b; **60 req/min** per tenant:driver:run)*  
 - [x] `mobile_push_tokens` + FCM/APNs config in deploy docs *(store shipped; provider no-op OK)*  
-- [ ] Golden JSON fixtures / contract tests for board + live  
-- [ ] CORS not required for native apps; document required headers (`Authorization`, `X-Ostoul-App`)  
-- [ ] Rate limits documented for positions + OTP  
+- [x] Golden JSON fixtures / contract tests for board + live  
+- [x] CORS not required for native apps; document required headers (`Authorization`, `X-Ostoul-App`)  
+- [x] Rate limits documented for positions + OTP  
+- [x] `school_share_links` public live fallback (parent without app)  
+- [x] GDPR `student:{id}` / `guardian:{id}` export + erase
 
 ### 5.13 School acceptance criteria
 
@@ -736,6 +738,7 @@ Still optional later:
 
 1. Deep-link / universal-link domain ownership for Parent invite (ops/DNS).  
 2. When to add SMS OTP after email magic-link.  
-3. When to add parent SSE after poll MVP.  
-4. When to add `school_share_links` SMS fallback.  
-5. Immobilize two-person approval required vs optional per tenant.
+3. Real FCM/APNs push provider (store + no-op sender shipped; SMS delivery of share URLs optional).  
+4. Immobilize two-person approval required vs optional per tenant.  
+
+Shipped since S5 follow-up: parent SSE, `school_share_links`, GDPR student/guardian subjects, board/live goldens, phone GPS rate limits.

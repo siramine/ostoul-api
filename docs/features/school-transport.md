@@ -140,7 +140,7 @@ External Driver app starts after **S2+S2b** on staging; Parent after **S3**; pho
 | Per-vehicle `vehicles.school_position_source` override (tenant default hybrid — D3) | done |
 | ostoul-web **Calendar**, **Attendance report**, **On-time report** + invite/vehicle polish + en/fr/ar | done (same wave) |
 | Seed calendar `seed_sce_1..3`, phone override on `seed_veh_1`, attendance/alerts/push | done |
-| Parent SSE / SMS OTP / `school_share_links` | **not** in S5 (follow-up) |
+| Parent SSE / SMS OTP / `school_share_links` | Parent SSE + `school_share_links` **done**; SMS OTP still deferred |
 
 ## Entitlement choice
 
@@ -172,6 +172,9 @@ Guardian JWTs still require the tenant plan to include `school_transport` (Billi
 | GET/PATCH | `/guardians/{id}` | |
 | POST | `/students/{id}/guardians` | Link relationship |
 | POST | `/guardians/{id}/invite` | Email deep link for Parent app; S5 returns `inviteUrl` + `deepLink` |
+| GET/POST | `/students/{id}/share-links` | Parent-without-app live share links |
+| POST | `/share-links/{id}/revoke` | Revoke share link |
+| GET | `/api/v1/public/school/share/{token}` | Public privacy-safe live (unauthenticated) |
 | GET/POST | `/routes` | Named routes |
 | GET/PATCH | `/routes/{id}` | |
 | GET/POST | `/routes/{id}/stops` | Ordered stops |
@@ -263,7 +266,7 @@ No full driver/parent PWA requirement. Billing label en/fr/ar for `school_transp
 - Medical notes omitted from driver/parent unless policy allows
 - Phone positions rejected when `position_source=tracker`
 - Plan without `school_transport` → 403 (including guardian JWT on that tenant)
-- Soft-delete / GDPR erase hooks for student/guardian PII
+- Soft-delete / GDPR erase hooks for student/guardian PII — **done** (`student:{id}` / `guardian:{id}` export + erase)
 
 ## Rollout plan
 
@@ -273,4 +276,4 @@ No full driver/parent PWA requirement. Billing label en/fr/ar for `school_transp
 
 ## Open questions
 
-Resolved via D1–D10. Remaining (ops): deep-link domain ownership; when to add SMS OTP / parent SSE / `school_share_links`.
+Resolved via D1–D10. Remaining (ops): deep-link domain ownership; when to add SMS OTP; real FCM/APNs credentials.

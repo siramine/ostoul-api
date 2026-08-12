@@ -110,6 +110,8 @@ type Dependencies struct {
 	LocaleStore        LocaleStore
 	PublicTrackLimiter ratelimit.KeyLimiter
 	AuthLoginLimiter   ratelimit.KeyLimiter
+	// SchoolPosLimiter rate-limits driver phone GPS ingest (per tenant:driver:run).
+	SchoolPosLimiter ratelimit.KeyLimiter
 	Env                string
 	WSAllowedOrigins   []string
 	// SignupEnabled gates public self-serve signup (Tier C). False when Signup is nil.
@@ -296,6 +298,7 @@ func (h *Handler) routes() {
 	h.mux.Handle("POST /api/v1/tracking-links/{id}/revoke", h.withWrite(h.revokeTrackingLink))
 	h.mux.HandleFunc("GET /api/v1/public/track/{token}", h.publicTrack)
 	h.mux.HandleFunc("GET /api/v1/public/track/{token}/pod/{kind}", h.publicTrackPOD)
+	h.mux.HandleFunc("GET /api/v1/public/school/share/{token}", h.publicSchoolShare)
 	h.mux.Handle("GET /api/v1/onboarding", h.withAuth(h.getOnboarding))
 	h.mux.Handle("POST /api/v1/onboarding/steps/{id}/complete", h.withWrite(h.completeOnboardingStep))
 	h.mux.Handle("POST /api/v1/onboarding/steps/{id}/dismiss", h.withWrite(h.dismissOnboardingStep))
@@ -413,6 +416,9 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/school/students/{id}/guardians", h.withAuth(h.listSchoolStudentGuardians))
 	h.mux.Handle("POST /api/v1/school/students/{id}/guardians", h.withWrite(h.linkSchoolGuardian))
 	h.mux.Handle("DELETE /api/v1/school/students/{id}/guardians/{guardianId}", h.withWrite(h.unlinkSchoolGuardian))
+	h.mux.Handle("GET /api/v1/school/students/{id}/share-links", h.withAuth(h.listSchoolShareLinks))
+	h.mux.Handle("POST /api/v1/school/students/{id}/share-links", h.withWrite(h.createSchoolShareLink))
+	h.mux.Handle("POST /api/v1/school/share-links/{id}/revoke", h.withWrite(h.revokeSchoolShareLink))
 	h.mux.Handle("GET /api/v1/school/guardians", h.withAuth(h.listSchoolGuardians))
 	h.mux.Handle("POST /api/v1/school/guardians", h.withWrite(h.createSchoolGuardian))
 	h.mux.Handle("GET /api/v1/school/guardians/{id}", h.withAuth(h.getSchoolGuardian))
@@ -467,6 +473,7 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/school/parent/students", h.withParentAuth(h.listSchoolParentStudents))
 	h.mux.Handle("GET /api/v1/school/parent/students/{id}/today", h.withParentAuth(h.getSchoolParentStudentToday))
 	h.mux.Handle("GET /api/v1/school/parent/students/{id}/live", h.withParentAuth(h.getSchoolParentStudentLive))
+	h.mux.Handle("GET /api/v1/school/parent/students/{id}/live/stream", h.withParentAuth(h.streamSchoolParentStudentLive))
 	h.mux.Handle("GET /api/v1/school/parent/students/{id}/attendance", h.withParentAuth(h.listSchoolParentStudentAttendance))
 	h.mux.Handle("POST /api/v1/school/parent/push-tokens", h.withParentAuth(h.registerSchoolParentPushToken))
 	h.mux.Handle("DELETE /api/v1/school/parent/push-tokens/{id}", h.withParentAuth(h.unregisterSchoolParentPushToken))
@@ -892,7 +899,11 @@ func bearerFromWSProtocols(header string) string {
 }
 
 func allowsQueryAccessToken(path string) bool {
-	return strings.HasPrefix(path, "/api/v1/stream/") || path == "/api/v1/ws/fleet"
+	if strings.HasPrefix(path, "/api/v1/stream/") || path == "/api/v1/ws/fleet" {
+		return true
+	}
+	// Parent live SSE (EventSource cannot set Authorization).
+	return strings.HasSuffix(path, "/live/stream") && strings.Contains(path, "/school/parent/students/")
 }
 
 func tenant(r *http.Request) (string, error) {

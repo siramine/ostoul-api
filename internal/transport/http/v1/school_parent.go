@@ -1,12 +1,16 @@
 package v1
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/ostoul/ostoul-api/internal/auth"
 	"github.com/ostoul/ostoul-api/internal/billing"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
+	"github.com/ostoul/ostoul-api/internal/realtime"
 	"github.com/ostoul/ostoul-api/internal/school"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 )
@@ -15,6 +19,10 @@ import (
 func (h *Handler) withParentAuth(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := bearer(r.Header.Get("Authorization"))
+		// EventSource cannot set Authorization; allow query token on live SSE only.
+		if token == "" && allowsQueryAccessToken(r.URL.Path) {
+			token = strings.TrimSpace(r.URL.Query().Get("access_token"))
+		}
 		if token == "" {
 			httpx.WriteError(w, apperr.Unauthorized(""))
 			return
@@ -273,6 +281,126 @@ func (h *Handler) getSchoolParentStudentLive(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, item)
+}
+
+// streamSchoolParentStudentLive is GET …/live/stream (SSE; poll live remains supported).
+func (h *Handler) streamSchoolParentStudentLive(w http.ResponseWriter, r *http.Request) {
+	p, ok := auth.FromContext(r.Context())
+	if !ok || !auth.IsSchoolParent(p.Roles) {
+		httpx.WriteError(w, apperr.Unauthorized(""))
+		return
+	}
+	svc := h.schoolSvc(w)
+	if svc == nil {
+		return
+	}
+	studentID := r.PathValue("id")
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+
+	// Validate link before opening the stream (anti-enumeration).
+	first, err := svc.GetParentStudentLive(r.Context(), p.TenantID, p.UserID, studentID)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.WriteHeader(http.StatusOK)
+	flusher.Flush()
+
+	lastFP := ""
+	emit := func(item school.ParentLive) bool {
+		fp := parentLiveFingerprint(item)
+		if fp == lastFP {
+			return true
+		}
+		lastFP = fp
+		b, err := json.Marshal(item)
+		if err != nil {
+			return true
+		}
+		if _, err := fmt.Fprintf(w, "event: live\ndata: %s\n\n", b); err != nil {
+			return false
+		}
+		flusher.Flush()
+		return true
+	}
+	if !emit(first) {
+		return
+	}
+
+	keepalive := time.NewTicker(15 * time.Second)
+	defer keepalive.Stop()
+
+	var (
+		sigCh  <-chan realtime.Signal
+		cancel func()
+		poll   *time.Ticker
+	)
+	if h.deps.Realtime != nil {
+		sigCh, cancel = h.deps.Realtime.Subscribe(p.TenantID)
+		defer cancel()
+		poll = time.NewTicker(reconcilePoll)
+	} else {
+		poll = time.NewTicker(legacyPoll)
+	}
+	defer poll.Stop()
+
+	refresh := func() bool {
+		item, err := svc.GetParentStudentLive(r.Context(), p.TenantID, p.UserID, studentID)
+		if err != nil {
+			return false
+		}
+		return emit(item)
+	}
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-keepalive.C:
+			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
+		case <-poll.C:
+			if !refresh() {
+				return
+			}
+		case _, ok := <-sigCh:
+			if !ok {
+				return
+			}
+			if !refresh() {
+				return
+			}
+		}
+	}
+}
+
+func parentLiveFingerprint(item school.ParentLive) string {
+	var lat, lng float64
+	var updated string
+	if item.Vehicle != nil {
+		lat, lng = item.Vehicle.Lat, item.Vehicle.Lng
+		updated = item.Vehicle.UpdatedAt.UTC().Format(time.RFC3339Nano)
+	}
+	var dist float64
+	if item.DistanceM != nil {
+		dist = *item.DistanceM
+	}
+	att := ""
+	if item.Attendance != nil {
+		att = item.Attendance.Status
+	}
+	return fmt.Sprintf("%s|%s|%s|%.6f|%.6f|%s|%.1f|%s",
+		item.StudentID, item.RunID, item.RunStatus, lat, lng, updated, dist, att)
 }
 
 func (h *Handler) listSchoolParentStudentAttendance(w http.ResponseWriter, r *http.Request) {

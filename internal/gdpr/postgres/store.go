@@ -225,8 +225,126 @@ func (p *Processor) buildExport(ctx context.Context, req gdpr.Request) (map[stri
 		}
 		out["tenant"] = map[string]any{"id": req.TenantID}
 		return out, fmt.Sprintf("export tenant id=%s", req.TenantID), nil
+	case "student":
+		var id, first, last, ext, grade, className, status, medical, notes string
+		err := p.Pool.QueryRow(ctx, `
+			SELECT id, COALESCE(first_name,''), COALESCE(last_name,''), COALESCE(external_ref,''),
+			       COALESCE(grade,''), COALESCE(class_name,''), COALESCE(status,''),
+			       COALESCE(medical_notes,''), COALESCE(notes,'')
+			FROM school_students WHERE id=$1 AND tenant_id=$2`, ref, req.TenantID).
+			Scan(&id, &first, &last, &ext, &grade, &className, &status, &medical, &notes)
+		if err != nil {
+			return nil, "", fmt.Errorf("student subject not found: %s", ref)
+		}
+		out["student"] = map[string]any{
+			"id": id, "firstName": first, "lastName": last, "externalRef": ext,
+			"grade": grade, "className": className, "status": status,
+			"medicalNotes": medical, "notes": notes,
+		}
+		linkRows, _ := p.Pool.Query(ctx, `
+			SELECT l.guardian_id, COALESCE(g.name,''), COALESCE(l.relationship,''), l.primary_contact
+			FROM school_guardian_links l
+			LEFT JOIN school_guardians g ON g.id=l.guardian_id AND g.tenant_id=l.tenant_id
+			WHERE l.tenant_id=$1 AND l.student_id=$2
+			LIMIT 50`, req.TenantID, id)
+		if linkRows != nil {
+			defer linkRows.Close()
+			var links []map[string]any
+			for linkRows.Next() {
+				var gid, gname, rel string
+				var primary bool
+				if err := linkRows.Scan(&gid, &gname, &rel, &primary); err != nil {
+					return nil, "", err
+				}
+				links = append(links, map[string]any{
+					"guardianId": gid, "guardianName": gname, "relationship": rel, "primaryContact": primary,
+				})
+			}
+			if len(links) > 0 {
+				out["guardianLinks"] = links
+			}
+		}
+		var attCount int
+		_ = p.Pool.QueryRow(ctx, `
+			SELECT COUNT(*) FROM school_attendance WHERE tenant_id=$1 AND student_id=$2`, req.TenantID, id).Scan(&attCount)
+		out["attendanceCount"] = attCount
+		return out, fmt.Sprintf("export student id=%s name=%s %s status=%s", id, first, last, status), nil
+	case "guardian":
+		var id, name, email, phone, notes string
+		var notifyEmail, notifySMS, notifyPush, notifyBoarded, notifyArrival, notifyMissed bool
+		var qStart, qEnd string
+		err := p.Pool.QueryRow(ctx, `
+			SELECT id, COALESCE(name,''), COALESCE(email,''), COALESCE(phone,''), COALESCE(notes,''),
+			       notify_email, notify_sms, notify_push, notify_boarded, notify_arrival, notify_missed,
+			       COALESCE(quiet_hours_start,''), COALESCE(quiet_hours_end,'')
+			FROM school_guardians WHERE id=$1 AND tenant_id=$2`, ref, req.TenantID).
+			Scan(&id, &name, &email, &phone, &notes,
+				&notifyEmail, &notifySMS, &notifyPush, &notifyBoarded, &notifyArrival, &notifyMissed,
+				&qStart, &qEnd)
+		if err != nil {
+			return nil, "", fmt.Errorf("guardian subject not found: %s", ref)
+		}
+		out["guardian"] = map[string]any{
+			"id": id, "name": name, "email": email, "phone": phone, "notes": notes,
+			"notifyEmail": notifyEmail, "notifySms": notifySMS, "notifyPush": notifyPush,
+			"notifyBoarded": notifyBoarded, "notifyArrival": notifyArrival, "notifyMissed": notifyMissed,
+			"quietHoursStart": qStart, "quietHoursEnd": qEnd,
+		}
+		linkRows, _ := p.Pool.Query(ctx, `
+			SELECT l.student_id, COALESCE(s.first_name,''), COALESCE(s.last_name,''), COALESCE(l.relationship,''), l.primary_contact
+			FROM school_guardian_links l
+			LEFT JOIN school_students s ON s.id=l.student_id AND s.tenant_id=l.tenant_id
+			WHERE l.tenant_id=$1 AND l.guardian_id=$2
+			LIMIT 50`, req.TenantID, id)
+		if linkRows != nil {
+			defer linkRows.Close()
+			var links []map[string]any
+			for linkRows.Next() {
+				var sid, first, last, rel string
+				var primary bool
+				if err := linkRows.Scan(&sid, &first, &last, &rel, &primary); err != nil {
+					return nil, "", err
+				}
+				links = append(links, map[string]any{
+					"studentId": sid, "firstName": first, "lastName": last,
+					"relationship": rel, "primaryContact": primary,
+				})
+			}
+			if len(links) > 0 {
+				out["studentLinks"] = links
+			}
+		}
+		tokRows, _ := p.Pool.Query(ctx, `
+			SELECT id, platform, app_id, created_at, updated_at
+			FROM mobile_push_tokens
+			WHERE tenant_id=$1 AND subject_type='guardian' AND subject_id=$2
+			LIMIT 20`, req.TenantID, id)
+		if tokRows != nil {
+			defer tokRows.Close()
+			var toks []map[string]any
+			for tokRows.Next() {
+				var tid, platform, appID string
+				var created, updated time.Time
+				if err := tokRows.Scan(&tid, &platform, &appID, &created, &updated); err != nil {
+					return nil, "", err
+				}
+				toks = append(toks, map[string]any{
+					"id": tid, "platform": platform, "appId": appID,
+					"createdAt": created.UTC().Format(time.RFC3339),
+					"updatedAt": updated.UTC().Format(time.RFC3339),
+				})
+			}
+			if len(toks) > 0 {
+				out["pushTokens"] = toks
+			}
+		}
+		var challengeCount int
+		_ = p.Pool.QueryRow(ctx, `
+			SELECT COUNT(*) FROM school_guardian_auth_challenges WHERE guardian_id=$1`, id).Scan(&challengeCount)
+		out["authChallengeCount"] = challengeCount
+		return out, fmt.Sprintf("export guardian id=%s email=%s", id, email), nil
 	default:
-		return nil, "", fmt.Errorf("unsupported export subject %q (use user:{id|email}, driver:{id}, or tenant:{id})", req.Subject)
+		return nil, "", fmt.Errorf("unsupported export subject %q (use user:{id|email}, driver:{id}, student:{id}, guardian:{id}, or tenant:{id})", req.Subject)
 	}
 }
 
@@ -285,9 +403,56 @@ func (p *Processor) eraseSubject(ctx context.Context, req gdpr.Request) (string,
 		return fmt.Sprintf("erased driver %s (+ messages + position attrs)", ref), nil
 	case "tenant", "org":
 		return p.eraseTenant(ctx, req.TenantID, ref)
+	case "student":
+		return p.eraseStudent(ctx, req.TenantID, ref)
+	case "guardian":
+		return p.eraseGuardian(ctx, req.TenantID, ref)
 	default:
-		return "", fmt.Errorf("unsupported erase subject %q (use user:…, driver:…, or tenant:…)", req.Subject)
+		return "", fmt.Errorf("unsupported erase subject %q (use user:…, driver:…, student:…, guardian:…, or tenant:…)", req.Subject)
 	}
+}
+
+func (p *Processor) eraseStudent(ctx context.Context, tenantID, ref string) (string, error) {
+	tag, err := p.Pool.Exec(ctx, `
+		UPDATE school_students
+		SET first_name = 'erased', last_name = 'erased', external_ref = '',
+		    medical_notes = '', notes = '', status = 'erased', updated_at = now()
+		WHERE id=$1 AND tenant_id=$2`, ref, tenantID)
+	if err != nil {
+		return "", err
+	}
+	if tag.RowsAffected() == 0 {
+		return "", fmt.Errorf("student subject not found: %s", ref)
+	}
+	_, _ = p.Pool.Exec(ctx, `
+		UPDATE school_share_links SET revoked_at = COALESCE(revoked_at, now()), updated_at = now()
+		WHERE tenant_id=$1 AND student_id=$2 AND revoked_at IS NULL`, tenantID, ref)
+	return fmt.Sprintf("erased student %s (+ revoked share links)", ref), nil
+}
+
+func (p *Processor) eraseGuardian(ctx context.Context, tenantID, ref string) (string, error) {
+	tag, err := p.Pool.Exec(ctx, `
+		UPDATE school_guardians
+		SET name = 'erased', email = '', phone = '', notes = '',
+		    notify_email = false, notify_sms = false, notify_push = false,
+		    notify_boarded = false, notify_arrival = false, notify_missed = false,
+		    quiet_hours_start = '', quiet_hours_end = '', updated_at = now()
+		WHERE id=$1 AND tenant_id=$2`, ref, tenantID)
+	if err != nil {
+		return "", err
+	}
+	if tag.RowsAffected() == 0 {
+		return "", fmt.Errorf("guardian subject not found: %s", ref)
+	}
+	_, _ = p.Pool.Exec(ctx, `
+		DELETE FROM school_guardian_auth_challenges WHERE guardian_id=$1`, ref)
+	_, _ = p.Pool.Exec(ctx, `
+		DELETE FROM mobile_push_tokens
+		WHERE tenant_id=$1 AND subject_type='guardian' AND subject_id=$2`, tenantID, ref)
+	_, _ = p.Pool.Exec(ctx, `
+		UPDATE school_share_links SET revoked_at = COALESCE(revoked_at, now()), updated_at = now()
+		WHERE tenant_id=$1 AND guardian_id=$2 AND revoked_at IS NULL`, tenantID, ref)
+	return fmt.Sprintf("erased guardian %s (+ challenges, push tokens, share links)", ref), nil
 }
 
 // eraseTenant anonymizes org-wide PII for offboarding. Prefer DELETE/anonymize over

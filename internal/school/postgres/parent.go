@@ -9,7 +9,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/ostoul/ostoul-api/internal/school"
-	"github.com/ostoul/ostoul-api/internal/trackinglinks"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 )
 
@@ -118,66 +117,7 @@ func (s *Service) GetParentStudentLive(ctx context.Context, tenantID, guardianID
 	if err != nil {
 		return school.ParentLive{}, err
 	}
-	precision := settings.PrecisionM
-	if precision <= 0 {
-		precision = school.DefaultPrecisionM
-	}
-
-	out := school.ParentLive{StudentID: studentID, Attendance: &school.ParentAttendanceSnap{Status: "waiting"}}
-	stop, err := s.findStudentStop(ctx, tenantID, studentID)
-	if err != nil {
-		return school.ParentLive{}, err
-	}
-	if stop != nil {
-		out.Target = &school.ParentStop{
-			ID: stop.ID, Name: stop.Name, Kind: "stop", Lat: stop.Lat, Lng: stop.Lng, Seq: stop.Seq,
-		}
-	}
-
-	_, dateStr, err := parseRunDate("")
-	if err != nil {
-		return school.ParentLive{}, err
-	}
-	routeID := ""
-	if stop != nil {
-		routeID = stop.RouteID
-	}
-	run, err := s.findRunForStudentDate(ctx, tenantID, studentID, dateStr, routeID)
-	if err != nil {
-		return school.ParentLive{}, err
-	}
-	if run != nil {
-		out.RunID = run.ID
-		out.RunStatus = run.Status
-		snap := s.latestAttendanceSnap(ctx, tenantID, run.ID, studentID)
-		out.Attendance = &snap
-
-		if run.VehicleID != "" && s.Positions != nil {
-			pos, perr := s.Positions.LatestForVehicle(ctx, tenantID, run.VehicleID)
-			if perr == nil {
-				slat, slng := trackinglinks.SnapCoordinate(pos.Lat, pos.Lng, precision)
-				updated := pos.RecordedAt
-				if updated.IsZero() {
-					updated = pos.ReceivedAt
-				}
-				out.Vehicle = &school.ParentLiveVehicle{
-					Lat: slat, Lng: slng, UpdatedAt: updated, PrecisionM: precision,
-				}
-				if out.Target != nil && out.Target.Lat != nil && out.Target.Lng != nil {
-					dist := school.HaversineM(slat, slng, *out.Target.Lat, *out.Target.Lng)
-					out.DistanceM = &dist
-					speed := pos.SpeedKmh
-					if speed < 5 {
-						speed = 20 // assume urban bus when stalled / no speed
-					}
-					etaSec := dist / (speed * 1000.0 / 3600.0)
-					eta := time.Now().UTC().Add(time.Duration(etaSec) * time.Second)
-					out.EtaAt = &eta
-				}
-			}
-		}
-	}
-	return out, nil
+	return s.buildStudentLive(ctx, tenantID, studentID, settings.PrecisionM)
 }
 
 func (s *Service) ListParentStudentAttendance(ctx context.Context, tenantID, guardianID, studentID string, f school.ParentAttendanceFilter) ([]school.Attendance, error) {

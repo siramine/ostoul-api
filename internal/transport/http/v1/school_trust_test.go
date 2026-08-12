@@ -3,8 +3,12 @@ package v1_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -34,6 +38,8 @@ type memSchool struct {
 	runStops    map[string]map[string]school.RunStop // key runID|stopID
 	attendance  map[string]map[string]school.Attendance
 	exceptions  map[string]map[string]school.CalendarException
+	shareLinks  map[string]map[string]school.ShareLink // tenant -> id
+	shareTokens map[string]string                     // rawToken -> tenant|id
 }
 
 func newMemSchool() *memSchool {
@@ -50,6 +56,8 @@ func newMemSchool() *memSchool {
 		runStops:    map[string]map[string]school.RunStop{},
 		attendance:  map[string]map[string]school.Attendance{},
 		exceptions:  map[string]map[string]school.CalendarException{},
+		shareLinks:  map[string]map[string]school.ShareLink{},
+		shareTokens: map[string]string{},
 	}
 }
 
@@ -86,6 +94,9 @@ func (m *memSchool) ensure(tid string) {
 	}
 	if m.exceptions[tid] == nil {
 		m.exceptions[tid] = map[string]school.CalendarException{}
+	}
+	if m.shareLinks[tid] == nil {
+		m.shareLinks[tid] = map[string]school.ShareLink{}
 	}
 }
 
@@ -984,6 +995,91 @@ func (m *memSchool) PatchParentPreferences(_ context.Context, tenantID, guardian
 	return school.PreferencesFromGuardian(g), nil
 }
 
+func (m *memSchool) CreateShareLink(_ context.Context, tenantID, studentID, actorID string, in school.CreateShareLinkInput) (school.ShareLink, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ensure(tenantID)
+	if _, ok := m.students[tenantID][studentID]; !ok {
+		return school.ShareLink{}, apperr.NotFound("school student")
+	}
+	now := time.Now().UTC()
+	hours := in.VisibilityHours
+	if hours <= 0 {
+		hours = school.ShareDefaultVisibilityHours
+	}
+	tok := "mem-" + ids.New("tok")
+	link := school.ShareLink{
+		ID: ids.New("ssl"), TenantID: tenantID, StudentID: studentID,
+		GuardianID: strings.TrimSpace(in.GuardianID), Label: strings.TrimSpace(in.Label),
+		PrecisionM: school.ShareDefaultPrecisionM, ExpiresAt: now.Add(time.Duration(hours) * time.Hour),
+		CreatedBy: actorID, CreatedAt: now, UpdatedAt: now,
+		Token: tok, URLPath: "/api/v1/public/school/share/" + tok,
+	}
+	if in.PrecisionM > 0 {
+		link.PrecisionM = in.PrecisionM
+	}
+	m.shareLinks[tenantID][link.ID] = link
+	m.shareTokens[tok] = tenantID + "|" + link.ID
+	return link, nil
+}
+
+func (m *memSchool) ListShareLinks(_ context.Context, tenantID, studentID string) ([]school.ShareLink, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ensure(tenantID)
+	if _, ok := m.students[tenantID][studentID]; !ok {
+		return nil, apperr.NotFound("school student")
+	}
+	out := make([]school.ShareLink, 0)
+	for _, l := range m.shareLinks[tenantID] {
+		if l.StudentID == studentID {
+			cp := l
+			cp.Token = ""
+			out = append(out, cp)
+		}
+	}
+	return out, nil
+}
+
+func (m *memSchool) RevokeShareLink(_ context.Context, tenantID, linkID string) (school.ShareLink, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ensure(tenantID)
+	l, ok := m.shareLinks[tenantID][linkID]
+	if !ok || l.RevokedAt != nil {
+		return school.ShareLink{}, apperr.NotFound("school share link")
+	}
+	now := time.Now().UTC()
+	l.RevokedAt = &now
+	l.UpdatedAt = now
+	m.shareLinks[tenantID][linkID] = l
+	return l, nil
+}
+
+func (m *memSchool) PublicShareView(_ context.Context, rawToken string) (school.SharePublicView, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key, ok := m.shareTokens[strings.TrimSpace(rawToken)]
+	if !ok {
+		return school.SharePublicView{}, apperr.NotFound("school share link")
+	}
+	parts := strings.SplitN(key, "|", 2)
+	if len(parts) != 2 {
+		return school.SharePublicView{}, apperr.NotFound("school share link")
+	}
+	l, ok := m.shareLinks[parts[0]][parts[1]]
+	if !ok || l.RevokedAt != nil || !l.ExpiresAt.After(time.Now().UTC()) {
+		return school.SharePublicView{}, apperr.NotFound("school share link")
+	}
+	st := m.students[parts[0]][l.StudentID]
+	live := school.ParentLive{StudentID: l.StudentID, Attendance: &school.ParentAttendanceSnap{Status: "waiting"}}
+	return school.SharePublicView{
+		StudentDisplayName: school.DisplayName(st.FirstName, st.LastName),
+		ExpiresAt:          l.ExpiresAt,
+		Live:               live,
+	}, nil
+}
+
 func (m *memSchool) CreateCalendarException(_ context.Context, tenantID string, in school.CreateCalendarExceptionInput) (school.CalendarException, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1403,6 +1499,7 @@ func TestSchoolRunDayDriverGates(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("board: expected 200, got %d body %s", rec.Code, rec.Body.String())
 		}
+		assertJSONMatchesGoldenShape(t, "school_driver_board.json", rec.Body.Bytes())
 
 		attBody := `{"studentId":"sst_1","stopId":"ssp_1","action":"board"}`
 		req = httptest.NewRequest(http.MethodPost, "/api/v1/school/driver/runs/"+runID+"/attendance", strings.NewReader(attBody))
@@ -1640,6 +1737,45 @@ func TestSchoolParentLiveS3(t *testing.T) {
 		}
 	})
 
+	t.Run("live stream unlinked 404", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/school/parent/students/sst_2/live/stream", nil)
+		req.Header.Set("Authorization", "Bearer "+tokParent.AccessToken)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("unlinked stream expected 404, got %d body %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("live stream SSE + query token", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet,
+			"/api/v1/school/parent/students/sst_1/live/stream?access_token="+tokParent.AccessToken, nil)
+		rec := httptest.NewRecorder()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			h.ServeHTTP(rec, req)
+		}()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			body := rec.Body.String()
+			if strings.Contains(body, "event: live") && strings.Contains(body, `"studentId":"sst_1"`) {
+				if strings.Contains(body, "sst_2") || strings.Contains(body, "Other") {
+					t.Fatal("stream leaked other student")
+				}
+				cancel()
+				<-done
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		cancel()
+		<-done
+		t.Fatalf("expected live SSE event, got %q", rec.Body.String())
+	})
+
 	t.Run("live + today + attendance scoped", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/school/parent/students/sst_1/live", nil)
 		req.Header.Set("Authorization", "Bearer "+tokParent.AccessToken)
@@ -1659,6 +1795,7 @@ func TestSchoolParentLiveS3(t *testing.T) {
 		if live.StudentID != "sst_1" || live.Vehicle == nil {
 			t.Fatalf("unexpected live %+v", live)
 		}
+		assertJSONMatchesGoldenShape(t, "school_parent_live.json", rec.Body.Bytes())
 
 		req = httptest.NewRequest(http.MethodGet, "/api/v1/school/parent/students/sst_1/today", nil)
 		req.Header.Set("Authorization", "Bearer "+tokParent.AccessToken)
@@ -2079,5 +2216,71 @@ func TestSchoolCalendarReportsS5(t *testing.T) {
 			t.Fatalf("on-time report: %d %s", rec.Code, rec.Body.String())
 		}
 	})
+}
+
+func assertJSONMatchesGoldenShape(t *testing.T, goldenName string, actual []byte) {
+	t.Helper()
+	_, thisFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+	path := filepath.Join(filepath.Dir(thisFile), "testdata", goldenName)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read golden %s: %v", path, err)
+	}
+	var want, got any
+	if err := json.Unmarshal(raw, &want); err != nil {
+		t.Fatalf("parse golden: %v", err)
+	}
+	if err := json.Unmarshal(actual, &got); err != nil {
+		t.Fatalf("parse actual: %v", err)
+	}
+	if err := jsonShapeContains(want, got, ""); err != nil {
+		t.Fatalf("golden shape %s: %v\nactual=%s", goldenName, err, string(actual))
+	}
+}
+
+// jsonShapeContains ensures every key/index in want exists in got (values may differ except null).
+func jsonShapeContains(want, got any, path string) error {
+	switch w := want.(type) {
+	case map[string]any:
+		g, ok := got.(map[string]any)
+		if !ok {
+			return fmt.Errorf("%s: expected object", path)
+		}
+		for k, wv := range w {
+			gv, ok := g[k]
+			if !ok {
+				return fmt.Errorf("%s: missing key %q", path, k)
+			}
+			p := path + "." + k
+			if path == "" {
+				p = k
+			}
+			if err := jsonShapeContains(wv, gv, p); err != nil {
+				return err
+			}
+		}
+	case []any:
+		g, ok := got.([]any)
+		if !ok {
+			return fmt.Errorf("%s: expected array", path)
+		}
+		if len(w) == 0 {
+			return nil
+		}
+		if len(g) == 0 {
+			return fmt.Errorf("%s: expected non-empty array", path)
+		}
+		// Compare first element shape only (contract fixture).
+		return jsonShapeContains(w[0], g[0], path+"[0]")
+	case nil:
+		// boardedAt: null in golden — actual may also be null or omitted (absent key already checked).
+		return nil
+	default:
+		return nil
+	}
+	return nil
 }
 

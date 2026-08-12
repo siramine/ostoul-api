@@ -5118,6 +5118,102 @@ paths:
         '422':
           $ref: '#/components/responses/ValidationError'
 
+  /school/students/{id}/share-links:
+    get:
+      operationId: listSchoolShareLinks
+      tags: [School]
+      summary: List share links for a student
+      description: Parent-without-app tokenized live links (not job tracking_links).
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Share links
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SchoolShareLink'
+    post:
+      operationId: createSchoolShareLink
+      tags: [School]
+      summary: Create a parent-without-app share link
+      description: |
+        Returns raw `token` + `urlPath` once. Public GET `/api/v1/public/school/share/{token}`
+        returns a privacy-safe live snapshot. Entitlement `school_transport`.
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                guardianId: { type: string }
+                label: { type: string }
+                precisionM: { type: integer }
+                visibilityHours: { type: integer }
+                expiresAt: { type: string, format: date-time }
+      responses:
+        '201':
+          description: Created (includes token)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolShareLink'
+
+  /school/share-links/{id}/revoke:
+    post:
+      operationId: revokeSchoolShareLink
+      tags: [School]
+      summary: Revoke a school share link
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Revoked link
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolShareLink'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /public/school/share/{token}:
+    get:
+      operationId: getPublicSchoolShare
+      tags: [School]
+      summary: Public school share live view
+      security: []
+      description: |
+        Unauthenticated. Anti-enumeration 404 when expired/revoked/unknown.
+        Rate-limited per IP+token. Payload never includes medical notes or other students.
+      x-ostoul-status: implemented
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Public share view
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolSharePublicView'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          description: Rate limited
+
   /school/routes:
     get:
       operationId: listSchoolRoutes
@@ -6137,6 +6233,7 @@ paths:
         Honors `school_tenant_settings.position_source`: tracker → 409; phone allow; hybrid both + prefer fresher tracker (30s).
         Each point requires `idempotencyKey` → stable `Position.ID`. Attributes `source=mobile_driver`, `runId`.
         Dual-writes `vehicle_current_state` via Pipeline AfterPositionsTx. Entitlement `school_transport`.
+        Rate limit: **60 requests/minute** per `tenant:driver:run` → 429 when exceeded.
       x-ostoul-status: implemented
       parameters:
         - name: id
@@ -6160,6 +6257,10 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           description: Phone positions disabled (`position_source=tracker`)
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          description: Rate limit exceeded (60/min per tenant:driver:run)
 
   /school/driver/push-tokens:
     post:
@@ -6338,7 +6439,7 @@ paths:
       description: |
         Snapped vehicle location from `vehicle_current_state` using tenant `precisionM`.
         Distance/ETA to the child's stop only. Never includes other student ids/names.
-        SSE `/live/stream` is a follow-up after poll MVP.
+        Prefer `/live/stream` for EventSource; poll remains supported.
       x-ostoul-status: implemented
       parameters:
         - name: id
@@ -6352,6 +6453,36 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SchoolParentLive'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /school/parent/students/{id}/live/stream:
+    get:
+      operationId: streamSchoolParentStudentLive
+      tags: [SchoolParent]
+      summary: Live bus location (SSE)
+      description: |
+        Server-Sent Events stream of the same privacy-safe live payload as poll.
+        Event name `live`. Keepalive comments every 15s. EventSource clients may pass
+        `?access_token=` (Authorization header preferred when available).
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: access_token
+          in: query
+          required: false
+          schema: { type: string }
+          description: JWT for EventSource clients that cannot set Authorization
+      responses:
+        '200':
+          description: text/event-stream of SchoolParentLive JSON
+          content:
+            text/event-stream:
+              schema:
+                type: string
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -10971,6 +11102,33 @@ components:
         inviteUrl: { type: string, description: Web magic-link URL for QR / copy }
         deepLink: { type: string, description: Native app deep link (ostoul-parent://…) }
         expiresIn: { type: integer, description: Token TTL in seconds }
+
+    SchoolShareLink:
+      type: object
+      required: [id, tenantId, studentId, precisionM, expiresAt, createdAt]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        studentId: { type: string }
+        guardianId: { type: string }
+        label: { type: string }
+        precisionM: { type: integer }
+        expiresAt: { type: string, format: date-time }
+        revokedAt: { type: string, format: date-time, nullable: true }
+        lastViewedAt: { type: string, format: date-time, nullable: true }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        token: { type: string, description: Raw token — create response only }
+        urlPath: { type: string, description: Public API path — create response only }
+
+    SchoolSharePublicView:
+      type: object
+      required: [studentDisplayName, expiresAt, live]
+      properties:
+        studentDisplayName: { type: string }
+        expiresAt: { type: string, format: date-time }
+        live: { $ref: '#/components/schemas/SchoolParentLive' }
 
     SchoolAttendanceReportRow:
       type: object

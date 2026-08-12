@@ -210,8 +210,8 @@ Base: `/api/v1/school/parent` — guardian JWT + entitlement on tenant.
 | GET | `/me` | Guardian profile + linked students | **S3** |
 | GET | `/students` | Linked children (display fields only) | **S3** |
 | GET | `/students/{id}/today` | Today’s run status, stop, attendance snapshot | **S3** |
-| GET | `/students/{id}/live` | Approx vehicle location, distance/ETA (**v1 primary**) | **S3** |
-| GET | `/students/{id}/live/stream` | SSE (follow-up; poll live every 5–10s for MVP — D9) | S3+ |
+| GET | `/students/{id}/live` | Approx vehicle location, distance/ETA (**poll still supported**) | **S3** |
+| GET | `/students/{id}/live/stream` | SSE `event: live` (same payload; `?access_token=` OK for EventSource) | **done** |
 | GET | `/students/{id}/attendance` | History `?from=&to=` | **S3** |
 | PATCH | `/me/preferences` | Quiet hours, event opt-ins | **S3** |
 | POST | `/push-tokens` | FCM/APNs | **S2b** |
@@ -247,7 +247,7 @@ Base: `/api/v1/school/parent` — guardian JWT + entitlement on tenant.
 - Location snapped to `precisionM` (reuse tracking-links precision helpers).
 - 404 for unlinked `studentId` (no existence leak across tenants).
 
-Legacy SMS web share links: **deferred** (D6).
+Legacy SMS web share links: **shipped** as `school_share_links` (HTTPS public live view — not job `tracking_links`). SMS delivery of the URL remains optional ops.
 
 ---
 
@@ -317,9 +317,19 @@ No separate “phone position” event type.
 ## OpenAPI & versioning
 
 - Publish paths under OpenAPI tag `SchoolDriver`, `SchoolParent` (**S2b**).
-- Mobile apps pin `X-Ostoul-App: school-driver/1.x` / `school-parent/1.x`.
+- **Required header:** `Authorization: Bearer <access_token>` on all authenticated routes.
+- **Recommended header (document only; not enforced yet):** `X-Ostoul-App: school-driver/1.x` or `school-parent/1.x`.
+- **EventSource:** Parent SSE may pass `?access_token=` on `/students/{id}/live/stream` only (same pattern as fleet `/stream/*`).
 - Breaking changes: additive within v1; else `/api/v2`.
-- Contract tests: golden JSON fixtures for board + live payloads (live = S3).
+- Contract tests: golden JSON fixtures for board + live payloads under `internal/transport/http/v1/testdata/`.
+
+### Rate limits (mobile)
+
+| Surface | Limit | Notes |
+|---------|-------|-------|
+| Parent magic-link request/verify | Shared with auth login limiter (`OSTOUL_AUTH_LOGIN_RATE_PER_MIN`, default via config) | Per IP + email key |
+| Driver phone GPS `POST …/positions` | **60 requests / minute** per `tenant:driver:run` | HTTP 429 when exceeded |
+| Public school share `GET …/public/school/share/{token}` | 60 / minute per IP+token | Same bucket family as job track links |
 
 ---
 
@@ -349,4 +359,4 @@ No separate “phone position” event type.
 
 ## Open questions
 
-Resolved via parent plan D1–D10. Remaining: deep-link domain ownership; SMS OTP timing; SSE timing.
+Resolved via parent plan D1–D10. Remaining: deep-link domain ownership; SMS OTP timing; real FCM/APNs credentials.

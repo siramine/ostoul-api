@@ -57,6 +57,14 @@ func (h *Handler) postSchoolDriverPositions(w http.ResponseWriter, r *http.Reque
 		httpx.WriteError(w, err)
 		return
 	}
+	driverID := h.schoolActorDriverID(r)
+	if h.deps.SchoolPosLimiter != nil {
+		key := tid + ":" + driverID + ":" + run.ID
+		if !h.deps.SchoolPosLimiter.Allow(key) {
+			writeRateLimited(w)
+			return
+		}
+	}
 	if strings.TrimSpace(run.VehicleID) == "" {
 		httpx.WriteError(w, apperr.Validation("run has no vehicle assigned"))
 		return

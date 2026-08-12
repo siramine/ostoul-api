@@ -308,9 +308,13 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET | `/school/parent/students` | implemented | Linked children only (display fields) |
 | GET | `/school/parent/students/{id}/today` | implemented | Today's run/stop/attendance snapshot; 404 if unlinked |
 | GET | `/school/parent/students/{id}/live` | implemented | Poll primary (D9); snapped VCS location + distance/ETA to child's stop |
+| GET | `/school/parent/students/{id}/live/stream` | implemented | SSE `event: live`; `?access_token=` allowed for EventSource |
 | GET | `/school/parent/students/{id}/attendance` | implemented | History `?from=&to=`; linked student only |
 | POST | `/school/parent/push-tokens` | implemented | Parent JWT; register (`school_parent`) |
 | DELETE | `/school/parent/push-tokens/{id}` | implemented | Unregister parent push token |
+| GET/POST | `/school/students/{id}/share-links` | implemented | Parent-without-app share links (create returns token once) |
+| POST | `/school/share-links/{id}/revoke` | implemented | Revoke share link |
+| GET | `/public/school/share/{token}` | implemented | Public privacy-safe live; rate-limited; anti-enumeration 404 |
 | GET/POST | `/immobilize/requests` | implemented | Entitlement `immobilize` (Enterprise); create → `pending_approval`; 409 `meta.reason=unsafe_to_immobilize` when speedKmh>0; 409 `device_not_capable` without `capImmobilize` |
 | GET | `/immobilize/requests/{id}` | implemented | |
 | POST | `/immobilize/requests/{id}/approve\|reject\|restore` | implemented | Approve re-checks speed gate; approve/restore dispatch live Traccar `engineStop`/`engineResume` via immobilize worker (R5); ack/timeout/fail → `immobilize.acked` / `immobilize.failed` + alert `immobilize_failed` |

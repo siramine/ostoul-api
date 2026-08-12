@@ -123,6 +123,7 @@ func clearSeedData(ctx context.Context, tx pgx.Tx) error {
 		`DELETE FROM rental_customers WHERE id LIKE 'seed_%'`,
 		`DELETE FROM mobile_push_tokens WHERE tenant_id = 'org_atlas' AND (subject_id LIKE 'seed_%' OR id LIKE 'seed_%')`,
 		`DELETE FROM school_guardian_auth_challenges WHERE tenant_id = 'org_atlas' OR guardian_id LIKE 'seed_%'`,
+		`DELETE FROM school_share_links WHERE id LIKE 'seed_%' OR tenant_id = 'org_atlas'`,
 		`DELETE FROM school_calendar_exceptions WHERE id LIKE 'seed_%' OR tenant_id = 'org_atlas'`,
 		`DELETE FROM school_attendance WHERE id LIKE 'seed_%' OR run_id LIKE 'seed_%' OR student_id LIKE 'seed_%'`,
 		`DELETE FROM school_run_stops WHERE run_id LIKE 'seed_%' OR stop_id LIKE 'seed_%'`,
@@ -1882,6 +1883,18 @@ func seedDailyOps(
 		('seed_mpt_parent_1',$1,'guardian','seed_sgu_1','ios','seed-fcm-parent-fatima','school_parent',$2,$2),
 		('seed_mpt_driver_1',$1,'driver_user','user_driver','android','seed-fcm-driver-youssef','school_driver',$2,$2)
 	`, tenant, now); err != nil {
+		return err
+	}
+
+	// Parent-without-app share link for Amina (raw token seed-school-share-amina).
+	if err := mustExec(`
+		INSERT INTO school_share_links (
+			id, tenant_id, student_id, guardian_id, token_hash, label, precision_m,
+			expires_at, created_by, created_at, updated_at
+		) VALUES
+		('seed_ssl_1',$1,'seed_sst_1','seed_sgu_1', encode(sha256('seed-school-share-amina'::bytea), 'hex'),
+		 'Fatima web share (demo)',200,$2,'seed',$3,$3)
+	`, tenant, now.Add(7*24*time.Hour), now); err != nil {
 		return err
 	}
 

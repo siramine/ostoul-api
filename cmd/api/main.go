@@ -139,6 +139,7 @@ func main() {
 			Storage: blobStore, MaxImageBytes: cfg.Storage.MaxImageBytes, MaxDocumentBytes: cfg.Storage.MaxDocumentBytes,
 			Env: cfg.Env, WSAllowedOrigins: cfg.WSAllowedOrigins,
 			AuthLoginLimiter:      ratelimit.New(time.Minute, cfg.AuthLoginRatePerMin),
+			SchoolPosLimiter:      ratelimit.New(time.Minute, 60),
 			SignupEnabled:         false,
 			AllowBillingPlanPatch: cfg.AllowBillingPlanPatch,
 		}
@@ -320,6 +321,7 @@ func main() {
 			LocaleStore:           &authpg.LocaleRepo{Pool: pool},
 			PublicTrackLimiter:    ratelimit.NewShared(pool, time.Minute, 60, "track:"),
 			AuthLoginLimiter:      ratelimit.NewShared(pool, time.Minute, cfg.AuthLoginRatePerMin, "login:"),
+			SchoolPosLimiter:      ratelimit.NewShared(pool, time.Minute, 60, "schoolpos:"),
 			SignupEnabled:         cfg.SignupEnabled,
 			AllowBillingPlanPatch: cfg.AllowBillingPlanPatch,
 			Signup: bootstrap.HTTPSignup(bootstrap.SignupDeps{

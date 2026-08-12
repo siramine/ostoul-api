@@ -16,6 +16,8 @@ func TestSplitSubjectTenantOrg(t *testing.T) {
 		{"tenant: org_x ", "tenant", "org_x"},
 		{"user:a@b.com", "user", "a@b.com"},
 		{"driver:drv_1", "driver", "drv_1"},
+		{"student:sst_1", "student", "sst_1"},
+		{"guardian:sgu_1", "guardian", "sgu_1"},
 	}
 	for _, tc := range cases {
 		kind, ref := splitSubject(tc.subject)
@@ -37,7 +39,7 @@ func TestEraseSubjectSupportsTenantKinds(t *testing.T) {
 	}
 	unsupported := "fleet:x"
 	kind, _ := splitSubject(unsupported)
-	if kind == "tenant" || kind == "org" || kind == "user" || kind == "driver" {
+	if kind == "tenant" || kind == "org" || kind == "user" || kind == "driver" || kind == "student" || kind == "guardian" {
 		t.Fatalf("unexpected kind %q", kind)
 	}
 	msg := "unsupported erase subject"

@@ -750,7 +750,53 @@ type Service interface {
 	GetParentStudentLive(ctx context.Context, tenantID, guardianID, studentID string) (ParentLive, error)
 	ListParentStudentAttendance(ctx context.Context, tenantID, guardianID, studentID string, f ParentAttendanceFilter) ([]Attendance, error)
 	PatchParentPreferences(ctx context.Context, tenantID, guardianID string, in PatchParentPreferencesInput) (ParentPreferences, error)
+
+	// Parent-without-app share links (not job tracking_links)
+	CreateShareLink(ctx context.Context, tenantID, studentID, actorID string, in CreateShareLinkInput) (ShareLink, error)
+	ListShareLinks(ctx context.Context, tenantID, studentID string) ([]ShareLink, error)
+	RevokeShareLink(ctx context.Context, tenantID, linkID string) (ShareLink, error)
+	PublicShareView(ctx context.Context, rawToken string) (SharePublicView, error)
 }
+
+// ShareLink is an admin-managed tokenized live link for a student (parent without app).
+type ShareLink struct {
+	ID          string     `json:"id"`
+	TenantID    string     `json:"tenantId"`
+	StudentID   string     `json:"studentId"`
+	GuardianID  string     `json:"guardianId,omitempty"`
+	Label       string     `json:"label,omitempty"`
+	PrecisionM  int        `json:"precisionM"`
+	ExpiresAt   time.Time  `json:"expiresAt"`
+	RevokedAt   *time.Time `json:"revokedAt,omitempty"`
+	LastViewedAt *time.Time `json:"lastViewedAt,omitempty"`
+	CreatedBy   string     `json:"createdBy,omitempty"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	UpdatedAt   time.Time  `json:"updatedAt"`
+	Token       string     `json:"token,omitempty"`   // create only
+	URLPath     string     `json:"urlPath,omitempty"` // create only
+}
+
+// CreateShareLinkInput configures a new school share link.
+type CreateShareLinkInput struct {
+	GuardianID         string
+	Label              string
+	PrecisionM         int
+	VisibilityHours    int
+	ExpiresAt          *time.Time
+}
+
+// SharePublicView is the unauthenticated share page payload (privacy-safe live).
+type SharePublicView struct {
+	StudentDisplayName string      `json:"studentDisplayName"`
+	ExpiresAt          time.Time   `json:"expiresAt"`
+	Live               ParentLive  `json:"live"`
+}
+
+const (
+	ShareDefaultVisibilityHours = 24
+	ShareMaxVisibilityHours     = 24 * 14
+	ShareDefaultPrecisionM      = 200
+)
 
 // NormalizePositionSource returns a valid position_source or empty if invalid.
 func NormalizePositionSource(v string) string {
