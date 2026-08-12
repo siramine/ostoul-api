@@ -2,6 +2,8 @@ package postgres
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -13,14 +15,19 @@ import (
 
 type DeviceRepo struct{ Pool *pgxpool.Pool }
 
-const deviceColumns = `id, tenant_id, imei, serial, model, vehicle_id, state, firmware, last_message_at, deleted_at`
+const deviceColumns = `id, tenant_id, imei, serial, model, COALESCE(kind, 'hardware'), vehicle_id, state, firmware, last_message_at, deleted_at`
 
 func scanDevice(scan func(dest ...any) error) (devices.Device, error) {
 	var d devices.Device
+	var kind string
 	var last *time.Time
-	err := scan(&d.ID, &d.TenantID, &d.IMEI, &d.Serial, &d.Model, &d.VehicleID, &d.State, &d.Firmware, &last, &d.DeletedAt)
+	err := scan(&d.ID, &d.TenantID, &d.IMEI, &d.Serial, &d.Model, &kind, &d.VehicleID, &d.State, &d.Firmware, &last, &d.DeletedAt)
 	if err != nil {
 		return devices.Device{}, err
+	}
+	d.Kind = devices.Kind(kind)
+	if d.Kind == "" {
+		d.Kind = devices.KindHardware
 	}
 	if last != nil {
 		d.LastMessageAt = *last
@@ -35,11 +42,25 @@ func (r *DeviceRepo) Create(ctx context.Context, d devices.Device) (devices.Devi
 	if d.State == "" {
 		d.State = devices.StateUnassigned
 	}
+	if d.Kind == "" {
+		d.Kind = devices.KindHardware
+	}
 	_, err := r.Pool.Exec(ctx, `
-		INSERT INTO devices (id, tenant_id, imei, serial, model, vehicle_id, state, firmware, last_message_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-		d.ID, d.TenantID, d.IMEI, d.Serial, d.Model, d.VehicleID, d.State, d.Firmware, nullTime(d.LastMessageAt))
+		INSERT INTO devices (id, tenant_id, imei, serial, model, kind, vehicle_id, state, firmware, last_message_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+		d.ID, d.TenantID, d.IMEI, d.Serial, d.Model, d.Kind, d.VehicleID, d.State, d.Firmware, nullTime(d.LastMessageAt))
 	return d, err
+}
+
+func (r *DeviceRepo) GetByIMEI(ctx context.Context, tenantID, imei string) (devices.Device, error) {
+	row := r.Pool.QueryRow(ctx, `
+		SELECT `+deviceColumns+`
+		FROM devices WHERE tenant_id=$1 AND imei=$2 AND deleted_at IS NULL`, tenantID, imei)
+	d, err := scanDevice(row.Scan)
+	if err != nil {
+		return devices.Device{}, apperr.NotFound("device")
+	}
+	return d, nil
 }
 
 func (r *DeviceRepo) Get(ctx context.Context, tenantID, id string) (devices.Device, error) {
@@ -73,10 +94,13 @@ func (r *DeviceRepo) List(ctx context.Context, tenantID string) ([]devices.Devic
 }
 
 func (r *DeviceRepo) Update(ctx context.Context, d devices.Device) (devices.Device, error) {
+	if d.Kind == "" {
+		d.Kind = devices.KindHardware
+	}
 	tag, err := r.Pool.Exec(ctx, `
-		UPDATE devices SET imei=$3, serial=$4, model=$5, vehicle_id=$6, state=$7, firmware=$8, last_message_at=$9
+		UPDATE devices SET imei=$3, serial=$4, model=$5, kind=$6, vehicle_id=$7, state=$8, firmware=$9, last_message_at=$10
 		WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`,
-		d.ID, d.TenantID, d.IMEI, d.Serial, d.Model, d.VehicleID, d.State, d.Firmware, nullTime(d.LastMessageAt))
+		d.ID, d.TenantID, d.IMEI, d.Serial, d.Model, d.Kind, d.VehicleID, d.State, d.Firmware, nullTime(d.LastMessageAt))
 	if err != nil {
 		return devices.Device{}, err
 	}
@@ -171,6 +195,7 @@ func (s *DeviceService) Provision(ctx context.Context, tenantID, imei, serial, m
 		IMEI:     imei,
 		Serial:   serial,
 		Model:    model,
+		Kind:     devices.KindHardware,
 		State:    devices.StateUnassigned,
 	})
 	if err != nil {
@@ -186,6 +211,65 @@ func (s *DeviceService) Provision(ctx context.Context, tenantID, imei, serial, m
 	}
 	d.Mapped = true
 	return d, nil
+}
+
+// EnsureMobileDriver returns the virtual phone-GPS device for a vehicle (no Traccar).
+func (s *DeviceService) EnsureMobileDriver(ctx context.Context, tenantID, vehicleID string) (devices.Device, error) {
+	vehicleID = strings.TrimSpace(vehicleID)
+	if vehicleID == "" {
+		return devices.Device{}, apperr.Validation("vehicleId required")
+	}
+	imei := "MOBILE-" + vehicleID
+	existing, err := s.Repo.GetByIMEI(ctx, tenantID, imei)
+	if err == nil {
+		if existing.VehicleID != vehicleID || existing.Kind != devices.KindMobileDriver {
+			existing.VehicleID = vehicleID
+			existing.Kind = devices.KindMobileDriver
+			if existing.State == devices.StateUnassigned {
+				existing.State = devices.StateOffline
+			}
+			return s.Repo.Update(ctx, existing)
+		}
+		return existing, nil
+	}
+	var ae *apperr.Error
+	if errors.As(err, &ae) && ae.Code != apperr.CodeNotFound {
+		return devices.Device{}, err
+	}
+	if err != nil && ae == nil {
+		return devices.Device{}, err
+	}
+	return s.Repo.Create(ctx, devices.Device{
+		TenantID:  tenantID,
+		IMEI:      imei,
+		Serial:    imei,
+		Model:     "mobile_driver",
+		Kind:      devices.KindMobileDriver,
+		VehicleID: vehicleID,
+		State:     devices.StateOffline,
+	})
+}
+
+// FreshestHardwareLastMessage returns the newest hardware last_message_at for a vehicle.
+func (s *DeviceService) FreshestHardwareLastMessage(ctx context.Context, tenantID, vehicleID string) (time.Time, error) {
+	vehicleID = strings.TrimSpace(vehicleID)
+	if vehicleID == "" {
+		return time.Time{}, nil
+	}
+	var last *time.Time
+	err := s.Repo.Pool.QueryRow(ctx, `
+		SELECT MAX(last_message_at)
+		FROM devices
+		WHERE tenant_id=$1 AND vehicle_id=$2 AND deleted_at IS NULL
+		  AND COALESCE(kind, 'hardware') = 'hardware'
+		  AND last_message_at IS NOT NULL`, tenantID, vehicleID).Scan(&last)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if last == nil {
+		return time.Time{}, nil
+	}
+	return last.UTC(), nil
 }
 
 func (s *DeviceService) EnsureMapping(ctx context.Context, tenantID, id string) (devices.Device, error) {

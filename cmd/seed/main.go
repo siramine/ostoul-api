@@ -81,6 +81,7 @@ func main() {
 	fmt.Println("  field ops: inventory, warranty/RMA, tickets, maintenance, dispatch ops, hardware catalogue")
 	fmt.Println("  rental: customers → plans → agreements (draft/reserved/active/overdue/returned/stolen)")
 	fmt.Println("  rental: checkout/return/damage, limits/breaches, charges, stolen↔immobilize linked")
+	fmt.Println("  school: students → guardians/links → routes/stops → assignments → today's run + settings")
 	fmt.Println("  daily ops: jobs, stops, messages, shifts, fuel, hitch, DVIR, gates")
 	fmt.Println("  login: dispatcher@atlas-transport.ma / password")
 	fmt.Println("  login: admin@atlas-transport.ma / password")
@@ -120,6 +121,19 @@ func clearSeedData(ctx context.Context, tx pgx.Tx) error {
 		`DELETE FROM rental_agreements WHERE id LIKE 'seed_%' OR customer_id LIKE 'seed_%' OR vehicle_id LIKE 'seed_%'`,
 		`DELETE FROM rental_rate_plans WHERE id LIKE 'seed_%'`,
 		`DELETE FROM rental_customers WHERE id LIKE 'seed_%'`,
+		`DELETE FROM mobile_push_tokens WHERE tenant_id = 'org_atlas' AND (subject_id LIKE 'seed_%' OR id LIKE 'seed_%')`,
+		`DELETE FROM school_guardian_auth_challenges WHERE tenant_id = 'org_atlas' OR guardian_id LIKE 'seed_%'`,
+		`DELETE FROM school_attendance WHERE id LIKE 'seed_%' OR run_id LIKE 'seed_%' OR student_id LIKE 'seed_%'`,
+		`DELETE FROM school_run_stops WHERE run_id LIKE 'seed_%' OR stop_id LIKE 'seed_%'`,
+		`DELETE FROM school_runs WHERE id LIKE 'seed_%' OR assignment_id LIKE 'seed_%' OR route_id LIKE 'seed_%'`,
+		`DELETE FROM school_stop_passengers WHERE stop_id LIKE 'seed_%' OR student_id LIKE 'seed_%'`,
+		`DELETE FROM school_stops WHERE id LIKE 'seed_%' OR route_id LIKE 'seed_%'`,
+		`DELETE FROM school_route_assignments WHERE id LIKE 'seed_%' OR route_id LIKE 'seed_%' OR vehicle_id LIKE 'seed_%'`,
+		`DELETE FROM school_guardian_links WHERE id LIKE 'seed_%' OR student_id LIKE 'seed_%' OR guardian_id LIKE 'seed_%'`,
+		`DELETE FROM school_students WHERE id LIKE 'seed_%'`,
+		`DELETE FROM school_guardians WHERE id LIKE 'seed_%'`,
+		`DELETE FROM school_routes WHERE id LIKE 'seed_%'`,
+		`DELETE FROM school_tenant_settings WHERE tenant_id = 'org_atlas'`,
 		`DELETE FROM immobilize_requests WHERE id LIKE 'seed_%' OR vehicle_id LIKE 'seed_%' OR agreement_id LIKE 'seed_%'`,
 		`DELETE FROM immobilize_tenant_policy WHERE tenant_id = 'org_atlas'`,
 		`DELETE FROM rma_cases WHERE id LIKE 'seed_%' OR device_id LIKE 'seed_%' OR warranty_id LIKE 'seed_%'`,
@@ -1590,6 +1604,131 @@ func seedDailyOps(
 		 'Customer reported vehicle missing from Casa hotel parking. Tracker last seen near DC.',
 		 'PV-2026-88421','seed_imr_stolen','seed_al_rental_stolen','user_dispatcher',$2,$2,$2)
 	`, tenant, now.Add(-20*time.Hour)); err != nil {
+		return err
+	}
+
+	// S1 school registry: students, guardians, links, route/stops, assignment, settings.
+	if err := mustExec(`
+		INSERT INTO school_students (
+			id, tenant_id, first_name, last_name, external_ref, grade, class_name, status,
+			medical_notes, notes, created_at, updated_at
+		) VALUES
+		('seed_sst_1',$1,'Amina','Alaoui','STU-1001','5','5-A','active','Peanut allergy — EpiPen in bag','',$2,$2),
+		('seed_sst_2',$1,'Youssef','Benali','STU-1002','5','5-A','active','','',$2,$2),
+		('seed_sst_3',$1,'Sara','El Amrani','STU-1003','6','6-B','active','','Sibling of rental demo contact',$2,$2)
+	`, tenant, now); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO school_guardians (
+			id, tenant_id, name, email, phone, notify_email, notify_sms, notify_push, notes, last_invited_at, created_at, updated_at
+		) VALUES
+		('seed_sgu_1',$1,'Fatima Alaoui','fatima.alaoui@example.ma','+212661100001',true,false,true,'Mother of Amina',$2,$2,$2),
+		('seed_sgu_2',$1,'Karim Benali','karim.benali@example.ma','+212661100002',true,true,true,'Father of Youssef',NULL,$2,$2),
+		('seed_sgu_3',$1,'Leila El Amrani','leila.elamrani@example.ma','+212661100003',true,false,true,'Mother of Sara',NULL,$2,$2)
+	`, tenant, now); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO school_guardian_links (id, tenant_id, student_id, guardian_id, relationship, primary_contact, created_at) VALUES
+		('seed_sgl_1',$1,'seed_sst_1','seed_sgu_1','mother',true,$2),
+		('seed_sgl_2',$1,'seed_sst_2','seed_sgu_2','father',true,$2),
+		('seed_sgl_3',$1,'seed_sst_3','seed_sgu_3','mother',true,$2)
+	`, tenant, now); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO school_routes (id, tenant_id, name, code, direction, active, notes, created_at, updated_at) VALUES
+		('seed_srt_1',$1,'Casa Morning A','CMA','outbound',true,'Demo morning pickup corridor',$2,$2)
+	`, tenant, now); err != nil {
+		return err
+	}
+	casaLat, casaLng := 33.5731, -7.5898
+	califLat, califLng := 33.5550, -7.6400
+	if err := mustExec(`
+		INSERT INTO school_stops (
+			id, tenant_id, route_id, seq, name, site_id, lat, lng, window_start, window_end,
+			geofence_id, radius_m, notes, created_at, updated_at
+		) VALUES
+		('seed_ssp_1',$1,'seed_srt_1',0,'Depot Casa','',$2,$3,'07:15','07:25','',80,'First pickup hub',$6,$6),
+		('seed_ssp_2',$1,'seed_srt_1',1,'Californie Stop','',$4,$5,'07:35','07:45','seed_gf_1',60,'Residential cluster',$6,$6),
+		('seed_ssp_3',$1,'seed_srt_1',2,'School Gate','',$2,$3,'07:55','08:05','',50,'Drop-off',$6,$6)
+	`, tenant, casaLat, casaLng, califLat, califLng, now); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO school_stop_passengers (stop_id, tenant_id, student_id) VALUES
+		('seed_ssp_1',$1,'seed_sst_1'),
+		('seed_ssp_2',$1,'seed_sst_2'),
+		('seed_ssp_2',$1,'seed_sst_3')
+	`, tenant); err != nil {
+		return err
+	}
+	effFrom := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	effTo := effFrom.AddDate(0, 6, 0)
+	if err := mustExec(`
+		INSERT INTO school_route_assignments (
+			id, tenant_id, route_id, vehicle_id, driver_id, status, effective_from, effective_to, notes, created_at, updated_at
+		) VALUES
+		('seed_sra_1',$1,'seed_srt_1',$2,$3,'active',$4,$5,'Morning A — linked demo bus',$6,$6)
+	`, tenant, "seed_veh_1", "seed_drv_1", effFrom, effTo, now); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO school_tenant_settings (
+			tenant_id, position_source, precision_m, share_medical_with_driver, auto_board,
+			corridor_radius_m, arrival_imminent_m, notify_parent_on_deviation, updated_at
+		) VALUES ($1,'hybrid',50,false,false,200,500,false,$2)
+		ON CONFLICT (tenant_id) DO UPDATE SET
+			position_source = EXCLUDED.position_source,
+			precision_m = EXCLUDED.precision_m,
+			share_medical_with_driver = EXCLUDED.share_medical_with_driver,
+			auto_board = EXCLUDED.auto_board,
+			corridor_radius_m = EXCLUDED.corridor_radius_m,
+			arrival_imminent_m = EXCLUDED.arrival_imminent_m,
+			notify_parent_on_deviation = EXCLUDED.notify_parent_on_deviation,
+			updated_at = EXCLUDED.updated_at
+	`, tenant, now); err != nil {
+		return err
+	}
+
+	// S3b: virtual phone-GPS device for seed_veh_1 (hybrid still prefers hardware when fresher).
+	if err := mustExec(`
+		INSERT INTO devices (id, tenant_id, imei, serial, model, kind, vehicle_id, state, firmware, last_message_at)
+		VALUES ('seed_dev_mobile_1',$1,'MOBILE-seed_veh_1','MOBILE-seed_veh_1','mobile_driver','mobile_driver','seed_veh_1','offline','',$2)
+	`, tenant, now); err != nil {
+		return err
+	}
+
+	// S2 run-day: materialized scheduled run for today + run stops (driver@atlas can exercise board APIs).
+	runDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	if err := mustExec(`
+		INSERT INTO school_runs (
+			id, tenant_id, assignment_id, route_id, vehicle_id, driver_id, run_date, status,
+			notes, sos_alert_id, created_at, updated_at
+		) VALUES
+		('seed_srn_1',$1,'seed_sra_1','seed_srt_1','seed_veh_1','seed_drv_1',$2::date,'scheduled',
+		 'Demo morning run — materialize/start via admin or driver app','',$3,$3)
+	`, tenant, runDay, now); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO school_run_stops (run_id, stop_id, tenant_id, seq, status) VALUES
+		('seed_srn_1','seed_ssp_1',$1,0,'pending'),
+		('seed_srn_1','seed_ssp_2',$1,1,'pending'),
+		('seed_srn_1','seed_ssp_3',$1,2,'pending')
+	`, tenant); err != nil {
+		return err
+	}
+
+	// S3 parent demo: sample attendance history for Amina (parent live/history).
+	boardedAt := now.Add(-2 * time.Hour)
+	if err := mustExec(`
+		INSERT INTO school_attendance (
+			id, tenant_id, run_id, student_id, stop_id, action, source, note, recorded_at, idempotency_key, created_at
+		) VALUES
+		('seed_sat_1',$1,'seed_srn_1','seed_sst_1','seed_ssp_1','board','driver_app','Demo board for parent history',$2,'seed-att-1',$3)
+	`, tenant, boardedAt, now); err != nil {
 		return err
 	}
 

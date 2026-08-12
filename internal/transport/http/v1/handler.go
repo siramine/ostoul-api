@@ -26,6 +26,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/gdpr"
 	"github.com/ostoul/ostoul-api/internal/geofences"
 	"github.com/ostoul/ostoul-api/internal/immobilize"
+	"github.com/ostoul/ostoul-api/internal/ingestion"
 	"github.com/ostoul/ostoul-api/internal/installations"
 	"github.com/ostoul/ostoul-api/internal/inventory"
 	"github.com/ostoul/ostoul-api/internal/maintenance"
@@ -42,6 +43,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/retention"
 	"github.com/ostoul/ostoul-api/internal/roles"
 	"github.com/ostoul/ostoul-api/internal/savedviews"
+	"github.com/ostoul/ostoul-api/internal/school"
 	"github.com/ostoul/ostoul-api/internal/scim"
 	"github.com/ostoul/ostoul-api/internal/support"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
@@ -94,7 +96,10 @@ type Dependencies struct {
 	Warranty           warranty.Service
 	Support            support.Service
 	Rental             rental.Service
+	School             school.Service
 	Immobilize         immobilize.Service
+	// Pipeline accepts normalized telemetry (Traccar + school phone GPS). Optional in tests.
+	Pipeline           *ingestion.Pipeline
 	Branches           branches.Service
 	Roles              roles.Service
 	Maintenance        maintenance.Service
@@ -185,6 +190,7 @@ func (h *Handler) routes() {
 	h.mux.HandleFunc("GET /api/v1/ready", h.ready)
 
 	h.mux.HandleFunc("POST /api/v1/auth/login", h.login)
+	h.mux.HandleFunc("POST /api/v1/auth/refresh", h.refreshSession)
 	h.mux.HandleFunc("POST /api/v1/auth/signup", h.signup)
 	h.mux.HandleFunc("POST /api/v1/auth/verify-email", h.verifyEmail)
 	h.mux.HandleFunc("POST /api/v1/auth/resend-verification", h.resendVerification)
@@ -399,6 +405,64 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/rental/overdue", h.withAuth(h.listRentalOverdue))
 	h.mux.Handle("GET /api/v1/rental/reports/utilization", h.withAuth(h.listRentalUtilization))
 	h.mux.Handle("GET /api/v1/rental/availability", h.withAuth(h.listRentalAvailability))
+
+	h.mux.Handle("GET /api/v1/school/students", h.withAuth(h.listSchoolStudents))
+	h.mux.Handle("POST /api/v1/school/students", h.withWrite(h.createSchoolStudent))
+	h.mux.Handle("GET /api/v1/school/students/{id}", h.withAuth(h.getSchoolStudent))
+	h.mux.Handle("PATCH /api/v1/school/students/{id}", h.withWrite(h.patchSchoolStudent))
+	h.mux.Handle("GET /api/v1/school/students/{id}/guardians", h.withAuth(h.listSchoolStudentGuardians))
+	h.mux.Handle("POST /api/v1/school/students/{id}/guardians", h.withWrite(h.linkSchoolGuardian))
+	h.mux.Handle("DELETE /api/v1/school/students/{id}/guardians/{guardianId}", h.withWrite(h.unlinkSchoolGuardian))
+	h.mux.Handle("GET /api/v1/school/guardians", h.withAuth(h.listSchoolGuardians))
+	h.mux.Handle("POST /api/v1/school/guardians", h.withWrite(h.createSchoolGuardian))
+	h.mux.Handle("GET /api/v1/school/guardians/{id}", h.withAuth(h.getSchoolGuardian))
+	h.mux.Handle("PATCH /api/v1/school/guardians/{id}", h.withWrite(h.patchSchoolGuardian))
+	h.mux.Handle("POST /api/v1/school/guardians/{id}/invite", h.withWrite(h.inviteSchoolGuardian))
+	h.mux.Handle("GET /api/v1/school/routes", h.withAuth(h.listSchoolRoutes))
+	h.mux.Handle("POST /api/v1/school/routes", h.withWrite(h.createSchoolRoute))
+	h.mux.Handle("GET /api/v1/school/routes/{id}", h.withAuth(h.getSchoolRoute))
+	h.mux.Handle("PATCH /api/v1/school/routes/{id}", h.withWrite(h.patchSchoolRoute))
+	h.mux.Handle("GET /api/v1/school/routes/{id}/stops", h.withAuth(h.listSchoolRouteStops))
+	h.mux.Handle("POST /api/v1/school/routes/{id}/stops", h.withWrite(h.createSchoolRouteStop))
+	h.mux.Handle("PUT /api/v1/school/routes/{id}/stops/reorder", h.withWrite(h.reorderSchoolRouteStops))
+	h.mux.Handle("GET /api/v1/school/stops/{id}/passengers", h.withAuth(h.listSchoolStopPassengers))
+	h.mux.Handle("PUT /api/v1/school/stops/{id}/passengers", h.withWrite(h.setSchoolStopPassengers))
+	h.mux.Handle("GET /api/v1/school/assignments", h.withAuth(h.listSchoolAssignments))
+	h.mux.Handle("POST /api/v1/school/assignments", h.withWrite(h.createSchoolAssignment))
+	h.mux.Handle("GET /api/v1/school/assignments/{id}", h.withAuth(h.getSchoolAssignment))
+	h.mux.Handle("PATCH /api/v1/school/assignments/{id}", h.withWrite(h.patchSchoolAssignment))
+	h.mux.Handle("GET /api/v1/school/settings", h.withAuth(h.getSchoolSettings))
+	h.mux.Handle("PATCH /api/v1/school/settings", h.withWrite(h.patchSchoolSettings))
+	h.mux.Handle("GET /api/v1/school/safety", h.withAuth(h.listSchoolSafety))
+	h.mux.Handle("POST /api/v1/school/runs/materialize", h.withWrite(h.materializeSchoolRuns))
+	h.mux.Handle("GET /api/v1/school/runs", h.withAuth(h.listSchoolRuns))
+	h.mux.Handle("GET /api/v1/school/runs/{id}", h.withAuth(h.getSchoolRun))
+	h.mux.Handle("GET /api/v1/school/runs/{id}/board", h.withAuth(h.getSchoolRunBoard))
+	h.mux.Handle("PATCH /api/v1/school/runs/{id}", h.withWrite(h.patchSchoolRun))
+	h.mux.Handle("GET /api/v1/school/driver/me", h.withDriverWrite(h.getSchoolDriverMe))
+	h.mux.Handle("GET /api/v1/school/driver/runs/today", h.withDriverWrite(h.listSchoolDriverRunsToday))
+	h.mux.Handle("GET /api/v1/school/driver/runs/{id}", h.withDriverWrite(h.getSchoolDriverRun))
+	h.mux.Handle("GET /api/v1/school/driver/runs/{id}/board", h.withDriverWrite(h.getSchoolDriverRunBoard))
+	h.mux.Handle("POST /api/v1/school/driver/runs/{id}/start", h.withDriverWrite(h.startSchoolDriverRun))
+	h.mux.Handle("POST /api/v1/school/driver/runs/{id}/complete", h.withDriverWrite(h.completeSchoolDriverRun))
+	h.mux.Handle("POST /api/v1/school/driver/runs/{id}/stops/{stopId}/arrive", h.withDriverWrite(h.arriveSchoolDriverStop))
+	h.mux.Handle("POST /api/v1/school/driver/runs/{id}/stops/{stopId}/depart", h.withDriverWrite(h.departSchoolDriverStop))
+	h.mux.Handle("POST /api/v1/school/driver/runs/{id}/attendance", h.withDriverWrite(h.recordSchoolDriverAttendance))
+	h.mux.Handle("POST /api/v1/school/driver/runs/{id}/attendance/batch", h.withDriverWrite(h.recordSchoolDriverAttendanceBatch))
+	h.mux.Handle("POST /api/v1/school/driver/runs/{id}/sos", h.withDriverWrite(h.raiseSchoolDriverSOS))
+	h.mux.Handle("POST /api/v1/school/driver/runs/{id}/positions", h.withDriverWrite(h.postSchoolDriverPositions))
+	h.mux.Handle("POST /api/v1/school/driver/push-tokens", h.withDriverWrite(h.registerSchoolDriverPushToken))
+	h.mux.Handle("DELETE /api/v1/school/driver/push-tokens/{id}", h.withDriverWrite(h.unregisterSchoolDriverPushToken))
+	h.mux.HandleFunc("POST /api/v1/school/parent/auth/magic-link/request", h.requestSchoolParentMagicLink)
+	h.mux.HandleFunc("POST /api/v1/school/parent/auth/magic-link/verify", h.verifySchoolParentMagicLink)
+	h.mux.Handle("GET /api/v1/school/parent/me", h.withParentAuth(h.getSchoolParentMe))
+	h.mux.Handle("PATCH /api/v1/school/parent/me/preferences", h.withParentAuth(h.patchSchoolParentPreferences))
+	h.mux.Handle("GET /api/v1/school/parent/students", h.withParentAuth(h.listSchoolParentStudents))
+	h.mux.Handle("GET /api/v1/school/parent/students/{id}/today", h.withParentAuth(h.getSchoolParentStudentToday))
+	h.mux.Handle("GET /api/v1/school/parent/students/{id}/live", h.withParentAuth(h.getSchoolParentStudentLive))
+	h.mux.Handle("GET /api/v1/school/parent/students/{id}/attendance", h.withParentAuth(h.listSchoolParentStudentAttendance))
+	h.mux.Handle("POST /api/v1/school/parent/push-tokens", h.withParentAuth(h.registerSchoolParentPushToken))
+	h.mux.Handle("DELETE /api/v1/school/parent/push-tokens/{id}", h.withParentAuth(h.unregisterSchoolParentPushToken))
 
 	h.mux.Handle("GET /api/v1/immobilize/requests", h.withAuth(h.listImmobilizeRequests))
 	h.mux.Handle("POST /api/v1/immobilize/requests", h.withWrite(h.createImmobilizeRequest))
@@ -850,12 +914,51 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.recordAuditAs(r, user.TenantID, user.Email, "auth.login", user.UserID)
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"accessToken": tok.AccessToken,
 		"tokenType":   tok.TokenType,
 		"expiresIn":   tok.ExpiresIn,
 		"user":        user,
-	})
+	}
+	if tok.RefreshToken != "" {
+		resp["refreshToken"] = tok.RefreshToken
+		resp["refreshExpiresIn"] = tok.RefreshExpiresIn
+	}
+	httpx.WriteJSON(w, http.StatusOK, resp)
+}
+
+func (h *Handler) refreshSession(w http.ResponseWriter, r *http.Request) {
+	if h.deps.AuthSvc == nil {
+		httpx.WriteError(w, apperr.Unavailable("refresh tokens are not configured"))
+		return
+	}
+	var body struct {
+		RefreshToken string `json:"refreshToken"`
+	}
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if !h.allowAuthAttempt(w, r, "refresh") {
+		return
+	}
+	tok, user, err := h.deps.AuthSvc.RefreshSession(r.Context(), body.RefreshToken)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.recordAuditAs(r, user.TenantID, user.Email, "auth.refresh", user.UserID)
+	resp := map[string]any{
+		"accessToken": tok.AccessToken,
+		"tokenType":   tok.TokenType,
+		"expiresIn":   tok.ExpiresIn,
+		"user":        user,
+	}
+	if tok.RefreshToken != "" {
+		resp["refreshToken"] = tok.RefreshToken
+		resp["refreshExpiresIn"] = tok.RefreshExpiresIn
+	}
+	httpx.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (h *Handler) signup(w http.ResponseWriter, r *http.Request) {

@@ -97,16 +97,16 @@ Listed for design lock. **Do not** add `internal/eventbus` constants until the f
 
 | Type | Producer | Intended consumers | Payload (sketch) | Status |
 |------|----------|--------------------|------------------|--------|
-| `school.run_started` | school driver/admin API | push ops | `runId`, `vehicleId`, `driverId` | planned |
-| `school.run_completed` | school driver/admin API | reports | `runId`, `vehicleId` | planned |
-| `school.stop_arrived` | school API / geofence assist | attendance assist | `runId`, `stopId`, `vehicleId` | planned |
-| `school.stop_departed` | school API / geofence assist | missed-pickup check | `runId`, `stopId`, `vehicleId` | planned |
-| `school.student_boarded` | school driver API | parent push (opt-in) | `runId`, `studentId`, `stopId` | planned |
-| `school.student_alighted` | school driver API | parent push | `runId`, `studentId`, `stopId` | planned |
-| `school.missed_pickup` | school-boarding worker | parent + driver + ops | `runId`, `studentId`, `stopId` | planned |
-| `school.arrival_imminent` | school-arrival worker | parent push | `runId`, `studentId`, `etaAt` | planned |
-| `school.route_deviated` | school-deviation worker | alerts, ops, policy parent | `runId`, `vehicleId` | planned |
-| `school.sos` | school driver API | alerts, high-sev push | `runId`, `vehicleId`, `driverId` | planned |
+| `school.run_started` | school driver/admin API | push ops | `runId`, `vehicleId`, `driverId` | implemented (S2) |
+| `school.run_completed` | school driver/admin API | reports | `runId`, `vehicleId` | implemented (S2) |
+| `school.stop_arrived` | school API / geofence assist | attendance assist | `runId`, `stopId`, `vehicleId` | implemented (S2 driver confirm) |
+| `school.stop_departed` | school API / geofence assist | missed-pickup check | `runId`, `stopId`, `vehicleId` | implemented (S2 driver confirm) |
+| `school.student_boarded` | school driver API | parent push (opt-in) | `runId`, `studentId`, `stopId` | implemented (S2) |
+| `school.student_alighted` | school driver API | parent push | `runId`, `studentId`, `stopId` | implemented (S2) |
+| `school.missed_pickup` | school-boarding worker | parent + driver + ops | `runId`, `studentId`, `stopId` | implemented (S4) |
+| `school.arrival_imminent` | school-arrival worker | parent push | `runId`, `studentId`, `etaAt` | implemented (S4) |
+| `school.route_deviated` | school-deviation worker | alerts, ops, policy parent | `runId`, `vehicleId` | implemented (S4) |
+| `school.sos` | school driver API | alerts, high-sev push | `runId`, `vehicleId`, `driverId` | implemented (S2; alert type `school_sos`) |
 
 **Phone GPS:** reuse existing `position.received` (Pipeline `Producer: "ingestion"`); set `Attributes.source=mobile_driver`. No separate phone-position event type.
 

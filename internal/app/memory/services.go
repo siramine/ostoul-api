@@ -3,6 +3,7 @@ package memory
 import (
 	"context"
 	"sync"
+	"strings"
 	"time"
 
 	"github.com/ostoul/ostoul-api/internal/alerts"
@@ -305,6 +306,7 @@ func (s *DeviceService) Provision(ctx context.Context, tenantID, imei, serial, m
 		IMEI:     imei,
 		Serial:   serial,
 		Model:    model,
+		Kind:     devices.KindHardware,
 		State:    devices.StateUnassigned,
 	}
 	s.mu.Lock()
@@ -350,6 +352,74 @@ func (s *DeviceService) EnsureMapping(ctx context.Context, tenantID, id string) 
 	s.byID[d.ID] = d
 	s.mu.Unlock()
 	return d, nil
+}
+
+func (s *DeviceService) EnsureMobileDriver(_ context.Context, tenantID, vehicleID string) (devices.Device, error) {
+	vehicleID = strings.TrimSpace(vehicleID)
+	if vehicleID == "" {
+		return devices.Device{}, apperr.Validation("vehicleId required")
+	}
+	imei := "MOBILE-" + vehicleID
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, d := range s.byID {
+		if d.TenantID == tenantID && d.IMEI == imei && d.DeletedAt == nil {
+			d.VehicleID = vehicleID
+			d.Kind = devices.KindMobileDriver
+			s.byID[d.ID] = d
+			return d, nil
+		}
+	}
+	d := devices.Device{
+		ID:        ids.New("dev"),
+		TenantID:  tenantID,
+		IMEI:      imei,
+		Serial:    imei,
+		Model:     "mobile_driver",
+		Kind:      devices.KindMobileDriver,
+		VehicleID: vehicleID,
+		State:     devices.StateOffline,
+	}
+	s.byID[d.ID] = d
+	return d, nil
+}
+
+// SetLastMessageAt is a test helper for hybrid tracker-freshness.
+func (s *DeviceService) SetLastMessageAt(id string, at time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, ok := s.byID[id]
+	if !ok {
+		return
+	}
+	d.LastMessageAt = at
+	s.byID[id] = d
+}
+
+func (s *DeviceService) FreshestHardwareLastMessage(_ context.Context, tenantID, vehicleID string) (time.Time, error) {
+	vehicleID = strings.TrimSpace(vehicleID)
+	if vehicleID == "" {
+		return time.Time{}, nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var best time.Time
+	for _, d := range s.byID {
+		if d.TenantID != tenantID || d.VehicleID != vehicleID || d.DeletedAt != nil {
+			continue
+		}
+		kind := d.Kind
+		if kind == "" {
+			kind = devices.KindHardware
+		}
+		if kind != devices.KindHardware || d.LastMessageAt.IsZero() {
+			continue
+		}
+		if d.LastMessageAt.After(best) {
+			best = d.LastMessageAt
+		}
+	}
+	return best, nil
 }
 
 func (s *DeviceService) linkTraccar(ctx context.Context, d *devices.Device) error {
@@ -542,14 +612,18 @@ func (s *AlertService) Seed(a alerts.Alert) {
 	s.mu.Unlock()
 }
 
-func (s *AlertService) List(_ context.Context, tenantID string, p paging.Params) (paging.Result[alerts.Alert], error) {
+func (s *AlertService) List(_ context.Context, tenantID string, p paging.Params, status alerts.Status) (paging.Result[alerts.Alert], error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	items := make([]alerts.Alert, 0)
 	for _, a := range s.byID {
-		if a.TenantID == tenantID {
-			items = append(items, a)
+		if a.TenantID != tenantID {
+			continue
 		}
+		if status != "" && a.Status != status {
+			continue
+		}
+		items = append(items, a)
 	}
 	return paging.NewResult(items, len(items), p), nil
 }

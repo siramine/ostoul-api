@@ -53,6 +53,12 @@ tags:
     description: Daily logistics jobs, stops, POD, exceptions, DVIR, fuel
   - name: Rental
     description: Vehicle rental registry (customers, rate plans, agreements)
+  - name: School
+    description: School / passenger transport (registry + run-day; driver/parent mobile under SchoolDriver / SchoolParent)
+  - name: SchoolDriver
+    description: School Driver app contract (`/school/driver/*`); entitlement school_transport; JWT Driver + driver_id
+  - name: SchoolParent
+    description: School Parent app contract (`/school/parent/*`); guardian JWT aud=school_parent; entitlement school_transport
   - name: Immobilize
     description: Remote immobilization safety workflow (entitlement immobilize, Enterprise)
   - name: Sites
@@ -120,6 +126,42 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '422':
           $ref: '#/components/responses/ValidationError'
+
+  /auth/refresh:
+    post:
+      operationId: refreshSession
+      tags: [Auth]
+      security: []
+      summary: Rotate refresh token (D2 JSON body)
+      description: |
+        Exchanges a refresh token for a new access token and a rotated refresh token.
+        Supports org users (`subject=user`) and school guardians (`subject=guardian`).
+        Native apps store the refresh token in secure storage (not HttpOnly cookie).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken:
+                  type: string
+            example:
+              refreshToken: '…'
+      responses:
+        '200':
+          description: New session tokens
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokenResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          description: Rate limited
 
   /auth/signup:
     post:
@@ -4787,6 +4829,1406 @@ paths:
                     items:
                       $ref: '#/components/schemas/RentalVehicleBlock'
 
+  /school/students:
+    get:
+      operationId: listSchoolStudents
+      tags: [School]
+      summary: List school students
+      description: Requires entitlement `school_transport` (Professional+). O12 S1.
+      x-ostoul-status: implemented
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string, enum: [active, inactive] }
+      responses:
+        '200':
+          description: Students
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SchoolStudent'
+    post:
+      operationId: createSchoolStudent
+      tags: [School]
+      summary: Create school student
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [firstName, lastName]
+              properties:
+                firstName: { type: string }
+                lastName: { type: string }
+                externalRef: { type: string }
+                grade: { type: string }
+                className: { type: string }
+                status: { type: string, enum: [active, inactive] }
+                medicalNotes: { type: string }
+                notes: { type: string }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolStudent'
+
+  /school/students/{id}:
+    get:
+      operationId: getSchoolStudent
+      tags: [School]
+      summary: Get school student
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Student
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolStudent'
+    patch:
+      operationId: patchSchoolStudent
+      tags: [School]
+      summary: Patch school student
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                firstName: { type: string }
+                lastName: { type: string }
+                externalRef: { type: string }
+                grade: { type: string }
+                className: { type: string }
+                status: { type: string, enum: [active, inactive] }
+                medicalNotes: { type: string }
+                notes: { type: string }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolStudent'
+
+  /school/students/{id}/guardians:
+    get:
+      operationId: listSchoolStudentGuardians
+      tags: [School]
+      summary: List guardians linked to a student
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Links
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SchoolGuardianLink'
+    post:
+      operationId: linkSchoolGuardian
+      tags: [School]
+      summary: Link a guardian to a student
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [guardianId]
+              properties:
+                guardianId: { type: string }
+                relationship: { type: string }
+                primaryContact: { type: boolean }
+      responses:
+        '201':
+          description: Linked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolGuardianLink'
+
+  /school/students/{id}/guardians/{guardianId}:
+    delete:
+      operationId: unlinkSchoolGuardian
+      tags: [School]
+      summary: Unlink a guardian from a student
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+        - name: guardianId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '204':
+          description: Unlinked
+
+  /school/guardians:
+    get:
+      operationId: listSchoolGuardians
+      tags: [School]
+      summary: List school guardians
+      x-ostoul-status: implemented
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Guardians
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SchoolGuardian'
+    post:
+      operationId: createSchoolGuardian
+      tags: [School]
+      summary: Create school guardian
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                email: { type: string }
+                phone: { type: string }
+                notifyEmail: { type: boolean }
+                notifySms: { type: boolean }
+                notifyPush: { type: boolean }
+                notes: { type: string }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolGuardian'
+
+  /school/guardians/{id}:
+    get:
+      operationId: getSchoolGuardian
+      tags: [School]
+      summary: Get school guardian
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Guardian
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolGuardian'
+    patch:
+      operationId: patchSchoolGuardian
+      tags: [School]
+      summary: Patch school guardian
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                email: { type: string }
+                phone: { type: string }
+                notifyEmail: { type: boolean }
+                notifySms: { type: boolean }
+                notifyPush: { type: boolean }
+                notes: { type: string }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolGuardian'
+
+  /school/guardians/{id}/invite:
+    post:
+      operationId: inviteSchoolGuardian
+      tags: [School]
+      summary: Invite guardian to Parent app (email magic-link)
+      description: |
+        O12 S2b (D1). Issues a magic-link challenge and emails a Parent app deep link when SMTP is configured.
+        Stamps `lastInvitedAt`. Entitlement `school_transport`.
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note: { type: string }
+      responses:
+        '200':
+          description: Guardian with lastInvitedAt
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolGuardian'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /school/routes:
+    get:
+      operationId: listSchoolRoutes
+      tags: [School]
+      summary: List school routes
+      x-ostoul-status: implemented
+      parameters:
+        - name: active
+          in: query
+          schema: { type: boolean }
+      responses:
+        '200':
+          description: Routes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SchoolRoute'
+    post:
+      operationId: createSchoolRoute
+      tags: [School]
+      summary: Create school route
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                code: { type: string }
+                direction: { type: string }
+                active: { type: boolean }
+                notes: { type: string }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolRoute'
+
+  /school/routes/{id}:
+    get:
+      operationId: getSchoolRoute
+      tags: [School]
+      summary: Get school route
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Route
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolRoute'
+    patch:
+      operationId: patchSchoolRoute
+      tags: [School]
+      summary: Patch school route
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                code: { type: string }
+                direction: { type: string }
+                active: { type: boolean }
+                notes: { type: string }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolRoute'
+
+  /school/routes/{id}/stops:
+    get:
+      operationId: listSchoolRouteStops
+      tags: [School]
+      summary: List ordered stops on a route
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Stops
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SchoolStop'
+    post:
+      operationId: createSchoolRouteStop
+      tags: [School]
+      summary: Add a stop to a route
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                seq: { type: integer }
+                name: { type: string }
+                siteId: { type: string }
+                lat: { type: number }
+                lng: { type: number }
+                windowStart: { type: string }
+                windowEnd: { type: string }
+                geofenceId: { type: string }
+                radiusM: { type: integer }
+                notes: { type: string }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolStop'
+
+  /school/routes/{id}/stops/reorder:
+    put:
+      operationId: reorderSchoolRouteStops
+      tags: [School]
+      summary: Reorder stops on a route
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [stopIds]
+              properties:
+                stopIds:
+                  type: array
+                  items: { type: string }
+      responses:
+        '200':
+          description: Reordered stops
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SchoolStop'
+
+  /school/stops/{id}/passengers:
+    get:
+      operationId: listSchoolStopPassengers
+      tags: [School]
+      summary: List expected students at a stop
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Student IDs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [studentIds]
+                properties:
+                  studentIds:
+                    type: array
+                    items: { type: string }
+    put:
+      operationId: setSchoolStopPassengers
+      tags: [School]
+      summary: Replace expected students at a stop
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [studentIds]
+              properties:
+                studentIds:
+                  type: array
+                  items: { type: string }
+      responses:
+        '200':
+          description: Updated passenger list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [studentIds]
+                properties:
+                  studentIds:
+                    type: array
+                    items: { type: string }
+
+  /school/assignments:
+    get:
+      operationId: listSchoolAssignments
+      tags: [School]
+      summary: List route vehicle/driver assignments
+      x-ostoul-status: implemented
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [active, inactive] }
+        - name: routeId
+          in: query
+          schema: { type: string }
+        - name: vehicleId
+          in: query
+          schema: { type: string }
+        - name: driverId
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Assignments
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SchoolAssignment'
+    post:
+      operationId: createSchoolAssignment
+      tags: [School]
+      summary: Create route assignment
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [routeId]
+              properties:
+                routeId: { type: string }
+                vehicleId: { type: string }
+                driverId: { type: string }
+                status: { type: string, enum: [active, inactive] }
+                effectiveFrom: { type: string, format: date }
+                effectiveTo: { type: string, format: date }
+                notes: { type: string }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolAssignment'
+
+  /school/assignments/{id}:
+    get:
+      operationId: getSchoolAssignment
+      tags: [School]
+      summary: Get route assignment
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Assignment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolAssignment'
+    patch:
+      operationId: patchSchoolAssignment
+      tags: [School]
+      summary: Patch route assignment
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                routeId: { type: string }
+                vehicleId: { type: string }
+                driverId: { type: string }
+                status: { type: string, enum: [active, inactive] }
+                effectiveFrom: { type: string, format: date, nullable: true }
+                effectiveTo: { type: string, format: date, nullable: true }
+                notes: { type: string }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolAssignment'
+
+  /school/settings:
+    get:
+      operationId: getSchoolSettings
+      tags: [School]
+      summary: Get school tenant settings
+      description: Defaults to positionSource=hybrid (D3), autoBoard=false (D4), corridorRadiusM=200, arrivalImminentM=500 when unset.
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolTenantSettings'
+    patch:
+      operationId: patchSchoolSettings
+      tags: [School]
+      summary: Patch school tenant settings
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                positionSource: { type: string, enum: [tracker, phone, hybrid] }
+                precisionM: { type: integer }
+                shareMedicalWithDriver: { type: boolean }
+                autoBoard: { type: boolean }
+                corridorRadiusM: { type: integer, description: 'Max meters from stop polyline before school_route_deviation (default 200)' }
+                arrivalImminentM: { type: integer, description: 'Distance threshold for school.arrival_imminent (default 500)' }
+                notifyParentOnDeviation: { type: boolean, description: 'Also push parents on route deviation (default false)' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolTenantSettings'
+
+  /school/safety:
+    get:
+      operationId: listSchoolSafety
+      tags: [School]
+      summary: List school safety alerts
+      description: Ops board for school_sos, school_missed_pickup, school_route_deviation, and optional school_run_late (O12 S4).
+      x-ostoul-status: implemented
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 50 }
+      responses:
+        '200':
+          description: Safety alerts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SchoolSafetyAlert'
+
+  /school/runs/materialize:
+    post:
+      operationId: materializeSchoolRuns
+      tags: [School]
+      summary: Materialize run-day instances from active assignments
+      description: |
+        Creates `scheduled` runs for the given date (default today UTC) from active route assignments.
+        Idempotent per assignment+date. O12 S2.
+      x-ostoul-status: implemented
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                date: { type: string, format: date, description: YYYY-MM-DD; default today UTC }
+                routeId: { type: string }
+                assignmentId: { type: string }
+      responses:
+        '200':
+          description: Runs (created or existing)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SchoolRun'
+
+  /school/runs:
+    get:
+      operationId: listSchoolRuns
+      tags: [School]
+      summary: List school runs for a date
+      description: Requires entitlement `school_transport`. Default date = today UTC.
+      x-ostoul-status: implemented
+      parameters:
+        - name: date
+          in: query
+          schema: { type: string, format: date }
+        - name: status
+          in: query
+          schema: { type: string, enum: [scheduled, in_progress, completed, cancelled] }
+        - name: routeId
+          in: query
+          schema: { type: string }
+        - name: driverId
+          in: query
+          schema: { type: string }
+        - name: vehicleId
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Runs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SchoolRun'
+
+  /school/runs/{id}:
+    get:
+      operationId: getSchoolRun
+      tags: [School]
+      summary: Get school run
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Run
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolRun'
+    patch:
+      operationId: patchSchoolRun
+      tags: [School]
+      summary: Patch school run (ops status/notes)
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string, enum: [scheduled, in_progress, completed, cancelled] }
+                notes: { type: string }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolRun'
+
+  /school/runs/{id}/board:
+    get:
+      operationId: getSchoolRunBoard
+      tags: [School]
+      summary: Admin run board with stops + attendance
+      description: Ops visibility for today's run boarding (same board shape as driver; requires `school_transport`).
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Run board
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolRunBoard'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /school/driver/me:
+    get:
+      operationId: getSchoolDriverMe
+      tags: [SchoolDriver]
+      summary: Driver profile for school app
+      description: Requires Driver JWT with `driver_id` + entitlement `school_transport`.
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolDriverProfile'
+
+  /school/driver/runs/today:
+    get:
+      operationId: listSchoolDriverRunsToday
+      tags: [SchoolDriver]
+      summary: Today's runs for the authenticated driver
+      x-ostoul-status: implemented
+      parameters:
+        - name: date
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Runs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SchoolRun'
+
+  /school/driver/runs/{id}:
+    get:
+      operationId: getSchoolDriverRun
+      tags: [SchoolDriver]
+      summary: Get run (driver-scoped)
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Run
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolRun'
+        '403':
+          description: Not assigned to this driver
+
+  /school/driver/runs/{id}/board:
+    get:
+      operationId: getSchoolDriverRunBoard
+      tags: [SchoolDriver]
+      summary: Run board with stops and expected students
+      description: Medical notes omitted unless tenant shareMedicalWithDriver=true.
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Board
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolRunBoard'
+
+  /school/driver/runs/{id}/start:
+    post:
+      operationId: startSchoolDriverRun
+      tags: [SchoolDriver]
+      summary: Start run (scheduled → in_progress)
+      description: Emits `school.run_started`.
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Run
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolRun'
+
+  /school/driver/runs/{id}/complete:
+    post:
+      operationId: completeSchoolDriverRun
+      tags: [SchoolDriver]
+      summary: Complete run
+      description: Emits `school.run_completed`.
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Run
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolRun'
+
+  /school/driver/runs/{id}/stops/{stopId}/arrive:
+    post:
+      operationId: arriveSchoolDriverStop
+      tags: [SchoolDriver]
+      summary: Confirm arrive at stop
+      description: Emits `school.stop_arrived`. Boarding remains driver-confirm only (D4).
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: stopId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Run stop
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolRunStop'
+
+  /school/driver/runs/{id}/stops/{stopId}/depart:
+    post:
+      operationId: departSchoolDriverStop
+      tags: [SchoolDriver]
+      summary: Confirm depart from stop
+      description: Emits `school.stop_departed`.
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: stopId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Run stop
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolRunStop'
+
+  /school/driver/runs/{id}/attendance:
+    post:
+      operationId: recordSchoolDriverAttendance
+      tags: [SchoolDriver]
+      summary: Record student attendance (board/alight/absent/no_show)
+      description: Emits `school.student_boarded` / `school.student_alighted` when applicable. Idempotency via `idempotencyKey`.
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [studentId, stopId, action]
+              properties:
+                studentId: { type: string }
+                stopId: { type: string }
+                action: { type: string, enum: [board, alight, absent, no_show] }
+                at: { type: string, format: date-time }
+                note: { type: string }
+                idempotencyKey: { type: string }
+      responses:
+        '201':
+          description: Attendance
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolAttendance'
+
+  /school/driver/runs/{id}/attendance/batch:
+    post:
+      operationId: recordSchoolDriverAttendanceBatch
+      tags: [SchoolDriver]
+      summary: Batch attendance (offline catch-up)
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [studentId, stopId, action]
+                    properties:
+                      studentId: { type: string }
+                      stopId: { type: string }
+                      action: { type: string, enum: [board, alight, absent, no_show] }
+                      at: { type: string, format: date-time }
+                      note: { type: string }
+                      idempotencyKey: { type: string }
+      responses:
+        '200':
+          description: Attendance rows
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SchoolAttendance'
+
+  /school/driver/runs/{id}/sos:
+    post:
+      operationId: raiseSchoolDriverSOS
+      tags: [SchoolDriver]
+      summary: Raise SOS (driver-app only — D7)
+      description: Creates critical alert `school_sos` and emits `school.sos`. No Traccar dual-write in S2.
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note: { type: string }
+                lat: { type: number }
+                lng: { type: number }
+      responses:
+        '200':
+          description: Run (may include sosAlertId)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolRun'
+
+  /school/driver/runs/{id}/positions:
+    post:
+      operationId: postSchoolDriverPositions
+      tags: [SchoolDriver]
+      summary: Ingest phone GPS positions (S3b)
+      description: |
+        Driver app phone GPS → `ingestion.Pipeline` (same `position.received` path as Traccar).
+        Creates/uses virtual `devices.kind=mobile_driver` with IMEI `MOBILE-{vehicleId}`.
+        Honors `school_tenant_settings.position_source`: tracker → 409; phone allow; hybrid both + prefer fresher tracker (30s).
+        Each point requires `idempotencyKey` → stable `Position.ID`. Attributes `source=mobile_driver`, `runId`.
+        Dual-writes `vehicle_current_state` via Pipeline AfterPositionsTx. Entitlement `school_transport`.
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SchoolDriverPositionsRequest'
+      responses:
+        '200':
+          description: Accepted / demoted counts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolDriverPositionsResult'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Phone positions disabled (`position_source=tracker`)
+
+  /school/driver/push-tokens:
+    post:
+      operationId: registerSchoolDriverPushToken
+      tags: [SchoolDriver]
+      summary: Register FCM/APNs token for Driver app
+      description: O12 S2b. Stores token for `school_driver`. Push send may be no-op in dev.
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MobilePushTokenRequest'
+      responses:
+        '201':
+          description: Registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MobilePushToken'
+
+  /school/driver/push-tokens/{id}:
+    delete:
+      operationId: unregisterSchoolDriverPushToken
+      tags: [SchoolDriver]
+      summary: Unregister Driver app push token
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '204':
+          description: Removed
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /school/parent/auth/magic-link/request:
+    post:
+      operationId: requestSchoolParentMagicLink
+      tags: [SchoolParent]
+      security: []
+      summary: Request parent email magic-link (D1)
+      description: Always returns 202 (no email enumeration). Rate-limited like login.
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        '202':
+          description: Accepted
+        '429':
+          description: Rate limited
+
+  /school/parent/auth/magic-link/verify:
+    post:
+      operationId: verifySchoolParentMagicLink
+      tags: [SchoolParent]
+      security: []
+      summary: Verify magic-link and issue parent JWT + refresh
+      description: |
+        Returns access JWT with `aud=school_parent` and rotatable refresh token.
+        Tenant must have entitlement `school_transport`.
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+      responses:
+        '200':
+          description: Parent session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolParentAuthResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Plan lacks school_transport
+
+  /school/parent/me:
+    get:
+      operationId: getSchoolParentMe
+      tags: [SchoolParent]
+      summary: Guardian profile + linked students + preferences
+      description: Requires guardian JWT (`aud=school_parent`) + `school_transport`. Linked students only.
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Parent me
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolParentMe'
+
+  /school/parent/me/preferences:
+    patch:
+      operationId: patchSchoolParentPreferences
+      tags: [SchoolParent]
+      summary: Update notification preferences (quiet hours + event opt-ins)
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SchoolParentPreferencesPatch'
+      responses:
+        '200':
+          description: Updated preferences
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolParentPreferences'
+
+  /school/parent/students:
+    get:
+      operationId: listSchoolParentStudents
+      tags: [SchoolParent]
+      summary: Linked children (display fields only)
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Students
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SchoolParentStudent'
+
+  /school/parent/students/{id}/today:
+    get:
+      operationId: getSchoolParentStudentToday
+      tags: [SchoolParent]
+      summary: Today's run status + stop + attendance snapshot
+      description: 404 if student is not linked to the guardian JWT (no existence leak).
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: date
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Today snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolParentToday'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /school/parent/students/{id}/live:
+    get:
+      operationId: getSchoolParentStudentLive
+      tags: [SchoolParent]
+      summary: Live bus location (poll every 5–10s — D9)
+      description: |
+        Snapped vehicle location from `vehicle_current_state` using tenant `precisionM`.
+        Distance/ETA to the child's stop only. Never includes other student ids/names.
+        SSE `/live/stream` is a follow-up after poll MVP.
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Live payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolParentLive'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /school/parent/students/{id}/attendance:
+    get:
+      operationId: listSchoolParentStudentAttendance
+      tags: [SchoolParent]
+      summary: Attendance history for a linked child
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: from
+          in: query
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Attendance rows
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SchoolAttendance'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /school/parent/push-tokens:
+    post:
+      operationId: registerSchoolParentPushToken
+      tags: [SchoolParent]
+      summary: Register FCM/APNs token for Parent app
+      description: Requires guardian JWT (`aud=school_parent`) + `school_transport`.
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MobilePushTokenRequest'
+      responses:
+        '201':
+          description: Registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MobilePushToken'
+
+  /school/parent/push-tokens/{id}:
+    delete:
+      operationId: unregisterSchoolParentPushToken
+      tags: [SchoolParent]
+      summary: Unregister Parent app push token
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '204':
+          description: Removed
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /immobilize/requests:
     get:
       operationId: listImmobilizeRequests
@@ -6950,6 +8392,11 @@ components:
       description: "Machine credential (`ost_…` prefix). Scopes: `read`, `write`."
 
   parameters:
+    IdPath:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
     Query:
       name: q
       in: query
@@ -7241,7 +8688,13 @@ components:
           enum: [Bearer]
         expiresIn:
           type: integer
-          description: Seconds until expiry
+          description: Seconds until access token expiry
+        refreshToken:
+          type: string
+          description: Opaque refresh token (D2); omit when refresh store unavailable
+        refreshExpiresIn:
+          type: integer
+          description: Seconds until refresh token expiry
         user:
           $ref: '#/components/schemas/AuthPrincipal'
 
@@ -8391,6 +9844,10 @@ components:
           example: OST-8821
         model:
           type: string
+        kind:
+          type: string
+          enum: [hardware, mobile_driver]
+          description: hardware (default) or virtual phone GPS (S3b; IMEI MOBILE-{vehicleId})
         vehicleId:
           type: [string, 'null']
         vehiclePlate:
@@ -9177,6 +10634,423 @@ components:
         docsNotes: { type: string }
         blacklisted: { type: boolean }
         notes: { type: string }
+
+    SchoolStudent:
+      type: object
+      required: [id, tenantId, firstName, lastName, status]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        firstName: { type: string }
+        lastName: { type: string }
+        externalRef: { type: string }
+        grade: { type: string }
+        className: { type: string }
+        status: { type: string, enum: [active, inactive] }
+        medicalNotes: { type: string }
+        notes: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    SchoolGuardian:
+      type: object
+      required: [id, tenantId, name]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        name: { type: string }
+        email: { type: string }
+        phone: { type: string }
+        notifyEmail: { type: boolean }
+        notifySms: { type: boolean }
+        notifyPush: { type: boolean }
+        notifyBoarded: { type: boolean }
+        notifyArrival: { type: boolean }
+        notifyMissed: { type: boolean }
+        quietHoursStart: { type: string, description: 'HH:MM or empty' }
+        quietHoursEnd: { type: string, description: 'HH:MM or empty' }
+        notes: { type: string }
+        lastInvitedAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    SchoolGuardianLink:
+      type: object
+      required: [id, tenantId, studentId, guardianId, relationship]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        studentId: { type: string }
+        guardianId: { type: string }
+        relationship: { type: string }
+        primaryContact: { type: boolean }
+        createdAt: { type: string, format: date-time }
+
+    SchoolRoute:
+      type: object
+      required: [id, tenantId, name, active]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        name: { type: string }
+        code: { type: string }
+        direction: { type: string }
+        active: { type: boolean }
+        notes: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    SchoolStop:
+      type: object
+      required: [id, tenantId, routeId, seq, name, radiusM]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        routeId: { type: string }
+        seq: { type: integer }
+        name: { type: string }
+        siteId: { type: string }
+        lat: { type: number }
+        lng: { type: number }
+        windowStart: { type: string }
+        windowEnd: { type: string }
+        geofenceId: { type: string }
+        radiusM: { type: integer }
+        notes: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    SchoolAssignment:
+      type: object
+      required: [id, tenantId, routeId, status]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        routeId: { type: string }
+        vehicleId: { type: string }
+        driverId: { type: string }
+        status: { type: string, enum: [active, inactive] }
+        effectiveFrom: { type: string, format: date }
+        effectiveTo: { type: string, format: date }
+        notes: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    SchoolTenantSettings:
+      type: object
+      required: [tenantId, positionSource, precisionM]
+      properties:
+        tenantId: { type: string }
+        positionSource: { type: string, enum: [tracker, phone, hybrid] }
+        precisionM: { type: integer }
+        shareMedicalWithDriver: { type: boolean }
+        autoBoard: { type: boolean }
+        corridorRadiusM: { type: integer }
+        arrivalImminentM: { type: integer }
+        notifyParentOnDeviation: { type: boolean }
+        updatedAt: { type: string, format: date-time }
+
+    SchoolSafetyAlert:
+      type: object
+      properties:
+        id: { type: string }
+        severity: { type: string }
+        type: { type: string, description: 'school_sos | school_missed_pickup | school_route_deviation | school_run_late' }
+        vehicleId: { type: string }
+        status: { type: string }
+        notes: { type: string }
+        createdAt: { type: string, format: date-time }
+        lat: { type: number }
+        lng: { type: number }
+
+    SchoolRun:
+      type: object
+      required: [id, tenantId, assignmentId, routeId, runDate, status]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        assignmentId: { type: string }
+        routeId: { type: string }
+        vehicleId: { type: string }
+        driverId: { type: string }
+        runDate: { type: string, format: date }
+        status: { type: string, enum: [scheduled, in_progress, completed, cancelled] }
+        startedAt: { type: string, format: date-time }
+        completedAt: { type: string, format: date-time }
+        notes: { type: string }
+        sosAlertId: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    SchoolRunStop:
+      type: object
+      required: [runId, stopId, tenantId, seq, status]
+      properties:
+        runId: { type: string }
+        stopId: { type: string }
+        tenantId: { type: string }
+        seq: { type: integer }
+        status: { type: string, enum: [pending, arrived, departed] }
+        arrivedAt: { type: string, format: date-time }
+        departedAt: { type: string, format: date-time }
+
+    SchoolAttendance:
+      type: object
+      required: [id, tenantId, runId, studentId, stopId, action, source, recordedAt]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        runId: { type: string }
+        studentId: { type: string }
+        stopId: { type: string }
+        action: { type: string, enum: [board, alight, absent, no_show] }
+        source: { type: string, enum: [driver_app, admin, geo] }
+        note: { type: string }
+        recordedAt: { type: string, format: date-time }
+        idempotencyKey: { type: string }
+        createdAt: { type: string, format: date-time }
+
+    SchoolDriverProfile:
+      type: object
+      required: [driverId, positionSource, phoneTrackingEligible]
+      properties:
+        driverId: { type: string }
+        vehicleId: { type: string }
+        positionSource: { type: string, enum: [tracker, phone, hybrid] }
+        phoneTrackingEligible: { type: boolean }
+        shareMedicalWithDriver: { type: boolean }
+
+    SchoolDriverPositionsRequest:
+      type: object
+      required: [positions]
+      properties:
+        positions:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/SchoolDriverPositionFix'
+
+    SchoolDriverPositionFix:
+      type: object
+      required: [lat, lng, idempotencyKey]
+      properties:
+        lat: { type: number }
+        lng: { type: number }
+        recordedAt: { type: string, format: date-time }
+        speedKmh: { type: number }
+        heading: { type: number }
+        altitudeM: { type: number }
+        accuracyM: { type: number }
+        idempotencyKey: { type: string }
+
+    SchoolDriverPositionsResult:
+      type: object
+      required: [accepted, demoted, deviceId, vehicleId]
+      properties:
+        accepted: { type: integer }
+        demoted: { type: integer, description: Hybrid — phone fixes skipped because tracker was fresher }
+        deviceId: { type: string }
+        vehicleId: { type: string }
+
+    MobilePushTokenRequest:
+      type: object
+      required: [platform, token]
+      properties:
+        platform: { type: string, enum: [ios, android] }
+        token: { type: string }
+
+    MobilePushToken:
+      type: object
+      required: [id, tenantId, subjectType, subjectId, platform, token, appId]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        subjectType: { type: string, enum: [driver_user, guardian] }
+        subjectId: { type: string }
+        platform: { type: string, enum: [ios, android] }
+        token: { type: string }
+        appId: { type: string, enum: [school_driver, school_parent] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    SchoolParentAuthResponse:
+      type: object
+      required: [accessToken, tokenType, expiresIn, guardian]
+      properties:
+        accessToken: { type: string }
+        tokenType: { type: string, enum: [Bearer] }
+        expiresIn: { type: integer }
+        refreshToken: { type: string }
+        refreshExpiresIn: { type: integer }
+        guardian:
+          $ref: '#/components/schemas/SchoolGuardian'
+
+    SchoolParentPreferences:
+      type: object
+      required: [notifyEmail, notifySms, notifyPush, notifyBoarded, notifyArrival, notifyMissed]
+      properties:
+        notifyEmail: { type: boolean }
+        notifySms: { type: boolean }
+        notifyPush: { type: boolean }
+        notifyBoarded: { type: boolean }
+        notifyArrival: { type: boolean }
+        notifyMissed: { type: boolean }
+        quietHoursStart: { type: string }
+        quietHoursEnd: { type: string }
+
+    SchoolParentPreferencesPatch:
+      type: object
+      properties:
+        notifyEmail: { type: boolean }
+        notifySms: { type: boolean }
+        notifyPush: { type: boolean }
+        notifyBoarded: { type: boolean }
+        notifyArrival: { type: boolean }
+        notifyMissed: { type: boolean }
+        quietHoursStart: { type: string }
+        quietHoursEnd: { type: string }
+
+    SchoolParentStudent:
+      type: object
+      required: [id, displayName, firstName, lastName, status]
+      properties:
+        id: { type: string }
+        displayName: { type: string }
+        firstName: { type: string }
+        lastName: { type: string }
+        grade: { type: string }
+        className: { type: string }
+        status: { type: string }
+        relationship: { type: string }
+        primaryContact: { type: boolean }
+
+    SchoolParentMe:
+      type: object
+      required: [guardian, students, preferences]
+      properties:
+        guardian:
+          $ref: '#/components/schemas/SchoolGuardian'
+        students:
+          type: array
+          items:
+            $ref: '#/components/schemas/SchoolParentStudent'
+        preferences:
+          $ref: '#/components/schemas/SchoolParentPreferences'
+
+    SchoolParentAttendanceSnap:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [waiting, boarded, alighted, absent, no_show] }
+        action: { type: string }
+        boardedAt: { type: string, format: date-time, nullable: true }
+        recordedAt: { type: string, format: date-time }
+
+    SchoolParentStop:
+      type: object
+      required: [id, name, kind]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        kind: { type: string, enum: [stop] }
+        lat: { type: number }
+        lng: { type: number }
+        seq: { type: integer }
+
+    SchoolParentToday:
+      type: object
+      required: [studentId, date]
+      properties:
+        studentId: { type: string }
+        date: { type: string, format: date }
+        runId: { type: string }
+        runStatus: { type: string }
+        route:
+          type: object
+          properties:
+            id: { type: string }
+            name: { type: string }
+            code: { type: string }
+        stop:
+          $ref: '#/components/schemas/SchoolParentStop'
+        attendance:
+          $ref: '#/components/schemas/SchoolParentAttendanceSnap'
+
+    SchoolParentLive:
+      type: object
+      required: [studentId]
+      properties:
+        studentId: { type: string }
+        runId: { type: string }
+        runStatus: { type: string }
+        vehicle:
+          type: object
+          required: [lat, lng, updatedAt, precisionM]
+          properties:
+            lat: { type: number }
+            lng: { type: number }
+            updatedAt: { type: string, format: date-time }
+            precisionM: { type: integer }
+        target:
+          $ref: '#/components/schemas/SchoolParentStop'
+        distanceM: { type: number }
+        etaAt: { type: string, format: date-time }
+        attendance:
+          $ref: '#/components/schemas/SchoolParentAttendanceSnap'
+
+    SchoolRunBoard:
+      type: object
+      required: [runId, status, runDate, route, vehicle, positionSource, stops]
+      properties:
+        runId: { type: string }
+        status: { type: string }
+        runDate: { type: string, format: date }
+        route:
+          type: object
+          required: [id, name]
+          properties:
+            id: { type: string }
+            name: { type: string }
+            code: { type: string }
+        vehicle:
+          type: object
+          required: [id, label]
+          properties:
+            id: { type: string }
+            label: { type: string }
+        positionSource: { type: string }
+        stops:
+          type: array
+          items:
+            type: object
+            required: [id, seq, name, radiusM, status, students]
+            properties:
+              id: { type: string }
+              seq: { type: integer }
+              name: { type: string }
+              lat: { type: number }
+              lng: { type: number }
+              radiusM: { type: integer }
+              windowStart: { type: string }
+              windowEnd: { type: string }
+              status: { type: string, enum: [pending, arrived, departed] }
+              arrivedAt: { type: string, format: date-time }
+              departedAt: { type: string, format: date-time }
+              students:
+                type: array
+                items:
+                  type: object
+                  required: [id, displayName]
+                  properties:
+                    id: { type: string }
+                    displayName: { type: string }
+                    photoUrl: { type: string, nullable: true }
+                    medicalNotes: { type: string }
+                    attendance:
+                      nullable: true
+                      allOf:
+                        - $ref: '#/components/schemas/SchoolAttendance'
 
     RentalRatePlan:
       type: object

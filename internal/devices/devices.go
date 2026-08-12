@@ -17,18 +17,27 @@ const (
 	StateFailed     State = "failed"
 )
 
+// Kind distinguishes hardware trackers from virtual phone-GPS devices (O12 S3b).
+type Kind string
+
+const (
+	KindHardware     Kind = "hardware"
+	KindMobileDriver Kind = "mobile_driver"
+)
+
 // Device is Ostoul's device record. Traccar IDs are mapped, never exposed as primary keys.
 type Device struct {
-	ID              string    `json:"id"`
-	TenantID        string    `json:"tenantId"`
-	IMEI            string    `json:"imei"`
-	Serial          string    `json:"serial"`
-	Model           string    `json:"model"`
-	VehicleID       string    `json:"vehicleId,omitempty"`
-	State           State     `json:"state"`
-	Firmware        string    `json:"firmware,omitempty"`
-	Mapped          bool      `json:"mapped"`
-	TraccarDeviceID string    `json:"-"` // infrastructure mapping only — never on public API
+	ID              string     `json:"id"`
+	TenantID        string     `json:"tenantId"`
+	IMEI            string     `json:"imei"`
+	Serial          string     `json:"serial"`
+	Model           string     `json:"model"`
+	Kind            Kind       `json:"kind,omitempty"`
+	VehicleID       string     `json:"vehicleId,omitempty"`
+	State           State      `json:"state"`
+	Firmware        string     `json:"firmware,omitempty"`
+	Mapped          bool       `json:"mapped"`
+	TraccarDeviceID string     `json:"-"` // infrastructure mapping only — never on public API
 	LastMessageAt   time.Time  `json:"lastMessageAt,omitempty"`
 	DeletedAt       *time.Time `json:"deletedAt,omitempty"`
 }
@@ -92,6 +101,12 @@ type Service interface {
 	// EnsureMapping registers the device in Traccar and upserts device_mappings.
 	// Used by seed/simulate to share the same path as Provision.
 	EnsureMapping(ctx context.Context, tenantID, id string) (Device, error)
+	// EnsureMobileDriver creates/returns the virtual phone-GPS device for a vehicle
+	// (IMEI MOBILE-{vehicleId}, kind=mobile_driver). Skips Traccar mapping.
+	EnsureMobileDriver(ctx context.Context, tenantID, vehicleID string) (Device, error)
+	// FreshestHardwareLastMessage returns the newest last_message_at among hardware
+	// devices assigned to the vehicle (zero if none).
+	FreshestHardwareLastMessage(ctx context.Context, tenantID, vehicleID string) (time.Time, error)
 	SoftDelete(ctx context.Context, tenantID, id string) error
 	Restore(ctx context.Context, tenantID, id string) error
 }

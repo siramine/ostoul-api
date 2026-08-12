@@ -24,7 +24,9 @@ func (w *NotificationWorker) Handle(ctx context.Context, evt eventbus.Envelope) 
 		eventbus.TypeGeofenceEntered, eventbus.TypeGeofenceExited, eventbus.TypeTripStarted,
 		eventbus.TypeJobCreated, eventbus.TypeJobAssigned, eventbus.TypeJobLate, eventbus.TypeJobStatusChanged,
 		eventbus.TypeStopArrived, eventbus.TypeStopArriveSuggested, eventbus.TypeStopCompleted,
-		eventbus.TypePODSubmitted, eventbus.TypeDVIRSubmitted, eventbus.TypeDVIRFailed:
+		eventbus.TypePODSubmitted, eventbus.TypeDVIRSubmitted, eventbus.TypeDVIRFailed,
+		eventbus.TypeSchoolMissedPickup, eventbus.TypeSchoolArrivalImminent, eventbus.TypeSchoolRouteDeviated,
+		eventbus.TypeSchoolSOS, eventbus.TypeSchoolStudentBoarded, eventbus.TypeSchoolStudentAlighted:
 	default:
 		return nil
 	}
@@ -126,6 +128,43 @@ func describe(evt eventbus.Envelope) (title, body, sourceID string) {
 		title = "DVIR out of service"
 		body = fmt.Sprintf("Vehicle %s failed DVIR", vehicleID)
 		sourceID = subID
+	case eventbus.TypeSchoolMissedPickup:
+		studentID, _ := evt.Payload["studentId"].(string)
+		stopID, _ := evt.Payload["stopId"].(string)
+		title = "School missed pickup"
+		body = fmt.Sprintf("Student %s missed at stop %s", studentID, stopID)
+		if aid, _ := evt.Payload["alertId"].(string); aid != "" {
+			sourceID = aid
+		}
+	case eventbus.TypeSchoolArrivalImminent:
+		studentID, _ := evt.Payload["studentId"].(string)
+		title = "School arrival imminent"
+		body = fmt.Sprintf("Bus nearing student %s", studentID)
+		sourceID, _ = evt.Payload["runId"].(string)
+	case eventbus.TypeSchoolRouteDeviated:
+		runID, _ := evt.Payload["runId"].(string)
+		title = "School route deviation"
+		body = fmt.Sprintf("Vehicle %s left corridor on run %s", vehicleID, runID)
+		if aid, _ := evt.Payload["alertId"].(string); aid != "" {
+			sourceID = aid
+		}
+	case eventbus.TypeSchoolSOS:
+		runID, _ := evt.Payload["runId"].(string)
+		title = "School SOS"
+		body = fmt.Sprintf("Driver SOS on run %s (vehicle %s)", runID, vehicleID)
+		if aid, _ := evt.Payload["alertId"].(string); aid != "" {
+			sourceID = aid
+		}
+	case eventbus.TypeSchoolStudentBoarded:
+		studentID, _ := evt.Payload["studentId"].(string)
+		title = "Student boarded"
+		body = fmt.Sprintf("Student %s boarded", studentID)
+		sourceID, _ = evt.Payload["attendanceId"].(string)
+	case eventbus.TypeSchoolStudentAlighted:
+		studentID, _ := evt.Payload["studentId"].(string)
+		title = "Student alighted"
+		body = fmt.Sprintf("Student %s alighted", studentID)
+		sourceID, _ = evt.Payload["attendanceId"].(string)
 	default:
 		title = string(evt.Type)
 		body = vehicleID

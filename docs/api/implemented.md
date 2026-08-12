@@ -14,7 +14,8 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 |--------|------|--------|-------|
 | GET | `/health`, `/api/v1/health` | implemented | Liveness (no DB) |
 | GET | `/ready`, `/api/v1/ready` | implemented | Readiness; Postgres ping when store=postgres |
-| POST | `/auth/login` | implemented | Local JWT; rejects non-`active` / unverified email; rate-limited |
+| POST | `/auth/login` | implemented | Local JWT + refresh token (D2 JSON body); rejects non-`active` / unverified email; rate-limited |
+| POST | `/auth/refresh` | implemented | O12 S2b; rotate refresh → new access + refresh (`{ refreshToken }`); user + guardian subjects |
 | POST | `/auth/signup` | implemented | Self-serve tenant + Admin (starter); requires `acceptTerms`; consent rows; `OSTOUL_SIGNUP_ENABLED`; email verify when SMTP set |
 | POST | `/auth/verify-email` | implemented | One-time token confirm |
 | POST | `/auth/resend-verification` | implemented | Always 200 (no enumeration) |
@@ -264,6 +265,48 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET | `/rental/overdue` | implemented | Active agreements past endAt + grace |
 | GET | `/rental/reports/utilization` | implemented | `?from=&to=` RFC3339; optional `branchId`, `vehicleId`, `format=csv` |
 | GET | `/rental/availability` | implemented | `?from=&to=` RFC3339; optional `branchId`, `vehicleId` |
+| GET/POST | `/school/students` | implemented | Entitlement `school_transport` (Pro+); O12 S1 |
+| GET/PATCH | `/school/students/{id}` | implemented | |
+| GET/POST | `/school/students/{id}/guardians` | implemented | Link guardian; list links |
+| DELETE | `/school/students/{id}/guardians/{guardianId}` | implemented | Unlink |
+| GET/POST | `/school/guardians` | implemented | |
+| GET/PATCH | `/school/guardians/{id}` | implemented | |
+| POST | `/school/guardians/{id}/invite` | implemented | O12 S2b; email magic-link for Parent app (D1); stamps `lastInvitedAt` |
+| GET/POST | `/school/routes` | implemented | |
+| GET/PATCH | `/school/routes/{id}` | implemented | |
+| GET/POST | `/school/routes/{id}/stops` | implemented | Ordered stops |
+| PUT | `/school/routes/{id}/stops/reorder` | implemented | Full stop id list |
+| GET/PUT | `/school/stops/{id}/passengers` | implemented | Expected student ids |
+| GET/POST | `/school/assignments` | implemented | Route + vehicle + driver |
+| GET/PATCH | `/school/assignments/{id}` | implemented | |
+| GET/PATCH | `/school/settings` | implemented | `position_source` default hybrid (D3); autoBoard default false (D4); S4 safety: `corridorRadiusM` (200), `arrivalImminentM` (500), `notifyParentOnDeviation`; ostoul-web Transport settings |
+| GET | `/school/safety` | implemented | O12 S4; active school safety alerts (`school_sos`, `school_missed_pickup`, `school_route_deviation`, optional `school_run_late`); ops board |
+| POST | `/school/runs/materialize` | implemented | O12 S2; instantiate runs from active assignments for date (default today UTC); idempotent per assignment+date |
+| GET | `/school/runs` | implemented | `?date=` (default today); optional status/routeId/driverId/vehicleId |
+| GET/PATCH | `/school/runs/{id}` | implemented | Ops monitor; patch status/notes; emits `school.run_started` / `school.run_completed` when applicable |
+| GET | `/school/runs/{id}/board` | implemented | O12 S3; admin/ops run board (stops + attendance); same shape as driver board |
+| GET | `/school/driver/me` | implemented | Driver JWT + `driver_id`; positionSource + phoneTrackingEligible |
+| GET | `/school/driver/runs/today` | implemented | Driver-scoped runs for date |
+| GET | `/school/driver/runs/{id}` | implemented | Driver-scoped; 403 if not assigned |
+| GET | `/school/driver/runs/{id}/board` | implemented | Ordered stops + students + attendance; medical omitted unless policy |
+| POST | `/school/driver/runs/{id}/start\|complete` | implemented | Emits `school.run_started` / `school.run_completed` |
+| POST | `/school/driver/runs/{id}/stops/{stopId}/arrive\|depart` | implemented | Emits `school.stop_arrived` / `school.stop_departed` |
+| POST | `/school/driver/runs/{id}/attendance` | implemented | board/alight/absent/no_show; optional idempotencyKey |
+| POST | `/school/driver/runs/{id}/attendance/batch` | implemented | Offline catch-up |
+| POST | `/school/driver/runs/{id}/sos` | implemented | Alert `school_sos` + event `school.sos` (D7 driver-app only; no Traccar dual-write) |
+| POST | `/school/driver/runs/{id}/positions` | implemented | O12 S3b; phone GPS → Pipeline; virtual `devices.kind=mobile_driver` IMEI `MOBILE-{vehicleId}`; `position_source` tracker→409 / phone allow / hybrid prefer fresher tracker; idempotencyKey → Position.ID; attrs `source=mobile_driver` |
+| POST | `/school/driver/push-tokens` | implemented | O12 S2b; FCM/APNs register (`school_driver`); no-op send OK in dev |
+| DELETE | `/school/driver/push-tokens/{id}` | implemented | Unregister driver push token |
+| POST | `/school/parent/auth/magic-link/request` | implemented | O12 S2b; email magic-link (D1); always 202 (no enumeration); rate-limited |
+| POST | `/school/parent/auth/magic-link/verify` | implemented | Returns parent JWT (`aud=school_parent`) + refresh; requires `school_transport` |
+| GET | `/school/parent/me` | implemented | O12 S3; guardian + linked students + preferences |
+| PATCH | `/school/parent/me/preferences` | implemented | Quiet hours + channel/event opt-ins |
+| GET | `/school/parent/students` | implemented | Linked children only (display fields) |
+| GET | `/school/parent/students/{id}/today` | implemented | Today's run/stop/attendance snapshot; 404 if unlinked |
+| GET | `/school/parent/students/{id}/live` | implemented | Poll primary (D9); snapped VCS location + distance/ETA to child's stop |
+| GET | `/school/parent/students/{id}/attendance` | implemented | History `?from=&to=`; linked student only |
+| POST | `/school/parent/push-tokens` | implemented | Parent JWT; register (`school_parent`) |
+| DELETE | `/school/parent/push-tokens/{id}` | implemented | Unregister parent push token |
 | GET/POST | `/immobilize/requests` | implemented | Entitlement `immobilize` (Enterprise); create → `pending_approval`; 409 `meta.reason=unsafe_to_immobilize` when speedKmh>0; 409 `device_not_capable` without `capImmobilize` |
 | GET | `/immobilize/requests/{id}` | implemented | |
 | POST | `/immobilize/requests/{id}/approve\|reject\|restore` | implemented | Approve re-checks speed gate; approve/restore dispatch live Traccar `engineStop`/`engineResume` via immobilize worker (R5); ack/timeout/fail → `immobilize.acked` / `immobilize.failed` + alert `immobilize_failed` |

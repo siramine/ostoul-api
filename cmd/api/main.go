@@ -62,6 +62,7 @@ import (
 	retentionpg "github.com/ostoul/ostoul-api/internal/retention/postgres"
 	rolespg "github.com/ostoul/ostoul-api/internal/roles/postgres"
 	savedviewspg "github.com/ostoul/ostoul-api/internal/savedviews/postgres"
+	schoolpg "github.com/ostoul/ostoul-api/internal/school/postgres"
 	"github.com/ostoul/ostoul-api/internal/scim"
 	supportpg "github.com/ostoul/ostoul-api/internal/support/postgres"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
@@ -134,6 +135,7 @@ func main() {
 			Auth: composite, AuthSvc: &auth.AppService{JWT: jwtMgr, Authn: composite},
 			Fleets: memory.NewFleetService(), Vehicles: memory.NewVehicleService(),
 			Devices: memory.NewDeviceService(), Alerts: memory.NewAlertService(),
+			Pipeline: pipeline,
 			Storage: blobStore, MaxImageBytes: cfg.Storage.MaxImageBytes, MaxDocumentBytes: cfg.Storage.MaxDocumentBytes,
 			Env: cfg.Env, WSAllowedOrigins: cfg.WSAllowedOrigins,
 			AuthLoginLimiter:      ratelimit.New(time.Minute, cfg.AuthLoginRatePerMin),
@@ -210,7 +212,10 @@ func main() {
 
 		users := &authpg.UserRepo{Pool: pool}
 		tokenRepo := &authpg.TokenRepo{Pool: pool}
-		authSvc := &auth.AppService{Users: users, JWT: jwtMgr, Authn: composite, Denylist: denylist}
+		authSvc := &auth.AppService{
+			Users: users, Passwords: users, JWT: jwtMgr, Authn: composite, Denylist: denylist,
+			Refresh: &authpg.RefreshRepo{Pool: pool}, RefreshTTL: cfg.JWTRefreshTTL,
+		}
 		billingSvc := &billingpg.Service{Pool: pool, Stripe: cfg.Stripe}
 		notifySender := notifications.NewSenderFromConfig(cfg)
 		var identityMail auth.Mailer
@@ -257,6 +262,13 @@ func main() {
 		supportSvc := &supportpg.Service{Pool: pool}
 		vehicleSvc := &vehiclespg.VehicleService{Repo: &vehiclespg.VehicleRepo{Pool: pool}}
 		rentalSvc := &rentalpg.Service{Pool: pool, Vehicles: vehicleSvc, Bus: outBus, Alerts: &alertspg.AlertRepo{Pool: pool}}
+		schoolSvc := &schoolpg.Service{
+			Pool: pool, Vehicles: vehicleSvc, Bus: outBus, Alerts: &alertspg.AlertRepo{Pool: pool},
+			Positions: stateStore,
+			Mail: identityMail, JWT: jwtMgr, Refresh: authSvc.Refresh, RefreshTTL: cfg.JWTRefreshTTL,
+			WebBase: cfg.WebBaseURL, Billing: billingSvc,
+		}
+		authSvc.GuardianLookup = schoolSvc
 		immobilizeSvc := &immobilizepg.Service{Pool: pool, Bus: outBus}
 		branchesSvc := &branchespg.Service{Pool: pool}
 		rolesSvc := &rolespg.Service{Pool: pool}
@@ -295,7 +307,9 @@ func main() {
 			Warranty:              warrantySvc,
 			Support:               supportSvc,
 			Rental:                rentalSvc,
+			School:                schoolSvc,
 			Immobilize:            immobilizeSvc,
+			Pipeline:              pipeline,
 			Branches:              branchesSvc,
 			Roles:                 rolesSvc,
 			Maintenance:           maintenanceSvc,

@@ -8,7 +8,8 @@ const (
 	RoleDispatcher = "Dispatcher"
 	RoleManager    = "Manager"
 	RoleViewer     = "Viewer"
-	RoleDriver     = "Driver"
+	RoleDriver       = "Driver"
+	RoleSchoolParent = "SchoolParent"
 )
 
 // API-key synthetic roles (scopesToRoles).
@@ -48,8 +49,21 @@ func NormalizeRole(role string) string {
 	}
 }
 
+// IsSchoolParent reports whether the principal is a guardian (parent app) JWT.
+func IsSchoolParent(roles []string) bool {
+	for _, r := range roles {
+		if NormalizeRole(r) == RoleSchoolParent {
+			return true
+		}
+	}
+	return false
+}
+
 // HasPermission reports whether any of the principal's roles grants p.
 func HasPermission(roles []string, p Permission) bool {
+	if IsSchoolParent(roles) {
+		return false
+	}
 	switch p {
 	case PermRead:
 		return len(roles) > 0

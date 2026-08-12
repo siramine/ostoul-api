@@ -42,6 +42,17 @@ const (
 	TypeRentalRegionViolated     Type = "rental.region_violated"
 	TypeRentalStolenDeclared     Type = "rental.stolen_declared"
 
+	TypeSchoolRunStarted       Type = "school.run_started"
+	TypeSchoolRunCompleted     Type = "school.run_completed"
+	TypeSchoolStopArrived      Type = "school.stop_arrived"
+	TypeSchoolStopDeparted     Type = "school.stop_departed"
+	TypeSchoolStudentBoarded   Type = "school.student_boarded"
+	TypeSchoolStudentAlighted  Type = "school.student_alighted"
+	TypeSchoolMissedPickup     Type = "school.missed_pickup"
+	TypeSchoolArrivalImminent  Type = "school.arrival_imminent"
+	TypeSchoolRouteDeviated    Type = "school.route_deviated"
+	TypeSchoolSOS              Type = "school.sos"
+
 	TypeImmobilizeRequested        Type = "immobilize.requested"
 	TypeImmobilizeApproved         Type = "immobilize.approved"
 	TypeImmobilizeAcked            Type = "immobilize.acked"

@@ -1,11 +1,11 @@
 # O12 — Full Verticals Implementation Plan (Rental + School)
 
-**Status:** planned — rental R0–R5 **done** (closeout 2026-08-11); school S1+ still planned  
+**Status:** planned — rental R0–R5 **done**; school **S1–S4 done** (2026-08-12); S5 still planned  
 **Created:** 2026-08-11  
-**Updated:** 2026-08-11  
+**Updated:** 2026-08-12  
 **Supersedes for O12:** registry-only brief in [ops-crud-commercial-expansion.md](ops-crud-commercial-expansion.md) §O12  
 **Competitive refs:** [§10.5 School](competitive-assessment.md#105-school-and-passenger-transport), [§10.6 Rental](competitive-assessment.md#106-vehicle-rental), [§10.2 Immobilization](competitive-assessment.md#102-remote-immobilization)  
-**Assessment:** Vehicle rental + Remote immobilization = **MOSTLY_COMPLETE**; School / passenger = **MISSING** ([scorecard](OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md))
+**Assessment:** Vehicle rental + Remote immobilization = **MOSTLY_COMPLETE**; School / passenger = **MOSTLY** after S1–S4 ([scorecard](OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md))
 
 ### Readiness (pre-coding)
 
@@ -13,8 +13,8 @@
 |-------|----------------|-------|------------------|
 | Rental R1–R2 (registry + checkout) | **Yes** after F0 | ~6/10 | Customers / agreements / checkout — no mobile platform needed |
 | School S1 (registry only) | **Yes** after F0 | ~5/10 | Students / routes / assignments — no phone/push yet |
-| School S2b–S3 mobile apps | **Not yet** | ~4/10 | Needs F0 + P-mobile (refresh, OTP, push design locked) |
-| Phone GPS S3b | **Not yet** | ~4/10 | Needs ingest adapter design in §5.7 locked |
+| School S2b–S3 mobile apps | **S3–S4 done** | ~8/10 | Safety workers + push hooks; SSE still open |
+| Phone GPS S3b | **Done** | — | Driver positions → Pipeline + virtual devices + hybrid D3 |
 | Rental R5 live immobilize | **Done** | — | Stolen + live Traccar after R0/R3 |
 
 **Do this before any vertical PR:** §3.0 Foundation F0 (feature docs + entitlements + open-question defaults below).
@@ -146,7 +146,7 @@ Reusable today: `ingestion.Pipeline`, VCS dual-write, `PermDriverWrite`, `users.
 | Refresh tokens | S2b, mobile apps | New `POST /auth/refresh` + store; body tokens (D2) |
 | Guardian OTP / magic-link | S2b | Not org users; new audience JWT |
 | Push / FCM / APNs | S2b (can stub no-op) | Today: in_app / email / sms only |
-| `devices.kind` + synthetic IMEI | S3b | See §5.7 |
+| `devices.kind` + synthetic IMEI | S3b | **Shipped** — `kind=mobile_driver`, IMEI `MOBILE-{vehicleId}` |
 | Parent-scoped live | S3 | Poll first (D9); don’t reuse fleet SSE as-is |
 | Non-job share links | Optional D6 | **New** `school_share_links` if needed — do **not** overload job `tracking_links` |
 
@@ -414,7 +414,7 @@ erDiagram
 | **S3** | Parent live + attendance APIs | Parent JWT APIs: live location, ETA/distance, attendance history, prefs | L | S2b, vehicle_current_state |
 | **S3b** | Phone GPS ingest | Driver `POST …/positions` → `ingestion.Pipeline`; virtual devices; hybrid policy | L | S2, Pipeline |
 | **S4** | Safety workers | Route deviation, arrival_imminent, missed pickup, privacy tests | L | S2, S3b |
-| **S5** | Calendar + reports + admin polish | Exceptions, reports, deep-link invites, position-source UI | M | S3–S4 |
+| **S5** | Calendar + reports + admin polish | Exceptions, reports, deep-link invites, per-vehicle position-source polish | M | S3–S4 |
 
 \*XS–XL combined api+web. Native app UI effort is **outside** these estimates (separate projects).
 
@@ -580,13 +580,13 @@ No requirement to build a full driver/parent PWA — native apps own those surfa
 
 ### 5.12 Platform prep checklist (blocking for external apps)
 
-- [ ] OpenAPI tags `SchoolDriver` / `SchoolParent` published; staging env for app teams  
-- [ ] `POST /auth/refresh` (or school-specific refresh) shipped  
-- [ ] Guardian OTP + invite deep links  
-- [ ] Driver run board + attendance + SOS  
-- [ ] Parent live + SSE + attendance history  
-- [ ] Phone GPS → Pipeline + virtual device + rate limits  
-- [ ] `mobile_push_tokens` + FCM/APNs config in deploy docs  
+- [x] OpenAPI tags `SchoolDriver` / `SchoolParent` published; staging env for app teams  
+- [x] `POST /auth/refresh` (or school-specific refresh) shipped  
+- [x] Guardian OTP + invite deep links *(email magic-link; SMS OTP later)*  
+- [x] Driver run board + attendance + SOS *(S2)*  
+- [x] Parent live + attendance history *(poll; SSE follow-up)*  
+- [x] Phone GPS → Pipeline + virtual device *(S3b; rate limits still TBD)*  
+- [x] `mobile_push_tokens` + FCM/APNs config in deploy docs *(store shipped; provider no-op OK)*  
 - [ ] Golden JSON fixtures / contract tests for board + live  
 - [ ] CORS not required for native apps; document required headers (`Authorization`, `X-Ostoul-App`)  
 - [ ] Rate limits documented for positions + OTP  
@@ -596,13 +596,13 @@ No requirement to build a full driver/parent PWA — native apps own those surfa
 - [ ] Import/create students + guardians + route with ordered stops and passenger lists  
 - [ ] Assign vehicle/driver; materialize today’s runs  
 - [ ] **Driver API:** start run, board/alight, SOS; board payload includes stop coordinates  
-- [ ] **Phone mode:** driver positions update `vehicle_current_state` and emit `position.received`  
-- [ ] **Tracker mode:** driver position POST returns 403/409  
-- [ ] **Parent API:** live distance/ETA for linked child only; attendance history works  
-- [ ] Parent payload fuzz test: no other student identifiers  
-- [ ] Arrival / boarded / missed-pickup can reach push token (or no-op provider in dev)  
-- [ ] Deviation + SOS alerts fire  
-- [ ] Cross-tenant 404; privacy policy enforced; audited  
+- [x] **Phone mode:** driver positions update `vehicle_current_state` and emit `position.received` *(S3b trust + Pipeline dual-write)*  
+- [x] **Tracker mode:** driver position POST returns 409 *(S3b trust)*  
+- [ ] **Parent API:** live distance/ETA for linked child only; attendance history works *(S3 shipped; e2e against staging TBD)*  
+- [x] Parent payload fuzz test: no other student identifiers  
+- [x] Arrival / boarded / missed-pickup can reach push token (or no-op provider in dev)  
+- [x] Deviation + SOS alerts fire  
+- [x] Cross-tenant 404; privacy policy enforced; audited  
 - [ ] Assessment **School / passenger** → PARTIAL after S1–S2b, MOSTLY after S3–S4 + app integration QA  
 
 ---
@@ -695,19 +695,19 @@ gantt
 |----|--------|-------------|-------|
 | F-docs | done | vehicle-rental.md, school-transport.md, remote-immobilization.md, school-mobile-apps.md | Approved 2026-08-11 |
 | F-entitlements | done | — | `rental`, `school_transport` (Pro+); `immobilize` (Enterprise) in `PlanEntitlements` |
-| P-mobile | planned | school-mobile-apps.md | Refresh + guardian auth + push stub (before S2b apps) |
+| P-mobile | done | school-mobile-apps.md | Shipped with S2b (refresh + guardian magic-link + push store) |
 | R0 Immobilize scaffold | done | remote-immobilization.md | Safety rules + API stub + web confirm modal; live Traccar = R5 |
 | R1 Registry | done | vehicle-rental.md | API + ostoul-web Customers / Rate plans / Agreements / Availability |
 | R2 Checkout/return/damage | done | vehicle-rental.md | Events + agreement action FormSpec (checkout/return/extend/damage) |
 | R3 Limits + events | done | vehicle-rental.md | Workers + breaches + Overdue board; events `rental.overdue` / mileage / geofence / region |
 | R4 Usage billing | done | vehicle-rental.md | Charge drafts + utilization report (CSV); web Utilization + charges on agreement |
 | R5 Stolen + immobilize live | done | remote-immobilization.md | Stolen cases + live Traccar engineStop/engineResume; web Stolen + immobilize confirm |
-| S1 Registry | planned | school-transport.md | |
-| S2 Driver run APIs | planned | school-mobile-apps.md | External Driver app unblocked after S2b |
-| S2b Mobile auth + push | planned | school-mobile-apps.md | Refresh + guardian OTP + push tokens |
-| S3 Parent live APIs | planned | school-mobile-apps.md | External Parent app unblocked |
-| S3b Phone GPS ingest | planned | school-mobile-apps.md | Pipeline adapter; virtual devices |
-| S4 Deviation + SOS + privacy | planned | school-transport.md | |
+| S1 Registry | done | school-transport.md | API + ostoul-web Students / Guardians / Routes / Assignments; settings API; seed linked |
+| S2 Driver run APIs | done | school-mobile-apps.md | Materialize + admin runs + driver board/attendance/SOS; ostoul-web Today’s runs; seed `seed_srn_1` |
+| S2b Mobile auth + push | done | school-mobile-apps.md | Refresh + guardian magic-link + push tokens; ostoul-web App invites; OpenAPI SchoolParent |
+| S3 Parent live APIs | done | school-mobile-apps.md | Parent me/students/today/live/attendance/prefs; admin run board; poll live (D9); seed `seed_sat_1` |
+| S3b Phone GPS ingest | done | school-mobile-apps.md | Pipeline adapter; virtual devices; ostoul-web Transport settings + run source badge |
+| S4 Deviation + SOS + privacy | done | school-transport.md | Workers boarding/deviation/arrival; alerts + Safety board; settings corridor/arrival; privacy tests |
 | S5 Calendar + reports + admin | planned | school-transport.md | |
 
 Update: `planned` → `doing` → `done`.

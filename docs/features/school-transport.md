@@ -2,10 +2,10 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | approved |
+| **Status** | approved — **S1–S4 shipped** (registry, run-day, mobile auth, parent live, phone GPS, safety workers) |
 | **Owner** | platform |
 | **Created** | 2026-08-11 |
-| **Updated** | 2026-08-11 |
+| **Updated** | 2026-08-12 |
 | **Related ADRs** | ADR-0001, ADR-0003, ADR-0004, ADR-0005 |
 | **Parent plan** | [o12-verticals-implementation-plan.md](../o12-verticals-implementation-plan.md) |
 | **Mobile contract** | [school-mobile-apps.md](school-mobile-apps.md) |
@@ -53,9 +53,81 @@ Schools and passenger transport operators need routes/stops, students/guardians,
 | **S3** | Parent live (poll) + attendance history |
 | **S3b** | Phone GPS → `ingestion.Pipeline` + virtual devices |
 | **S4** | Deviation, arrival_imminent, missed pickup, privacy tests |
-| **S5** | Calendar exceptions, reports, admin polish, position-source UI |
+| **S5** | Calendar exceptions, reports, admin polish, per-vehicle position-source |
 
-Do **not** start S1 domain code until F0 is done. External Driver app starts after **S2+S2b** on staging; Parent after **S3**; phone-only pilots need **S3b**.
+External Driver app starts after **S2+S2b** on staging; Parent after **S3**; phone-only pilots after **S3b**. Do **not** start S4 until S3b review is signed off.
+
+## S1 shipped (registry)
+
+| Surface | Status |
+|---------|--------|
+| `internal/school` + `/api/v1/school/…` students, guardians/links, routes/stops, passengers, assignments, settings | done |
+| Entitlement `school_transport` (Pro+) + audit on mutations | done |
+| ostoul-web School nav: Students, Guardians, Routes, Assignments | done (same wave) |
+| Seed `org_atlas` linked demo (students ↔ guardians ↔ route/stops ↔ assignment) | done |
+| OpenAPI tag `School` + [api/implemented.md](../api/implemented.md) | done |
+
+## S2 shipped (run day + driver attendance/SOS)
+
+| Surface | Status |
+|---------|--------|
+| `school_runs` / `school_run_stops` / `school_attendance` + materialize | done |
+| Admin `POST /runs/materialize`, `GET/PATCH /runs` | done |
+| Driver `/api/v1/school/driver/*` me, runs/today, board, start/complete, arrive/depart, attendance, SOS | done |
+| Events `school.run_*`, `stop_*`, `student_boarded/alighted`, `school.sos` + alert `school_sos` | done |
+| ostoul-web **Today’s runs** monitor (list/detail + materialize + status actions) + en/fr/ar | done (same wave) |
+| Seed `seed_srn_1` today’s scheduled run for `seed_sra_1` / `seed_drv_1` | done |
+| Phone GPS positions / push tokens / refresh | **not** in S2 (S2b / S3b) |
+
+## S2b shipped (mobile auth + push)
+
+| Surface | Status |
+|---------|--------|
+| `POST /auth/refresh` + `auth_refresh_tokens` (D2 JSON body; user + guardian) | done |
+| Parent magic-link request/verify + admin `POST /guardians/{id}/invite` (D1 email) | done |
+| `mobile_push_tokens` register/unregister for `school_driver` + `school_parent` | done (send no-op OK) |
+| OpenAPI tags `SchoolDriver` / `SchoolParent` | done |
+| ostoul-web **App invites** + guardian Invite action + en/fr/ar | done (same wave) |
+| Seed `org_atlas` guardian `seed_sgu_1` with `last_invited_at` | done |
+| Parent live / phone GPS positions | **not** in S2b (S3 / S3b) |
+
+## S3 shipped (parent live + attendance)
+
+| Surface | Status |
+|---------|--------|
+| Parent JWT `GET /me`, `/students`, `/students/{id}/today`, `/live`, `/attendance`, `PATCH /me/preferences` | done |
+| Live snaps `vehicle_current_state` via tenant `precisionM` (poll primary — D9); SSE deferred | done |
+| Privacy: linked students only; 404 unlinked; no sibling ids/names in live/today | done (trust test) |
+| Admin `GET /school/runs/{id}/board` for ops attendance visibility | done |
+| ostoul-web Today’s runs detail shows attendance board + en/fr/ar | done (same wave) |
+| Seed `seed_sat_1` attendance for Amina / parent history | done |
+| Phone GPS positions / SSE live stream | **not** in S3 (S3b / S3 follow-up) |
+
+## S3b shipped (phone GPS ingest)
+
+| Surface | Status |
+|---------|--------|
+| Driver `POST /school/driver/runs/{id}/positions` → `ingestion.Pipeline` | done |
+| Virtual `devices.kind=mobile_driver`, IMEI `MOBILE-{vehicleId}` (no Traccar) | done |
+| Honor `position_source`: tracker 409 / phone allow / hybrid prefer fresher tracker (30s, D3) | done |
+| `idempotencyKey` → stable `Position.ID`; attrs `source=mobile_driver` | done |
+| VCS dual-write via existing ingest `AfterPositionsTx` | done |
+| ostoul-web **Transport settings** + Today’s runs source badge + en/fr/ar | done (same wave) |
+| Seed `seed_dev_mobile_1` (`MOBILE-seed_veh_1`) for `org_atlas` | done |
+| SSE live stream / S4 deviation workers | **not** in S3b |
+
+## S4 shipped (safety workers)
+
+| Surface | Status |
+|---------|--------|
+| Workers `school-boarding` / `school-deviation` / `school-arrival` + `processed_events` idempotency | done |
+| Events `school.missed_pickup`, `school.arrival_imminent`, `school.route_deviated` (+ reuse `school.sos`) | done |
+| Alerts `school_missed_pickup`, `school_route_deviation` (+ existing `school_sos`) | done |
+| Settings: `corridorRadiusM`, `arrivalImminentM`, `notifyParentOnDeviation` | done |
+| Push hooks (no-op sender OK) for missed / arrival / deviation | done |
+| Privacy: medical omitted from parent + driver unless policy; parent payload isolation | done (trust tests) |
+| ostoul-web **Safety** board + Transport settings safety fields + en/fr/ar | done (same wave) |
+| SSE / calendar / reports | **not** in S4 (S5 / follow-up) |
 
 ## Entitlement choice
 
@@ -131,20 +203,20 @@ Full contract: [school-mobile-apps.md](school-mobile-apps.md). Summaries:
 
 ## Event changes
 
-**Planned** (document in [events.md](../events.md); constants with first producer PR):
+**Produced in S2–S4** (see [events.md](../events.md)):
 
-| Type | When | Consumers |
-|------|------|-----------|
-| `school.run_started` | start run | push to ops; driver confirm |
-| `school.run_completed` | complete | reports |
-| `school.stop_arrived` | geofence or driver arrive | attendance assist |
-| `school.stop_departed` | geofence or driver depart | missed-pickup check |
-| `school.student_boarded` | attendance board | parent push (opt-in) |
-| `school.student_alighted` | attendance alight | parent push |
-| `school.missed_pickup` | depart w/ expected not boarded | parent + driver + ops |
-| `school.arrival_imminent` | ETA / distance worker | parent push |
-| `school.route_deviated` | corridor / skip-stop | alerts, ops, policy parent |
-| `school.sos` | driver SOS | alerts, high-sev push |
+| Type | When | Consumers | Wave |
+|------|------|-----------|------|
+| `school.run_started` | start run | push to ops; driver confirm | **S2** |
+| `school.run_completed` | complete | reports | **S2** |
+| `school.stop_arrived` | geofence or driver arrive | attendance assist | **S2** (driver confirm) |
+| `school.stop_departed` | geofence or driver depart | missed-pickup check | **S2** (driver confirm) |
+| `school.student_boarded` | attendance board | parent push (opt-in) | **S2** |
+| `school.student_alighted` | attendance alight | parent push | **S2** |
+| `school.missed_pickup` | depart w/ expected not boarded | parent + driver + ops | **S4** |
+| `school.arrival_imminent` | ETA / distance worker | parent push | **S4** |
+| `school.route_deviated` | corridor / skip-stop | alerts, ops, policy parent | **S4** |
+| `school.sos` | driver SOS | alerts, high-sev push | **S2** (alert `school_sos`) |
 
 **Reuse (no new type):** `position.received` from Pipeline for phone GPS — set `Attributes.source=mobile_driver` (Producer stays `"ingestion"`).
 
@@ -152,19 +224,19 @@ Full contract: [school-mobile-apps.md](school-mobile-apps.md). Summaries:
 
 **Alert types (new):** `school_route_deviation`, `school_sos`, `school_missed_pickup`, `school_run_late` (optional).
 
-## Phone GPS vs hardware (document only in F0)
+## Phone GPS vs hardware (**S3b shipped**)
 
-Phone GPS is a **second adapter** into `ingestion.Pipeline` — do **not** change the Traccar position engine. Rules locked in parent plan §5.7 and [school-mobile-apps.md](school-mobile-apps.md).
+Phone GPS is a **second adapter** into `ingestion.Pipeline` — do **not** change the Traccar position engine. Rules locked in parent plan §5.7 and [school-mobile-apps.md](school-mobile-apps.md). Hybrid prefer-fresher window: **30 seconds**.
 
 | Policy | Behavior |
 |--------|----------|
-| `tracker` | Reject driver position POSTs |
+| `tracker` | Reject driver position POSTs (**409**) |
 | `phone` | Allow; auto virtual `devices.kind=mobile_driver` |
-| `hybrid` (default D3) | Both; prefer fresher tracker within N seconds |
+| `hybrid` (default D3) | Both; prefer fresher tracker within 30s |
 
 ## UI changes
 
-ostoul-web **School** (admin only): Students, Guardians, Routes, Assignments, Today’s runs, Settings (position source), Privacy, Reports, App invites.
+ostoul-web **School** (admin only): Students, Guardians, App invites, Routes, Assignments, Today’s runs, **Safety** (school_* alerts), **Transport settings** (position source + corridor/arrival thresholds), Privacy/Reports (S5).
 
 No full driver/parent PWA requirement. Billing label en/fr/ar for `school_transport`.
 

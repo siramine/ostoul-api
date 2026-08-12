@@ -34,6 +34,8 @@ import (
 	"github.com/ostoul/ostoul-api/internal/platform/ttlcache"
 	rentalpg "github.com/ostoul/ostoul-api/internal/rental/postgres"
 	rentalworker "github.com/ostoul/ostoul-api/internal/rental/worker"
+	schoolpg "github.com/ostoul/ostoul-api/internal/school/postgres"
+	schoolworker "github.com/ostoul/ostoul-api/internal/school/worker"
 	"github.com/ostoul/ostoul-api/internal/traccar"
 	tripspg "github.com/ostoul/ostoul-api/internal/trips/postgres"
 	tripworker "github.com/ostoul/ostoul-api/internal/trips/worker"
@@ -130,6 +132,19 @@ func main() {
 		Pool: pool, Svc: immobilizeSvc, Commands: immobilizeCmds,
 		Alerts: alertRepo, Bus: publishBus, Log: log,
 	}
+	schoolSvc := &schoolpg.Service{Pool: pool, Bus: publishBus, Alerts: alertRepo}
+	schoolPush := &schoolworker.SchoolPushHook{
+		Tokens: schoolSvc, Sender: &schoolworker.NoopPushSender{Log: log}, Log: log,
+	}
+	schoolBoardingW := &schoolworker.BoardingWorker{
+		Pool: pool, Store: schoolSvc, Alerts: alertRepo, Bus: publishBus, Push: schoolPush, Log: log,
+	}
+	schoolDeviationW := &schoolworker.DeviationWorker{
+		Pool: pool, Store: schoolSvc, Alerts: alertRepo, Bus: publishBus, Push: schoolPush, Log: log,
+	}
+	schoolArrivalW := &schoolworker.ArrivalWorker{
+		Pool: pool, Store: schoolSvc, Bus: publishBus, Push: schoolPush, Log: log,
+	}
 
 	handlers := []struct {
 		name   string
@@ -186,6 +201,12 @@ func main() {
 				eventbus.TypePODSubmitted:        {},
 				eventbus.TypeDVIRSubmitted:       {},
 				eventbus.TypeDVIRFailed:          {},
+				eventbus.TypeSchoolMissedPickup:    {},
+				eventbus.TypeSchoolArrivalImminent: {},
+				eventbus.TypeSchoolRouteDeviated:   {},
+				eventbus.TypeSchoolSOS:             {},
+				eventbus.TypeSchoolStudentBoarded:  {},
+				eventbus.TypeSchoolStudentAlighted: {},
 			},
 			fn: notifyW.Handle,
 		},
@@ -228,6 +249,28 @@ func main() {
 				eventbus.TypeImmobilizeRestoreRequested: {},
 			},
 			fn: immobilizeW.Handle,
+		},
+		{
+			name: schoolworker.ConsumerSchoolBoarding,
+			accept: map[eventbus.Type]struct{}{
+				eventbus.TypeSchoolStopDeparted: {},
+			},
+			fn: schoolBoardingW.Handle,
+		},
+		{
+			name: schoolworker.ConsumerSchoolDeviation,
+			accept: map[eventbus.Type]struct{}{
+				eventbus.TypeSchoolStopArrived:  {},
+				eventbus.TypePositionReceived: {},
+			},
+			fn: schoolDeviationW.Handle,
+		},
+		{
+			name: schoolworker.ConsumerSchoolArrival,
+			accept: map[eventbus.Type]struct{}{
+				eventbus.TypePositionReceived: {},
+			},
+			fn: schoolArrivalW.Handle,
 		},
 	}
 

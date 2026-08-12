@@ -110,24 +110,28 @@ type UserRecord struct {
 }
 
 type TokenPair struct {
-	AccessToken string `json:"accessToken"`
-	TokenType   string `json:"tokenType"`
-	ExpiresIn   int    `json:"expiresIn"`
+	AccessToken      string `json:"accessToken"`
+	TokenType        string `json:"tokenType"`
+	ExpiresIn        int    `json:"expiresIn"`
+	RefreshToken     string `json:"refreshToken,omitempty"`
+	RefreshExpiresIn int    `json:"refreshExpiresIn,omitempty"`
 }
 
 type Service interface {
 	Login(ctx context.Context, email, password string) (TokenPair, Principal, error)
+	RefreshSession(ctx context.Context, rawRefresh string) (TokenPair, Principal, error)
 	Me(ctx context.Context) (Principal, error)
 	Logout(ctx context.Context, accessToken string) error
 	RevokeAll(ctx context.Context) error
 }
 
 type Claims struct {
-	TenantID string   `json:"tenant_id"`
-	Email    string   `json:"email"`
-	Name     string   `json:"name,omitempty"`
-	Roles    []string `json:"roles"`
-	DriverID string   `json:"driver_id,omitempty"`
+	TenantID   string   `json:"tenant_id"`
+	Email      string   `json:"email"`
+	Name       string   `json:"name,omitempty"`
+	Roles      []string `json:"roles"`
+	DriverID   string   `json:"driver_id,omitempty"`
+	GuardianID string   `json:"guardian_id,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -161,6 +165,34 @@ func (m *JWTManager) Sign(p Principal) (TokenPair, error) {
 		RegisteredClaims: jwt.RegisteredClaims{
 			ID:        newJTI(),
 			Subject:   p.UserID,
+			Audience:  jwt.ClaimStrings{AudienceOstoul},
+			IssuedAt:  jwt.NewNumericDate(now),
+			ExpiresAt: jwt.NewNumericDate(now.Add(m.TTL)),
+			Issuer:    "ostoul",
+		},
+	}
+	t := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	signed, err := t.SignedString(m.Secret)
+	if err != nil {
+		return TokenPair{}, err
+	}
+	return TokenPair{AccessToken: signed, TokenType: "Bearer", ExpiresIn: int(m.TTL.Seconds())}, nil
+}
+
+// SignParent issues a school parent / guardian access JWT (aud=school_parent).
+func (m *JWTManager) SignParent(p Principal) (TokenPair, error) {
+	now := time.Now()
+	guardianID := p.UserID
+	claims := Claims{
+		TenantID:   p.TenantID,
+		Email:      p.Email,
+		Name:       p.Name,
+		Roles:      []string{RoleSchoolParent},
+		GuardianID: guardianID,
+		RegisteredClaims: jwt.RegisteredClaims{
+			ID:        newJTI(),
+			Subject:   guardianID,
+			Audience:  jwt.ClaimStrings{AudienceSchoolParent},
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(now.Add(m.TTL)),
 			Issuer:    "ostoul",
@@ -204,14 +236,33 @@ func (m *JWTManager) Authenticate(ctx context.Context, token string) (Principal,
 			return Principal{}, apperr.Unauthorized("token revoked")
 		}
 	}
+	roles := claims.Roles
+	if claimsHasAudience(claims, AudienceSchoolParent) {
+		roles = []string{RoleSchoolParent}
+	}
 	return Principal{
 		UserID:   claims.Subject,
 		TenantID: claims.TenantID,
 		Email:    claims.Email,
 		Name:     claims.Name,
-		Roles:    claims.Roles,
+		Roles:    roles,
 		DriverID: claims.DriverID,
 	}, nil
+}
+
+func claimsHasAudience(claims *Claims, aud string) bool {
+	if claims == nil {
+		return false
+	}
+	for _, a := range claims.Audience {
+		if a == aud {
+			return true
+		}
+	}
+	if claims.GuardianID != "" && aud == AudienceSchoolParent {
+		return true
+	}
+	return false
 }
 
 // ParseClaims returns claims for a valid local JWT without denylist checks (logout helpers).
@@ -236,10 +287,14 @@ func (m *JWTManager) ParseClaims(token string) (*Claims, error) {
 }
 
 type AppService struct {
-	Users    UserLookup
-	JWT      *JWTManager
-	Authn    Authenticator
-	Denylist TokenDenylist
+	Users          UserLookup
+	Passwords      PasswordStore
+	JWT            *JWTManager
+	Authn          Authenticator
+	Denylist       TokenDenylist
+	Refresh        RefreshStore
+	RefreshTTL     time.Duration
+	GuardianLookup GuardianLookup
 }
 
 func (s *AppService) Login(ctx context.Context, email, password string) (TokenPair, Principal, error) {
@@ -272,7 +327,16 @@ func (s *AppService) Login(ctx context.Context, email, password string) (TokenPa
 		DriverID: u.DriverID,
 	}
 	tok, err := s.JWT.Sign(p)
-	return tok, p, err
+	if err != nil {
+		return TokenPair{}, Principal{}, err
+	}
+	raw, exp, err := s.IssueRefresh(ctx, tenantID, RefreshSubjectUser, u.ID, nil)
+	if err != nil {
+		return TokenPair{}, Principal{}, err
+	}
+	tok.RefreshToken = raw
+	tok.RefreshExpiresIn = exp
+	return tok, p, nil
 }
 
 func (s *AppService) Me(ctx context.Context) (Principal, error) {
