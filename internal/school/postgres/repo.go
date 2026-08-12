@@ -509,6 +509,125 @@ func (s *Service) CreateStop(ctx context.Context, tenantID, routeID string, in s
 	return st, err
 }
 
+func (s *Service) GetStop(ctx context.Context, tenantID, stopID string) (school.Stop, error) {
+	return s.loadStop(ctx, tenantID, stopID)
+}
+
+func (s *Service) PatchStop(ctx context.Context, tenantID, stopID string, in school.PatchStopInput) (school.Stop, error) {
+	st, err := s.loadStop(ctx, tenantID, stopID)
+	if err != nil {
+		return school.Stop{}, err
+	}
+	if in.Name != nil {
+		v := strings.TrimSpace(*in.Name)
+		if v == "" {
+			return school.Stop{}, apperr.Validation("name required", apperr.FieldIssue{Field: "name", Issue: "required"})
+		}
+		st.Name = v
+	}
+	if in.SiteID != nil {
+		st.SiteID = strings.TrimSpace(*in.SiteID)
+	}
+	if in.Lat != nil {
+		st.Lat = in.Lat
+	}
+	if in.Lng != nil {
+		st.Lng = in.Lng
+	}
+	if in.WindowStart != nil {
+		st.WindowStart = strings.TrimSpace(*in.WindowStart)
+	}
+	if in.WindowEnd != nil {
+		st.WindowEnd = strings.TrimSpace(*in.WindowEnd)
+	}
+	if in.GeofenceID != nil {
+		st.GeofenceID = strings.TrimSpace(*in.GeofenceID)
+	}
+	if in.RadiusM != nil && *in.RadiusM > 0 {
+		st.RadiusM = *in.RadiusM
+	}
+	if in.Notes != nil {
+		st.Notes = strings.TrimSpace(*in.Notes)
+	}
+	if in.Seq != nil {
+		st.Seq = *in.Seq
+	}
+	st.UpdatedAt = time.Now().UTC()
+	_, err = s.Pool.Exec(ctx, `
+		UPDATE school_stops SET seq=$1, name=$2, site_id=$3, lat=$4, lng=$5, window_start=$6, window_end=$7,
+			geofence_id=$8, radius_m=$9, notes=$10, updated_at=$11
+		WHERE id=$12 AND tenant_id=$13`,
+		st.Seq, st.Name, st.SiteID, st.Lat, st.Lng, st.WindowStart, st.WindowEnd,
+		st.GeofenceID, st.RadiusM, st.Notes, st.UpdatedAt, stopID, tenantID,
+	)
+	return st, err
+}
+
+func (s *Service) DeleteStop(ctx context.Context, tenantID, stopID string) error {
+	st, err := s.loadStop(ctx, tenantID, stopID)
+	if err != nil {
+		return err
+	}
+	var runRefs int
+	if err := s.Pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM school_run_stops WHERE tenant_id=$1 AND stop_id=$2`, tenantID, stopID,
+	).Scan(&runRefs); err != nil {
+		return err
+	}
+	if runRefs > 0 {
+		return apperr.Conflict("stop is referenced by run history and cannot be deleted")
+	}
+	var attRefs int
+	if err := s.Pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM school_attendance WHERE tenant_id=$1 AND stop_id=$2`, tenantID, stopID,
+	).Scan(&attRefs); err != nil {
+		return err
+	}
+	if attRefs > 0 {
+		return apperr.Conflict("stop is referenced by attendance and cannot be deleted")
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM school_stops WHERE id=$1 AND tenant_id=$2`, stopID, tenantID); err != nil {
+		return err
+	}
+	// Compact seq for remaining stops on the route.
+	rows, err := tx.Query(ctx, `
+		SELECT id FROM school_stops WHERE tenant_id=$1 AND route_id=$2 ORDER BY seq ASC, name ASC`,
+		tenantID, st.RouteID,
+	)
+	if err != nil {
+		return err
+	}
+	ids := make([]string, 0)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	for i, id := range ids {
+		if _, err := tx.Exec(ctx, `
+			UPDATE school_stops SET seq=$1, updated_at=$2 WHERE id=$3 AND tenant_id=$4`,
+			i, now, id, tenantID,
+		); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
 func (s *Service) ListStops(ctx context.Context, tenantID, routeID string) ([]school.Stop, error) {
 	if _, err := s.loadRoute(ctx, tenantID, routeID); err != nil {
 		return nil, err

@@ -1,6 +1,6 @@
 # O12 — Full Verticals Implementation Plan (Rental + School)
 
-**Status:** planned — rental R0–R5 **done**; school **S1–S5 done** + polish/deferred follow-up (SSE, share links, GDPR, §5.12) (2026-08-12)  
+**Status:** planned — rental R0–R5 **done**; school **S1–S6 done** + polish/deferred follow-up (SMS OTP, real FCM) (2026-08-12)  
 **Created:** 2026-08-11  
 **Updated:** 2026-08-12  
 **Supersedes for O12:** registry-only brief in [ops-crud-commercial-expansion.md](ops-crud-commercial-expansion.md) §O12  
@@ -33,6 +33,7 @@
 | D8 | Rental charges | CSV / draft lines only (no Stripe invoice items) |
 | D9 | Parent live v1 | Poll `GET …/live` every 5–10s; SSE as S3 follow-up |
 | D10 | Region limits | Geofence set only (no reverse-geocode country) |
+| D11 | School routes/stops admin UX | **Map-first** create/edit (no lat/lng typing). Same rule for any related ordered-stop admin surfaces that place geo points. Reuse `LocationMap` / sites + geofences patterns; jobs keep `MapStopsField`. |
 ---
 
 ## 1. Goal
@@ -415,6 +416,7 @@ erDiagram
 | **S3b** | Phone GPS ingest | Driver `POST …/positions` → `ingestion.Pipeline`; virtual devices; hybrid policy | L | S2, Pipeline |
 | **S4** | Safety workers | Route deviation, arrival_imminent, missed pickup, privacy tests | L | S2, S3b |
 | **S5** | Calendar + reports + admin polish | Exceptions, reports, deep-link invites, per-vehicle position-source polish | M | S3–S4 |
+| **S6** | Map-based routes/stops | Replace FormSpec lat/lng stop create with dedicated **School Routes** map view (D11) — **done** | M | S1 |
 
 \*XS–XL combined api+web. Native app UI effort is **outside** these estimates (separate projects).
 
@@ -566,9 +568,24 @@ Phone points use the **same** `position.received` event — school deviation/arr
 
 | Nav group | Items |
 |-----------|-------|
-| **School** | Students, Guardians, Routes, Assignments, Today’s runs, Settings (position source), Privacy, Reports, App invites, **Calendar** |
+| **School** | Students, Guardians, **Routes (map)**, Assignments, Today’s runs, Settings (position source), Privacy, Reports, App invites, **Calendar** |
 
 No requirement to build a full driver/parent PWA — native apps own those surfaces.
+
+#### 5.10a S6 — Map-based routes & stops (D11) — **done**
+
+**Shipped:** ostoul-web `SchoolRoutesView` (sites/geofences layout) + API `GET/PATCH/DELETE /school/stops/{id}`.
+
+| Action | Behavior |
+|--------|----------|
+| Open **Routes** | Split view: route list + map showing selected route’s ordered stop pins |
+| Create route | Name/direction FormSpec — no geometry yet |
+| Add stop | Click map → pin draft → name / window / radius form (coords from click; **no lat/lng fields**) |
+| Edit stop | Select pin → side panel; relocate on map; passengers via student multi-picker |
+| Reorder | Move up/down → `PUT …/stops/reorder` |
+| Delete stop | Confirmed delete; **409** if referenced by runs/attendance |
+
+**Rules:** Stop coords from map only in admin UI; jobs keep `MapStopsField`.
 
 ### 5.11 Privacy controls
 
@@ -673,6 +690,7 @@ gantt
 | R5 / R0 | immobilize + stolen | Stolen cases + immobilize confirm modal |
 | S1 | school registry | School nav: Students, Guardians, Routes, Assignments |
 | S2–S5 | runs / mobile / safety | Admin run monitor, settings, invites, reports (S5 polish OK for some) |
+| S6 | map routes/stops (D11) | Dedicated Routes map view; click-to-place stops; no lat/lng typing; reorder + passengers on selection |
 
 ---
 
@@ -711,6 +729,7 @@ gantt
 | S3b Phone GPS ingest | done | school-mobile-apps.md | Pipeline adapter; virtual devices; ostoul-web Transport settings + run source badge |
 | S4 Deviation + SOS + privacy | done | school-transport.md | Workers boarding/deviation/arrival; alerts + Safety board; settings corridor/arrival; privacy tests |
 | S5 Calendar + reports + admin | done | school-transport.md | Calendar exceptions + materialize respect; attendance/on-time reports; invite URL/deep-link; per-vehicle `schoolPositionSource`; ostoul-web Calendar + Reports |
+| S6 Map-based routes/stops | done | school-transport.md | D11: Routes map view; click-to-place stops; PATCH/DELETE stop APIs; no lat/lng typing |
 
 Update: `planned` → `doing` → `done`.
 
@@ -732,7 +751,7 @@ O12 in [ops-crud-commercial-expansion.md](ops-crud-commercial-expansion.md) rema
 
 ## 11. Open questions
 
-Defaults in **§ Readiness (locked defaults D1–D10)** are binding for implementation unless revisited.
+Defaults in **§ Readiness (locked defaults D1–D11)** are binding for implementation unless revisited.
 
 Still optional later:
 

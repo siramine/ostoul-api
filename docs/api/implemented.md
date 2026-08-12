@@ -276,6 +276,7 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET/PATCH | `/school/routes/{id}` | implemented | |
 | GET/POST | `/school/routes/{id}/stops` | implemented | Ordered stops |
 | PUT | `/school/routes/{id}/stops/reorder` | implemented | Full stop id list |
+| GET/PATCH/DELETE | `/school/stops/{id}` | implemented | Map coords + metadata; delete rejects run refs |
 | GET/PUT | `/school/stops/{id}/passengers` | implemented | Expected student ids |
 | GET/POST | `/school/assignments` | implemented | Route + vehicle + driver |
 | GET/PATCH | `/school/assignments/{id}` | implemented | |

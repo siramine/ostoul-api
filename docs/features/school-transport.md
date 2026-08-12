@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | approved — **S1–S5 shipped** (registry, run-day, mobile auth, parent live, phone GPS, safety workers, calendar/reports/admin polish) |
+| **Status** | approved — **S1–S5 shipped**; **S6 map-based routes/stops done** (D11) |
 | **Owner** | platform |
 | **Created** | 2026-08-11 |
 | **Updated** | 2026-08-12 |
@@ -10,7 +10,7 @@
 | **Parent plan** | [o12-verticals-implementation-plan.md](../o12-verticals-implementation-plan.md) |
 | **Mobile contract** | [school-mobile-apps.md](school-mobile-apps.md) |
 
-**Locked defaults (parent plan):** D1 email magic-link first; D2 JSON body refresh; D3 `position_source` default `hybrid`; D4 boarding = driver-app confirm only; D6 defer SMS web share links; D7 SOS = driver-app only; D9 parent live = poll first.
+**Locked defaults (parent plan):** D1 email magic-link first; D2 JSON body refresh; D3 `position_source` default `hybrid`; D4 boarding = driver-app confirm only; D6 defer SMS web share links; D7 SOS = driver-app only; D9 parent live = poll first; **D11 map-first routes/stops** (no lat/lng typing).
 
 ## Goal / problem statement
 
@@ -54,6 +54,7 @@ Schools and passenger transport operators need routes/stops, students/guardians,
 | **S3b** | Phone GPS → `ingestion.Pipeline` + virtual devices |
 | **S4** | Deviation, arrival_imminent, missed pickup, privacy tests |
 | **S5** | Calendar exceptions, reports, admin polish, per-vehicle position-source |
+| **S6** | Map-based routes/stops admin (D11) — **done** |
 
 External Driver app starts after **S2+S2b** on staging; Parent after **S3**; phone-only pilots after **S3b**. Do **not** start S4 until S3b review is signed off.
 
@@ -142,6 +143,16 @@ External Driver app starts after **S2+S2b** on staging; Parent after **S3**; pho
 | Seed calendar `seed_sce_1..3`, phone override on `seed_veh_1`, attendance/alerts/push | done |
 | Parent SSE / SMS OTP / `school_share_links` | Parent SSE + `school_share_links` **done**; SMS OTP still deferred |
 
+## S6 shipped (map-based routes/stops)
+
+| Surface | Status |
+|---------|--------|
+| ostoul-web `SchoolRoutesView` (map-first, Sites/Geofences pattern) | done |
+| Click-to-place stop → name/window/radius form (no lat/lng fields) | done |
+| Relocate / edit / reorder / passengers / delete stop | done |
+| API `GET/PATCH/DELETE /school/stops/{id}` (+ OpenAPI / implemented.md) | done |
+| en / fr / ar `schoolRoutes.*` | done |
+
 ## Entitlement choice
 
 **`school_transport` (Professional+)**.
@@ -179,6 +190,7 @@ Guardian JWTs still require the tenant plan to include `school_transport` (Billi
 | GET/PATCH | `/routes/{id}` | |
 | GET/POST | `/routes/{id}/stops` | Ordered stops |
 | PUT | `/routes/{id}/stops/reorder` | |
+| GET/PATCH/DELETE | `/stops/{id}` | Map coords + metadata; delete rejects run/attendance refs |
 | PUT | `/stops/{id}/passengers` | Expected students |
 | GET/POST | `/assignments` | vehicle + driver + route + dates |
 | POST | `/import/{entity}` | CSV import |
@@ -255,7 +267,11 @@ Phone GPS is a **second adapter** into `ingestion.Pipeline` — do **not** chang
 
 ## UI changes
 
-ostoul-web **School** (admin only): Students, Guardians, App invites, Routes, Assignments, Today’s runs, **Calendar**, **Attendance / On-time reports**, **Safety**, **Transport settings** (tenant position source + corridor/arrival; per-vehicle override on Edit vehicle).
+ostoul-web **School** (admin only): Students, Guardians, App invites, **Routes (map)**, Assignments, Today’s runs, **Calendar**, **Attendance / On-time reports**, **Safety**, **Transport settings** (tenant position source + corridor/arrival; per-vehicle override on Edit vehicle).
+
+### S6 — Map-based routes & stops (**done**, D11)
+
+**Shipped:** Dedicated Routes map view (`SchoolRoutesView`) — select route → numbered stop pins on `LocationMap`; click map to place stop → name/window/radius form (coords from pin, no lat/lng fields); relocate / edit / passengers / reorder / delete; API `GET/PATCH/DELETE /school/stops/{id}`.
 
 No full driver/parent PWA requirement. Billing label en/fr/ar for `school_transport`.
 

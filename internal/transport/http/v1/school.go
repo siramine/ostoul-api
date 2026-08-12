@@ -528,6 +528,109 @@ func (h *Handler) reorderSchoolRouteStops(w http.ResponseWriter, r *http.Request
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
+func (h *Handler) getSchoolStop(w http.ResponseWriter, r *http.Request) {
+	if !h.requireSchool(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	svc := h.schoolSvc(w)
+	if svc == nil {
+		return
+	}
+	item, err := svc.GetStop(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, item)
+}
+
+func (h *Handler) patchSchoolStop(w http.ResponseWriter, r *http.Request) {
+	if !h.requireSchool(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	svc := h.schoolSvc(w)
+	if svc == nil {
+		return
+	}
+	var raw map[string]any
+	if err := httpx.DecodeJSON(r, &raw); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	in := school.PatchStopInput{}
+	if v, ok := raw["name"].(string); ok {
+		in.Name = &v
+	}
+	if v, ok := raw["siteId"].(string); ok {
+		in.SiteID = &v
+	}
+	if v, ok := raw["windowStart"].(string); ok {
+		in.WindowStart = &v
+	}
+	if v, ok := raw["windowEnd"].(string); ok {
+		in.WindowEnd = &v
+	}
+	if v, ok := raw["geofenceId"].(string); ok {
+		in.GeofenceID = &v
+	}
+	if v, ok := raw["notes"].(string); ok {
+		in.Notes = &v
+	}
+	if v, ok := raw["lat"].(float64); ok {
+		in.Lat = &v
+	}
+	if v, ok := raw["lng"].(float64); ok {
+		in.Lng = &v
+	}
+	if v, ok := raw["radiusM"].(float64); ok {
+		n := int(v)
+		in.RadiusM = &n
+	}
+	if v, ok := raw["seq"].(float64); ok {
+		n := int(v)
+		in.Seq = &n
+	}
+	item, err := svc.PatchStop(r.Context(), tid, r.PathValue("id"), in)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.recordAudit(r, tid, "school.stop.patch", item.ID)
+	httpx.WriteJSON(w, http.StatusOK, item)
+}
+
+func (h *Handler) deleteSchoolStop(w http.ResponseWriter, r *http.Request) {
+	if !h.requireSchool(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	svc := h.schoolSvc(w)
+	if svc == nil {
+		return
+	}
+	id := r.PathValue("id")
+	if err := svc.DeleteStop(r.Context(), tid, id); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.recordAudit(r, tid, "school.stop.delete", id)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (h *Handler) setSchoolStopPassengers(w http.ResponseWriter, r *http.Request) {
 	if !h.requireSchool(w, r) {
 		return

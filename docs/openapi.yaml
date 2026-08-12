@@ -5392,6 +5392,65 @@ paths:
                     items:
                       $ref: '#/components/schemas/SchoolStop'
 
+  /school/stops/{id}:
+    get:
+      operationId: getSchoolStop
+      tags: [School]
+      summary: Get a stop by id
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Stop
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolStop'
+    patch:
+      operationId: patchSchoolStop
+      tags: [School]
+      summary: Update stop metadata or map coordinates
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                siteId: { type: string }
+                lat: { type: number }
+                lng: { type: number }
+                windowStart: { type: string }
+                windowEnd: { type: string }
+                geofenceId: { type: string }
+                radiusM: { type: integer }
+                notes: { type: string }
+                seq: { type: integer }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolStop'
+    delete:
+      operationId: deleteSchoolStop
+      tags: [School]
+      summary: Delete a stop (rejected if referenced by runs/attendance)
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '204':
+          description: Deleted
+        '409':
+          description: Stop referenced by run history or attendance
+
   /school/stops/{id}/passengers:
     get:
       operationId: listSchoolStopPassengers

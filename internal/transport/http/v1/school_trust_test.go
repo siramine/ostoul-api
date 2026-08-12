@@ -280,12 +280,83 @@ func (m *memSchool) CreateStop(_ context.Context, tenantID, routeID string, in s
 	if _, ok := m.routes[tenantID][routeID]; !ok {
 		return school.Stop{}, apperr.NotFound("school route")
 	}
+	radius := 50
+	if in.RadiusM != nil && *in.RadiusM > 0 {
+		radius = *in.RadiusM
+	}
 	st := school.Stop{
 		ID: ids.New("ssp"), TenantID: tenantID, RouteID: routeID, Name: strings.TrimSpace(in.Name),
-		RadiusM: 50, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+		Lat: in.Lat, Lng: in.Lng, WindowStart: strings.TrimSpace(in.WindowStart),
+		WindowEnd: strings.TrimSpace(in.WindowEnd), RadiusM: radius, Notes: strings.TrimSpace(in.Notes),
+		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
 	}
 	m.stops[tenantID][st.ID] = st
 	return st, nil
+}
+
+func (m *memSchool) GetStop(_ context.Context, tenantID, stopID string) (school.Stop, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ensure(tenantID)
+	st, ok := m.stops[tenantID][stopID]
+	if !ok {
+		return school.Stop{}, apperr.NotFound("school stop")
+	}
+	return st, nil
+}
+
+func (m *memSchool) PatchStop(_ context.Context, tenantID, stopID string, in school.PatchStopInput) (school.Stop, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ensure(tenantID)
+	st, ok := m.stops[tenantID][stopID]
+	if !ok {
+		return school.Stop{}, apperr.NotFound("school stop")
+	}
+	if in.Name != nil {
+		st.Name = strings.TrimSpace(*in.Name)
+	}
+	if in.Lat != nil {
+		st.Lat = in.Lat
+	}
+	if in.Lng != nil {
+		st.Lng = in.Lng
+	}
+	if in.WindowStart != nil {
+		st.WindowStart = strings.TrimSpace(*in.WindowStart)
+	}
+	if in.WindowEnd != nil {
+		st.WindowEnd = strings.TrimSpace(*in.WindowEnd)
+	}
+	if in.RadiusM != nil && *in.RadiusM > 0 {
+		st.RadiusM = *in.RadiusM
+	}
+	if in.Notes != nil {
+		st.Notes = strings.TrimSpace(*in.Notes)
+	}
+	if in.Seq != nil {
+		st.Seq = *in.Seq
+	}
+	st.UpdatedAt = time.Now().UTC()
+	m.stops[tenantID][stopID] = st
+	return st, nil
+}
+
+func (m *memSchool) DeleteStop(_ context.Context, tenantID, stopID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ensure(tenantID)
+	if _, ok := m.stops[tenantID][stopID]; !ok {
+		return apperr.NotFound("school stop")
+	}
+	for _, rs := range m.runStops[tenantID] {
+		if rs.StopID == stopID {
+			return apperr.Conflict("stop is referenced by run history and cannot be deleted")
+		}
+	}
+	delete(m.stops[tenantID], stopID)
+	delete(m.passengers[tenantID], stopID)
+	return nil
 }
 
 func (m *memSchool) ListStops(_ context.Context, tenantID, routeID string) ([]school.Stop, error) {

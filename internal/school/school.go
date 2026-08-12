@@ -371,6 +371,19 @@ type CreateStopInput struct {
 	Notes       string   `json:"notes"`
 }
 
+type PatchStopInput struct {
+	Name        *string  `json:"name"`
+	SiteID      *string  `json:"siteId"`
+	Lat         *float64 `json:"lat"`
+	Lng         *float64 `json:"lng"`
+	WindowStart *string  `json:"windowStart"`
+	WindowEnd   *string  `json:"windowEnd"`
+	GeofenceID  *string  `json:"geofenceId"`
+	RadiusM     *int     `json:"radiusM"`
+	Notes       *string  `json:"notes"`
+	Seq         *int     `json:"seq"`
+}
+
 type ReorderStopsInput struct {
 	StopIDs []string `json:"stopIds"`
 }
@@ -697,6 +710,9 @@ type Service interface {
 	PatchRoute(ctx context.Context, tenantID, id string, in PatchRouteInput) (Route, error)
 
 	CreateStop(ctx context.Context, tenantID, routeID string, in CreateStopInput) (Stop, error)
+	GetStop(ctx context.Context, tenantID, stopID string) (Stop, error)
+	PatchStop(ctx context.Context, tenantID, stopID string, in PatchStopInput) (Stop, error)
+	DeleteStop(ctx context.Context, tenantID, stopID string) error
 	ListStops(ctx context.Context, tenantID, routeID string) ([]Stop, error)
 	ReorderStops(ctx context.Context, tenantID, routeID string, in ReorderStopsInput) ([]Stop, error)
 	SetStopPassengers(ctx context.Context, tenantID, stopID string, in SetPassengersInput) ([]string, error)
