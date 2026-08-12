@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -15,13 +16,15 @@ import (
 type VehicleRepo struct{ Pool *pgxpool.Pool }
 
 const vehicleColumns = `id, tenant_id, fleet_id, plate, model, status, device_id, driver_id, updated_at,
-	vin, class_id, group_id, fuel_type, year, color, notes, photo_key, COALESCE(hitch_asset_id,''), COALESCE(branch_id,''), deleted_at`
+	vin, class_id, group_id, fuel_type, year, color, notes, photo_key, COALESCE(hitch_asset_id,''), COALESCE(branch_id,''), deleted_at,
+	COALESCE(school_position_source,'')`
 
 func scanVehicle(scan func(dest ...any) error) (vehicles.Vehicle, error) {
 	var v vehicles.Vehicle
 	err := scan(
 		&v.ID, &v.TenantID, &v.FleetID, &v.Plate, &v.Model, &v.Status, &v.DeviceID, &v.DriverID, &v.UpdatedAt,
 		&v.VIN, &v.ClassID, &v.GroupID, &v.FuelType, &v.Year, &v.Color, &v.Notes, &v.PhotoKey, &v.HitchAssetID, &v.BranchID, &v.DeletedAt,
+		&v.SchoolPositionSource,
 	)
 	if err != nil {
 		return vehicles.Vehicle{}, err
@@ -119,10 +122,11 @@ func (r *VehicleRepo) Update(ctx context.Context, v vehicles.Vehicle) (vehicles.
 	v.UpdatedAt = time.Now().UTC()
 	tag, err := r.Pool.Exec(ctx, `
 		UPDATE vehicles SET fleet_id=$3, plate=$4, model=$5, status=$6, device_id=$7, driver_id=$8, updated_at=$9,
-			vin=$10, class_id=$11, group_id=$12, fuel_type=$13, year=$14, color=$15, notes=$16, photo_key=$17, branch_id=$18
+			vin=$10, class_id=$11, group_id=$12, fuel_type=$13, year=$14, color=$15, notes=$16, photo_key=$17, branch_id=$18,
+			school_position_source=$19
 		WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`,
 		v.ID, v.TenantID, v.FleetID, v.Plate, v.Model, v.Status, v.DeviceID, v.DriverID, v.UpdatedAt,
-		v.VIN, v.ClassID, v.GroupID, v.FuelType, v.Year, v.Color, v.Notes, v.PhotoKey, v.BranchID)
+		v.VIN, v.ClassID, v.GroupID, v.FuelType, v.Year, v.Color, v.Notes, v.PhotoKey, v.BranchID, v.SchoolPositionSource)
 	if err != nil {
 		return vehicles.Vehicle{}, err
 	}
@@ -251,6 +255,22 @@ func (s *VehicleService) Update(ctx context.Context, tenantID, id string, in veh
 	}
 	if in.Notes != "" {
 		v.Notes = in.Notes
+	}
+	if in.SchoolPositionSource != nil {
+		raw := strings.TrimSpace(*in.SchoolPositionSource)
+		if raw == "" {
+			v.SchoolPositionSource = ""
+		} else {
+			switch strings.ToLower(raw) {
+			case "tracker", "phone", "hybrid":
+				v.SchoolPositionSource = strings.ToLower(raw)
+			default:
+				return vehicles.Vehicle{}, apperr.Validation(
+					"schoolPositionSource must be tracker, phone, hybrid, or empty",
+					apperr.FieldIssue{Field: "schoolPositionSource", Issue: "invalid"},
+				)
+			}
+		}
 	}
 
 	var overrideAction string // set | clear | ""

@@ -33,6 +33,7 @@ type memSchool struct {
 	runs        map[string]map[string]school.Run
 	runStops    map[string]map[string]school.RunStop // key runID|stopID
 	attendance  map[string]map[string]school.Attendance
+	exceptions  map[string]map[string]school.CalendarException
 }
 
 func newMemSchool() *memSchool {
@@ -48,6 +49,7 @@ func newMemSchool() *memSchool {
 		runs:        map[string]map[string]school.Run{},
 		runStops:    map[string]map[string]school.RunStop{},
 		attendance:  map[string]map[string]school.Attendance{},
+		exceptions:  map[string]map[string]school.CalendarException{},
 	}
 }
 
@@ -81,6 +83,9 @@ func (m *memSchool) ensure(tid string) {
 	}
 	if m.attendance[tid] == nil {
 		m.attendance[tid] = map[string]school.Attendance{}
+	}
+	if m.exceptions[tid] == nil {
+		m.exceptions[tid] = map[string]school.CalendarException{}
 	}
 }
 
@@ -444,6 +449,35 @@ func (m *memSchool) MaterializeRuns(_ context.Context, tenantID string, in schoo
 		if rid := strings.TrimSpace(in.RouteID); rid != "" && a.RouteID != rid {
 			continue
 		}
+		routeID := a.RouteID
+		skip := false
+		var routeSpecific, tenantWide *school.CalendarException
+		for _, ex := range m.exceptions[tenantID] {
+			if ex.Date != date {
+				continue
+			}
+			if ex.RouteID == a.RouteID {
+				cp := ex
+				routeSpecific = &cp
+			} else if ex.RouteID == "" {
+				cp := ex
+				tenantWide = &cp
+			}
+		}
+		ex := routeSpecific
+		if ex == nil {
+			ex = tenantWide
+		}
+		if ex != nil {
+			if ex.Kind == school.ExceptionNoService {
+				skip = true
+			} else if ex.Kind == school.ExceptionAltRoute && ex.AltRouteID != "" {
+				routeID = ex.AltRouteID
+			}
+		}
+		if skip {
+			continue
+		}
 		var existing *school.Run
 		for _, r := range m.runs[tenantID] {
 			if r.AssignmentID == a.ID && r.RunDate == date {
@@ -458,13 +492,13 @@ func (m *memSchool) MaterializeRuns(_ context.Context, tenantID string, in schoo
 		}
 		now := time.Now().UTC()
 		run := school.Run{
-			ID: ids.New("srn"), TenantID: tenantID, AssignmentID: a.ID, RouteID: a.RouteID,
+			ID: ids.New("srn"), TenantID: tenantID, AssignmentID: a.ID, RouteID: routeID,
 			VehicleID: a.VehicleID, DriverID: a.DriverID, RunDate: date, Status: school.RunScheduled,
 			CreatedAt: now, UpdatedAt: now,
 		}
 		m.runs[tenantID][run.ID] = run
 		for _, st := range m.stops[tenantID] {
-			if st.RouteID != a.RouteID {
+			if st.RouteID != routeID {
 				continue
 			}
 			m.runStops[tenantID][run.ID+"|"+st.ID] = school.RunStop{
@@ -743,22 +777,27 @@ func (m *memSchool) RaiseSOS(_ context.Context, tenantID, runID, actorDriverID s
 	return r, nil
 }
 
-func (m *memSchool) InviteGuardian(_ context.Context, tenantID, guardianID string, _ school.InviteGuardianInput) (school.Guardian, error) {
+func (m *memSchool) InviteGuardian(_ context.Context, tenantID, guardianID string, _ school.InviteGuardianInput) (school.InviteResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.ensure(tenantID)
 	g, ok := m.guardians[tenantID][guardianID]
 	if !ok {
-		return school.Guardian{}, apperr.NotFound("school guardian")
+		return school.InviteResult{}, apperr.NotFound("school guardian")
 	}
 	if strings.TrimSpace(g.Email) == "" {
-		return school.Guardian{}, apperr.Validation("guardian email required for invite", apperr.FieldIssue{Field: "email", Issue: "required"})
+		return school.InviteResult{}, apperr.Validation("guardian email required for invite", apperr.FieldIssue{Field: "email", Issue: "required"})
 	}
 	now := time.Now().UTC()
 	g.LastInvitedAt = &now
 	g.UpdatedAt = now
 	m.guardians[tenantID][guardianID] = g
-	return g, nil
+	return school.InviteResult{
+		Guardian:  g,
+		InviteURL: "http://localhost:5173/auth/parent-magic?token=mem_" + tenantID + "_" + guardianID,
+		DeepLink:  "ostoul-parent://auth/magic-link?token=mem_" + tenantID + "_" + guardianID,
+		ExpiresIn: 1800,
+	}, nil
 }
 
 func (m *memSchool) RequestParentMagicLink(_ context.Context, _ string) error { return nil }
@@ -943,6 +982,162 @@ func (m *memSchool) PatchParentPreferences(_ context.Context, tenantID, guardian
 	}
 	m.guardians[tenantID][guardianID] = g
 	return school.PreferencesFromGuardian(g), nil
+}
+
+func (m *memSchool) CreateCalendarException(_ context.Context, tenantID string, in school.CreateCalendarExceptionInput) (school.CalendarException, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ensure(tenantID)
+	kind := school.NormalizeExceptionKind(in.Kind)
+	if kind == "" {
+		return school.CalendarException{}, apperr.Validation("invalid kind")
+	}
+	now := time.Now().UTC()
+	ex := school.CalendarException{
+		ID: ids.New("sce"), TenantID: tenantID, Date: strings.TrimSpace(in.Date), Kind: kind,
+		RouteID: strings.TrimSpace(in.RouteID), AltRouteID: strings.TrimSpace(in.AltRouteID),
+		Name: strings.TrimSpace(in.Name), Notes: strings.TrimSpace(in.Notes),
+		CreatedAt: now, UpdatedAt: now,
+	}
+	m.exceptions[tenantID][ex.ID] = ex
+	return ex, nil
+}
+
+func (m *memSchool) GetCalendarException(_ context.Context, tenantID, id string) (school.CalendarException, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ensure(tenantID)
+	ex, ok := m.exceptions[tenantID][id]
+	if !ok {
+		return school.CalendarException{}, apperr.NotFound("calendar exception")
+	}
+	return ex, nil
+}
+
+func (m *memSchool) ListCalendarExceptions(_ context.Context, tenantID string, _ school.CalendarExceptionListFilter) ([]school.CalendarException, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ensure(tenantID)
+	out := make([]school.CalendarException, 0, len(m.exceptions[tenantID]))
+	for _, ex := range m.exceptions[tenantID] {
+		out = append(out, ex)
+	}
+	return out, nil
+}
+
+func (m *memSchool) PatchCalendarException(ctx context.Context, tenantID, id string, in school.PatchCalendarExceptionInput) (school.CalendarException, error) {
+	ex, err := m.GetCalendarException(ctx, tenantID, id)
+	if err != nil {
+		return school.CalendarException{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if in.Name != nil {
+		ex.Name = strings.TrimSpace(*in.Name)
+	}
+	if in.Notes != nil {
+		ex.Notes = strings.TrimSpace(*in.Notes)
+	}
+	if in.Kind != nil {
+		if k := school.NormalizeExceptionKind(*in.Kind); k != "" {
+			ex.Kind = k
+		}
+	}
+	ex.UpdatedAt = time.Now().UTC()
+	m.exceptions[tenantID][id] = ex
+	return ex, nil
+}
+
+func (m *memSchool) DeleteCalendarException(_ context.Context, tenantID, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ensure(tenantID)
+	if _, ok := m.exceptions[tenantID][id]; !ok {
+		return apperr.NotFound("calendar exception")
+	}
+	delete(m.exceptions[tenantID], id)
+	return nil
+}
+
+func (m *memSchool) ListAttendanceReport(_ context.Context, tenantID string, f school.AttendanceReportFilter) ([]school.AttendanceReportRow, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ensure(tenantID)
+	byStudent := map[string]*school.AttendanceReportRow{}
+	for _, a := range m.attendance[tenantID] {
+		run, ok := m.runs[tenantID][a.RunID]
+		if !ok {
+			continue
+		}
+		if f.From != "" && run.RunDate < f.From {
+			continue
+		}
+		if f.To != "" && run.RunDate > f.To {
+			continue
+		}
+		st, ok := m.students[tenantID][a.StudentID]
+		if !ok {
+			continue
+		}
+		row, ok := byStudent[a.StudentID]
+		if !ok {
+			row = &school.AttendanceReportRow{
+				StudentID: a.StudentID, StudentName: school.DisplayName(st.FirstName, st.LastName),
+				Grade: st.Grade, ClassName: st.ClassName,
+			}
+			byStudent[a.StudentID] = row
+		}
+		row.RunDays++
+		switch a.Action {
+		case school.AttendanceBoard:
+			row.BoardedCount++
+		case school.AttendanceAlight:
+			row.AlightedCount++
+		case school.AttendanceAbsent:
+			row.AbsentCount++
+		case school.AttendanceNoShow:
+			row.NoShowCount++
+		}
+	}
+	out := make([]school.AttendanceReportRow, 0, len(byStudent))
+	for _, row := range byStudent {
+		out = append(out, *row)
+	}
+	return out, nil
+}
+
+func (m *memSchool) ListOnTimeReport(_ context.Context, tenantID string, f school.OnTimeReportFilter) ([]school.OnTimeReportRow, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ensure(tenantID)
+	out := make([]school.OnTimeReportRow, 0)
+	for key, rs := range m.runStops[tenantID] {
+		_ = key
+		run, ok := m.runs[tenantID][rs.RunID]
+		if !ok {
+			continue
+		}
+		if f.From != "" && run.RunDate < f.From {
+			continue
+		}
+		if f.To != "" && run.RunDate > f.To {
+			continue
+		}
+		st, ok := m.stops[tenantID][rs.StopID]
+		if !ok {
+			continue
+		}
+		routeName := run.RouteID
+		if rt, ok := m.routes[tenantID][run.RouteID]; ok {
+			routeName = rt.Name
+		}
+		out = append(out, school.OnTimeReportRow{
+			Date: run.RunDate, RunID: run.ID, RouteID: run.RouteID, RouteName: routeName,
+			StopID: rs.StopID, StopName: st.Name, WindowStart: st.WindowStart, WindowEnd: st.WindowEnd,
+			ArrivedAt: rs.ArrivedAt, Status: rs.Status,
+		})
+	}
+	return out, nil
 }
 
 func TestSchoolTrustGates(t *testing.T) {
@@ -1285,12 +1480,15 @@ func TestSchoolMobileAuthS2b(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("invite: expected 200, got %d body %s", rec.Code, rec.Body.String())
 		}
-		var g school.Guardian
-		if err := json.Unmarshal(rec.Body.Bytes(), &g); err != nil {
+		var out school.InviteResult
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 			t.Fatal(err)
 		}
-		if g.LastInvitedAt == nil {
+		if out.Guardian.LastInvitedAt == nil {
 			t.Fatal("expected lastInvitedAt set")
+		}
+		if out.InviteURL == "" || out.DeepLink == "" {
+			t.Fatalf("expected inviteUrl and deepLink, got %+v", out)
 		}
 	})
 
@@ -1770,6 +1968,115 @@ func TestSchoolDriverPositionsS3b(t *testing.T) {
 		h.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("settings: expected 200, got %d", rec.Code)
+		}
+	})
+}
+
+func TestSchoolCalendarReportsS5(t *testing.T) {
+	jwt := auth.NewJWTManager("school-s5-secret", time.Hour)
+	tokPro, err := jwt.Sign(auth.Principal{
+		UserID: "user_a", TenantID: "org_a", Email: "a@example.com", Roles: []string{"Admin"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	membership := memMembership{roles: map[string]map[string]string{
+		"user_a": {"org_a": "Admin"},
+	}}
+	svc := newMemSchool()
+	svc.ensure("org_a")
+	svc.ensure("org_b")
+	svc.routes["org_a"]["srt_1"] = school.Route{ID: "srt_1", TenantID: "org_a", Name: "Morning A"}
+	svc.assignments["org_a"]["sra_1"] = school.Assignment{
+		ID: "sra_1", TenantID: "org_a", RouteID: "srt_1", VehicleID: "veh_1", DriverID: "drv_1",
+		Status: school.AssignmentActive,
+	}
+	svc.students["org_a"]["sst_1"] = school.Student{ID: "sst_1", TenantID: "org_a", FirstName: "Amina", LastName: "A", Status: school.StudentActive}
+	svc.exceptions["org_b"]["sce_secret"] = school.CalendarException{ID: "sce_secret", TenantID: "org_b", Date: "2099-01-01", Kind: school.ExceptionNoService}
+
+	h := v1.NewHandler(v1.Dependencies{
+		Auth:       jwt,
+		Membership: membership,
+		Billing:    planBilling{planByTenant: map[string]string{"org_a": "professional", "org_b": "enterprise"}},
+		School:     svc,
+	})
+
+	t.Run("calendar CRUD + cross-tenant 404", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/school/calendar-exceptions",
+			strings.NewReader(`{"date":"2099-12-25","kind":"no_service","name":"Holiday"}`))
+		req.Header.Set("Authorization", "Bearer "+tokPro.AccessToken)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("create: expected 201, got %d body %s", rec.Code, rec.Body.String())
+		}
+		var ex school.CalendarException
+		if err := json.Unmarshal(rec.Body.Bytes(), &ex); err != nil {
+			t.Fatal(err)
+		}
+		if ex.Kind != school.ExceptionNoService || ex.Date != "2099-12-25" {
+			t.Fatalf("unexpected exception %+v", ex)
+		}
+
+		req = httptest.NewRequest(http.MethodGet, "/api/v1/school/calendar-exceptions/sce_secret", nil)
+		req.Header.Set("Authorization", "Bearer "+tokPro.AccessToken)
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("foreign exception: expected 404, got %d", rec.Code)
+		}
+
+		req = httptest.NewRequest(http.MethodGet, "/api/v1/school/calendar-exceptions", nil)
+		req.Header.Set("Authorization", "Bearer "+tokPro.AccessToken)
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), ex.ID) {
+			t.Fatalf("list: %d %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("materialize skips holiday", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/school/runs/materialize",
+			strings.NewReader(`{"date":"2099-12-25"}`))
+		req.Header.Set("Authorization", "Bearer "+tokPro.AccessToken)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("materialize: %d %s", rec.Code, rec.Body.String())
+		}
+		if strings.Contains(rec.Body.String(), "sra_1") {
+			t.Fatalf("expected holiday to skip assignment, got %s", rec.Body.String())
+		}
+	})
+
+	t.Run("attendance + on-time reports", func(t *testing.T) {
+		svc.runs["org_a"]["srn_r"] = school.Run{
+			ID: "srn_r", TenantID: "org_a", AssignmentID: "sra_1", RouteID: "srt_1",
+			RunDate: "2099-01-10", Status: school.RunCompleted,
+		}
+		svc.attendance["org_a"]["sat_r"] = school.Attendance{
+			ID: "sat_r", TenantID: "org_a", RunID: "srn_r", StudentID: "sst_1",
+			StopID: "ssp_1", Action: school.AttendanceBoard, Source: school.AttendanceSourceDriver,
+		}
+		svc.stops["org_a"]["ssp_1"] = school.Stop{ID: "ssp_1", TenantID: "org_a", RouteID: "srt_1", Name: "Depot", WindowStart: "07:15"}
+		svc.runStops["org_a"]["srn_r|ssp_1"] = school.RunStop{RunID: "srn_r", StopID: "ssp_1", TenantID: "org_a", Status: school.StopArrived}
+
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/school/reports/attendance?from=2099-01-01&to=2099-01-31", nil)
+		req.Header.Set("Authorization", "Bearer "+tokPro.AccessToken)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "sst_1") {
+			t.Fatalf("attendance report: %d %s", rec.Code, rec.Body.String())
+		}
+
+		req = httptest.NewRequest(http.MethodGet, "/api/v1/school/reports/on-time?from=2099-01-01&to=2099-01-31", nil)
+		req.Header.Set("Authorization", "Bearer "+tokPro.AccessToken)
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "ssp_1") {
+			t.Fatalf("on-time report: %d %s", rec.Code, rec.Body.String())
 		}
 	})
 }

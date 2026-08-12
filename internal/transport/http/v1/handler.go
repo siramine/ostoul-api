@@ -434,6 +434,13 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/school/settings", h.withAuth(h.getSchoolSettings))
 	h.mux.Handle("PATCH /api/v1/school/settings", h.withWrite(h.patchSchoolSettings))
 	h.mux.Handle("GET /api/v1/school/safety", h.withAuth(h.listSchoolSafety))
+	h.mux.Handle("GET /api/v1/school/calendar-exceptions", h.withAuth(h.listSchoolCalendarExceptions))
+	h.mux.Handle("POST /api/v1/school/calendar-exceptions", h.withWrite(h.createSchoolCalendarException))
+	h.mux.Handle("GET /api/v1/school/calendar-exceptions/{id}", h.withAuth(h.getSchoolCalendarException))
+	h.mux.Handle("PATCH /api/v1/school/calendar-exceptions/{id}", h.withWrite(h.patchSchoolCalendarException))
+	h.mux.Handle("DELETE /api/v1/school/calendar-exceptions/{id}", h.withWrite(h.deleteSchoolCalendarException))
+	h.mux.Handle("GET /api/v1/school/reports/attendance", h.withAuth(h.listSchoolAttendanceReport))
+	h.mux.Handle("GET /api/v1/school/reports/on-time", h.withAuth(h.listSchoolOnTimeReport))
 	h.mux.Handle("POST /api/v1/school/runs/materialize", h.withWrite(h.materializeSchoolRuns))
 	h.mux.Handle("GET /api/v1/school/runs", h.withAuth(h.listSchoolRuns))
 	h.mux.Handle("GET /api/v1/school/runs/{id}", h.withAuth(h.getSchoolRun))
@@ -1453,19 +1460,20 @@ func (h *Handler) updateVehicle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		FleetID  string          `json:"fleetId"`
-		BranchID *string         `json:"branchId"`
-		Plate    string          `json:"plate"`
-		Model    string          `json:"model"`
-		VIN      string          `json:"vin"`
-		ClassID  string          `json:"classId"`
-		GroupID  string          `json:"groupId"`
-		Status   vehicles.Status `json:"status"`
-		DeviceID string          `json:"deviceId"`
-		FuelType string          `json:"fuelType"`
-		Year     *int            `json:"year"`
-		Color    string          `json:"color"`
-		Notes    string          `json:"notes"`
+		FleetID              string          `json:"fleetId"`
+		BranchID             *string         `json:"branchId"`
+		Plate                string          `json:"plate"`
+		Model                string          `json:"model"`
+		VIN                  string          `json:"vin"`
+		ClassID              string          `json:"classId"`
+		GroupID              string          `json:"groupId"`
+		Status               vehicles.Status `json:"status"`
+		DeviceID             string          `json:"deviceId"`
+		FuelType             string          `json:"fuelType"`
+		Year                 *int            `json:"year"`
+		Color                string          `json:"color"`
+		Notes                string          `json:"notes"`
+		SchoolPositionSource *string         `json:"schoolPositionSource"`
 	}
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		httpx.WriteError(w, err)
@@ -1475,6 +1483,7 @@ func (h *Handler) updateVehicle(w http.ResponseWriter, r *http.Request) {
 		FleetID: body.FleetID, BranchID: body.BranchID, Plate: body.Plate, Model: body.Model, VIN: body.VIN,
 		ClassID: body.ClassID, GroupID: body.GroupID, Status: body.Status, DeviceID: body.DeviceID,
 		FuelType: body.FuelType, Year: body.Year, Color: body.Color, Notes: body.Notes,
+		SchoolPositionSource: body.SchoolPositionSource,
 	})
 	if err != nil {
 		httpx.WriteError(w, err)

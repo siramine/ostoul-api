@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | approved — **S1–S4 shipped** (registry, run-day, mobile auth, parent live, phone GPS, safety workers) |
+| **Status** | approved — **S1–S5 shipped** (registry, run-day, mobile auth, parent live, phone GPS, safety workers, calendar/reports/admin polish) |
 | **Owner** | platform |
 | **Created** | 2026-08-11 |
 | **Updated** | 2026-08-12 |
@@ -76,7 +76,7 @@ External Driver app starts after **S2+S2b** on staging; Parent after **S3**; pho
 | Driver `/api/v1/school/driver/*` me, runs/today, board, start/complete, arrive/depart, attendance, SOS | done |
 | Events `school.run_*`, `stop_*`, `student_boarded/alighted`, `school.sos` + alert `school_sos` | done |
 | ostoul-web **Today’s runs** monitor (list/detail + materialize + status actions) + en/fr/ar | done (same wave) |
-| Seed `seed_srn_1` today’s scheduled run for `seed_sra_1` / `seed_drv_1` | done |
+| Seed Casa demo: `seed_srn_1` in-progress morning + `seed_srn_2` afternoon + yesterday `seed_srn_y1` | done |
 | Phone GPS positions / push tokens / refresh | **not** in S2 (S2b / S3b) |
 
 ## S2b shipped (mobile auth + push)
@@ -127,7 +127,20 @@ External Driver app starts after **S2+S2b** on staging; Parent after **S3**; pho
 | Push hooks (no-op sender OK) for missed / arrival / deviation | done |
 | Privacy: medical omitted from parent + driver unless policy; parent payload isolation | done (trust tests) |
 | ostoul-web **Safety** board + Transport settings safety fields + en/fr/ar | done (same wave) |
-| SSE / calendar / reports | **not** in S4 (S5 / follow-up) |
+| SSE / calendar / reports | **not** in S4 (S5) |
+
+## S5 shipped (calendar + reports + admin polish)
+
+| Surface | Status |
+|---------|--------|
+| `school_calendar_exceptions` CRUD (`no_service` / `alt_route`) | done |
+| Materialize skips holidays; applies alt-route substitution | done |
+| `GET /school/reports/attendance` + `GET /school/reports/on-time` (+ CSV) | done |
+| Invite returns `inviteUrl` + `deepLink` (`ostoul-parent://…`) | done |
+| Per-vehicle `vehicles.school_position_source` override (tenant default hybrid — D3) | done |
+| ostoul-web **Calendar**, **Attendance report**, **On-time report** + invite/vehicle polish + en/fr/ar | done (same wave) |
+| Seed calendar `seed_sce_1..3`, phone override on `seed_veh_1`, attendance/alerts/push | done |
+| Parent SSE / SMS OTP / `school_share_links` | **not** in S5 (follow-up) |
 
 ## Entitlement choice
 
@@ -158,7 +171,7 @@ Guardian JWTs still require the tenant plan to include `school_transport` (Billi
 | GET/POST | `/guardians` | Contacts, notification prefs |
 | GET/PATCH | `/guardians/{id}` | |
 | POST | `/students/{id}/guardians` | Link relationship |
-| POST | `/guardians/{id}/invite` | Email deep link for Parent app |
+| POST | `/guardians/{id}/invite` | Email deep link for Parent app; S5 returns `inviteUrl` + `deepLink` |
 | GET/POST | `/routes` | Named routes |
 | GET/PATCH | `/routes/{id}` | |
 | GET/POST | `/routes/{id}/stops` | Ordered stops |
@@ -170,8 +183,10 @@ Guardian JWTs still require the tenant plan to include `school_transport` (Billi
 | GET | `/runs?date=` | List runs |
 | GET/PATCH | `/runs/{id}` | Ops monitor |
 | GET/PATCH | `/settings` | `position_source`, privacy defaults |
-| GET | `/reports/attendance` | |
-| GET | `/reports/on-time` | |
+| GET/POST | `/calendar-exceptions` | Holidays / alt routes (S5) |
+| GET/PATCH/DELETE | `/calendar-exceptions/{id}` | |
+| GET | `/reports/attendance` | S5 |
+| GET | `/reports/on-time` | S5 |
 
 ### Driver / Parent mobile
 
@@ -200,6 +215,7 @@ Full contract: [school-mobile-apps.md](school-mobile-apps.md). Summaries:
 | `school_privacy_policies` | Retention, guardian scopes |
 | `mobile_push_tokens` | FCM/APNs for school apps |
 | `devices` (extend) | `kind=mobile_driver` virtual device; IMEI `MOBILE-{vehicleId}` |
+| `vehicles` (extend) | `school_position_source` optional override (S5) |
 
 ## Event changes
 
@@ -236,7 +252,7 @@ Phone GPS is a **second adapter** into `ingestion.Pipeline` — do **not** chang
 
 ## UI changes
 
-ostoul-web **School** (admin only): Students, Guardians, App invites, Routes, Assignments, Today’s runs, **Safety** (school_* alerts), **Transport settings** (position source + corridor/arrival thresholds), Privacy/Reports (S5).
+ostoul-web **School** (admin only): Students, Guardians, App invites, Routes, Assignments, Today’s runs, **Calendar**, **Attendance / On-time reports**, **Safety**, **Transport settings** (tenant position source + corridor/arrival; per-vehicle override on Edit vehicle).
 
 No full driver/parent PWA requirement. Billing label en/fr/ar for `school_transport`.
 

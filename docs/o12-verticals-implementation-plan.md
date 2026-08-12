@@ -1,11 +1,11 @@
 # O12 — Full Verticals Implementation Plan (Rental + School)
 
-**Status:** planned — rental R0–R5 **done**; school **S1–S4 done** (2026-08-12); S5 still planned  
+**Status:** planned — rental R0–R5 **done**; school **S1–S5 done** (2026-08-12)  
 **Created:** 2026-08-11  
 **Updated:** 2026-08-12  
 **Supersedes for O12:** registry-only brief in [ops-crud-commercial-expansion.md](ops-crud-commercial-expansion.md) §O12  
 **Competitive refs:** [§10.5 School](competitive-assessment.md#105-school-and-passenger-transport), [§10.6 Rental](competitive-assessment.md#106-vehicle-rental), [§10.2 Immobilization](competitive-assessment.md#102-remote-immobilization)  
-**Assessment:** Vehicle rental + Remote immobilization = **MOSTLY_COMPLETE**; School / passenger = **MOSTLY** after S1–S4 ([scorecard](OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md))
+**Assessment:** Vehicle rental + Remote immobilization = **MOSTLY_COMPLETE**; School / passenger = **MOSTLY** after S1–S5 ([scorecard](OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md))
 
 ### Readiness (pre-coding)
 
@@ -566,7 +566,7 @@ Phone points use the **same** `position.received` event — school deviation/arr
 
 | Nav group | Items |
 |-----------|-------|
-| **School** | Students, Guardians, Routes, Assignments, Today’s runs, Settings (position source), Privacy, Reports, App invites |
+| **School** | Students, Guardians, Routes, Assignments, Today’s runs, Settings (position source), Privacy, Reports, App invites, **Calendar** |
 
 No requirement to build a full driver/parent PWA — native apps own those surfaces.
 
@@ -708,7 +708,7 @@ gantt
 | S3 Parent live APIs | done | school-mobile-apps.md | Parent me/students/today/live/attendance/prefs; admin run board; poll live (D9); seed `seed_sat_1` |
 | S3b Phone GPS ingest | done | school-mobile-apps.md | Pipeline adapter; virtual devices; ostoul-web Transport settings + run source badge |
 | S4 Deviation + SOS + privacy | done | school-transport.md | Workers boarding/deviation/arrival; alerts + Safety board; settings corridor/arrival; privacy tests |
-| S5 Calendar + reports + admin | planned | school-transport.md | |
+| S5 Calendar + reports + admin | done | school-transport.md | Calendar exceptions + materialize respect; attendance/on-time reports; invite URL/deep-link; per-vehicle `schoolPositionSource`; ostoul-web Calendar + Reports |
 
 Update: `planned` → `doing` → `done`.
 

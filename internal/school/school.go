@@ -36,6 +36,9 @@ const (
 	AttendanceSourceDriver = "driver_app"
 	AttendanceSourceAdmin  = "admin"
 	AttendanceSourceGeo    = "geo"
+
+	ExceptionNoService = "no_service"
+	ExceptionAltRoute  = "alt_route"
 )
 
 // Student is a school passenger registry record.
@@ -135,15 +138,58 @@ type Assignment struct {
 
 // TenantSettings holds school transport policy for a tenant (D3/D4 + S4 safety).
 type TenantSettings struct {
-	TenantID                 string    `json:"tenantId"`
-	PositionSource           string    `json:"positionSource"`
-	PrecisionM               int       `json:"precisionM"`
-	ShareMedicalWithDriver   bool      `json:"shareMedicalWithDriver"`
-	AutoBoard                bool      `json:"autoBoard"`
-	CorridorRadiusM          int       `json:"corridorRadiusM"`
-	ArrivalImminentM         int       `json:"arrivalImminentM"`
-	NotifyParentOnDeviation  bool      `json:"notifyParentOnDeviation"`
-	UpdatedAt                time.Time `json:"updatedAt"`
+	TenantID                string    `json:"tenantId"`
+	PositionSource          string    `json:"positionSource"`
+	PrecisionM              int       `json:"precisionM"`
+	ShareMedicalWithDriver  bool      `json:"shareMedicalWithDriver"`
+	AutoBoard               bool      `json:"autoBoard"`
+	CorridorRadiusM         int       `json:"corridorRadiusM"`
+	ArrivalImminentM        int       `json:"arrivalImminentM"`
+	NotifyParentOnDeviation bool      `json:"notifyParentOnDeviation"`
+	UpdatedAt               time.Time `json:"updatedAt"`
+}
+
+// CalendarException is a holiday (no service) or alternate-route day.
+type CalendarException struct {
+	ID        string    `json:"id"`
+	TenantID  string    `json:"tenantId"`
+	Date      string    `json:"date"` // YYYY-MM-DD
+	Kind      string    `json:"kind"` // no_service | alt_route
+	RouteID   string    `json:"routeId,omitempty"`
+	AltRouteID string   `json:"altRouteId,omitempty"`
+	Name      string    `json:"name,omitempty"`
+	Notes     string    `json:"notes,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// AttendanceReportRow aggregates boarding outcomes for a student in a date window.
+type AttendanceReportRow struct {
+	StudentID     string `json:"studentId"`
+	StudentName   string `json:"studentName"`
+	Grade         string `json:"grade,omitempty"`
+	ClassName     string `json:"className,omitempty"`
+	RunDays       int    `json:"runDays"`
+	BoardedCount  int    `json:"boardedCount"`
+	AlightedCount int    `json:"alightedCount"`
+	AbsentCount   int    `json:"absentCount"`
+	NoShowCount   int    `json:"noShowCount"`
+}
+
+// OnTimeReportRow is one stop arrival vs scheduled window.
+type OnTimeReportRow struct {
+	Date         string     `json:"date"`
+	RunID        string     `json:"runId"`
+	RouteID      string     `json:"routeId"`
+	RouteName    string     `json:"routeName"`
+	StopID       string     `json:"stopId"`
+	StopName     string     `json:"stopName"`
+	WindowStart  string     `json:"windowStart,omitempty"`
+	WindowEnd    string     `json:"windowEnd,omitempty"`
+	ArrivedAt    *time.Time `json:"arrivedAt,omitempty"`
+	DelayMinutes *int       `json:"delayMinutes,omitempty"`
+	OnTime       *bool      `json:"onTime,omitempty"`
+	Status       string     `json:"status"`
 }
 
 // Run is a materialized run-day instance of an assignment.
@@ -428,6 +474,55 @@ type InviteGuardianInput struct {
 	Note string `json:"note"`
 }
 
+// InviteResult is returned after admin invite (deep-link + web URL for QR / copy).
+type InviteResult struct {
+	Guardian  Guardian `json:"guardian"`
+	InviteURL string   `json:"inviteUrl"`
+	DeepLink  string   `json:"deepLink"`
+	ExpiresIn int      `json:"expiresIn"` // seconds
+}
+
+type CreateCalendarExceptionInput struct {
+	Date       string `json:"date"`
+	Kind       string `json:"kind"`
+	RouteID    string `json:"routeId"`
+	AltRouteID string `json:"altRouteId"`
+	Name       string `json:"name"`
+	Notes      string `json:"notes"`
+}
+
+type PatchCalendarExceptionInput struct {
+	Date       *string `json:"date"`
+	Kind       *string `json:"kind"`
+	RouteID    *string `json:"routeId"`
+	AltRouteID *string `json:"altRouteId"`
+	Name       *string `json:"name"`
+	Notes      *string `json:"notes"`
+}
+
+type CalendarExceptionListFilter struct {
+	From    string // YYYY-MM-DD
+	To      string // YYYY-MM-DD
+	RouteID string
+	Kind    string
+	Limit   int
+}
+
+type AttendanceReportFilter struct {
+	From      string // YYYY-MM-DD
+	To        string // YYYY-MM-DD
+	RouteID   string
+	StudentID string
+	Limit     int
+}
+
+type OnTimeReportFilter struct {
+	From    string // YYYY-MM-DD
+	To      string // YYYY-MM-DD
+	RouteID string
+	Limit   int
+}
+
 type ParentMagicLinkRequest struct {
 	Email string `json:"email"`
 }
@@ -616,6 +711,15 @@ type Service interface {
 	PatchSettings(ctx context.Context, tenantID string, in PatchSettingsInput) (TenantSettings, error)
 	ListSafetyAlerts(ctx context.Context, tenantID, status string, limit int) ([]SafetyAlert, error)
 
+	CreateCalendarException(ctx context.Context, tenantID string, in CreateCalendarExceptionInput) (CalendarException, error)
+	GetCalendarException(ctx context.Context, tenantID, id string) (CalendarException, error)
+	ListCalendarExceptions(ctx context.Context, tenantID string, f CalendarExceptionListFilter) ([]CalendarException, error)
+	PatchCalendarException(ctx context.Context, tenantID, id string, in PatchCalendarExceptionInput) (CalendarException, error)
+	DeleteCalendarException(ctx context.Context, tenantID, id string) error
+
+	ListAttendanceReport(ctx context.Context, tenantID string, f AttendanceReportFilter) ([]AttendanceReportRow, error)
+	ListOnTimeReport(ctx context.Context, tenantID string, f OnTimeReportFilter) ([]OnTimeReportRow, error)
+
 	MaterializeRuns(ctx context.Context, tenantID string, in MaterializeRunsInput) ([]Run, error)
 	ListRuns(ctx context.Context, tenantID string, f RunListFilter) ([]Run, error)
 	GetRun(ctx context.Context, tenantID, id string) (Run, error)
@@ -633,7 +737,7 @@ type Service interface {
 	RaiseSOS(ctx context.Context, tenantID, runID, actorDriverID string, in SOSInput) (Run, error)
 
 	// S2b mobile platform
-	InviteGuardian(ctx context.Context, tenantID, guardianID string, in InviteGuardianInput) (Guardian, error)
+	InviteGuardian(ctx context.Context, tenantID, guardianID string, in InviteGuardianInput) (InviteResult, error)
 	RequestParentMagicLink(ctx context.Context, email string) error
 	VerifyParentMagicLink(ctx context.Context, rawToken string) (ParentAuthResult, error)
 	RegisterPushToken(ctx context.Context, tenantID, subjectType, subjectID, appID string, in RegisterPushTokenInput) (PushToken, error)
@@ -652,6 +756,27 @@ type Service interface {
 func NormalizePositionSource(v string) string {
 	switch strings.ToLower(strings.TrimSpace(v)) {
 	case PositionSourceTracker, PositionSourcePhone, PositionSourceHybrid:
+		return strings.ToLower(strings.TrimSpace(v))
+	default:
+		return ""
+	}
+}
+
+// EffectivePositionSource prefers a per-vehicle override when set; else tenant default (D3 hybrid).
+func EffectivePositionSource(tenantDefault, vehicleOverride string) string {
+	if src := NormalizePositionSource(vehicleOverride); src != "" {
+		return src
+	}
+	if src := NormalizePositionSource(tenantDefault); src != "" {
+		return src
+	}
+	return PositionSourceHybrid
+}
+
+// NormalizeExceptionKind returns a valid calendar exception kind or empty.
+func NormalizeExceptionKind(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case ExceptionNoService, ExceptionAltRoute:
 		return strings.ToLower(strings.TrimSpace(v))
 	default:
 		return ""

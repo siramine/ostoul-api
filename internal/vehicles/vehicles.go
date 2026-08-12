@@ -39,12 +39,15 @@ type Vehicle struct {
 	Status       Status    `json:"status"`
 	DeviceID     string    `json:"deviceId,omitempty"`
 	DriverID     string    `json:"driverId,omitempty"`
-	HitchAssetID string    `json:"hitchAssetId,omitempty"`
-	City         *string   `json:"city,omitempty"`
-	Odo          *float64  `json:"odo,omitempty"`
-	Fuel         *float64  `json:"fuel,omitempty"`
-	UpdatedAt    time.Time  `json:"updatedAt"`
-	DeletedAt    *time.Time `json:"deletedAt,omitempty"`
+	HitchAssetID string `json:"hitchAssetId,omitempty"`
+	// SchoolPositionSource overrides tenant school_tenant_settings.position_source when set
+	// (tracker|phone|hybrid). Empty means use tenant default (D3 hybrid).
+	SchoolPositionSource string     `json:"schoolPositionSource,omitempty"`
+	City                 *string    `json:"city,omitempty"`
+	Odo                  *float64   `json:"odo,omitempty"`
+	Fuel                 *float64   `json:"fuel,omitempty"`
+	UpdatedAt            time.Time  `json:"updatedAt"`
+	DeletedAt            *time.Time `json:"deletedAt,omitempty"`
 }
 
 // CreateInput registers a vehicle.
@@ -78,6 +81,8 @@ type UpdateInput struct {
 	Year     *int
 	Color    string
 	Notes    string
+	// SchoolPositionSource: nil = unchanged; "" = clear override; tracker|phone|hybrid = set.
+	SchoolPositionSource *string
 }
 
 // ListFilter optionally scopes vehicle lists by branch.

@@ -67,7 +67,14 @@ func (h *Handler) postSchoolDriverPositions(w http.ResponseWriter, r *http.Reque
 		httpx.WriteError(w, err)
 		return
 	}
-	if !school.PhoneTrackingAllowed(settings.PositionSource) {
+	vehicleOverride := ""
+	if h.deps.Vehicles != nil {
+		if v, verr := h.deps.Vehicles.Get(r.Context(), tid, run.VehicleID); verr == nil {
+			vehicleOverride = v.SchoolPositionSource
+		}
+	}
+	posSrc := school.EffectivePositionSource(settings.PositionSource, vehicleOverride)
+	if !school.PhoneTrackingAllowed(posSrc) {
 		httpx.WriteError(w, apperr.Conflict("phone positions disabled; position_source=tracker"))
 		return
 	}
@@ -80,7 +87,7 @@ func (h *Handler) postSchoolDriverPositions(w http.ResponseWriter, r *http.Reque
 
 	now := time.Now().UTC()
 	var trackerLast time.Time
-	hybrid := school.NormalizePositionSource(settings.PositionSource) == school.PositionSourceHybrid
+	hybrid := school.NormalizePositionSource(posSrc) == school.PositionSourceHybrid
 	if hybrid {
 		trackerLast, err = h.deps.Devices.FreshestHardwareLastMessage(r.Context(), tid, run.VehicleID)
 		if err != nil {

@@ -99,7 +99,7 @@ func (h *Handler) inviteSchoolGuardian(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
-	h.recordAudit(r, tid, "school.guardian.invite", item.ID)
+	h.recordAudit(r, tid, "school.guardian.invite", item.Guardian.ID)
 	httpx.WriteJSON(w, http.StatusOK, item)
 }
 

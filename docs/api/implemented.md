@@ -39,7 +39,7 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET/POST | `/fleets` | implemented | |
 | GET | `/fleets/{id}` | implemented | |
 | GET/POST | `/vehicles` | implemented | Expanded create fields + photo |
-| GET/PATCH | `/vehicles/{id}` | implemented | Expanded update fields |
+| GET/PATCH | `/vehicles/{id}` | implemented | Expanded update fields; S5 `schoolPositionSource` optional override (empty = tenant school default) |
 | PUT/DELETE | `/vehicles/{id}/photo` | implemented | Profile photo multipart |
 | POST | `/vehicles/{id}/assign-driver` | implemented | |
 | GET | `/files/{entityType}/{entityId}/photo` | implemented | Auth photo stream |
@@ -271,7 +271,7 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | DELETE | `/school/students/{id}/guardians/{guardianId}` | implemented | Unlink |
 | GET/POST | `/school/guardians` | implemented | |
 | GET/PATCH | `/school/guardians/{id}` | implemented | |
-| POST | `/school/guardians/{id}/invite` | implemented | O12 S2b; email magic-link for Parent app (D1); stamps `lastInvitedAt` |
+| POST | `/school/guardians/{id}/invite` | implemented | O12 S2b/S5; email magic-link for Parent app (D1); returns `inviteUrl` + `deepLink` + stamps `lastInvitedAt` |
 | GET/POST | `/school/routes` | implemented | |
 | GET/PATCH | `/school/routes/{id}` | implemented | |
 | GET/POST | `/school/routes/{id}/stops` | implemented | Ordered stops |
@@ -281,11 +281,15 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET/PATCH | `/school/assignments/{id}` | implemented | |
 | GET/PATCH | `/school/settings` | implemented | `position_source` default hybrid (D3); autoBoard default false (D4); S4 safety: `corridorRadiusM` (200), `arrivalImminentM` (500), `notifyParentOnDeviation`; ostoul-web Transport settings |
 | GET | `/school/safety` | implemented | O12 S4; active school safety alerts (`school_sos`, `school_missed_pickup`, `school_route_deviation`, optional `school_run_late`); ops board |
-| POST | `/school/runs/materialize` | implemented | O12 S2; instantiate runs from active assignments for date (default today UTC); idempotent per assignment+date |
+| GET/POST | `/school/calendar-exceptions` | implemented | O12 S5; holidays (`no_service`) / alt routes; materialize respects exceptions |
+| GET/PATCH/DELETE | `/school/calendar-exceptions/{id}` | implemented | |
+| GET | `/school/reports/attendance` | implemented | O12 S5; `?from=&to=` YYYY-MM-DD; optional `routeId`, `studentId`, `format=csv` |
+| GET | `/school/reports/on-time` | implemented | O12 S5; stop arrival vs window; optional `routeId`, `format=csv` |
+| POST | `/school/runs/materialize` | implemented | O12 S2/S5; instantiate runs from active assignments for date (default today UTC); skips `no_service` exceptions; applies `alt_route`; idempotent per assignment+date |
 | GET | `/school/runs` | implemented | `?date=` (default today); optional status/routeId/driverId/vehicleId |
 | GET/PATCH | `/school/runs/{id}` | implemented | Ops monitor; patch status/notes; emits `school.run_started` / `school.run_completed` when applicable |
 | GET | `/school/runs/{id}/board` | implemented | O12 S3; admin/ops run board (stops + attendance); same shape as driver board |
-| GET | `/school/driver/me` | implemented | Driver JWT + `driver_id`; positionSource + phoneTrackingEligible |
+| GET | `/school/driver/me` | implemented | Driver JWT + `driver_id`; positionSource (tenant + optional per-vehicle override) + phoneTrackingEligible |
 | GET | `/school/driver/runs/today` | implemented | Driver-scoped runs for date |
 | GET | `/school/driver/runs/{id}` | implemented | Driver-scoped; 403 if not assigned |
 | GET | `/school/driver/runs/{id}/board` | implemented | Ordered stops + students + attendance; medical omitted unless policy |

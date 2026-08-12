@@ -84,7 +84,18 @@ func (s *Service) MaterializeRuns(ctx context.Context, tenantID string, in schoo
 
 	out := make([]school.Run, 0, len(assignments))
 	for _, a := range assignments {
-		run, created, err := s.ensureRunForAssignment(ctx, tenantID, a, day, dateStr)
+		ex, err := s.exceptionForAssignment(ctx, tenantID, a.RouteID, dateStr)
+		if err != nil {
+			return nil, err
+		}
+		if ex != nil && ex.Kind == school.ExceptionNoService {
+			continue
+		}
+		assign := a
+		if ex != nil && ex.Kind == school.ExceptionAltRoute && ex.AltRouteID != "" {
+			assign.RouteID = ex.AltRouteID
+		}
+		run, created, err := s.ensureRunForAssignment(ctx, tenantID, assign, day, dateStr)
 		if err != nil {
 			return nil, err
 		}
@@ -294,13 +305,23 @@ func validateAdminRunTransition(from, to string) error {
 	return apperr.Conflict(fmt.Sprintf("cannot transition run from %s to %s", from, to))
 }
 
+func (s *Service) resolvePositionSource(ctx context.Context, tenantID, vehicleID string) (string, school.TenantSettings, error) {
+	settings, err := s.GetSettings(ctx, tenantID)
+	if err != nil {
+		return "", settings, err
+	}
+	override := ""
+	if vehicleID != "" && s.Vehicles != nil {
+		if v, verr := s.Vehicles.Get(ctx, tenantID, vehicleID); verr == nil {
+			override = v.SchoolPositionSource
+		}
+	}
+	return school.EffectivePositionSource(settings.PositionSource, override), settings, nil
+}
+
 func (s *Service) DriverMe(ctx context.Context, tenantID, driverID string) (school.DriverProfile, error) {
 	if strings.TrimSpace(driverID) == "" {
 		return school.DriverProfile{}, apperr.Forbidden("driver profile required")
-	}
-	settings, err := s.GetSettings(ctx, tenantID)
-	if err != nil {
-		return school.DriverProfile{}, err
 	}
 	vehicleID := ""
 	rows, err := s.Pool.Query(ctx, `
@@ -314,11 +335,15 @@ func (s *Service) DriverMe(ctx context.Context, tenantID, driverID string) (scho
 	if rows.Next() {
 		_ = rows.Scan(&vehicleID)
 	}
-	phoneOK := settings.PositionSource == school.PositionSourcePhone || settings.PositionSource == school.PositionSourceHybrid
+	src, settings, err := s.resolvePositionSource(ctx, tenantID, vehicleID)
+	if err != nil {
+		return school.DriverProfile{}, err
+	}
+	phoneOK := school.PhoneTrackingAllowed(src)
 	return school.DriverProfile{
 		DriverID:               driverID,
 		VehicleID:              vehicleID,
-		PositionSource:         settings.PositionSource,
+		PositionSource:         src,
 		PhoneTrackingEligible:  phoneOK,
 		ShareMedicalWithDriver: settings.ShareMedicalWithDriver,
 	}, nil
@@ -336,7 +361,7 @@ func (s *Service) GetRunBoard(ctx context.Context, tenantID, runID string) (scho
 	if err != nil {
 		return school.RunBoard{}, err
 	}
-	settings, err := s.GetSettings(ctx, tenantID)
+	posSrc, settings, err := s.resolvePositionSource(ctx, tenantID, run.VehicleID)
 	if err != nil {
 		return school.RunBoard{}, err
 	}
@@ -446,7 +471,7 @@ func (s *Service) GetRunBoard(ctx context.Context, tenantID, runID string) (scho
 		RunID: run.ID, Status: run.Status, RunDate: run.RunDate,
 		Route:          school.RouteBrief{ID: route.ID, Name: route.Name, Code: route.Code},
 		Vehicle:        school.VehicleBrief{ID: run.VehicleID, Label: vehicleLabel},
-		PositionSource: settings.PositionSource,
+		PositionSource: posSrc,
 		Stops:          boardStops,
 	}, nil
 }

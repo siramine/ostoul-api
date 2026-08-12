@@ -66,21 +66,23 @@ func (s *Service) sendMagicLinkEmail(ctx context.Context, g school.Guardian, raw
 	return s.Mail.SendEmail(ctx, email, "Ostoul Parent sign-in", body)
 }
 
-func (s *Service) InviteGuardian(ctx context.Context, tenantID, guardianID string, _ school.InviteGuardianInput) (school.Guardian, error) {
+func (s *Service) InviteGuardian(ctx context.Context, tenantID, guardianID string, _ school.InviteGuardianInput) (school.InviteResult, error) {
 	g, err := s.loadGuardian(ctx, tenantID, guardianID)
 	if err != nil {
-		return school.Guardian{}, err
+		return school.InviteResult{}, err
 	}
 	if strings.TrimSpace(g.Email) == "" {
-		return school.Guardian{}, apperr.Validation("guardian email required for invite", apperr.FieldIssue{Field: "email", Issue: "required"})
+		return school.InviteResult{}, apperr.Validation("guardian email required for invite", apperr.FieldIssue{Field: "email", Issue: "required"})
 	}
 	raw, err := s.issueMagicLink(ctx, g, "magic_link")
 	if err != nil {
-		return school.Guardian{}, err
+		return school.InviteResult{}, err
 	}
+	inviteURL := s.webBase() + "/auth/parent-magic?token=" + raw
+	deepLink := "ostoul-parent://auth/magic-link?token=" + raw
 	if s.Mail != nil {
 		if err := s.sendMagicLinkEmail(ctx, g, raw); err != nil {
-			return school.Guardian{}, err
+			return school.InviteResult{}, err
 		}
 	}
 	now := time.Now().UTC()
@@ -88,11 +90,16 @@ func (s *Service) InviteGuardian(ctx context.Context, tenantID, guardianID strin
 		UPDATE school_guardians SET last_invited_at=$3, updated_at=$3
 		WHERE id=$1 AND tenant_id=$2`, guardianID, tenantID, now)
 	if err != nil {
-		return school.Guardian{}, apperr.Internal("guardian invite stamp", err)
+		return school.InviteResult{}, apperr.Internal("guardian invite stamp", err)
 	}
 	g.LastInvitedAt = &now
 	g.UpdatedAt = now
-	return g, nil
+	return school.InviteResult{
+		Guardian:  g,
+		InviteURL: inviteURL,
+		DeepLink:  deepLink,
+		ExpiresIn: int(magicLinkTTL.Seconds()),
+	}, nil
 }
 
 func (s *Service) RequestParentMagicLink(ctx context.Context, email string) error {

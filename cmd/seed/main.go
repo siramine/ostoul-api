@@ -81,7 +81,7 @@ func main() {
 	fmt.Println("  field ops: inventory, warranty/RMA, tickets, maintenance, dispatch ops, hardware catalogue")
 	fmt.Println("  rental: customers → plans → agreements (draft/reserved/active/overdue/returned/stolen)")
 	fmt.Println("  rental: checkout/return/damage, limits/breaches, charges, stolen↔immobilize linked")
-	fmt.Println("  school: students → guardians/links → routes/stops → assignments → today's run + settings")
+	fmt.Println("  school: students↔guardians↔routes/stops↔assignments↔runs/attendance↔calendar↔safety↔push")
 	fmt.Println("  daily ops: jobs, stops, messages, shifts, fuel, hitch, DVIR, gates")
 	fmt.Println("  login: dispatcher@atlas-transport.ma / password")
 	fmt.Println("  login: admin@atlas-transport.ma / password")
@@ -123,6 +123,7 @@ func clearSeedData(ctx context.Context, tx pgx.Tx) error {
 		`DELETE FROM rental_customers WHERE id LIKE 'seed_%'`,
 		`DELETE FROM mobile_push_tokens WHERE tenant_id = 'org_atlas' AND (subject_id LIKE 'seed_%' OR id LIKE 'seed_%')`,
 		`DELETE FROM school_guardian_auth_challenges WHERE tenant_id = 'org_atlas' OR guardian_id LIKE 'seed_%'`,
+		`DELETE FROM school_calendar_exceptions WHERE id LIKE 'seed_%' OR tenant_id = 'org_atlas'`,
 		`DELETE FROM school_attendance WHERE id LIKE 'seed_%' OR run_id LIKE 'seed_%' OR student_id LIKE 'seed_%'`,
 		`DELETE FROM school_run_stops WHERE run_id LIKE 'seed_%' OR stop_id LIKE 'seed_%'`,
 		`DELETE FROM school_runs WHERE id LIKE 'seed_%' OR assignment_id LIKE 'seed_%' OR route_id LIKE 'seed_%'`,
@@ -1607,78 +1608,128 @@ func seedDailyOps(
 		return err
 	}
 
-	// S1 school registry: students, guardians, links, route/stops, assignment, settings.
+	// O12 school vertical (S1–S5): coherent Casa morning/afternoon demo for org_atlas.
+	// Linked: students↔guardians↔stops↔routes↔assignments↔runs↔attendance↔calendar↔safety↔push.
+	casaLat, casaLng := 33.5731, -7.5898
+	califLat, califLng := 33.5550, -7.6400
+	anfaLat, anfaLng := 33.5880, -7.6320
+	schoolLat, schoolLng := 33.5690, -7.6010
+
 	if err := mustExec(`
 		INSERT INTO school_students (
 			id, tenant_id, first_name, last_name, external_ref, grade, class_name, status,
 			medical_notes, notes, created_at, updated_at
 		) VALUES
-		('seed_sst_1',$1,'Amina','Alaoui','STU-1001','5','5-A','active','Peanut allergy — EpiPen in bag','',$2,$2),
-		('seed_sst_2',$1,'Youssef','Benali','STU-1002','5','5-A','active','','',$2,$2),
-		('seed_sst_3',$1,'Sara','El Amrani','STU-1003','6','6-B','active','','Sibling of rental demo contact',$2,$2)
+		('seed_sst_1',$1,'Amina','Alaoui','STU-1001','5','5-A','active','Peanut allergy — EpiPen in bag','Depot pickup',$2,$2),
+		('seed_sst_2',$1,'Youssef','Benali','STU-1002','5','5-A','active','','Californie pickup',$2,$2),
+		('seed_sst_3',$1,'Sara','El Amrani','STU-1003','6','6-B','active','','Californie pickup',$2,$2),
+		('seed_sst_4',$1,'Hassan','Idrissi','STU-1004','6','6-B','active','Asthma inhaler in backpack','Anfa pickup',$2,$2),
+		('seed_sst_5',$1,'Nour','Kadiri','STU-1005','5','5-A','inactive','','Left school — keep for inactive filter',$2,$2)
 	`, tenant, now); err != nil {
 		return err
 	}
+	invitedAt := now.Add(-3 * 24 * time.Hour)
 	if err := mustExec(`
 		INSERT INTO school_guardians (
-			id, tenant_id, name, email, phone, notify_email, notify_sms, notify_push, notes, last_invited_at, created_at, updated_at
+			id, tenant_id, name, email, phone, notify_email, notify_sms, notify_push,
+			notify_boarded, notify_arrival, notify_missed, quiet_hours_start, quiet_hours_end,
+			notes, last_invited_at, created_at, updated_at
 		) VALUES
-		('seed_sgu_1',$1,'Fatima Alaoui','fatima.alaoui@example.ma','+212661100001',true,false,true,'Mother of Amina',$2,$2,$2),
-		('seed_sgu_2',$1,'Karim Benali','karim.benali@example.ma','+212661100002',true,true,true,'Father of Youssef',NULL,$2,$2),
-		('seed_sgu_3',$1,'Leila El Amrani','leila.elamrani@example.ma','+212661100003',true,false,true,'Mother of Sara',NULL,$2,$2)
-	`, tenant, now); err != nil {
+		('seed_sgu_1',$1,'Fatima Alaoui','fatima.alaoui@example.ma','+212661100001',true,false,true,
+		 true,true,true,'21:00','07:00','Mother of Amina (primary, invited)',$2,$3,$3),
+		('seed_sgu_2',$1,'Karim Benali','karim.benali@example.ma','+212661100002',true,true,true,
+		 true,true,true,'','','Father of Youssef — not yet invited',NULL,$3,$3),
+		('seed_sgu_3',$1,'Leila El Amrani','leila.elamrani@example.ma','+212661100003',true,false,true,
+		 true,false,true,'','','Mother of Sara — arrival notify off',NULL,$3,$3),
+		('seed_sgu_4',$1,'Omar Alaoui','omar.alaoui@example.ma','+212661100004',true,false,true,
+		 true,true,true,'','','Father of Amina (secondary contact)',NULL,$3,$3),
+		('seed_sgu_5',$1,'Samira Kadiri','samira.kadiri@example.ma','+212661100005',false,true,false,
+		 false,false,false,'','','Mother of inactive student Nour',NULL,$3,$3),
+		('seed_sgu_6',$1,'Nadia Idrissi','nadia.idrissi@example.ma','+212661100006',true,false,true,
+		 true,true,true,'','','Mother of Hassan',NULL,$3,$3)
+	`, tenant, invitedAt, now); err != nil {
 		return err
 	}
 	if err := mustExec(`
 		INSERT INTO school_guardian_links (id, tenant_id, student_id, guardian_id, relationship, primary_contact, created_at) VALUES
 		('seed_sgl_1',$1,'seed_sst_1','seed_sgu_1','mother',true,$2),
 		('seed_sgl_2',$1,'seed_sst_2','seed_sgu_2','father',true,$2),
-		('seed_sgl_3',$1,'seed_sst_3','seed_sgu_3','mother',true,$2)
+		('seed_sgl_3',$1,'seed_sst_3','seed_sgu_3','mother',true,$2),
+		('seed_sgl_4',$1,'seed_sst_1','seed_sgu_4','father',false,$2),
+		('seed_sgl_5',$1,'seed_sst_4','seed_sgu_6','mother',true,$2),
+		('seed_sgl_6',$1,'seed_sst_5','seed_sgu_5','mother',true,$2),
+		('seed_sgl_7',$1,'seed_sst_2','seed_sgu_1','aunt',false,$2)
 	`, tenant, now); err != nil {
 		return err
 	}
+	// Fatima also linked to Youssef as aunt — multi-child Parent app switcher for seed_sgu_1.
+
 	if err := mustExec(`
 		INSERT INTO school_routes (id, tenant_id, name, code, direction, active, notes, created_at, updated_at) VALUES
-		('seed_srt_1',$1,'Casa Morning A','CMA','outbound',true,'Demo morning pickup corridor',$2,$2)
+		('seed_srt_1',$1,'Casa Morning A','CMA','outbound',true,'Primary morning pickup corridor',$2,$2),
+		('seed_srt_2',$1,'Casa Morning Alt','CMA-ALT','outbound',true,'Rain-day / roadworks alternate (fewer stops)',$2,$2),
+		('seed_srt_3',$1,'Casa Afternoon A','CAA','inbound',true,'Afternoon return — School → Depot',$2,$2)
 	`, tenant, now); err != nil {
 		return err
 	}
-	casaLat, casaLng := 33.5731, -7.5898
-	califLat, califLng := 33.5550, -7.6400
 	if err := mustExec(`
 		INSERT INTO school_stops (
 			id, tenant_id, route_id, seq, name, site_id, lat, lng, window_start, window_end,
 			geofence_id, radius_m, notes, created_at, updated_at
 		) VALUES
-		('seed_ssp_1',$1,'seed_srt_1',0,'Depot Casa','',$2,$3,'07:15','07:25','',80,'First pickup hub',$6,$6),
-		('seed_ssp_2',$1,'seed_srt_1',1,'Californie Stop','',$4,$5,'07:35','07:45','seed_gf_1',60,'Residential cluster',$6,$6),
-		('seed_ssp_3',$1,'seed_srt_1',2,'School Gate','',$2,$3,'07:55','08:05','',50,'Drop-off',$6,$6)
-	`, tenant, casaLat, casaLng, califLat, califLng, now); err != nil {
+		-- Morning A
+		('seed_ssp_1',$1,'seed_srt_1',0,'Depot Casa',$6,$2,$3,'07:15','07:25','',80,'First pickup hub',$7,$7),
+		('seed_ssp_2',$1,'seed_srt_1',1,'Californie Stop','',$4,$5,'07:35','07:45',$8,60,'Residential cluster',$7,$7),
+		('seed_ssp_3',$1,'seed_srt_1',2,'Anfa Corner','',$9,$10,'07:45','07:55','',50,'Anfa pickup',$7,$7),
+		('seed_ssp_4',$1,'seed_srt_1',3,'School Gate','',$11,$12,'07:55','08:05','',50,'Drop-off',$7,$7),
+		-- Morning Alt (direct)
+		('seed_ssp_5',$1,'seed_srt_2',0,'Depot Casa',$6,$2,$3,'07:20','07:30','',80,'Alt first stop',$7,$7),
+		('seed_ssp_6',$1,'seed_srt_2',1,'School Gate','',$11,$12,'07:50','08:05','',50,'Alt drop-off',$7,$7),
+		-- Afternoon return
+		('seed_ssp_7',$1,'seed_srt_3',0,'School Gate','',$11,$12,'15:45','15:55','',50,'Afternoon pickup at school',$7,$7),
+		('seed_ssp_8',$1,'seed_srt_3',1,'Californie Stop','',$4,$5,'16:05','16:15',$8,60,'Home drop',$7,$7),
+		('seed_ssp_9',$1,'seed_srt_3',2,'Depot Casa',$6,$2,$3,'16:25','16:35','',80,'Return to depot',$7,$7)
+	`, tenant, casaLat, casaLng, califLat, califLng, siteCasa, now, "seed_gf_1", anfaLat, anfaLng, schoolLat, schoolLng); err != nil {
 		return err
 	}
 	if err := mustExec(`
 		INSERT INTO school_stop_passengers (stop_id, tenant_id, student_id) VALUES
 		('seed_ssp_1',$1,'seed_sst_1'),
 		('seed_ssp_2',$1,'seed_sst_2'),
-		('seed_ssp_2',$1,'seed_sst_3')
+		('seed_ssp_2',$1,'seed_sst_3'),
+		('seed_ssp_3',$1,'seed_sst_4'),
+		('seed_ssp_5',$1,'seed_sst_1'),
+		('seed_ssp_5',$1,'seed_sst_2'),
+		('seed_ssp_5',$1,'seed_sst_3'),
+		('seed_ssp_5',$1,'seed_sst_4'),
+		('seed_ssp_7',$1,'seed_sst_1'),
+		('seed_ssp_7',$1,'seed_sst_2'),
+		('seed_ssp_7',$1,'seed_sst_3'),
+		('seed_ssp_7',$1,'seed_sst_4'),
+		('seed_ssp_8',$1,'seed_sst_2'),
+		('seed_ssp_8',$1,'seed_sst_3'),
+		('seed_ssp_9',$1,'seed_sst_1'),
+		('seed_ssp_9',$1,'seed_sst_4')
 	`, tenant); err != nil {
 		return err
 	}
+
 	effFrom := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	effTo := effFrom.AddDate(0, 6, 0)
 	if err := mustExec(`
 		INSERT INTO school_route_assignments (
 			id, tenant_id, route_id, vehicle_id, driver_id, status, effective_from, effective_to, notes, created_at, updated_at
 		) VALUES
-		('seed_sra_1',$1,'seed_srt_1',$2,$3,'active',$4,$5,'Morning A — linked demo bus',$6,$6)
-	`, tenant, "seed_veh_1", "seed_drv_1", effFrom, effTo, now); err != nil {
+		('seed_sra_1',$1,'seed_srt_1',$2,$3,'active',$5,$6,'Morning A — Youssef / bus 1 (phone override)',$7,$7),
+		('seed_sra_2',$1,'seed_srt_3',$4,$8,'active',$5,$6,'Afternoon A — Salma / bus 2',$7,$7)
+	`, tenant, veh1, drvYoussef, veh2, effFrom, effTo, now, drvSalma); err != nil {
 		return err
 	}
 	if err := mustExec(`
 		INSERT INTO school_tenant_settings (
 			tenant_id, position_source, precision_m, share_medical_with_driver, auto_board,
 			corridor_radius_m, arrival_imminent_m, notify_parent_on_deviation, updated_at
-		) VALUES ($1,'hybrid',50,false,false,200,500,false,$2)
+		) VALUES ($1,'hybrid',50,false,false,200,500,true,$2)
 		ON CONFLICT (tenant_id) DO UPDATE SET
 			position_source = EXCLUDED.position_source,
 			precision_m = EXCLUDED.precision_m,
@@ -1692,47 +1743,155 @@ func seedDailyOps(
 		return err
 	}
 
-	// S3b: virtual phone-GPS device for seed_veh_1 (hybrid still prefers hardware when fresher).
+	// S5 calendar: holiday (all routes), route-scoped holiday, alt-route day.
+	holidayXmas := time.Date(now.Year(), 12, 25, 0, 0, 0, 0, time.UTC)
+	holidayPast := runDayAdd(now, -10)
+	altDay := runDayAdd(now, 3)
 	if err := mustExec(`
-		INSERT INTO devices (id, tenant_id, imei, serial, model, kind, vehicle_id, state, firmware, last_message_at)
-		VALUES ('seed_dev_mobile_1',$1,'MOBILE-seed_veh_1','MOBILE-seed_veh_1','mobile_driver','mobile_driver','seed_veh_1','offline','',$2)
-	`, tenant, now); err != nil {
+		INSERT INTO school_calendar_exceptions (
+			id, tenant_id, exception_date, kind, route_id, alt_route_id, name, notes, created_at, updated_at
+		) VALUES
+		('seed_sce_1',$1,$2::date,'no_service','','','Christmas break','Tenant-wide — materialize skips all routes',$5,$5),
+		('seed_sce_2',$1,$3::date,'no_service','seed_srt_1','','Morning A closed (roadworks)','Route-scoped no_service demo',$5,$5),
+		('seed_sce_3',$1,$4::date,'alt_route','seed_srt_1','seed_srt_2','Rain-day alternate','Materialize Morning A as Morning Alt',$5,$5)
+	`, tenant, holidayXmas, holidayPast, altDay, now); err != nil {
+		return err
+	}
+	// Per-vehicle override: morning bus prefers phone GPS; afternoon bus uses tenant hybrid default.
+	if err := mustExec(`
+		UPDATE vehicles SET school_position_source='phone' WHERE id=$2 AND tenant_id=$1
+	`, tenant, veh1); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		UPDATE vehicles SET school_position_source='' WHERE id=$2 AND tenant_id=$1
+	`, tenant, veh2); err != nil {
 		return err
 	}
 
-	// S2 run-day: materialized scheduled run for today + run stops (driver@atlas can exercise board APIs).
-	runDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	// S3b: virtual phone-GPS device for morning bus.
+	if err := mustExec(`
+		INSERT INTO devices (id, tenant_id, imei, serial, model, kind, vehicle_id, state, firmware, last_message_at)
+		VALUES ('seed_dev_mobile_1',$1,'MOBILE-seed_veh_1','MOBILE-seed_veh_1','mobile_driver','mobile_driver',$2,'offline','',$3)
+	`, tenant, veh1, now); err != nil {
+		return err
+	}
+
+	yesterday := runDayAdd(now, -1)
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	yStart := yesterday.Add(7*time.Hour + 18*time.Minute)
+	yDone := yesterday.Add(8*time.Hour + 8*time.Minute)
+	tStart := today.Add(7*time.Hour + 16*time.Minute)
+
+	if err := mustExec(`
+		INSERT INTO alerts (id, tenant_id, severity, type, vehicle_id, status, assigned_to, notes, lat, lng, created_at) VALUES
+		('seed_al_school_sos',$1,'critical','school_sos',$2,'active','dispatcher@atlas-transport.ma',
+		 'Driver SOS on Morning A — near Californie',$3,$4,$5),
+		('seed_al_school_missed',$1,'warning','school_missed_pickup',$2,'active','dispatcher@atlas-transport.ma',
+		 'Youssef Benali not boarded at Californie',$3,$4,$6),
+		('seed_al_school_dev',$1,'warning','school_route_deviation',$2,'acknowledged','ops@atlas-transport.ma',
+		 'Bus outside corridor near Anfa',$7,$8,$9)
+	`, tenant, veh1, califLat, califLng, tStart.Add(25*time.Minute), tStart.Add(22*time.Minute),
+		anfaLat, anfaLng, tStart.Add(30*time.Minute)); err != nil {
+		return err
+	}
+
+	// Yesterday: completed morning run (attendance + on-time reports).
 	if err := mustExec(`
 		INSERT INTO school_runs (
 			id, tenant_id, assignment_id, route_id, vehicle_id, driver_id, run_date, status,
-			notes, sos_alert_id, created_at, updated_at
+			started_at, completed_at, notes, sos_alert_id, created_at, updated_at
 		) VALUES
-		('seed_srn_1',$1,'seed_sra_1','seed_srt_1','seed_veh_1','seed_drv_1',$2::date,'scheduled',
-		 'Demo morning run — materialize/start via admin or driver app','',$3,$3)
-	`, tenant, runDay, now); err != nil {
+		('seed_srn_y1',$1,'seed_sra_1','seed_srt_1',$2,$3,$4::date,'completed',$5,$6,
+		 'Yesterday completed morning — report fixture','',$7,$7)
+	`, tenant, veh1, drvYoussef, yesterday, yStart, yDone, now); err != nil {
 		return err
 	}
+	yArr1, yDep1 := yStart.Add(2*time.Minute), yStart.Add(8*time.Minute)
+	yArr2, yDep2 := yStart.Add(20*time.Minute), yStart.Add(28*time.Minute)
+	yArr3, yDep3 := yStart.Add(32*time.Minute), yStart.Add(38*time.Minute)
+	yArr4 := yStart.Add(42 * time.Minute)
 	if err := mustExec(`
-		INSERT INTO school_run_stops (run_id, stop_id, tenant_id, seq, status) VALUES
-		('seed_srn_1','seed_ssp_1',$1,0,'pending'),
-		('seed_srn_1','seed_ssp_2',$1,1,'pending'),
-		('seed_srn_1','seed_ssp_3',$1,2,'pending')
-	`, tenant); err != nil {
+		INSERT INTO school_run_stops (run_id, stop_id, tenant_id, seq, status, arrived_at, departed_at) VALUES
+		('seed_srn_y1','seed_ssp_1',$1,0,'departed',$2,$3),
+		('seed_srn_y1','seed_ssp_2',$1,1,'departed',$4,$5),
+		('seed_srn_y1','seed_ssp_3',$1,2,'departed',$6,$7),
+		('seed_srn_y1','seed_ssp_4',$1,3,'arrived',$8,NULL)
+	`, tenant, yArr1, yDep1, yArr2, yDep2, yArr3, yDep3, yArr4); err != nil {
 		return err
 	}
-
-	// S3 parent demo: sample attendance history for Amina (parent live/history).
-	boardedAt := now.Add(-2 * time.Hour)
 	if err := mustExec(`
 		INSERT INTO school_attendance (
 			id, tenant_id, run_id, student_id, stop_id, action, source, note, recorded_at, idempotency_key, created_at
 		) VALUES
-		('seed_sat_1',$1,'seed_srn_1','seed_sst_1','seed_ssp_1','board','driver_app','Demo board for parent history',$2,'seed-att-1',$3)
-	`, tenant, boardedAt, now); err != nil {
+		('seed_sat_y1',$1,'seed_srn_y1','seed_sst_1','seed_ssp_1','board','driver_app','',$2,'seed-att-y1',$8),
+		('seed_sat_y2',$1,'seed_srn_y1','seed_sst_2','seed_ssp_2','board','driver_app','',$3,'seed-att-y2',$8),
+		('seed_sat_y3',$1,'seed_srn_y1','seed_sst_3','seed_ssp_2','absent','driver_app','Sick day',$4,'seed-att-y3',$8),
+		('seed_sat_y4',$1,'seed_srn_y1','seed_sst_4','seed_ssp_3','board','driver_app','',$5,'seed-att-y4',$8),
+		('seed_sat_y5',$1,'seed_srn_y1','seed_sst_1','seed_ssp_4','alight','driver_app','',$6,'seed-att-y5',$8),
+		('seed_sat_y6',$1,'seed_srn_y1','seed_sst_2','seed_ssp_4','alight','driver_app','',$7,'seed-att-y6',$8),
+		('seed_sat_y7',$1,'seed_srn_y1','seed_sst_4','seed_ssp_4','alight','driver_app','',$7,'seed-att-y7',$8)
+	`, tenant, yDep1.Add(-1*time.Minute), yDep2.Add(-3*time.Minute), yDep2.Add(-1*time.Minute),
+		yDep3.Add(-2*time.Minute), yArr4.Add(2*time.Minute), yArr4.Add(3*time.Minute), now); err != nil {
+		return err
+	}
+
+	// Today: in-progress morning (driver@atlas / board APIs / safety) + scheduled afternoon.
+	if err := mustExec(`
+		INSERT INTO school_runs (
+			id, tenant_id, assignment_id, route_id, vehicle_id, driver_id, run_date, status,
+			started_at, completed_at, notes, sos_alert_id, created_at, updated_at
+		) VALUES
+		('seed_srn_1',$1,'seed_sra_1','seed_srt_1',$2,$3,$4::date,'in_progress',$5,NULL,
+		 'Today Morning A — live board / SOS demo','seed_al_school_sos',$6,$6),
+		('seed_srn_2',$1,'seed_sra_2','seed_srt_3',$7,$8,$4::date,'scheduled',NULL,NULL,
+		 'Today Afternoon A — scheduled return','',$6,$6)
+	`, tenant, veh1, drvYoussef, today, tStart, now, veh2, drvSalma); err != nil {
+		return err
+	}
+	tArr1, tDep1 := tStart.Add(3*time.Minute), tStart.Add(9*time.Minute)
+	tArr2 := tStart.Add(22 * time.Minute)
+	if err := mustExec(`
+		INSERT INTO school_run_stops (run_id, stop_id, tenant_id, seq, status, arrived_at, departed_at) VALUES
+		('seed_srn_1','seed_ssp_1',$1,0,'departed',$2,$3),
+		('seed_srn_1','seed_ssp_2',$1,1,'arrived',$4,NULL),
+		('seed_srn_1','seed_ssp_3',$1,2,'pending',NULL,NULL),
+		('seed_srn_1','seed_ssp_4',$1,3,'pending',NULL,NULL),
+		('seed_srn_2','seed_ssp_7',$1,0,'pending',NULL,NULL),
+		('seed_srn_2','seed_ssp_8',$1,1,'pending',NULL,NULL),
+		('seed_srn_2','seed_ssp_9',$1,2,'pending',NULL,NULL)
+	`, tenant, tArr1, tDep1, tArr2); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO school_attendance (
+			id, tenant_id, run_id, student_id, stop_id, action, source, note, recorded_at, idempotency_key, created_at
+		) VALUES
+		('seed_sat_1',$1,'seed_srn_1','seed_sst_1','seed_ssp_1','board','driver_app','Parent live history',$2,'seed-att-1',$5),
+		('seed_sat_2',$1,'seed_srn_1','seed_sst_2','seed_ssp_2','no_show','driver_app','Missed pickup — safety alert',$3,'seed-att-2',$5),
+		('seed_sat_3',$1,'seed_srn_1','seed_sst_3','seed_ssp_2','board','driver_app','',$4,'seed-att-3',$5)
+	`, tenant, tDep1.Add(-2*time.Minute), tArr2.Add(2*time.Minute), tArr2.Add(4*time.Minute), now); err != nil {
+		return err
+	}
+
+	// Push tokens for Parent + Driver apps (no-op sender OK).
+	if err := mustExec(`
+		INSERT INTO mobile_push_tokens (
+			id, tenant_id, subject_type, subject_id, platform, token, app_id, created_at, updated_at
+		) VALUES
+		('seed_mpt_parent_1',$1,'guardian','seed_sgu_1','ios','seed-fcm-parent-fatima','school_parent',$2,$2),
+		('seed_mpt_driver_1',$1,'driver_user','user_driver','android','seed-fcm-driver-youssef','school_driver',$2,$2)
+	`, tenant, now); err != nil {
 		return err
 	}
 
 	return nil
+}
+
+// runDayAdd returns UTC midnight for today+days (school run_date helper).
+func runDayAdd(now time.Time, days int) time.Time {
+	d := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	return d.AddDate(0, 0, days)
 }
 
 func seedCount() int {

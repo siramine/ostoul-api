@@ -54,6 +54,18 @@ func TestPhoneTrackingAllowed(t *testing.T) {
 	}
 }
 
+func TestEffectivePositionSource(t *testing.T) {
+	if got := EffectivePositionSource(PositionSourceHybrid, PositionSourcePhone); got != PositionSourcePhone {
+		t.Fatalf("override: got %s", got)
+	}
+	if got := EffectivePositionSource(PositionSourceTracker, ""); got != PositionSourceTracker {
+		t.Fatalf("tenant: got %s", got)
+	}
+	if got := EffectivePositionSource("", ""); got != PositionSourceHybrid {
+		t.Fatalf("default: got %s", got)
+	}
+}
+
 func TestMobileDriverIMEI(t *testing.T) {
 	if got := MobileDriverIMEI("veh_1"); got != "MOBILE-veh_1" {
 		t.Fatalf("got %q", got)

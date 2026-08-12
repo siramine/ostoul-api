@@ -5094,8 +5094,9 @@ paths:
       tags: [School]
       summary: Invite guardian to Parent app (email magic-link)
       description: |
-        O12 S2b (D1). Issues a magic-link challenge and emails a Parent app deep link when SMTP is configured.
-        Stamps `lastInvitedAt`. Entitlement `school_transport`.
+        O12 S2b (D1) + S5 polish. Issues a magic-link challenge and emails a Parent app deep link when SMTP is configured.
+        Response includes `inviteUrl` (web) and `deepLink` (`ostoul-parent://…`) for QR / copy. Stamps `lastInvitedAt`.
+        Entitlement `school_transport`.
       x-ostoul-status: implemented
       parameters:
         - $ref: '#/components/parameters/IdPath'
@@ -5109,11 +5110,11 @@ paths:
                 note: { type: string }
       responses:
         '200':
-          description: Guardian with lastInvitedAt
+          description: Invite result with guardian + URLs
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SchoolGuardian'
+                $ref: '#/components/schemas/SchoolInviteResult'
         '422':
           $ref: '#/components/responses/ValidationError'
 
@@ -5518,6 +5519,198 @@ paths:
                     items:
                       $ref: '#/components/schemas/SchoolSafetyAlert'
 
+  /school/calendar-exceptions:
+    get:
+      operationId: listSchoolCalendarExceptions
+      tags: [School]
+      summary: List calendar exceptions (holidays / alt routes)
+      description: O12 S5. Entitlement `school_transport`.
+      x-ostoul-status: implemented
+      parameters:
+        - name: from
+          in: query
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          schema: { type: string, format: date }
+        - name: routeId
+          in: query
+          schema: { type: string }
+        - name: kind
+          in: query
+          schema: { type: string, enum: [no_service, alt_route] }
+      responses:
+        '200':
+          description: Exceptions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SchoolCalendarException'
+    post:
+      operationId: createSchoolCalendarException
+      tags: [School]
+      summary: Create calendar exception
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [date, kind]
+              properties:
+                date: { type: string, format: date }
+                kind: { type: string, enum: [no_service, alt_route] }
+                routeId: { type: string, description: Empty = all routes (typical for holiday) }
+                altRouteId: { type: string, description: Required when kind=alt_route }
+                name: { type: string }
+                notes: { type: string }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolCalendarException'
+
+  /school/calendar-exceptions/{id}:
+    get:
+      operationId: getSchoolCalendarException
+      tags: [School]
+      summary: Get calendar exception
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Exception
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolCalendarException'
+    patch:
+      operationId: patchSchoolCalendarException
+      tags: [School]
+      summary: Patch calendar exception
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                date: { type: string, format: date }
+                kind: { type: string, enum: [no_service, alt_route] }
+                routeId: { type: string }
+                altRouteId: { type: string }
+                name: { type: string }
+                notes: { type: string }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchoolCalendarException'
+    delete:
+      operationId: deleteSchoolCalendarException
+      tags: [School]
+      summary: Delete calendar exception
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '204':
+          description: Deleted
+
+  /school/reports/attendance:
+    get:
+      operationId: listSchoolAttendanceReport
+      tags: [School]
+      summary: Attendance report
+      description: |
+        O12 S5. Aggregated boarding outcomes by student for `from`/`to` (YYYY-MM-DD).
+        Optional `format=csv` or `Accept: text/csv`.
+      x-ostoul-status: implemented
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: routeId
+          in: query
+          schema: { type: string }
+        - name: studentId
+          in: query
+          schema: { type: string }
+        - name: format
+          in: query
+          schema: { type: string, enum: [json, csv] }
+      responses:
+        '200':
+          description: Report rows or CSV
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SchoolAttendanceReportRow'
+            text/csv:
+              schema: { type: string }
+
+  /school/reports/on-time:
+    get:
+      operationId: listSchoolOnTimeReport
+      tags: [School]
+      summary: On-time (stop arrival) report
+      description: |
+        O12 S5. Stop arrivals vs window for `from`/`to` (YYYY-MM-DD). Optional CSV.
+      x-ostoul-status: implemented
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: routeId
+          in: query
+          schema: { type: string }
+        - name: format
+          in: query
+          schema: { type: string, enum: [json, csv] }
+      responses:
+        '200':
+          description: Report rows or CSV
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SchoolOnTimeReportRow'
+            text/csv:
+              schema: { type: string }
+
   /school/runs/materialize:
     post:
       operationId: materializeSchoolRuns
@@ -5525,6 +5718,7 @@ paths:
       summary: Materialize run-day instances from active assignments
       description: |
         Creates `scheduled` runs for the given date (default today UTC) from active route assignments.
+        Skips assignments covered by a `no_service` calendar exception; applies `alt_route` substitutions (O12 S5).
         Idempotent per assignment+date. O12 S2.
       x-ostoul-status: implemented
       requestBody:
@@ -9023,6 +9217,10 @@ components:
         hitchAssetName:
           type: [string, 'null']
           description: Display name for hitchAssetId when enriched
+        schoolPositionSource:
+          type: [string, 'null']
+          description: Optional school transport position_source override (tracker|phone|hybrid); empty uses tenant default (hybrid — D3)
+          enum: [tracker, phone, hybrid, null]
         groupId:
           type: [string, 'null']
         groupName:
@@ -10749,6 +10947,59 @@ components:
         arrivalImminentM: { type: integer }
         notifyParentOnDeviation: { type: boolean }
         updatedAt: { type: string, format: date-time }
+
+    SchoolCalendarException:
+      type: object
+      required: [id, tenantId, date, kind]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        date: { type: string, format: date }
+        kind: { type: string, enum: [no_service, alt_route] }
+        routeId: { type: string }
+        altRouteId: { type: string }
+        name: { type: string }
+        notes: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    SchoolInviteResult:
+      type: object
+      required: [guardian, inviteUrl, deepLink, expiresIn]
+      properties:
+        guardian: { $ref: '#/components/schemas/SchoolGuardian' }
+        inviteUrl: { type: string, description: Web magic-link URL for QR / copy }
+        deepLink: { type: string, description: Native app deep link (ostoul-parent://…) }
+        expiresIn: { type: integer, description: Token TTL in seconds }
+
+    SchoolAttendanceReportRow:
+      type: object
+      properties:
+        studentId: { type: string }
+        studentName: { type: string }
+        grade: { type: string }
+        className: { type: string }
+        runDays: { type: integer }
+        boardedCount: { type: integer }
+        alightedCount: { type: integer }
+        absentCount: { type: integer }
+        noShowCount: { type: integer }
+
+    SchoolOnTimeReportRow:
+      type: object
+      properties:
+        date: { type: string, format: date }
+        runId: { type: string }
+        routeId: { type: string }
+        routeName: { type: string }
+        stopId: { type: string }
+        stopName: { type: string }
+        windowStart: { type: string }
+        windowEnd: { type: string }
+        arrivedAt: { type: string, format: date-time, nullable: true }
+        delayMinutes: { type: integer, nullable: true }
+        onTime: { type: boolean, nullable: true }
+        status: { type: string }
 
     SchoolSafetyAlert:
       type: object

@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | approved — **S2–S4 shipped** (driver/parent APIs, phone GPS, safety push events) |
+| **Status** | approved — **S2–S5 shipped** (driver/parent APIs, phone GPS, safety push, invite deep-link + per-vehicle position override) |
 | **Owner** | platform |
 | **Created** | 2026-08-11 |
 | **Updated** | 2026-08-12 |
 | **Related ADRs** | ADR-0001, ADR-0002, ADR-0003, ADR-0004, ADR-0005 |
 | **Parent plan** | [o12-verticals-implementation-plan.md](../o12-verticals-implementation-plan.md) |
 
-**Verified 2026-08-12:** Pipeline can accept non-Traccar positions; refresh + guardian magic-link + push token store shipped in **S2b**; parent live/today/attendance/prefs shipped in **S3** (poll — D9); phone GPS ingest shipped in **S3b**; safety workers + push hooks shipped in **S4**. Locked defaults: D1–D10 in parent plan.
+**Verified 2026-08-12:** Pipeline can accept non-Traccar positions; refresh + guardian magic-link + push token store shipped in **S2b**; parent live/today/attendance/prefs shipped in **S3** (poll — D9); phone GPS ingest shipped in **S3b**; safety workers + push hooks shipped in **S4**; calendar/reports + invite deep-link + per-vehicle `schoolPositionSource` shipped in **S5**. Locked defaults: D1–D10 in parent plan.
 
 ## Goal / problem statement
 
@@ -111,7 +111,7 @@ flowchart LR
 
 - Guardians are **not** fleet org operators. Auth surface (**S2b shipped**):
   - MVP (D1): `POST /api/v1/school/parent/auth/magic-link/request` + `…/verify` (email)
-  - Admin: `POST /api/v1/school/guardians/{id}/invite` (stamps `lastInvitedAt`, emails magic-link when SMTP set)
+  - Admin: `POST /api/v1/school/guardians/{id}/invite` (stamps `lastInvitedAt`, emails magic-link when SMTP set; **S5** returns `inviteUrl` + `deepLink`)
   - Follow-up: OTP SMS when ready
 - Guardian JWT: `aud=school_parent`, claims `guardianId` / `sub`, `tenantId`; role `SchoolParent` (no org RBAC).
 - **Entitlement:** validate tenant plan has `school_transport` using `tenantId` from token.
@@ -275,9 +275,11 @@ Provider: FCM HTTP v1 + APNs (env-configured); stub no-op when unset.
 ## Admin / ostoul-web prep
 
 - School settings: **Position source** + **corridor / arrival thresholds** + notify-parent-on-deviation — Transport settings (**S3b** + **S4**)
-- Today’s runs: **tracker / phone / hybrid badge** + run detail position source (**S3b**)
+- Per-vehicle **school position source override** on Edit vehicle (**S5**; empty = tenant default hybrid — D3)
+- Today’s runs: **tracker / phone / hybrid badge** + run detail position source (**S3b**; effective source includes vehicle override)
 - **Safety** ops board: school_sos / school_missed_pickup / school_route_deviation (**S4**)
-- Guardian invite + App invites admin surface (**S2b**)
+- Guardian invite + App invites admin surface (**S2b**); invite response includes `inviteUrl` + `deepLink` for QR/copy (**S5**)
+- **Calendar** exceptions + **Attendance / On-time reports** (**S5**)
 - Driver app onboarding checklist (assign driver user ↔ drivers row)
 - Live ops: Today’s runs detail includes **attendance board** via admin `GET /school/runs/{id}/board` (**S3**)
 - Feature flags / entitlement already `school_transport`
@@ -295,6 +297,7 @@ Provider: FCM HTTP v1 + APNs (env-configured); stub no-op when unset.
 | `school_guardians` prefs | quiet hours + notify_boarded/arrival/missed | **S3** |
 | `devices.kind` / attrs | `mobile_driver` virtual devices | **S3b** |
 | `school_tenant_settings` | `position_source`, medical share, auto-board, precision | S1 |
+| `vehicles.school_position_source` | Optional per-vehicle override | **S5** |
 
 ---
 
@@ -340,8 +343,9 @@ No separate “phone position” event type.
 2. **S1** registry; **S2** driver run APIs.  
 3. **S2b** refresh + guardian magic-link + push token store (no-op sender OK) — **done**.  
 4. **S3** parent live (poll) + attendance — **done**.  
-5. **S3b** phone ingest + admin position-source UI — **done**; per-vehicle override / polish in S5.  
-6. External apps against staging.
+5. **S3b** phone ingest + admin position-source UI — **done**.  
+6. **S5** calendar/reports + invite deep-link + per-vehicle position override — **done**.  
+7. External apps against staging.
 
 ## Open questions
 
