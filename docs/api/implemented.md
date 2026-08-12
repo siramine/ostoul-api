@@ -220,7 +220,7 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | POST | `/installations/{id}/photos` | implemented | Multipart `photo` evidence |
 | POST | `/installations/{id}/complete` | implemented | `{result:passed\|failed}` + HTML report |
 | GET | `/installations/{id}/report` | implemented | Streams HTML install report |
-| GET/POST | `/hardware-stock/items` | implemented | Hardware units at a **site**; entitlement `hardware_stock` (Pro+) |
+| GET/POST | `/hardware-stock/items` | implemented | Hardware units at a **site**; entitlement `hardware_stock` (Pro+). POST without `deviceId` find-or-provisions device by IMEI |
 | GET/PATCH | `/hardware-stock/items/{id}` | implemented | Not client inventory |
 | POST | `/hardware-stock/items/{id}/reserve` | implemented | Audited transition |
 | POST | `/hardware-stock/items/{id}/assign` | implemented | May call `devices.Assign` |

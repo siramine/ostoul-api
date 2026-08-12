@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -64,6 +65,20 @@ func (h *Handler) createHardwareStockItem(w http.ResponseWriter, r *http.Request
 	if err := httpx.DecodeJSON(r, &in); err != nil {
 		httpx.WriteError(w, err)
 		return
+	}
+	// Receiving stock without deviceId may provision a telematics device — enforce quota first.
+	if strings.TrimSpace(in.DeviceID) == "" && strings.TrimSpace(in.IMEI) != "" && h.deps.Devices != nil {
+		_, err := h.deps.Devices.GetByIMEI(r.Context(), tid, strings.TrimSpace(in.IMEI))
+		if err != nil {
+			var ae *apperr.Error
+			if !errors.As(err, &ae) || ae.Code != apperr.CodeNotFound {
+				httpx.WriteError(w, err)
+				return
+			}
+			if !h.ensureQuota(w, r, tid, billing.QuotaDevices) {
+				return
+			}
+		}
 	}
 	it, err := svc.CreateItem(r.Context(), tid, in)
 	if err != nil {

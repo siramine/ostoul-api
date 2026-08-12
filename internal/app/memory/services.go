@@ -453,6 +453,21 @@ func (s *DeviceService) Get(_ context.Context, tenantID, id string) (devices.Dev
 	return d, nil
 }
 
+func (s *DeviceService) GetByIMEI(_ context.Context, tenantID, imei string) (devices.Device, error) {
+	imei = strings.TrimSpace(imei)
+	if imei == "" {
+		return devices.Device{}, apperr.Validation("imei required", apperr.FieldIssue{Field: "imei", Issue: "required"})
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, d := range s.byID {
+		if d.TenantID == tenantID && d.DeletedAt == nil && d.IMEI == imei {
+			return d, nil
+		}
+	}
+	return devices.Device{}, apperr.NotFound("device")
+}
+
 func (s *DeviceService) List(_ context.Context, tenantID string) ([]devices.Device, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

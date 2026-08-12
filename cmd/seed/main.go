@@ -78,7 +78,7 @@ func main() {
 	fmt.Println("  branches + sites on real Morocco hubs (A1 / A7 corridors)")
 	fmt.Println("  catalog domains seeded with matching plates, drivers, sites, models")
 	fmt.Println("  hardware catalogue: curated Traccar devices (FMC130/FMB920 fleet + gt06/osmand/…)")
-	fmt.Println("  field ops: inventory, warranty/RMA, tickets, maintenance, dispatch ops, hardware catalogue")
+	fmt.Println("  field ops: inventory (stock↔device linked), warranty/RMA, tickets, maintenance, dispatch ops, hardware catalogue")
 	fmt.Println("  rental: customers → plans → agreements (draft/reserved/active/overdue/returned/stolen)")
 	fmt.Println("  rental: checkout/return/damage, limits/breaches, charges, stolen↔immobilize linked")
 	fmt.Println("  school: students↔guardians↔routes/stops↔assignments↔runs/attendance↔calendar↔safety↔push")
@@ -1279,15 +1279,29 @@ func seedDailyOps(
 	}
 
 	// --- Field ops O1–O3: inventory, warranty/RMA, support tickets ---
+	// Spare stock mirrors receive→find-or-provision: each shelf unit has an unassigned device.
+	stockDev1, stockDev2, stockDev3, stockDev5, stockDev6 :=
+		"seed_dev_stock_1", "seed_dev_stock_2", "seed_dev_stock_3", "seed_dev_stock_5", "seed_dev_stock_6"
+	if err := mustExec(`
+		INSERT INTO devices (id, tenant_id, imei, serial, model, vehicle_id, state, firmware, last_message_at) VALUES
+		($1,$2,'356938035650001','TLK-STOCK-1001','FMC130','','unassigned','',$7),
+		($3,$2,'356938035650002','TLK-STOCK-1002','FMC130','','unassigned','',$7),
+		($4,$2,'356938035650003','TLK-STOCK-2001','FMB920','','unassigned','',$7),
+		($5,$2,'356938035650004','TLK-STOCK-3001','FMC130','','unassigned','',$7),
+		($6,$2,'356938035650005','TLK-STOCK-4001','FMC130','','unassigned','',$7)
+	`, stockDev1, tenant, stockDev2, stockDev3, stockDev5, stockDev6, now); err != nil {
+		return err
+	}
 	if err := mustExec(`
 		INSERT INTO hardware_stock_items (id, tenant_id, site_id, sku, model, serial, imei, status, device_id, vehicle_id, notes, created_at, updated_at) VALUES
-		('seed_hwi_1',$1,$2,'FMC130','FMC130','TLK-STOCK-1001','356938035650001','in_stock',NULL,NULL,'Spare FMC130 at Casa DC',$8,$8),
-		('seed_hwi_2',$1,$2,'FMC130','FMC130','TLK-STOCK-1002','356938035650002','reserved',NULL,NULL,'Reserved for new Ford Transit',$8,$8),
-		('seed_hwi_3',$1,$3,'FMB920','FMB920','TLK-STOCK-2001','356938035650003','in_stock',NULL,NULL,'Port Med spare FMB920',$8,$8),
+		('seed_hwi_1',$1,$2,'FMC130','FMC130','TLK-STOCK-1001','356938035650001','in_stock',$10,NULL,'Spare FMC130 at Casa DC',$8,$8),
+		('seed_hwi_2',$1,$2,'FMC130','FMC130','TLK-STOCK-1002','356938035650002','reserved',$11,NULL,'Reserved for new Ford Transit',$8,$8),
+		('seed_hwi_3',$1,$3,'FMB920','FMB920','TLK-STOCK-2001','356938035650003','in_stock',$12,NULL,'Port Med spare FMB920',$8,$8),
 		('seed_hwi_4',$1,$4,'FMC130','FMC130','OST-8821','356938035643801','assigned',$5,$6,'Installed on seed_veh_1',$8,$8),
-		('seed_hwi_5',$1,$7,'FMC130','FMC130','TLK-STOCK-3001','356938035650004','in_stock',NULL,NULL,'Agadir yard spare',$8,$8),
-		('seed_hwi_6',$1,$9,'FMC130','FMC130','TLK-STOCK-4001','356938035650005','in_stock',NULL,NULL,'Kenitra staging spare',$8,$8)
-	`, tenant, siteCasa, siteTangier, siteCasa, dev1, veh1, siteAgadir, now, siteKenitra); err != nil {
+		('seed_hwi_5',$1,$7,'FMC130','FMC130','TLK-STOCK-3001','356938035650004','in_stock',$13,NULL,'Agadir yard spare',$8,$8),
+		('seed_hwi_6',$1,$9,'FMC130','FMC130','TLK-STOCK-4001','356938035650005','in_stock',$14,NULL,'Kenitra staging spare',$8,$8)
+	`, tenant, siteCasa, siteTangier, siteCasa, dev1, veh1, siteAgadir, now, siteKenitra,
+		stockDev1, stockDev2, stockDev3, stockDev5, stockDev6); err != nil {
 		return err
 	}
 	if err := mustExec(`
@@ -1298,14 +1312,19 @@ func seedDailyOps(
 	if err := mustExec(`
 		INSERT INTO hardware_stock_sims (id, tenant_id, site_id, iccid, msisdn, carrier, status, item_id, device_id, notes, created_at, updated_at) VALUES
 		('seed_hws_1',$1,$2,'8921200000000000001','+212612000001','Maroc Telecom','in_stock',NULL,NULL,'Spare SIM Casa',$5,$5),
-		('seed_hws_2',$1,$2,'8921200000000000002','+212612000002','Orange MA','reserved',NULL,NULL,'Held for reserved FMC130',$5,$5),
+		('seed_hws_2',$1,$2,'8921200000000000002','+212612000002','Orange MA','reserved',$6,NULL,'Held for reserved FMC130',$5,$5),
 		('seed_hws_3',$1,$3,'8921200000000000003','+212612000003','Inwi','in_stock',NULL,NULL,'Port Med spare',$5,$5),
 		('seed_hws_4',$1,$2,'8921200000000000004','+212612000004','Maroc Telecom','assigned','seed_hwi_4',$4,'Paired with installed FMC130',$5,$5)
-	`, tenant, siteCasa, siteTangier, dev1, now); err != nil {
+	`, tenant, siteCasa, siteTangier, dev1, now, "seed_hwi_2"); err != nil {
 		return err
 	}
 	if err := mustExec(`
 		UPDATE hardware_stock_items SET sim_id='seed_hws_4' WHERE id='seed_hwi_4'
+	`); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		UPDATE hardware_stock_items SET sim_id='seed_hws_2' WHERE id='seed_hwi_2'
 	`); err != nil {
 		return err
 	}

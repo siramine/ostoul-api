@@ -30,11 +30,9 @@ func (s *Service) CreateItem(ctx context.Context, tenantID string, in inventory.
 	if err := s.requireSite(ctx, tenantID, siteID); err != nil {
 		return inventory.Item{}, err
 	}
-	deviceID := strings.TrimSpace(in.DeviceID)
-	if deviceID != "" {
-		if err := s.requireDevice(ctx, tenantID, deviceID); err != nil {
-			return inventory.Item{}, err
-		}
+	deviceID, err := s.resolveItemDeviceID(ctx, tenantID, in)
+	if err != nil {
+		return inventory.Item{}, err
 	}
 	simID := strings.TrimSpace(in.SimID)
 	if simID != "" {
@@ -50,7 +48,7 @@ func (s *Service) CreateItem(ctx context.Context, tenantID string, in inventory.
 		Status: inventory.StatusInStock, DeviceID: deviceID, SimID: simID,
 		Notes: strings.TrimSpace(in.Notes), CreatedAt: now, UpdatedAt: now,
 	}
-	_, err := s.Pool.Exec(ctx, `
+	_, err = s.Pool.Exec(ctx, `
 		INSERT INTO hardware_stock_items (
 			id, tenant_id, site_id, sku, model, serial, imei, status,
 			device_id, sim_id, notes, created_at, updated_at
@@ -62,6 +60,51 @@ func (s *Service) CreateItem(ctx context.Context, tenantID string, in inventory.
 		return inventory.Item{}, uniqueErr(err, "hardware stock item")
 	}
 	return it, nil
+}
+
+// resolveItemDeviceID links an existing device or provisions one from IMEI/serial.
+func (s *Service) resolveItemDeviceID(ctx context.Context, tenantID string, in inventory.CreateItemInput) (string, error) {
+	deviceID := strings.TrimSpace(in.DeviceID)
+	if deviceID != "" {
+		if err := s.requireDevice(ctx, tenantID, deviceID); err != nil {
+			return "", err
+		}
+		return deviceID, nil
+	}
+	imei := strings.TrimSpace(in.IMEI)
+	serial := strings.TrimSpace(in.Serial)
+	if imei == "" {
+		return "", apperr.Validation("imei required when deviceId is omitted", apperr.FieldIssue{Field: "imei", Issue: "required"})
+	}
+	if serial == "" {
+		return "", apperr.Validation("serial required when deviceId is omitted", apperr.FieldIssue{Field: "serial", Issue: "required"})
+	}
+	model := strings.TrimSpace(in.Model)
+	if model == "" {
+		model = strings.TrimSpace(in.SKU)
+	}
+	if model == "" {
+		return "", apperr.Validation("model required when deviceId is omitted", apperr.FieldIssue{Field: "model", Issue: "required"})
+	}
+	if s.Devices == nil {
+		return "", apperr.Unavailable("devices service unavailable")
+	}
+	existing, err := s.Devices.GetByIMEI(ctx, tenantID, imei)
+	if err == nil {
+		return existing.ID, nil
+	}
+	var ae *apperr.Error
+	if errors.As(err, &ae) && ae.Code != apperr.CodeNotFound {
+		return "", err
+	}
+	if err != nil && ae == nil {
+		return "", err
+	}
+	d, err := s.Devices.Provision(ctx, tenantID, imei, serial, model)
+	if err != nil {
+		return "", err
+	}
+	return d.ID, nil
 }
 
 func (s *Service) GetItem(ctx context.Context, tenantID, id string) (inventory.Item, error) {

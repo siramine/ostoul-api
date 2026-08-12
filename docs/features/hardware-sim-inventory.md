@@ -12,15 +12,18 @@
 
 Field ops need stock of **trackers and SIMs** (receive, reserve, assign, return, retire) so the commercial package can include hardware ops — distinct from future **client inventory** (parts/cargo on jobs).
 
+Receiving a hardware **item** without `deviceId` **find-or-provisions** a telematics `devices` row (by IMEI) and links it, so assign only needs a vehicle.
+
 ## Scope
 
 ### In scope
 
 - Hardware stock items (serial, IMEI, model/SKU) located at an existing **site**
+- On item create without `deviceId`: require IMEI+serial+model; find existing device by IMEI or `devices.Provision` and link `deviceId` (counts toward device quota when provisioning)
 - SIM stock (ICCID) at a site
 - Status transitions: reserve → assign → return | retire
 - Stock summary by site/status
-- Optional link to `devices.id` / vehicle on assign
+- Optional explicit `deviceId` / vehicle on assign
 - Entitlement `hardware_stock` (Professional+)
 - Audit on mutations; tenant isolation
 
@@ -62,6 +65,7 @@ Field ops need stock of **trackers and SIMs** (receive, reserve, assign, return,
 - Cross-tenant IDs → 404
 - Assign without deviceId requires item already linked to a device
 - Retire is terminal
+- Seed spare stock rows always include linked unassigned `seed_dev_stock_*` devices (mirrors receive find-or-provision)
 
 ## Rollout plan
 

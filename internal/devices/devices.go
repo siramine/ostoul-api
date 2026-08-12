@@ -92,6 +92,8 @@ type Repository interface {
 type Service interface {
 	Provision(ctx context.Context, tenantID string, imei, serial, model string) (Device, error)
 	Get(ctx context.Context, tenantID, id string) (Device, error)
+	// GetByIMEI returns the live device for a tenant IMEI (not found if missing).
+	GetByIMEI(ctx context.Context, tenantID, imei string) (Device, error)
 	List(ctx context.Context, tenantID string) ([]Device, error)
 	Configure(ctx context.Context, tenantID, id string, config map[string]any) (Device, error)
 	Reboot(ctx context.Context, tenantID, id string) (Device, error)

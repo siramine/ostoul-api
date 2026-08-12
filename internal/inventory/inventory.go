@@ -60,6 +60,8 @@ type StockBucket struct {
 }
 
 // CreateItemInput receives device hardware stock at a site.
+// When deviceId is omitted, IMEI+serial+model are required and a telematics device
+// is find-or-provisioned and linked.
 type CreateItemInput struct {
 	SiteID   string `json:"siteId"`
 	SKU      string `json:"sku"`

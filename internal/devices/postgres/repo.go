@@ -347,6 +347,18 @@ func (s *DeviceService) Get(ctx context.Context, tenantID, id string) (devices.D
 	return s.withMapped(ctx, d), nil
 }
 
+func (s *DeviceService) GetByIMEI(ctx context.Context, tenantID, imei string) (devices.Device, error) {
+	imei = strings.TrimSpace(imei)
+	if imei == "" {
+		return devices.Device{}, apperr.Validation("imei required", apperr.FieldIssue{Field: "imei", Issue: "required"})
+	}
+	d, err := s.Repo.GetByIMEI(ctx, tenantID, imei)
+	if err != nil {
+		return devices.Device{}, err
+	}
+	return s.withMapped(ctx, d), nil
+}
+
 func (s *DeviceService) List(ctx context.Context, tenantID string) ([]devices.Device, error) {
 	items, err := s.Repo.List(ctx, tenantID)
 	if err != nil {
