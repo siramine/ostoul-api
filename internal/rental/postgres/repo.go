@@ -533,7 +533,7 @@ func (s *Service) ReserveAgreement(ctx context.Context, tenantID, id string) (re
 		return rental.Agreement{}, err
 	}
 	defer tx.Rollback(ctx)
-	if err := s.ensureNoConflictTx(ctx, tx, tenantID, a.VehicleID, *a.StartAt, *a.EndAt, a.ID); err != nil {
+	if err := s.ensureNoConflictTx(ctx, tx, tenantID, a.VehicleID, *a.StartAt, *a.EndAt, a.ID, ""); err != nil {
 		return rental.Agreement{}, err
 	}
 	a.Status = rental.StatusReserved
@@ -651,9 +651,11 @@ func (s *Service) ListAvailability(ctx context.Context, tenantID string, f renta
 	if !f.To.After(f.From) {
 		return nil, apperr.Validation("to must be after from")
 	}
-	q := `SELECT b.id, b.tenant_id, b.vehicle_id, COALESCE(b.agreement_id,''), b.kind, b.start_at, b.end_at, b.notes, b.created_at
+	q := `SELECT b.id, b.tenant_id, b.vehicle_id, COALESCE(b.agreement_id,''), b.kind, b.start_at, b.end_at, b.notes, b.created_at,
+			COALESCE(a.customer_id,''), COALESCE(c.name,''), COALESCE(a.status,'')
 		FROM rental_vehicle_blocks b
 		LEFT JOIN rental_agreements a ON a.id = b.agreement_id AND a.tenant_id = b.tenant_id
+		LEFT JOIN rental_customers c ON c.id = a.customer_id AND c.tenant_id = b.tenant_id
 		WHERE b.tenant_id=$1 AND b.start_at < $3 AND b.end_at > $2`
 	args := []any{tenantID, f.From.UTC(), f.To.UTC()}
 	n := 4
@@ -676,7 +678,10 @@ func (s *Service) ListAvailability(ctx context.Context, tenantID string, f renta
 	out := make([]rental.VehicleBlock, 0)
 	for rows.Next() {
 		var b rental.VehicleBlock
-		if err := rows.Scan(&b.ID, &b.TenantID, &b.VehicleID, &b.AgreementID, &b.Kind, &b.StartAt, &b.EndAt, &b.Notes, &b.CreatedAt); err != nil {
+		if err := rows.Scan(
+			&b.ID, &b.TenantID, &b.VehicleID, &b.AgreementID, &b.Kind, &b.StartAt, &b.EndAt, &b.Notes, &b.CreatedAt,
+			&b.CustomerID, &b.CustomerName, &b.AgreementStatus,
+		); err != nil {
 			return nil, err
 		}
 		out = append(out, b)
@@ -684,14 +689,173 @@ func (s *Service) ListAvailability(ctx context.Context, tenantID string, f renta
 	return out, rows.Err()
 }
 
-func (s *Service) ensureNoConflictTx(ctx context.Context, tx pgx.Tx, tenantID, vehicleID string, start, end time.Time, excludeAgreementID string) error {
+func (s *Service) loadBlock(ctx context.Context, tenantID, id string) (rental.VehicleBlock, error) {
+	var b rental.VehicleBlock
+	err := s.Pool.QueryRow(ctx, `
+		SELECT b.id, b.tenant_id, b.vehicle_id, COALESCE(b.agreement_id,''), b.kind, b.start_at, b.end_at, b.notes, b.created_at,
+			COALESCE(a.customer_id,''), COALESCE(c.name,''), COALESCE(a.status,'')
+		FROM rental_vehicle_blocks b
+		LEFT JOIN rental_agreements a ON a.id = b.agreement_id AND a.tenant_id = b.tenant_id
+		LEFT JOIN rental_customers c ON c.id = a.customer_id AND c.tenant_id = b.tenant_id
+		WHERE b.id=$1 AND b.tenant_id=$2`, id, tenantID).
+		Scan(
+			&b.ID, &b.TenantID, &b.VehicleID, &b.AgreementID, &b.Kind, &b.StartAt, &b.EndAt, &b.Notes, &b.CreatedAt,
+			&b.CustomerID, &b.CustomerName, &b.AgreementStatus,
+		)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return rental.VehicleBlock{}, apperr.NotFound("rental_vehicle_block")
+	}
+	return b, err
+}
+
+func (s *Service) GetBlock(ctx context.Context, tenantID, id string) (rental.VehicleBlock, error) {
+	return s.loadBlock(ctx, tenantID, id)
+}
+
+func normalizeManualBlockKind(kind string) (string, error) {
+	k := strings.TrimSpace(strings.ToLower(kind))
+	switch k {
+	case rental.BlockMaintenance, rental.BlockBlocked:
+		return k, nil
+	case "":
+		return rental.BlockBlocked, nil
+	default:
+		return "", apperr.Validation("kind must be maintenance or blocked", apperr.FieldIssue{Field: "kind", Issue: "invalid"})
+	}
+}
+
+func (s *Service) CreateBlock(ctx context.Context, tenantID string, in rental.CreateBlockInput) (rental.VehicleBlock, error) {
+	vehicleID := strings.TrimSpace(in.VehicleID)
+	if vehicleID == "" {
+		return rental.VehicleBlock{}, apperr.Validation("vehicleId required", apperr.FieldIssue{Field: "vehicleId", Issue: "required"})
+	}
+	if in.StartAt == nil || in.EndAt == nil {
+		return rental.VehicleBlock{}, apperr.Validation("startAt and endAt required")
+	}
+	if !in.EndAt.After(*in.StartAt) {
+		return rental.VehicleBlock{}, apperr.Validation("endAt must be after startAt")
+	}
+	kind, err := normalizeManualBlockKind(in.Kind)
+	if err != nil {
+		return rental.VehicleBlock{}, err
+	}
+	if err := s.requireVehicle(ctx, tenantID, vehicleID); err != nil {
+		return rental.VehicleBlock{}, err
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return rental.VehicleBlock{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := s.ensureNoConflictTx(ctx, tx, tenantID, vehicleID, *in.StartAt, *in.EndAt, "", ""); err != nil {
+		return rental.VehicleBlock{}, err
+	}
+	now := time.Now().UTC()
+	id := ids.New("rvb")
+	_, err = tx.Exec(ctx, `
+		INSERT INTO rental_vehicle_blocks (id, tenant_id, vehicle_id, agreement_id, kind, start_at, end_at, notes, created_at)
+		VALUES ($1,$2,$3,NULL,$4,$5,$6,$7,$8)`,
+		id, tenantID, vehicleID, kind, in.StartAt.UTC(), in.EndAt.UTC(), strings.TrimSpace(in.Notes), now,
+	)
+	if err != nil {
+		return rental.VehicleBlock{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return rental.VehicleBlock{}, err
+	}
+	return s.loadBlock(ctx, tenantID, id)
+}
+
+func (s *Service) PatchBlock(ctx context.Context, tenantID, id string, in rental.PatchBlockInput) (rental.VehicleBlock, error) {
+	existing, err := s.loadBlock(ctx, tenantID, id)
+	if err != nil {
+		return rental.VehicleBlock{}, err
+	}
+	if strings.TrimSpace(existing.AgreementID) != "" {
+		return rental.VehicleBlock{}, apperr.Validation("agreement-linked blocks are edited via the agreement lifecycle")
+	}
+	vehicleID := existing.VehicleID
+	if in.VehicleID != nil {
+		vehicleID = strings.TrimSpace(*in.VehicleID)
+		if vehicleID == "" {
+			return rental.VehicleBlock{}, apperr.Validation("vehicleId required", apperr.FieldIssue{Field: "vehicleId", Issue: "required"})
+		}
+		if err := s.requireVehicle(ctx, tenantID, vehicleID); err != nil {
+			return rental.VehicleBlock{}, err
+		}
+	}
+	kind := existing.Kind
+	if in.Kind != nil {
+		kind, err = normalizeManualBlockKind(*in.Kind)
+		if err != nil {
+			return rental.VehicleBlock{}, err
+		}
+	}
+	startAt := existing.StartAt
+	endAt := existing.EndAt
+	if in.StartAt != nil {
+		startAt = in.StartAt.UTC()
+	}
+	if in.EndAt != nil {
+		endAt = in.EndAt.UTC()
+	}
+	if !endAt.After(startAt) {
+		return rental.VehicleBlock{}, apperr.Validation("endAt must be after startAt")
+	}
+	notes := existing.Notes
+	if in.Notes != nil {
+		notes = strings.TrimSpace(*in.Notes)
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return rental.VehicleBlock{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := s.ensureNoConflictTx(ctx, tx, tenantID, vehicleID, startAt, endAt, "", id); err != nil {
+		return rental.VehicleBlock{}, err
+	}
+	_, err = tx.Exec(ctx, `
+		UPDATE rental_vehicle_blocks SET vehicle_id=$1, kind=$2, start_at=$3, end_at=$4, notes=$5
+		WHERE id=$6 AND tenant_id=$7 AND agreement_id IS NULL`,
+		vehicleID, kind, startAt, endAt, notes, id, tenantID,
+	)
+	if err != nil {
+		return rental.VehicleBlock{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return rental.VehicleBlock{}, err
+	}
+	return s.loadBlock(ctx, tenantID, id)
+}
+
+func (s *Service) DeleteBlock(ctx context.Context, tenantID, id string) error {
+	existing, err := s.loadBlock(ctx, tenantID, id)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(existing.AgreementID) != "" {
+		return apperr.Validation("agreement-linked blocks are removed via the agreement lifecycle")
+	}
+	tag, err := s.Pool.Exec(ctx, `
+		DELETE FROM rental_vehicle_blocks WHERE id=$1 AND tenant_id=$2 AND agreement_id IS NULL`, id, tenantID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("rental_vehicle_block")
+	}
+	return nil
+}
+
+func (s *Service) ensureNoConflictTx(ctx context.Context, tx pgx.Tx, tenantID, vehicleID string, start, end time.Time, excludeAgreementID, excludeBlockID string) error {
 	var conflictID string
 	err := tx.QueryRow(ctx, `
 		SELECT id FROM rental_vehicle_blocks
 		WHERE tenant_id=$1 AND vehicle_id=$2 AND start_at < $4 AND end_at > $3
-			AND (agreement_id IS NULL OR agreement_id <> $5)
+			AND ($5 = '' OR id <> $5)
+			AND ($6 = '' OR COALESCE(agreement_id,'') <> $6)
 		LIMIT 1`,
-		tenantID, vehicleID, start.UTC(), end.UTC(), excludeAgreementID,
+		tenantID, vehicleID, start.UTC(), end.UTC(), excludeBlockID, excludeAgreementID,
 	).Scan(&conflictID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -1006,7 +1170,7 @@ func (s *Service) ExtendAgreement(ctx context.Context, tenantID, id string, in r
 		return rental.Agreement{}, err
 	}
 	defer tx.Rollback(ctx)
-	if err := s.ensureNoConflictTx(ctx, tx, tenantID, a.VehicleID, *a.StartAt, end, a.ID); err != nil {
+	if err := s.ensureNoConflictTx(ctx, tx, tenantID, a.VehicleID, *a.StartAt, end, a.ID, ""); err != nil {
 		return rental.Agreement{}, err
 	}
 	a.EndAt = &end

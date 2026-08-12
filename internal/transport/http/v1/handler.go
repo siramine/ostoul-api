@@ -408,6 +408,10 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/rental/overdue", h.withAuth(h.listRentalOverdue))
 	h.mux.Handle("GET /api/v1/rental/reports/utilization", h.withAuth(h.listRentalUtilization))
 	h.mux.Handle("GET /api/v1/rental/availability", h.withAuth(h.listRentalAvailability))
+	h.mux.Handle("POST /api/v1/rental/blocks", h.withWrite(h.createRentalBlock))
+	h.mux.Handle("GET /api/v1/rental/blocks/{id}", h.withAuth(h.getRentalBlock))
+	h.mux.Handle("PATCH /api/v1/rental/blocks/{id}", h.withWrite(h.patchRentalBlock))
+	h.mux.Handle("DELETE /api/v1/rental/blocks/{id}", h.withWrite(h.deleteRentalBlock))
 
 	h.mux.Handle("GET /api/v1/school/students", h.withAuth(h.listSchoolStudents))
 	h.mux.Handle("POST /api/v1/school/students", h.withWrite(h.createSchoolStudent))

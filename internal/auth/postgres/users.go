@@ -118,6 +118,7 @@ func (r *UserRepo) PrimaryMembership(ctx context.Context, userID string) (string
 func (r *UserRepo) ListOrgs(ctx context.Context, userID string) ([]auth.Org, error) {
 	rows, err := r.Pool.Query(ctx, `
 		SELECT t.id, t.name, COALESCE(t.plan, ''), m.role,
+			COALESCE(t.currency, 'MAD'),
 			COALESCE(t.report_header, ''), COALESCE(t.report_footer, ''),
 			COALESCE(t.logo_storage_key, '')
 		FROM tenant_memberships m
@@ -132,7 +133,7 @@ func (r *UserRepo) ListOrgs(ctx context.Context, userID string) ([]auth.Org, err
 	for rows.Next() {
 		var o auth.Org
 		var logoKey string
-		if err := rows.Scan(&o.ID, &o.Name, &o.Plan, &o.Role, &o.ReportHeader, &o.ReportFooter, &logoKey); err != nil {
+		if err := rows.Scan(&o.ID, &o.Name, &o.Plan, &o.Role, &o.Currency, &o.ReportHeader, &o.ReportFooter, &logoKey); err != nil {
 			return nil, err
 		}
 		o.LogoKey = logoKey
@@ -150,11 +151,11 @@ func (r *UserRepo) GetOrg(ctx context.Context, tenantID string) (auth.Org, error
 	var o auth.Org
 	var logoKey string
 	err := r.Pool.QueryRow(ctx, `
-		SELECT id, name, COALESCE(plan, ''),
+		SELECT id, name, COALESCE(plan, ''), COALESCE(currency, 'MAD'),
 			COALESCE(report_header, ''), COALESCE(report_footer, ''),
 			COALESCE(logo_storage_key, '')
 		FROM tenants WHERE id=$1`, tenantID).
-		Scan(&o.ID, &o.Name, &o.Plan, &o.ReportHeader, &o.ReportFooter, &logoKey)
+		Scan(&o.ID, &o.Name, &o.Plan, &o.Currency, &o.ReportHeader, &o.ReportFooter, &logoKey)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return auth.Org{}, apperr.NotFound("organization")
@@ -175,6 +176,17 @@ func (r *UserRepo) UpdateOrg(ctx context.Context, tenantID string, in auth.OrgUp
 	if len(name) > 120 {
 		return auth.Org{}, apperr.Validation("name is too long")
 	}
+	currency := strings.ToUpper(strings.TrimSpace(in.Currency))
+	if currency != "" {
+		if len(currency) != 3 {
+			return auth.Org{}, apperr.Validation("currency must be a 3-letter ISO 4217 code")
+		}
+		for _, ch := range currency {
+			if ch < 'A' || ch > 'Z' {
+				return auth.Org{}, apperr.Validation("currency must be a 3-letter ISO 4217 code")
+			}
+		}
+	}
 	var err error
 	var rowsAffected int64
 	if in.ApplyBranding {
@@ -186,9 +198,25 @@ func (r *UserRepo) UpdateOrg(ctx context.Context, tenantID string, in auth.OrgUp
 		if len(footer) > 500 {
 			return auth.Org{}, apperr.Validation("reportFooter is too long")
 		}
-		tag, execErr := r.Pool.Exec(ctx, `
-			UPDATE tenants SET name=$2, report_header=$3, report_footer=$4 WHERE id=$1`,
-			tenantID, name, header, footer)
+		if currency != "" {
+			tag, execErr := r.Pool.Exec(ctx, `
+				UPDATE tenants SET name=$2, report_header=$3, report_footer=$4, currency=$5 WHERE id=$1`,
+				tenantID, name, header, footer, currency)
+			err = execErr
+			if err == nil {
+				rowsAffected = tag.RowsAffected()
+			}
+		} else {
+			tag, execErr := r.Pool.Exec(ctx, `
+				UPDATE tenants SET name=$2, report_header=$3, report_footer=$4 WHERE id=$1`,
+				tenantID, name, header, footer)
+			err = execErr
+			if err == nil {
+				rowsAffected = tag.RowsAffected()
+			}
+		}
+	} else if currency != "" {
+		tag, execErr := r.Pool.Exec(ctx, `UPDATE tenants SET name=$2, currency=$3 WHERE id=$1`, tenantID, name, currency)
 		err = execErr
 		if err == nil {
 			rowsAffected = tag.RowsAffected()

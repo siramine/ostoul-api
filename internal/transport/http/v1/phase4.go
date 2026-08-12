@@ -58,6 +58,7 @@ func (h *Handler) patchOrg(w http.ResponseWriter, r *http.Request) {
 		UpdateBranding bool   `json:"updateBranding"`
 		ReportHeader   string `json:"reportHeader"`
 		ReportFooter   string `json:"reportFooter"`
+		Currency       string `json:"currency"`
 	}
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		httpx.WriteError(w, err)
@@ -71,6 +72,7 @@ func (h *Handler) patchOrg(w http.ResponseWriter, r *http.Request) {
 		ApplyBranding: body.UpdateBranding,
 		ReportHeader:  body.ReportHeader,
 		ReportFooter:  body.ReportFooter,
+		Currency:      body.Currency,
 	})
 	if err != nil {
 		httpx.WriteError(w, err)

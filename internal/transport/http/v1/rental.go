@@ -935,6 +935,157 @@ func (h *Handler) listRentalAvailability(w http.ResponseWriter, r *http.Request)
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
+func (h *Handler) createRentalBlock(w http.ResponseWriter, r *http.Request) {
+	if !h.requireRental(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	svc := h.rentalSvc(w)
+	if svc == nil {
+		return
+	}
+	var raw struct {
+		VehicleID string `json:"vehicleId"`
+		Kind      string `json:"kind"`
+		StartAt   string `json:"startAt"`
+		EndAt     string `json:"endAt"`
+		Notes     string `json:"notes"`
+	}
+	if err := httpx.DecodeJSON(r, &raw); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	in := rental.CreateBlockInput{
+		VehicleID: raw.VehicleID,
+		Kind:      raw.Kind,
+		Notes:     raw.Notes,
+	}
+	if strings.TrimSpace(raw.StartAt) != "" {
+		t, err := time.Parse(time.RFC3339, strings.TrimSpace(raw.StartAt))
+		if err != nil {
+			httpx.WriteError(w, apperr.Validation("startAt must be RFC3339", apperr.FieldIssue{Field: "startAt", Issue: "invalid"}))
+			return
+		}
+		in.StartAt = &t
+	}
+	if strings.TrimSpace(raw.EndAt) != "" {
+		t, err := time.Parse(time.RFC3339, strings.TrimSpace(raw.EndAt))
+		if err != nil {
+			httpx.WriteError(w, apperr.Validation("endAt must be RFC3339", apperr.FieldIssue{Field: "endAt", Issue: "invalid"}))
+			return
+		}
+		in.EndAt = &t
+	}
+	item, err := svc.CreateBlock(r.Context(), tid, in)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.recordAudit(r, tid, "rental.block.create", item.ID)
+	httpx.WriteJSON(w, http.StatusCreated, item)
+}
+
+func (h *Handler) getRentalBlock(w http.ResponseWriter, r *http.Request) {
+	if !h.requireRental(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	svc := h.rentalSvc(w)
+	if svc == nil {
+		return
+	}
+	item, err := svc.GetBlock(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, item)
+}
+
+func (h *Handler) patchRentalBlock(w http.ResponseWriter, r *http.Request) {
+	if !h.requireRental(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	svc := h.rentalSvc(w)
+	if svc == nil {
+		return
+	}
+	var raw struct {
+		VehicleID *string `json:"vehicleId"`
+		Kind      *string `json:"kind"`
+		StartAt   *string `json:"startAt"`
+		EndAt     *string `json:"endAt"`
+		Notes     *string `json:"notes"`
+	}
+	if err := httpx.DecodeJSON(r, &raw); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	in := rental.PatchBlockInput{
+		VehicleID: raw.VehicleID,
+		Kind:      raw.Kind,
+		Notes:     raw.Notes,
+	}
+	if raw.StartAt != nil {
+		t, err := time.Parse(time.RFC3339, strings.TrimSpace(*raw.StartAt))
+		if err != nil {
+			httpx.WriteError(w, apperr.Validation("startAt must be RFC3339", apperr.FieldIssue{Field: "startAt", Issue: "invalid"}))
+			return
+		}
+		in.StartAt = &t
+	}
+	if raw.EndAt != nil {
+		t, err := time.Parse(time.RFC3339, strings.TrimSpace(*raw.EndAt))
+		if err != nil {
+			httpx.WriteError(w, apperr.Validation("endAt must be RFC3339", apperr.FieldIssue{Field: "endAt", Issue: "invalid"}))
+			return
+		}
+		in.EndAt = &t
+	}
+	item, err := svc.PatchBlock(r.Context(), tid, r.PathValue("id"), in)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.recordAudit(r, tid, "rental.block.patch", item.ID)
+	httpx.WriteJSON(w, http.StatusOK, item)
+}
+
+func (h *Handler) deleteRentalBlock(w http.ResponseWriter, r *http.Request) {
+	if !h.requireRental(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	svc := h.rentalSvc(w)
+	if svc == nil {
+		return
+	}
+	id := r.PathValue("id")
+	if err := svc.DeleteBlock(r.Context(), tid, id); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.recordAudit(r, tid, "rental.block.delete", id)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (h *Handler) listRentalCharges(w http.ResponseWriter, r *http.Request) {
 	if !h.requireRental(w, r) {
 		return

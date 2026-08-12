@@ -178,6 +178,18 @@ func (m *memRental) CloseAgreement(ctx context.Context, tenantID, id string) (re
 func (m *memRental) ListAvailability(context.Context, string, rental.AvailabilityFilter) ([]rental.VehicleBlock, error) {
 	return nil, nil
 }
+func (m *memRental) CreateBlock(context.Context, string, rental.CreateBlockInput) (rental.VehicleBlock, error) {
+	return rental.VehicleBlock{}, apperr.Unavailable("not implemented")
+}
+func (m *memRental) GetBlock(context.Context, string, string) (rental.VehicleBlock, error) {
+	return rental.VehicleBlock{}, apperr.NotFound("rental_vehicle_block")
+}
+func (m *memRental) PatchBlock(context.Context, string, string, rental.PatchBlockInput) (rental.VehicleBlock, error) {
+	return rental.VehicleBlock{}, apperr.NotFound("rental_vehicle_block")
+}
+func (m *memRental) DeleteBlock(context.Context, string, string) error {
+	return apperr.NotFound("rental_vehicle_block")
+}
 func (m *memRental) CheckoutAgreement(context.Context, string, string, string, rental.CheckoutInput) (rental.Checkout, error) {
 	return rental.Checkout{}, apperr.Unavailable("not implemented")
 }

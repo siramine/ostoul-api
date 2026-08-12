@@ -40,6 +40,9 @@ func (m *memOrgs) UpdateOrg(_ context.Context, tenantID string, in auth.OrgUpdat
 		o.ReportHeader = strings.TrimSpace(in.ReportHeader)
 		o.ReportFooter = strings.TrimSpace(in.ReportFooter)
 	}
+	if cur := strings.ToUpper(strings.TrimSpace(in.Currency)); cur != "" {
+		o.Currency = cur
+	}
 	m.byID[tenantID] = o
 	return o, nil
 }

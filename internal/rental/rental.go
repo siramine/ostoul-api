@@ -122,15 +122,34 @@ type OverdueAgreement struct {
 
 // VehicleBlock reserves a vehicle window for availability.
 type VehicleBlock struct {
-	ID          string    `json:"id"`
-	TenantID    string    `json:"tenantId"`
-	VehicleID   string    `json:"vehicleId"`
-	AgreementID string    `json:"agreementId,omitempty"`
-	Kind        string    `json:"kind"`
-	StartAt     time.Time `json:"startAt"`
-	EndAt       time.Time `json:"endAt"`
-	Notes       string    `json:"notes,omitempty"`
-	CreatedAt   time.Time `json:"createdAt"`
+	ID               string    `json:"id"`
+	TenantID         string    `json:"tenantId"`
+	VehicleID        string    `json:"vehicleId"`
+	AgreementID      string    `json:"agreementId,omitempty"`
+	Kind             string    `json:"kind"`
+	StartAt          time.Time `json:"startAt"`
+	EndAt            time.Time `json:"endAt"`
+	Notes            string    `json:"notes,omitempty"`
+	CreatedAt        time.Time `json:"createdAt"`
+	CustomerID       string    `json:"customerId,omitempty"`
+	CustomerName     string    `json:"customerName,omitempty"`
+	AgreementStatus  string    `json:"agreementStatus,omitempty"`
+}
+
+type CreateBlockInput struct {
+	VehicleID string     `json:"vehicleId"`
+	Kind      string     `json:"kind"`
+	StartAt   *time.Time `json:"startAt"`
+	EndAt     *time.Time `json:"endAt"`
+	Notes     string     `json:"notes"`
+}
+
+type PatchBlockInput struct {
+	VehicleID *string    `json:"vehicleId"`
+	Kind      *string    `json:"kind"`
+	StartAt   *time.Time `json:"startAt"`
+	EndAt     *time.Time `json:"endAt"`
+	Notes     *string    `json:"notes"`
 }
 
 type CreateCustomerInput struct {
@@ -475,6 +494,10 @@ type Service interface {
 	CloseAgreement(ctx context.Context, tenantID, id string) (Agreement, error)
 
 	ListAvailability(ctx context.Context, tenantID string, f AvailabilityFilter) ([]VehicleBlock, error)
+	CreateBlock(ctx context.Context, tenantID string, in CreateBlockInput) (VehicleBlock, error)
+	GetBlock(ctx context.Context, tenantID, id string) (VehicleBlock, error)
+	PatchBlock(ctx context.Context, tenantID, id string, in PatchBlockInput) (VehicleBlock, error)
+	DeleteBlock(ctx context.Context, tenantID, id string) error
 
 	CheckoutAgreement(ctx context.Context, tenantID, id, actorID string, in CheckoutInput) (Checkout, error)
 	GetCheckout(ctx context.Context, tenantID, agreementID string) (Checkout, error)

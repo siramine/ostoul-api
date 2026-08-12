@@ -54,6 +54,8 @@ type OrgUpdate struct {
 	ApplyBranding bool
 	ReportHeader  string
 	ReportFooter  string
+	// Currency, when non-empty, updates the tenant default ISO 4217 code.
+	Currency string
 }
 
 // OrgProfile loads and updates the current organization's profile fields.
@@ -92,6 +94,7 @@ type Org struct {
 	Plan         string `json:"plan,omitempty"`
 	Role         string `json:"role,omitempty"`
 	HQ           string `json:"hq,omitempty"`
+	Currency     string `json:"currency,omitempty"`
 	ReportHeader string `json:"reportHeader,omitempty"`
 	ReportFooter string `json:"reportFooter,omitempty"`
 	HasLogo      bool   `json:"hasLogo,omitempty"`

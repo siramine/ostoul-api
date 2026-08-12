@@ -124,8 +124,8 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | GET/POST | `/feature-flags` | implemented | |
 | PATCH/DELETE | `/feature-flags/{id}` | implemented | |
 | GET/POST | `/gdpr/requests` | implemented | Worker completes/holds; export stores artifact (I14) |
-| GET | `/orgs` | implemented | Orgs the user can access (includes branding fields when set) |
-| PATCH | `/orgs` | implemented | Admin; name always; `updateBranding` + header/footer needs `org_branding` |
+| GET | `/orgs` | implemented | Orgs the user can access (includes branding fields + `currency` when set) |
+| PATCH | `/orgs` | implemented | Admin; name always; optional `currency` (ISO 4217); `updateBranding` + header/footer needs `org_branding` |
 | PUT/DELETE | `/orgs/logo` | implemented | Admin + `org_branding`; jpeg/png/webp |
 | GET | `/orgs/logo` | implemented | Authenticated tenant member; inline image |
 | GET/POST | `/saved-views` | implemented | O10; user list presets; requires `saved_views`; `?view=` required on list |
@@ -264,7 +264,11 @@ Source of truth for registration: `internal/transport/http/v1/handler.go` `route
 | POST | `/rental/stolen/{id}/immobilize` | implemented | Create + link immobilize request for open case (speed/capability gated) |
 | GET | `/rental/overdue` | implemented | Active agreements past endAt + grace |
 | GET | `/rental/reports/utilization` | implemented | `?from=&to=` RFC3339; optional `branchId`, `vehicleId`, `format=csv` |
-| GET | `/rental/availability` | implemented | `?from=&to=` RFC3339; optional `branchId`, `vehicleId` |
+| GET | `/rental/availability` | implemented | `?from=&to=` RFC3339; optional `branchId`, `vehicleId`; enriches customer/agreement when linked |
+| POST | `/rental/blocks` | implemented | Manual `maintenance`/`blocked` window (conflict-checked) |
+| GET | `/rental/blocks/{id}` | implemented | |
+| PATCH | `/rental/blocks/{id}` | implemented | Manual blocks only; agreement-linked blocks use agreement lifecycle |
+| DELETE | `/rental/blocks/{id}` | implemented | Manual blocks only |
 | GET/POST | `/school/students` | implemented | Entitlement `school_transport` (Pro+); O12 S1 |
 | GET/PATCH | `/school/students/{id}` | implemented | |
 | GET/POST | `/school/students/{id}/guardians` | implemented | Link guardian; list links |
