@@ -1538,6 +1538,9 @@ paths:
       - name: Idempotency-Key
         in: header
         schema: { type: string }
+        description: |
+          Optional claim key (`http:job-status`). Duplicate → 409.
+          ostoul-web Driver paths always send a key (IPC W9).
     post:
       operationId: setJobStatus
       x-ostoul-status: implemented
@@ -1984,9 +1987,19 @@ paths:
       x-ostoul-status: implemented
       tags: [Dispatch]
       summary: Submit pre-trip DVIR
+      description: |
+        Optional `Idempotency-Key` header claims via processed_events (`http:dvir`).
+        Duplicate key → 409 `idempotency_conflict` (offline queue treat as already synced).
+        ostoul-web Driver paths always send a key (IPC W9).
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          schema: { type: string }
       responses:
         '201':
           description: Created
+        '409':
+          description: Idempotency conflict
 
   /fuel-logs:
     get:

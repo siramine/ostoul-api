@@ -182,7 +182,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET/POST | `/jobs` | implemented | Entitlement `dispatch`; list/create jobs; optional requiredPayloadKg / requiredLicenseClass |
 | GET/PATCH | `/jobs/{id}` | implemented | |
 | POST | `/jobs/{id}/assign` | implemented | Gates → 409 + blockers (incl. capacity/licence O8) |
-| POST | `/jobs/{id}/status` | implemented | Optional `failureReasonCode` when failing |
+| POST | `/jobs/{id}/status` | implemented | Optional `failureReasonCode` when failing; optional `Idempotency-Key` (web always sends; IPC W9) |
 | GET/POST | `/dispatch/templates` | implemented | Entitlement `dispatch_ops` (Pro+); materialize via CreateJob |
 | PATCH/DELETE | `/dispatch/templates/{id}` | implemented | |
 | POST | `/dispatch/templates/{id}/materialize` | implemented | Emits existing `job.created` |
@@ -364,7 +364,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | PATCH | `/auth/me/locale` | implemented | `en`\|`fr` |
 | GET | `/ops/can-assign` | implemented | Gate preview |
 | GET | `/dvir/templates` | implemented | |
-| POST | `/dvir` | implemented | |
+| POST | `/dvir` | implemented | Optional `Idempotency-Key` (`http:dvir`); web always sends (IPC W9) |
 | GET | `/vehicles/{id}/dvir` | implemented | |
 | POST | `/vehicles/{id}/schedule-service` | implemented | Creates work order |
 | POST | `/vehicles/{id}/hitch\|unhitch` | implemented | Trailer hitch |

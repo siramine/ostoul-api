@@ -708,6 +708,9 @@ func (h *Handler) submitDVIR(w http.ResponseWriter, r *http.Request) {
 	if body.DriverID == "" {
 		body.DriverID = h.actorDriverID(r)
 	}
+	if !h.claimHTTPIdempotency(w, r, "http:dvir") {
+		return
+	}
 	out, err := h.deps.Dispatch.SubmitDVIR(r.Context(), tid, body)
 	if err != nil {
 		httpx.WriteError(w, err)

@@ -390,7 +390,7 @@ All must be true:
 - [x] Compliance filing statuses exist end-to-end
 - [x] Fuel probe drop → alert path demoable on seed/sim
 - [x] Web Push optional path documented; works when VAPID set
-- [ ] PWA installable; Driver offline queue happy path
+- [x] PWA installable; Driver offline queue happy path
 - [x] Trial banner + expiry behavior demoable
 - [ ] OTel optional path documented
 - [x] Entitlement matrix + enforcement tests green
@@ -423,7 +423,7 @@ All must be true:
 2. **MFA + SSO:** skip TOTP when IdP asserts `amr`/`acr`, or always require Ostoul MFA for Admin?
 3. **IFTA naming:** keep `/compliance/ifta` paths for Morocco mileage packages, or rename to `/compliance/jurisdictions` with redirect?
 4. **Scoring weights:** product defaults for overspeed vs harsh vs idle (lock in feature doc).
-5. **PWA offline scope:** Driver-only queue vs also Dispatcher job create (recommend Driver-only MVP).
+5. **PWA offline scope:** Driver-only queue vs also Dispatcher job create — **locked Driver-only (Q5 / D9)** in [ops-pwa.md](features/ops-pwa.md).
 
 Resolve in feature docs before coding the affected wave.
 
@@ -441,7 +441,7 @@ Resolve in feature docs before coding the affected wave.
 | W6 Device signals | done | fleet-reliability.md | Traccar attr aliases + VCS on devices/reliability; Connectivity null → — |
 | W7 Fuel probes | done | fuel-probes.md | VCS fuel_level_pct + worker fuel_sudden_drop / fuel.probe.drop + GET /fuel/probe/series |
 | W8 Alerts + Web Push | done | alert-rules-webpush.md | Rule catalog + VAPID webpush fan-out; geofence rule-gated; fuel_sudden_drop eval in W7 |
-| W9 Ops PWA | planned | ops-pwa.md | |
+| W9 Ops PWA | done | ops-pwa.md | vite-plugin-pwa + IndexedDB Driver queue (job status/DVIR) + offline banner; Web Push via PWA SW |
 | W10 Trials | done | billing-trials.md | trial_ends_at + countdown API; expire→subscription_inactive; Billing + shell banner CTAs |
 | W11 OTel | planned | otel-tracing.md | |
 | W12 Entitlements | done | entitlement-matrix.md | Enforce core fleet/alerts/trips/dispatch + sold add-ons; denial + registration lint tests |
