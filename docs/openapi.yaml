@@ -557,6 +557,8 @@ paths:
                   type: boolean
                 sms:
                   type: boolean
+                webpush:
+                  type: boolean
       responses:
         '200':
           description: Updated prefs
@@ -564,6 +566,65 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NotificationPrefs'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /auth/me/web-push:
+    post:
+      operationId: registerWebPush
+      x-ostoul-status: implemented
+      tags: [Auth]
+      summary: Register or upsert a browser Web Push subscription
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [endpoint, keys]
+              properties:
+                endpoint:
+                  type: string
+                keys:
+                  type: object
+                  required: [p256dh, auth]
+                  properties:
+                    p256dh:
+                      type: string
+                    auth:
+                      type: string
+                userAgent:
+                  type: string
+      responses:
+        '200':
+          description: Stored subscription
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebPushSubscription'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+    delete:
+      operationId: unregisterWebPush
+      x-ostoul-status: implemented
+      tags: [Auth]
+      summary: Unregister a Web Push subscription (omit endpoint to clear all)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                endpoint:
+                  type: string
+      responses:
+        '204':
+          description: Unregistered
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -677,6 +738,10 @@ paths:
       x-ostoul-status: implemented
       tags: [Billing]
       summary: Current tenant plan and entitlements
+      description: |
+        Returns plan entitlements, Stripe availability flags, and trial countdown fields when
+        `status=trialing` (`trialEndsAt`, `trialDaysLeft`). Expired trials are persisted as
+        `expired` and still readable here (billing routes stay reachable).
       responses:
         '200':
           description: Subscription
@@ -757,6 +822,9 @@ paths:
       x-ostoul-status: implemented
       tags: [Billing]
       summary: Admin set tenant plan (manual path when Stripe unset)
+      description: |
+        May set `status=trialing` with `trialEndsAt` (IPC W10 / D10). When Stripe is configured,
+        requires break-glass (`OSTOUL_ALLOW_BILLING_PLAN_PATCH` + `X-Ostoul-Break-Glass: billing-plan`).
       requestBody:
         required: true
         content:
@@ -768,6 +836,13 @@ paths:
                 plan:
                   type: string
                   enum: [starter, professional, enterprise]
+                status:
+                  type: string
+                  enum: [active, trialing]
+                trialEndsAt:
+                  type: string
+                  format: date-time
+                  description: Required when status is trialing; must be in the future
       responses:
         '200':
           description: Updated subscription
@@ -782,7 +857,7 @@ paths:
       x-ostoul-status: implemented
       tags: [Billing]
       summary: Stripe webhook (signature verified)
-      description: Syncs plan/status/period from checkout.session.completed and customer.subscription.* events.
+      description: Syncs plan/status/period/trial from checkout.session.completed and customer.subscription.* events (including Stripe `trialing` + `trial_end`).
       security: []
       responses:
         '200':
@@ -1930,6 +2005,49 @@ paths:
         '201':
           description: Created (varianceL / varianceTip when comparable)
 
+  /fuel/probe/series:
+    get:
+      operationId: getFuelProbeSeries
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      summary: Tank level probe series (IPC W7)
+      description: |
+        Bucketed fuel probe % from position attributes plus VCS current level.
+        Requires entitlement `fuel_analytics`. Does not invent values when attrs absent.
+      parameters:
+        - name: vehicleId
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: bucket
+          in: query
+          schema:
+            type: string
+            enum: [5m, 15m, 1h]
+            default: 15m
+      responses:
+        '200':
+          description: Probe series
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FuelProbeSeries'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /map/cities:
     get:
       operationId: listMapCities
@@ -2418,6 +2536,150 @@ paths:
       responses:
         '200':
           description: File stream
+
+  /drivers/{driverId}/safety:
+    parameters:
+      - $ref: '#/components/parameters/DriverId'
+    get:
+      operationId: getDriverSafety
+      tags: [Drivers]
+      summary: Today's driver safety score (IPC W4)
+      description: Entitlement `driver_safety` (Enterprise). Score is null when no daily row exists.
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Daily safety summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DriverSafetySummary'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /drivers/{driverId}/safety/history:
+    parameters:
+      - $ref: '#/components/parameters/DriverId'
+    get:
+      operationId: getDriverSafetyHistory
+      tags: [Drivers]
+      summary: Driver safety score history
+      x-ostoul-status: implemented
+      parameters:
+        - name: from
+          in: query
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          schema: { type: string, format: date }
+        - name: days
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 366, default: 30 }
+      responses:
+        '200':
+          description: History rows
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DriverSafetyHistoryItem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /coaching:
+    get:
+      operationId: listDriverCoaching
+      tags: [Drivers]
+      summary: List driver coaching items
+      x-ostoul-status: implemented
+      parameters:
+        - name: driverId
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, acknowledged, done, dismissed]
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Paged coaching items
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DriverCoachingItem'
+                  total: { type: integer }
+                  page: { type: integer }
+                  pageSize: { type: integer }
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createDriverCoaching
+      tags: [Drivers]
+      summary: Create manual coaching item
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [driverId]
+              properties:
+                driverId: { type: string }
+                alertId: { type: string }
+                notes: { type: string }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DriverCoachingItem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /coaching/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      operationId: patchDriverCoaching
+      tags: [Drivers]
+      summary: Update coaching status or notes
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum: [open, acknowledged, done, dismissed]
+                notes: { type: string }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DriverCoachingItem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /drivers/{driverId}/training:
     parameters:
@@ -9442,10 +9704,13 @@ components:
           $ref: '#/components/schemas/NotificationPrefs'
         providers:
           $ref: '#/components/schemas/NotifyProviders'
+        vapidPublicKey:
+          type: string
+          description: Present when Web Push VAPID is configured on this process
 
     NotificationPrefs:
       type: object
-      required: [email, sms]
+      required: [email, sms, webpush]
       properties:
         email:
           type: boolean
@@ -9453,10 +9718,13 @@ components:
         sms:
           type: boolean
           description: Reserved for user SMS digests (driver SMS uses driver phone)
+        webpush:
+          type: boolean
+          description: Send alert fan-out via Web Push when VAPID is configured
 
     NotifyProviders:
       type: object
-      required: [email, sms]
+      required: [email, sms, webpush]
       properties:
         email:
           type: boolean
@@ -9464,6 +9732,27 @@ components:
         sms:
           type: boolean
           description: True when Twilio SID/token/from are set
+        webpush:
+          type: boolean
+          description: True when OSTOUL_VAPID_PUBLIC_KEY + PRIVATE_KEY are set
+
+    WebPushSubscription:
+      type: object
+      properties:
+        id:
+          type: string
+        tenantId:
+          type: string
+        userId:
+          type: string
+        endpoint:
+          type: string
+        p256dh:
+          type: string
+        auth:
+          type: string
+        userAgent:
+          type: string
 
     Org:
       type: object
@@ -9977,6 +10266,46 @@ components:
           items:
             type: number
 
+    FuelProbeSeries:
+      type: object
+      required: [vehicleId, from, to, bucket, capFuelProbe, points]
+      properties:
+        vehicleId:
+          type: string
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        bucket:
+          type: string
+          enum: [5m, 15m, 1h]
+        currentPct:
+          type: [number, 'null']
+        currentUpdatedAt:
+          type: [string, 'null']
+          format: date-time
+        capFuelProbe:
+          type: boolean
+        points:
+          type: array
+          items:
+            type: object
+            required: [t, avgPct, minPct, maxPct, samples]
+            properties:
+              t:
+                type: string
+                format: date-time
+              avgPct:
+                type: number
+              minPct:
+                type: number
+              maxPct:
+                type: number
+              samples:
+                type: integer
+
     Alert:
       type: object
       required: [id, severity, type, plate, time, status]
@@ -10064,7 +10393,7 @@ components:
           type: string
         ruleType:
           type: string
-          description: overspeed | idle_timeout | harsh_braking | offline | geofence
+          description: overspeed | idle_timeout | harsh_braking | offline | geofence_enter | geofence_exit | battery_low | ext_power_lost | fuel_sudden_drop
         threshold:
           type: number
           description: Rule-specific threshold (km/h, minutes, etc.)
@@ -10085,7 +10414,7 @@ components:
 
     Driver:
       type: object
-      required: [id, name, status, phone, license, safetyScore]
+      required: [id, name, status, phone, license]
       properties:
         id:
           type: string
@@ -10101,11 +10430,60 @@ components:
           type: string
         license:
           $ref: '#/components/schemas/LicenseStatus'
+        safety:
+          type: [integer, 'null']
+          description: Today's UTC daily score from driver_score_daily; null when no row (IPC W4)
         safetyScore:
-          type: number
+          type: [number, 'null']
+          description: Deprecated alias; prefer safety
+          deprecated: true
         lastTripAt:
           type: [string, 'null']
           format: date-time
+
+    DriverSafetyComponents:
+      type: object
+      properties:
+        overspeed: { type: integer }
+        harshBraking: { type: integer }
+        idleTimeout: { type: integer }
+        deduction: { type: integer }
+
+    DriverSafetySummary:
+      type: object
+      required: [driverId, date, components]
+      properties:
+        driverId: { type: string }
+        date: { type: string, format: date }
+        score: { type: [integer, 'null'] }
+        components:
+          $ref: '#/components/schemas/DriverSafetyComponents'
+        updatedAt: { type: string, format: date-time }
+        openCoachingCount: { type: integer }
+
+    DriverSafetyHistoryItem:
+      type: object
+      required: [date, score, components]
+      properties:
+        date: { type: string, format: date }
+        score: { type: integer }
+        components:
+          $ref: '#/components/schemas/DriverSafetyComponents'
+
+    DriverCoachingItem:
+      type: object
+      required: [id, driverId, status, notes, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        driverId: { type: string }
+        alertId: { type: string }
+        status:
+          type: string
+          enum: [open, acknowledged, done, dismissed]
+        scoreDate: { type: string, format: date }
+        notes: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
 
     DriverDetail:
       allOf:
@@ -10636,10 +11014,21 @@ components:
           type: string
         signal:
           type: number
-          description: Percent
+          nullable: true
+          description: GSM/signal from vehicle_current_state (null when not reported)
         battery:
           type: number
-          description: Percent
+          nullable: true
+          description: Battery percent from vehicle_current_state (null when not reported)
+        extPower:
+          type: boolean
+          nullable: true
+          description: External power from vehicle_current_state (null when not reported)
+        diagUpdatedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Last diagnostic attribute extract time from vehicle_current_state
         lastMessageAt:
           type: string
           format: date-time
@@ -11259,6 +11648,13 @@ components:
           format: date-time
         cancelAtPeriodEnd:
           type: boolean
+        trialEndsAt:
+          type: string
+          format: date-time
+          description: Present when a trial end is set (IPC W10)
+        trialDaysLeft:
+          type: integer
+          description: Ceiling days remaining while status is trialing; 0 when ended
         checkoutAvailable:
           type: boolean
         portalAvailable:

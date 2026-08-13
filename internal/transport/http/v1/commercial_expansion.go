@@ -7,6 +7,7 @@ import (
 
 	"github.com/ostoul/ostoul-api/internal/auth"
 	"github.com/ostoul/ostoul-api/internal/billing"
+	"github.com/ostoul/ostoul-api/internal/fuelanalytics"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
 	"github.com/ostoul/ostoul-api/internal/reports"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
@@ -274,6 +275,38 @@ func (h *Handler) fuelAnalyticsByVehicle(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) fuelProbeSeries(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementFuelAnalytics) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.FuelAnalytics == nil {
+		httpx.WriteError(w, apperr.Unavailable("fuel analytics unavailable"))
+		return
+	}
+	from, to := parseFromTo(r)
+	// Default last 24h for probe series when client omits range (parseFromTo may use 30d).
+	if r.URL.Query().Get("from") == "" && r.URL.Query().Get("to") == "" {
+		to = time.Now().UTC()
+		from = to.Add(-24 * time.Hour)
+	}
+	out, err := h.deps.FuelAnalytics.ProbeSeries(r.Context(), tid, fuelanalytics.ProbeSeriesOpts{
+		VehicleID: r.URL.Query().Get("vehicleId"),
+		From:      from,
+		To:        to,
+		Bucket:    r.URL.Query().Get("bucket"),
+	})
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 func (h *Handler) patchLocale(w http.ResponseWriter, r *http.Request) {

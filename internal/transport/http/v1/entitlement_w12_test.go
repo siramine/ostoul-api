@@ -46,7 +46,7 @@ func (b denyEntBilling) CreatePortalSession(context.Context, string, string) (bi
 }
 func (b denyEntBilling) HandleStripeWebhook(context.Context, []byte, string) error { return nil }
 func (b denyEntBilling) EnsureQuota(context.Context, string, string) error         { return nil }
-func (b denyEntBilling) SetPlan(context.Context, string, string) (billing.Subscription, error) {
+func (b denyEntBilling) SetPlan(context.Context, string, billing.PlanUpdate) (billing.Subscription, error) {
 	return billing.Subscription{}, apperr.Unavailable("not configured")
 }
 func (b denyEntBilling) ProviderConfigured() bool { return false }
@@ -135,6 +135,7 @@ func TestSoldAddonStarterVsProDenial(t *testing.T) {
 		{"reliability", http.MethodGet, "/api/v1/reliability/summary", "pro"},
 		{"scheduled_reports", http.MethodGet, "/api/v1/report-schedules", "pro"},
 		{"fuel_analytics", http.MethodGet, "/api/v1/fuel/analytics/summary", "pro"},
+		{"fuel_analytics", http.MethodGet, "/api/v1/fuel/probe/series?vehicleId=veh_probe", "pro"},
 		{"install_workflow", http.MethodGet, "/api/v1/installations", "pro"},
 		{"hardware_stock", http.MethodGet, "/api/v1/hardware-stock/items", "pro"},
 		{"warranty", http.MethodGet, "/api/v1/warranties", "pro"},
@@ -152,6 +153,7 @@ func TestSoldAddonStarterVsProDenial(t *testing.T) {
 		{"branches", http.MethodGet, "/api/v1/branches", "ent"},
 		{"custom_roles", http.MethodGet, "/api/v1/roles", "ent"},
 		{"data_governance", http.MethodGet, "/api/v1/retention-settings", "ent"},
+		{"driver_safety", http.MethodGet, "/api/v1/drivers/drv_1/safety", "ent"},
 	}
 
 	for _, tc := range cases {

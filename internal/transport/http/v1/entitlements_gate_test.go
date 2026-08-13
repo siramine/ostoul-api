@@ -89,9 +89,9 @@ type stripePlanBilling struct {
 
 func (b *stripePlanBilling) ProviderConfigured() bool { return b.configured }
 
-func (b *stripePlanBilling) SetPlan(_ context.Context, tenantID, plan string) (billing.Subscription, error) {
+func (b *stripePlanBilling) SetPlan(_ context.Context, tenantID string, in billing.PlanUpdate) (billing.Subscription, error) {
 	b.setCalls++
-	b.planByTenant[tenantID] = billing.NormalizePlan(plan)
+	b.planByTenant[tenantID] = billing.NormalizePlan(in.Plan)
 	return b.GetSubscription(context.Background(), tenantID)
 }
 

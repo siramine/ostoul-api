@@ -15,11 +15,12 @@ import (
 	"github.com/ostoul/ostoul-api/internal/bootstrap"
 	"github.com/ostoul/ostoul-api/internal/branches"
 	"github.com/ostoul/ostoul-api/internal/catalog"
+	"github.com/ostoul/ostoul-api/internal/compliancefiling"
 	"github.com/ostoul/ostoul-api/internal/devices"
 	"github.com/ostoul/ostoul-api/internal/dispatch"
 	"github.com/ostoul/ostoul-api/internal/dispatchops"
-	"github.com/ostoul/ostoul-api/internal/compliancefiling"
 	"github.com/ostoul/ostoul-api/internal/drivercompliance"
+	"github.com/ostoul/ostoul-api/internal/driversafety"
 	"github.com/ostoul/ostoul-api/internal/exports"
 	"github.com/ostoul/ostoul-api/internal/flags"
 	"github.com/ostoul/ostoul-api/internal/fleets"
@@ -80,26 +81,26 @@ type Dependencies struct {
 	AuthSvc    *auth.AppService
 	Membership auth.UserLookup
 	// Orgs updates tenant display profile (optional; nil when store is memory-only).
-	Orgs               auth.OrgProfile
-	Fleets             fleets.Service
-	Vehicles           vehicles.Service
-	Devices            devices.Service
-	Alerts             alerts.Service
-	Trips              trips.Service
-	Geofences          geofences.Service
-	Analytics          analytics.Service
-	Reliability        reliability.Service
-	TrackingLinks      trackinglinks.Service
-	Onboarding         onboarding.Service
-	Reports            reports.Service
-	FuelAnalytics      fuelanalytics.Service
-	Installations      installations.Service
-	Inventory          inventory.Service
-	Warranty           warranty.Service
-	Support            support.Service
-	Rental             rental.Service
-	School             school.Service
-	Immobilize         immobilize.Service
+	Orgs          auth.OrgProfile
+	Fleets        fleets.Service
+	Vehicles      vehicles.Service
+	Devices       devices.Service
+	Alerts        alerts.Service
+	Trips         trips.Service
+	Geofences     geofences.Service
+	Analytics     analytics.Service
+	Reliability   reliability.Service
+	TrackingLinks trackinglinks.Service
+	Onboarding    onboarding.Service
+	Reports       reports.Service
+	FuelAnalytics fuelanalytics.Service
+	Installations installations.Service
+	Inventory     inventory.Service
+	Warranty      warranty.Service
+	Support       support.Service
+	Rental        rental.Service
+	School        school.Service
+	Immobilize    immobilize.Service
 	// Pipeline accepts normalized telemetry (Traccar + school phone GPS). Optional in tests.
 	Pipeline           *ingestion.Pipeline
 	Branches           branches.Service
@@ -107,6 +108,7 @@ type Dependencies struct {
 	Maintenance        maintenance.Service
 	DriverCompliance   drivercompliance.Service
 	ComplianceFilings  compliancefiling.Service
+	DriverSafety       driversafety.Service
 	DispatchOps        dispatchops.Service
 	SavedViews         savedviews.Service
 	Retention          retention.Service
@@ -115,8 +117,8 @@ type Dependencies struct {
 	AuthLoginLimiter   ratelimit.KeyLimiter
 	// SchoolPosLimiter rate-limits driver phone GPS ingest (per tenant:driver:run).
 	SchoolPosLimiter ratelimit.KeyLimiter
-	Env                string
-	WSAllowedOrigins   []string
+	Env              string
+	WSAllowedOrigins []string
 	// SignupEnabled gates public self-serve signup (Tier C). False when Signup is nil.
 	SignupEnabled bool
 	// AllowBillingPlanPatch enables break-glass Admin PATCH /billing/plan when Stripe is configured.
@@ -221,6 +223,8 @@ func (h *Handler) routes() {
 	h.mux.HandleFunc("POST /api/v1/auth/sso/callback", h.ssoCallback)
 	h.mux.Handle("GET /api/v1/auth/me", h.withAuth(h.me))
 	h.mux.Handle("PATCH /api/v1/auth/me/notification-prefs", h.withAuth(h.patchNotificationPrefs))
+	h.mux.Handle("POST /api/v1/auth/me/web-push", h.withAuth(h.registerWebPush))
+	h.mux.Handle("DELETE /api/v1/auth/me/web-push", h.withAuth(h.unregisterWebPush))
 	h.mux.Handle("POST /api/v1/auth/logout", h.withAuth(h.logout))
 	h.mux.Handle("POST /api/v1/auth/revoke-all", h.withAuth(h.revokeAllTokens))
 	h.mux.Handle("GET /api/v1/orgs", h.withAuth(h.listOrgs))
@@ -329,6 +333,7 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/report-runs/{id}/html", h.withAdmin(h.getReportRunHTML))
 	h.mux.Handle("GET /api/v1/fuel/analytics/summary", h.withAuth(h.fuelAnalyticsSummary))
 	h.mux.Handle("GET /api/v1/fuel/analytics/by-vehicle", h.withAuth(h.fuelAnalyticsByVehicle))
+	h.mux.Handle("GET /api/v1/fuel/probe/series", h.withAuth(h.fuelProbeSeries))
 	h.mux.Handle("GET /api/v1/fuel/imports/template", h.withAuth(h.getFuelImportTemplate))
 	h.mux.Handle("GET /api/v1/fuel/imports", h.withAuth(h.listFuelImports))
 	h.mux.Handle("POST /api/v1/fuel/imports", h.withWrite(h.createFuelImport))
@@ -625,6 +630,11 @@ func (h *Handler) routes() {
 	h.mux.Handle("POST /api/v1/drivers/{id}/incidents", h.withWrite(h.createDriverIncident))
 	h.mux.Handle("PATCH /api/v1/drivers/{id}/incidents/{incidentId}", h.withWrite(h.patchDriverIncident))
 	h.mux.Handle("DELETE /api/v1/drivers/{id}/incidents/{incidentId}", h.withWrite(h.deleteDriverIncident))
+	h.mux.Handle("GET /api/v1/drivers/{id}/safety", h.withAuth(h.getDriverSafety))
+	h.mux.Handle("GET /api/v1/drivers/{id}/safety/history", h.withAuth(h.getDriverSafetyHistory))
+	h.mux.Handle("GET /api/v1/coaching", h.withAuth(h.listCoaching))
+	h.mux.Handle("POST /api/v1/coaching", h.withWrite(h.createCoaching))
+	h.mux.Handle("PATCH /api/v1/coaching/{id}", h.withWrite(h.patchCoaching))
 	h.mux.Handle("POST /api/v1/driver-messages/{id}/read", h.withDriverWrite(h.markDriverMessageRead))
 
 	h.mux.Handle("GET /api/v1/assets", h.withAuthEnt(billing.EntitlementFleet, h.listAssets))
@@ -1123,8 +1133,10 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 	}
 	prefs := notifications.Prefs{}
 	providers := notifications.Providers{}
+	vapidKey := ""
 	if h.deps.Notifications != nil {
 		providers = h.deps.Notifications.Providers()
+		vapidKey = h.deps.Notifications.VAPIDPublicKey()
 		if pr, err := h.deps.Notifications.GetPrefs(r.Context(), p.UserID); err == nil {
 			prefs = pr
 		}
@@ -1135,13 +1147,17 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 			mfaEnabled = on
 		}
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+	out := map[string]any{
 		"user":              p,
 		"roles":             p.Roles,
 		"notificationPrefs": prefs,
 		"providers":         providers,
 		"mfaEnabled":        mfaEnabled,
-	})
+	}
+	if vapidKey != "" {
+		out["vapidPublicKey"] = vapidKey
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 func (h *Handler) patchNotificationPrefs(w http.ResponseWriter, r *http.Request) {
@@ -1155,8 +1171,9 @@ func (h *Handler) patchNotificationPrefs(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var body struct {
-		Email *bool `json:"email"`
-		SMS   *bool `json:"sms"`
+		Email   *bool `json:"email"`
+		SMS     *bool `json:"sms"`
+		WebPush *bool `json:"webpush"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpx.WriteError(w, apperr.Validation("invalid json"))
@@ -1173,11 +1190,72 @@ func (h *Handler) patchNotificationPrefs(w http.ResponseWriter, r *http.Request)
 	if body.SMS != nil {
 		prefs.SMS = *body.SMS
 	}
+	if body.WebPush != nil {
+		prefs.WebPush = *body.WebPush
+	}
 	if err := h.deps.Notifications.UpdatePrefs(r.Context(), p.UserID, prefs); err != nil {
 		httpx.WriteError(w, err)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, prefs)
+}
+
+func (h *Handler) registerWebPush(w http.ResponseWriter, r *http.Request) {
+	p, ok := auth.FromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, apperr.Unauthorized(""))
+		return
+	}
+	if h.deps.Notifications == nil {
+		httpx.WriteError(w, apperr.Internal("notifications unavailable", nil))
+		return
+	}
+	var body struct {
+		Endpoint string `json:"endpoint"`
+		Keys     struct {
+			P256dh string `json:"p256dh"`
+			Auth   string `json:"auth"`
+		} `json:"keys"`
+		UserAgent string `json:"userAgent"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		httpx.WriteError(w, apperr.Validation("invalid json"))
+		return
+	}
+	sub, err := h.deps.Notifications.RegisterWebPush(r.Context(), notifications.WebPushSubscription{
+		TenantID:  p.TenantID,
+		UserID:    p.UserID,
+		Endpoint:  strings.TrimSpace(body.Endpoint),
+		P256dh:    strings.TrimSpace(body.Keys.P256dh),
+		Auth:      strings.TrimSpace(body.Keys.Auth),
+		UserAgent: strings.TrimSpace(body.UserAgent),
+	})
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, sub)
+}
+
+func (h *Handler) unregisterWebPush(w http.ResponseWriter, r *http.Request) {
+	p, ok := auth.FromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, apperr.Unauthorized(""))
+		return
+	}
+	if h.deps.Notifications == nil {
+		httpx.WriteError(w, apperr.Internal("notifications unavailable", nil))
+		return
+	}
+	var body struct {
+		Endpoint string `json:"endpoint"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if err := h.deps.Notifications.UnregisterWebPush(r.Context(), p.TenantID, p.UserID, strings.TrimSpace(body.Endpoint)); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {

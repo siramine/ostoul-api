@@ -117,7 +117,8 @@ func (r *NotificationRepo) ListFanOutTargets(ctx context.Context, tenantID strin
 	rows, err := r.Pool.Query(ctx, `
 		SELECT COALESCE(NULLIF(ou.user_id, ''), ''),
 		       COALESCE(u.email, ''),
-		       COALESCE(u.notify_email, false)
+		       COALESCE(u.notify_email, false),
+		       COALESCE(u.notify_webpush, false)
 		FROM org_users ou
 		LEFT JOIN users u ON u.id = ou.user_id
 		WHERE ou.tenant_id=$1 AND ou.status='active'`, tenantID)
@@ -129,7 +130,7 @@ func (r *NotificationRepo) ListFanOutTargets(ctx context.Context, tenantID strin
 	seen := map[string]struct{}{}
 	for rows.Next() {
 		var t notifications.FanOutTarget
-		if err := rows.Scan(&t.UserID, &t.Email, &t.NotifyEmail); err != nil {
+		if err := rows.Scan(&t.UserID, &t.Email, &t.NotifyEmail, &t.NotifyWebPush); err != nil {
 			return nil, err
 		}
 		if t.UserID == "" {
@@ -147,8 +148,8 @@ func (r *NotificationRepo) ListFanOutTargets(ctx context.Context, tenantID strin
 func (r *NotificationRepo) GetPrefs(ctx context.Context, userID string) (notifications.Prefs, error) {
 	var p notifications.Prefs
 	err := r.Pool.QueryRow(ctx, `
-		SELECT COALESCE(notify_email, false), COALESCE(notify_sms, false)
-		FROM users WHERE id=$1`, userID).Scan(&p.Email, &p.SMS)
+		SELECT COALESCE(notify_email, false), COALESCE(notify_sms, false), COALESCE(notify_webpush, false)
+		FROM users WHERE id=$1`, userID).Scan(&p.Email, &p.SMS, &p.WebPush)
 	if err != nil {
 		return notifications.Prefs{}, apperr.NotFound("user")
 	}
@@ -157,8 +158,8 @@ func (r *NotificationRepo) GetPrefs(ctx context.Context, userID string) (notific
 
 func (r *NotificationRepo) UpdatePrefs(ctx context.Context, userID string, p notifications.Prefs) error {
 	tag, err := r.Pool.Exec(ctx, `
-		UPDATE users SET notify_email=$2, notify_sms=$3 WHERE id=$1`,
-		userID, p.Email, p.SMS)
+		UPDATE users SET notify_email=$2, notify_sms=$3, notify_webpush=$4 WHERE id=$1`,
+		userID, p.Email, p.SMS, p.WebPush)
 	if err != nil {
 		return err
 	}
@@ -166,6 +167,83 @@ func (r *NotificationRepo) UpdatePrefs(ctx context.Context, userID string, p not
 		return apperr.NotFound("user")
 	}
 	return nil
+}
+
+func (r *NotificationRepo) UpsertWebPushSubscription(ctx context.Context, sub notifications.WebPushSubscription) (notifications.WebPushSubscription, error) {
+	if sub.Endpoint == "" || sub.P256dh == "" || sub.Auth == "" {
+		return notifications.WebPushSubscription{}, apperr.Validation("endpoint and keys required")
+	}
+	if sub.ID == "" {
+		sub.ID = ids.New("wps")
+	}
+	err := r.Pool.QueryRow(ctx, `
+		INSERT INTO web_push_subscriptions (id, tenant_id, user_id, endpoint, p256dh, auth, user_agent, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,now(),now())
+		ON CONFLICT (endpoint) DO UPDATE SET
+			tenant_id=EXCLUDED.tenant_id,
+			user_id=EXCLUDED.user_id,
+			p256dh=EXCLUDED.p256dh,
+			auth=EXCLUDED.auth,
+			user_agent=EXCLUDED.user_agent,
+			updated_at=now()
+		RETURNING id`,
+		sub.ID, sub.TenantID, sub.UserID, sub.Endpoint, sub.P256dh, sub.Auth, nullIfEmpty(sub.UserAgent),
+	).Scan(&sub.ID)
+	if err != nil {
+		return notifications.WebPushSubscription{}, err
+	}
+	return sub, nil
+}
+
+func (r *NotificationRepo) DeleteWebPushSubscription(ctx context.Context, tenantID, userID, endpoint string) error {
+	tag, err := r.Pool.Exec(ctx, `
+		DELETE FROM web_push_subscriptions
+		WHERE tenant_id=$1 AND user_id=$2 AND endpoint=$3`, tenantID, userID, endpoint)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("web push subscription")
+	}
+	return nil
+}
+
+func (r *NotificationRepo) DeleteAllWebPushSubscriptions(ctx context.Context, tenantID, userID string) error {
+	_, err := r.Pool.Exec(ctx, `
+		DELETE FROM web_push_subscriptions WHERE tenant_id=$1 AND user_id=$2`, tenantID, userID)
+	return err
+}
+
+func (r *NotificationRepo) ListWebPushSubscriptions(ctx context.Context, tenantID, userID string) ([]notifications.WebPushSubscription, error) {
+	rows, err := r.Pool.Query(ctx, `
+		SELECT id, tenant_id, user_id, endpoint, p256dh, auth, COALESCE(user_agent, '')
+		FROM web_push_subscriptions
+		WHERE tenant_id=$1 AND user_id=$2`, tenantID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []notifications.WebPushSubscription
+	for rows.Next() {
+		var s notifications.WebPushSubscription
+		if err := rows.Scan(&s.ID, &s.TenantID, &s.UserID, &s.Endpoint, &s.P256dh, &s.Auth, &s.UserAgent); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+func (r *NotificationRepo) DeleteWebPushByEndpoint(ctx context.Context, endpoint string) error {
+	_, err := r.Pool.Exec(ctx, `DELETE FROM web_push_subscriptions WHERE endpoint=$1`, endpoint)
+	return err
+}
+
+func nullIfEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
 }
 
 // Service wraps Store + optional Sender.
@@ -205,6 +283,24 @@ func (s *Service) Providers() notifications.Providers {
 	return notifications.Providers{}
 }
 
+func (s *Service) VAPIDPublicKey() string {
+	if ms, ok := s.Sender.(*notifications.MultiSender); ok {
+		return ms.VAPIDPublicKey()
+	}
+	return ""
+}
+
+func (s *Service) RegisterWebPush(ctx context.Context, sub notifications.WebPushSubscription) (notifications.WebPushSubscription, error) {
+	return s.Store.UpsertWebPushSubscription(ctx, sub)
+}
+
+func (s *Service) UnregisterWebPush(ctx context.Context, tenantID, userID, endpoint string) error {
+	if endpoint == "" {
+		return s.Store.DeleteAllWebPushSubscriptions(ctx, tenantID, userID)
+	}
+	return s.Store.DeleteWebPushSubscription(ctx, tenantID, userID, endpoint)
+}
+
 func (s *Service) Notify(ctx context.Context, msg notifications.Message) error {
 	if msg.Channel == "" {
 		msg.Channel = notifications.ChannelInApp
@@ -240,8 +336,11 @@ func (s *Service) FanOut(ctx context.Context, tenantID, title, body, sourceType,
 		})
 	}
 	emailOn := false
+	webPushOn := false
 	if ms, ok := s.Sender.(*notifications.MultiSender); ok {
-		emailOn = ms.Providers().Email
+		p := ms.Providers()
+		emailOn = p.Email
+		webPushOn = p.WebPush
 	}
 	for _, t := range targets {
 		if err := s.Notify(ctx, notifications.Message{
@@ -250,15 +349,27 @@ func (s *Service) FanOut(ctx context.Context, tenantID, title, body, sourceType,
 		}); err != nil {
 			return err
 		}
-		if !emailOn || !t.NotifyEmail || t.Email == "" || s.Sender == nil {
+		if emailOn && t.NotifyEmail && t.Email != "" && s.Sender != nil {
+			_ = s.Sender.Send(ctx, notifications.Message{
+				TenantID: tenantID, UserID: t.UserID, Channel: notifications.ChannelEmail,
+				Title: title, Body: body, SourceType: sourceType, SourceID: sourceID,
+				ToEmail: t.Email,
+			})
+		}
+		if !webPushOn || !t.NotifyWebPush || s.Sender == nil {
 			continue
 		}
-		// Outbound email is best-effort; in-app already persisted.
-		_ = s.Sender.Send(ctx, notifications.Message{
-			TenantID: tenantID, UserID: t.UserID, Channel: notifications.ChannelEmail,
-			Title: title, Body: body, SourceType: sourceType, SourceID: sourceID,
-			ToEmail: t.Email,
-		})
+		subs, err := s.Store.ListWebPushSubscriptions(ctx, tenantID, t.UserID)
+		if err != nil {
+			continue
+		}
+		for _, sub := range subs {
+			_ = s.Sender.Send(ctx, notifications.Message{
+				TenantID: tenantID, UserID: t.UserID, Channel: notifications.ChannelWebPush,
+				Title: title, Body: body, SourceType: sourceType, SourceID: sourceID,
+				Endpoint: sub.Endpoint, P256dh: sub.P256dh, Auth: sub.Auth,
+			})
+		}
 	}
 	return nil
 }

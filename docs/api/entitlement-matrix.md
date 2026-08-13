@@ -14,7 +14,7 @@ Locked default **D12:** enforce sold add-ons **and** core `fleet` / `alerts` / `
 | Pro+ sold add-ons (exports, api_keys, analytics, reliability, tracking_links, scheduled_reports, fuel_analytics, install_workflow, hardware_stock, warranty, support, maintenance_depth, driver_compliance, dispatch_ops, hardware_catalog, org_branding, saved_views, rental, school_transport) | — | ✓ | ✓ |
 | Enterprise-only (`sso`, `ota`, `gdpr`, `branches`, `custom_roles`, `data_governance`, `immobilize`, `driver_safety`) | — | — | ✓ |
 
-`driver_safety` is reserved on Enterprise for IPC W4 (no handlers yet).
+`driver_safety` is enforced on Enterprise for IPC W4 safety + coaching routes.
 
 ## Core (D12)
 
@@ -38,7 +38,7 @@ Locked default **D12:** enforce sold add-ons **and** core `fleet` / `alerts` / `
 | `reliability` | `/reliability/*` | `requireEntitlement` |
 | `tracking_links` | job tracking-links + revoke | `requireEntitlement` (+ `requireDispatch`) |
 | `scheduled_reports` | `/report-schedules`, `/report-runs` | `requireEntitlement` |
-| `fuel_analytics` | `/fuel/analytics/*`, `/fuel/imports*`, supplier-mappings | `requireEntitlement` |
+| `fuel_analytics` | `/fuel/analytics/*`, `/fuel/probe/*`, `/fuel/imports*`, supplier-mappings | `requireEntitlement` |
 | `onboarding` | `/onboarding*` | `requireEntitlement` |
 | `install_workflow` | `/installations*` | `requireInstall` |
 | `hardware_stock` | `/hardware-stock/*` | `requireHardwareStock` |
@@ -56,7 +56,7 @@ Locked default **D12:** enforce sold add-ons **and** core `fleet` / `alerts` / `
 | `rental` | `/rental/*` | `requireRental` |
 | `school_transport` | `/school/*` (org + parent) | `requireSchool` / parent gate |
 | `immobilize` | `/immobilize/*` | `requireImmobilize` |
-| `driver_safety` | *(W4)* `/drivers/{id}/safety*` planned | constant only until W4 |
+| `driver_safety` | `/drivers/{id}/safety*`, `/coaching*` | `requireEntitlement` in driver safety handlers |
 
 ## Intentionally ungated (not sold flags)
 

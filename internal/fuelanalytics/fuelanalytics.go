@@ -139,6 +139,35 @@ type ImportResult struct {
 	Preview []PreviewRow `json:"preview,omitempty"`
 }
 
+// ProbeSeriesOpts configures GET /fuel/probe/series.
+type ProbeSeriesOpts struct {
+	VehicleID string
+	From      time.Time
+	To        time.Time
+	Bucket    string // 5m | 15m | 1h
+}
+
+// ProbeSeriesPoint is one time bucket of probe samples.
+type ProbeSeriesPoint struct {
+	T       time.Time `json:"t"`
+	AvgPct  float64   `json:"avgPct"`
+	MinPct  float64   `json:"minPct"`
+	MaxPct  float64   `json:"maxPct"`
+	Samples int       `json:"samples"`
+}
+
+// ProbeSeries is tank-level history for one vehicle (IPC W7).
+type ProbeSeries struct {
+	VehicleID        string             `json:"vehicleId"`
+	From             time.Time          `json:"from"`
+	To               time.Time          `json:"to"`
+	Bucket           string             `json:"bucket"`
+	CurrentPct       *float64           `json:"currentPct,omitempty"`
+	CurrentUpdatedAt *time.Time         `json:"currentUpdatedAt,omitempty"`
+	CapFuelProbe     bool               `json:"capFuelProbe"`
+	Points           []ProbeSeriesPoint `json:"points"`
+}
+
 // FuelLogCreator creates fuel logs (typically dispatch.Service).
 type FuelLogCreator interface {
 	CreateFuelLog(ctx context.Context, tenantID string, log dispatch.FuelLog) (dispatch.FuelLog, error)
@@ -148,6 +177,7 @@ type FuelLogCreator interface {
 type Service interface {
 	Summary(ctx context.Context, tenantID string, from, to time.Time) (Summary, error)
 	ByVehicle(ctx context.Context, tenantID string, from, to time.Time) ([]VehicleRow, error)
+	ProbeSeries(ctx context.Context, tenantID string, opts ProbeSeriesOpts) (ProbeSeries, error)
 
 	ListMappings(ctx context.Context, tenantID string) ([]SupplierMapping, error)
 	GetMapping(ctx context.Context, tenantID, id string) (SupplierMapping, error)

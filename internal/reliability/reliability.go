@@ -39,6 +39,7 @@ type VehicleHealth struct {
 	GsmSignal       *float64   `json:"gsmSignal,omitempty"`
 	Satellites      *int       `json:"satellites,omitempty"`
 	GpsAccuracyM    *float64   `json:"gpsAccuracyM,omitempty"`
+	DiagUpdatedAt   *time.Time `json:"diagUpdatedAt,omitempty"`
 	Lat             *float64   `json:"lat,omitempty"`
 	Lng             *float64   `json:"lng,omitempty"`
 	Recommendations []string   `json:"recommendations"`

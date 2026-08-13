@@ -344,7 +344,10 @@ func (s *DeviceService) Get(ctx context.Context, tenantID, id string) (devices.D
 	if err != nil {
 		return devices.Device{}, err
 	}
-	return s.withMapped(ctx, d), nil
+	d = s.withMapped(ctx, d)
+	items := []devices.Device{d}
+	s.attachDiagnostics(ctx, tenantID, items)
+	return items[0], nil
 }
 
 func (s *DeviceService) GetByIMEI(ctx context.Context, tenantID, imei string) (devices.Device, error) {
@@ -356,7 +359,10 @@ func (s *DeviceService) GetByIMEI(ctx context.Context, tenantID, imei string) (d
 	if err != nil {
 		return devices.Device{}, err
 	}
-	return s.withMapped(ctx, d), nil
+	d = s.withMapped(ctx, d)
+	items := []devices.Device{d}
+	s.attachDiagnostics(ctx, tenantID, items)
+	return items[0], nil
 }
 
 func (s *DeviceService) List(ctx context.Context, tenantID string) ([]devices.Device, error) {
@@ -367,7 +373,82 @@ func (s *DeviceService) List(ctx context.Context, tenantID string) ([]devices.De
 	for i := range items {
 		items[i] = s.withMapped(ctx, items[i])
 	}
+	s.attachDiagnostics(ctx, tenantID, items)
 	return items, nil
+}
+
+// attachDiagnostics copies gsm/battery/ext_power/diag_updated_at from vehicle_current_state
+// (same columns Reliability reads). Never invents values — missing rows leave fields nil.
+func (s *DeviceService) attachDiagnostics(ctx context.Context, tenantID string, items []devices.Device) {
+	if s.Repo == nil || s.Repo.Pool == nil || len(items) == 0 {
+		return
+	}
+	deviceIDs := make([]string, 0, len(items))
+	vehicleIDs := make([]string, 0, len(items))
+	byDevice := make(map[string]int, len(items))
+	byVehicle := make(map[string]int, len(items))
+	for i := range items {
+		deviceIDs = append(deviceIDs, items[i].ID)
+		byDevice[items[i].ID] = i
+		if vid := strings.TrimSpace(items[i].VehicleID); vid != "" {
+			vehicleIDs = append(vehicleIDs, vid)
+			byVehicle[vid] = i
+		}
+	}
+	rows, err := s.Repo.Pool.Query(ctx, `
+		SELECT
+			COALESCE(NULLIF(device_id, ''), ''),
+			COALESCE(NULLIF(vehicle_id, ''), ''),
+			ext_power,
+			battery_pct,
+			gsm_signal,
+			diag_updated_at
+		FROM vehicle_current_state
+		WHERE tenant_id=$1
+		  AND (
+			device_id = ANY($2::text[])
+			OR vehicle_id = ANY($3::text[])
+		  )`, tenantID, deviceIDs, vehicleIDs)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	type diag struct {
+		ext           *bool
+		battery, gsm  *float64
+		diagUpdatedAt *time.Time
+	}
+	matched := make(map[int]diag, len(items))
+	for rows.Next() {
+		var deviceID, vehicleID string
+		var ext *bool
+		var battery, gsm *float64
+		var diagAt *time.Time
+		if err := rows.Scan(&deviceID, &vehicleID, &ext, &battery, &gsm, &diagAt); err != nil {
+			return
+		}
+		idx, ok := -1, false
+		if deviceID != "" {
+			idx, ok = byDevice[deviceID]
+		}
+		if !ok && vehicleID != "" {
+			idx, ok = byVehicle[vehicleID]
+		}
+		if !ok {
+			continue
+		}
+		// Prefer a row that matched by device_id over a later vehicle-only match.
+		if prev, exists := matched[idx]; exists && prev.diagUpdatedAt != nil && deviceID == "" {
+			continue
+		}
+		matched[idx] = diag{ext: ext, battery: battery, gsm: gsm, diagUpdatedAt: diagAt}
+	}
+	for i, d := range matched {
+		items[i].ExtPower = d.ext
+		items[i].Battery = d.battery
+		items[i].Signal = d.gsm
+		items[i].DiagUpdatedAt = d.diagUpdatedAt
+	}
 }
 
 func (s *DeviceService) Configure(ctx context.Context, tenantID, id string, config map[string]any) (devices.Device, error) {

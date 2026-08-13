@@ -50,18 +50,24 @@ func (r *CatalogRepo) ListDriversFiltered(ctx context.Context, tenantID string, 
 	return r.ListDriversWithFilter(ctx, tenantID, catalog.DriverListFilter{BranchIDs: branchIDs, BranchID: branchID})
 }
 
-const driverColumns = `id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip,
+const driverColumns = `id, tenant_id, name, status, vehicle_plate, phone, license,
+	(SELECT ds.score FROM driver_score_daily ds
+	  WHERE ds.tenant_id = drivers.tenant_id AND ds.driver_id = drivers.id
+	    AND ds.score_date = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date),
+	last_trip,
 	license_class, license_number, license_expiry, hire_date, notes, photo_key, COALESCE(branch_id,''),
 	COALESCE(employee_id,''), COALESCE(employment_status,'active'), COALESCE(email,''), deleted_at`
 
 func scanDriver(scan func(dest ...any) error) (catalog.Driver, error) {
 	var d catalog.Driver
-	err := scan(&d.ID, &d.TenantID, &d.Name, &d.Status, &d.VehiclePlate, &d.Phone, &d.License, &d.Safety, &d.LastTrip,
+	var safety *int
+	err := scan(&d.ID, &d.TenantID, &d.Name, &d.Status, &d.VehiclePlate, &d.Phone, &d.License, &safety, &d.LastTrip,
 		&d.LicenseClass, &d.LicenseNumber, &d.LicenseExpiry, &d.HireDate, &d.Notes, &d.PhotoKey, &d.BranchID,
 		&d.EmployeeID, &d.EmploymentStatus, &d.Email, &d.DeletedAt)
 	if err != nil {
 		return catalog.Driver{}, err
 	}
+	d.Safety = safety
 	if d.PhotoKey != "" {
 		d.PhotoURL = "/api/v1/files/driver/" + d.ID + "/photo"
 	}

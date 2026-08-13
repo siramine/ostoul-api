@@ -12,6 +12,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/eventbus"
 	"github.com/ostoul/ostoul-api/internal/outbox"
 	"github.com/ostoul/ostoul-api/internal/platform/ttlcache"
+	"github.com/ostoul/ostoul-api/internal/telemetry"
 	"github.com/ostoul/ostoul-api/pkg/ids"
 )
 
@@ -81,6 +82,18 @@ func (w *AlertWorker) handlePosition(ctx context.Context, evt eventbus.Envelope)
 			}
 		case "harsh_braking":
 			if err := w.evalHarsh(ctx, evt, rule, vehicleID, speed); err != nil {
+				return err
+			}
+		case "battery_low":
+			if err := w.evalBatteryLow(ctx, evt, rule, vehicleID); err != nil {
+				return err
+			}
+		case "ext_power_lost":
+			if err := w.evalExtPowerLost(ctx, evt, rule, vehicleID); err != nil {
+				return err
+			}
+		case "fuel_sudden_drop":
+			if err := w.evalFuelSuddenDrop(ctx, evt, rule, vehicleID, speed); err != nil {
 				return err
 			}
 		}
@@ -304,6 +317,21 @@ func (w *AlertWorker) handleGeofence(ctx context.Context, evt eventbus.Envelope)
 	if evt.Type == eventbus.TypeGeofenceEntered {
 		alertType = "geofence_enter"
 	}
+	rules, err := w.loadRules(ctx, evt.TenantID)
+	if err != nil {
+		return err
+	}
+	var matched *ruleRow
+	for i := range rules {
+		if rules[i].RuleType == alertType {
+			matched = &rules[i]
+			break
+		}
+	}
+	if matched == nil {
+		// No configurable rule → no alert (unify always-on geofence alerts).
+		return nil
+	}
 	lat, lng := coordsFromPayload(evt.Payload)
 	a, err := w.Alerts.Create(ctx, alerts.Alert{
 		TenantID:  evt.TenantID,
@@ -322,12 +350,203 @@ func (w *AlertWorker) handleGeofence(ctx context.Context, evt eventbus.Envelope)
 		"alertId":    a.ID,
 		"geofenceId": geofenceID,
 		"vehicleId":  vehicleID,
+		"ruleId":     matched.ID,
+		"type":       alertType,
 		"at":         evt.OccurredAt,
 	}
 	if lat != nil && lng != nil {
 		payload["lat"], payload["lng"] = *lat, *lng
 	}
-	return w.enqueueWebhooks(ctx, evt.TenantID, string(evt.Type), payload)
+	_ = w.enqueueWebhooks(ctx, evt.TenantID, string(evt.Type), payload)
+	return w.publish(ctx, eventbus.TypeAlertCreated, evt.TenantID, a.ID, payload)
+}
+
+func (w *AlertWorker) evalBatteryLow(ctx context.Context, evt eventbus.Envelope, rule ruleRow, vehicleID string) error {
+	if vehicleID == "" {
+		return nil
+	}
+	pct := batteryPctFromEvent(ctx, w.Pool, evt)
+	if pct == nil {
+		return nil
+	}
+	floor := rule.Threshold
+	if floor <= 0 {
+		floor = 20
+	}
+	if *pct > floor {
+		return nil
+	}
+	at := evt.OccurredAt
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	hourKey := at.UTC().Format("2006-01-02T15")
+	ok, err := outbox.ClaimIdempotency(ctx, w.Pool, ConsumerAlerts+":batt", rule.ID+":"+vehicleID+":"+hourKey)
+	if err != nil || !ok {
+		return err
+	}
+	lat, lng := coordsFromPayload(evt.Payload)
+	a, err := w.Alerts.Create(ctx, alerts.Alert{
+		TenantID:  evt.TenantID,
+		Severity:  alerts.SeverityWarning,
+		Type:      "battery_low",
+		VehicleID: vehicleID,
+		Status:    alerts.StatusActive,
+		CreatedAt: time.Now().UTC(),
+		Lat:       lat,
+		Lng:       lng,
+	})
+	if err != nil {
+		return err
+	}
+	payload := map[string]any{
+		"alertId": a.ID, "vehicleId": vehicleID, "batteryPct": *pct, "threshold": floor,
+		"ruleId": rule.ID, "type": "battery_low",
+	}
+	if lat != nil && lng != nil {
+		payload["lat"], payload["lng"] = *lat, *lng
+	}
+	_ = w.enqueueWebhooks(ctx, evt.TenantID, string(eventbus.TypeAlertCreated), payload)
+	return w.publish(ctx, eventbus.TypeAlertCreated, evt.TenantID, a.ID, payload)
+}
+
+func (w *AlertWorker) evalExtPowerLost(ctx context.Context, evt eventbus.Envelope, rule ruleRow, vehicleID string) error {
+	if vehicleID == "" {
+		return nil
+	}
+	on := extPowerFromEvent(ctx, w.Pool, evt)
+	if on == nil || *on {
+		return nil
+	}
+	at := evt.OccurredAt
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	hourKey := at.UTC().Format("2006-01-02T15")
+	ok, err := outbox.ClaimIdempotency(ctx, w.Pool, ConsumerAlerts+":pwr", rule.ID+":"+vehicleID+":"+hourKey)
+	if err != nil || !ok {
+		return err
+	}
+	lat, lng := coordsFromPayload(evt.Payload)
+	a, err := w.Alerts.Create(ctx, alerts.Alert{
+		TenantID:  evt.TenantID,
+		Severity:  alerts.SeverityCritical,
+		Type:      "ext_power_lost",
+		VehicleID: vehicleID,
+		Status:    alerts.StatusActive,
+		CreatedAt: time.Now().UTC(),
+		Lat:       lat,
+		Lng:       lng,
+	})
+	if err != nil {
+		return err
+	}
+	payload := map[string]any{
+		"alertId": a.ID, "vehicleId": vehicleID, "ruleId": rule.ID, "type": "ext_power_lost",
+	}
+	if lat != nil && lng != nil {
+		payload["lat"], payload["lng"] = *lat, *lng
+	}
+	_ = w.enqueueWebhooks(ctx, evt.TenantID, string(eventbus.TypeAlertCreated), payload)
+	return w.publish(ctx, eventbus.TypeAlertCreated, evt.TenantID, a.ID, payload)
+}
+
+const fuelDropLookback = 15 * time.Minute
+
+func (w *AlertWorker) evalFuelSuddenDrop(ctx context.Context, evt eventbus.Envelope, rule ruleRow, vehicleID string, speed float64) error {
+	if vehicleID == "" {
+		return nil
+	}
+	newPct := telemetry.FuelLevelPct(attrsFromPayload(evt.Payload))
+	if newPct == nil {
+		return nil
+	}
+	at := evt.OccurredAt
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	prevPct, err := priorFuelLevelPct(ctx, w.Pool, evt.TenantID, vehicleID, at, fuelDropLookback, *newPct)
+	if err != nil || prevPct == nil {
+		return err
+	}
+	drop := *prevPct - *newPct
+	threshold := rule.Threshold
+	if threshold <= 0 {
+		threshold = 15
+	}
+	if drop < threshold {
+		return nil
+	}
+	hourKey := at.UTC().Format("2006-01-02T15")
+	ok, err := outbox.ClaimIdempotency(ctx, w.Pool, ConsumerAlerts+":fuel", rule.ID+":"+vehicleID+":"+hourKey)
+	if err != nil || !ok {
+		return err
+	}
+	lat, lng := coordsFromPayload(evt.Payload)
+	a, err := w.Alerts.Create(ctx, alerts.Alert{
+		TenantID:  evt.TenantID,
+		Severity:  alerts.SeverityCritical,
+		Type:      "fuel_sudden_drop",
+		VehicleID: vehicleID,
+		Status:    alerts.StatusActive,
+		CreatedAt: time.Now().UTC(),
+		Lat:       lat,
+		Lng:       lng,
+	})
+	if err != nil {
+		return err
+	}
+	stationary := speed <= 5
+	payload := map[string]any{
+		"alertId": a.ID, "vehicleId": vehicleID, "ruleId": rule.ID, "type": "fuel_sudden_drop",
+		"fromPct": *prevPct, "toPct": *newPct, "dropPct": drop, "threshold": threshold,
+		"stationary": stationary,
+	}
+	if lat != nil && lng != nil {
+		payload["lat"], payload["lng"] = *lat, *lng
+	}
+	_ = w.enqueueWebhooks(ctx, evt.TenantID, string(eventbus.TypeFuelProbeDrop), payload)
+	_ = w.enqueueWebhooks(ctx, evt.TenantID, string(eventbus.TypeAlertCreated), payload)
+	if err := w.publish(ctx, eventbus.TypeFuelProbeDrop, evt.TenantID, a.ID+":drop", payload); err != nil {
+		return err
+	}
+	return w.publish(ctx, eventbus.TypeAlertCreated, evt.TenantID, a.ID, payload)
+}
+
+// priorFuelLevelPct finds the most recent prior position fuel % within lookback (before at).
+// Positions lookback avoids racing VCS dual-write on the same fix. Samples equal to newPct
+// are skipped so the just-ingested row is not treated as the previous level.
+func priorFuelLevelPct(ctx context.Context, pool *pgxpool.Pool, tenantID, vehicleID string, at time.Time, lookback time.Duration, newPct float64) (*float64, error) {
+	if pool == nil || vehicleID == "" {
+		return nil, nil
+	}
+	from := at.Add(-lookback)
+	rows, err := pool.Query(ctx, `
+		SELECT attributes
+		FROM positions
+		WHERE tenant_id=$1 AND vehicle_id=$2
+		  AND recorded_at >= $3 AND recorded_at <= $4
+		  AND attributes ?| array['fuelLevel','fuel_level','fuel_level_pct','fuelPercent','fuel_pct','fuel','io89','io90']
+		ORDER BY recorded_at DESC
+		LIMIT 40`, tenantID, vehicleID, from, at)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var attrs map[string]any
+		if err := json.Unmarshal(raw, &attrs); err != nil {
+			continue
+		}
+		if pct := telemetry.FuelLevelPct(attrs); pct != nil && *pct != newPct {
+			return pct, nil
+		}
+	}
+	return nil, rows.Err()
 }
 
 func (w *AlertWorker) loadRules(ctx context.Context, tenantID string) ([]ruleRow, error) {
@@ -471,4 +690,90 @@ func coordsFromPayload(payload map[string]any) (*float64, *float64) {
 		return nil, nil
 	}
 	return &lat, &lng
+}
+
+func attrsFromPayload(payload map[string]any) map[string]any {
+	if payload == nil {
+		return nil
+	}
+	switch v := payload["attributes"].(type) {
+	case map[string]any:
+		return v
+	default:
+		return nil
+	}
+}
+
+func batteryPctFromEvent(ctx context.Context, pool *pgxpool.Pool, evt eventbus.Envelope) *float64 {
+	if pct := attrFloat(attrsFromPayload(evt.Payload), "batteryLevel", "battery_pct", "batteryPercent", "battery_level", "io113"); pct != nil {
+		return pct
+	}
+	vehicleID, _ := evt.Payload["vehicleId"].(string)
+	if vehicleID == "" || pool == nil {
+		return nil
+	}
+	var pct *float64
+	_ = pool.QueryRow(ctx, `
+		SELECT battery_pct FROM vehicle_current_state
+		WHERE tenant_id=$1 AND vehicle_id=$2`, evt.TenantID, vehicleID).Scan(&pct)
+	return pct
+}
+
+func extPowerFromEvent(ctx context.Context, pool *pgxpool.Pool, evt eventbus.Envelope) *bool {
+	attrs := attrsFromPayload(evt.Payload)
+	if on := attrBool(attrs, "ext_power", "external_power", "extPower", "charge"); on != nil {
+		return on
+	}
+	if powerV := attrFloat(attrs, "power", "ext_voltage", "externalVoltage", "external_voltage", "io66"); powerV != nil {
+		v := *powerV >= 6
+		return &v
+	}
+	vehicleID, _ := evt.Payload["vehicleId"].(string)
+	if vehicleID == "" || pool == nil {
+		return nil
+	}
+	var on *bool
+	_ = pool.QueryRow(ctx, `
+		SELECT ext_power FROM vehicle_current_state
+		WHERE tenant_id=$1 AND vehicle_id=$2`, evt.TenantID, vehicleID).Scan(&on)
+	return on
+}
+
+func attrFloat(attrs map[string]any, keys ...string) *float64 {
+	if attrs == nil {
+		return nil
+	}
+	for _, key := range keys {
+		if f, ok := asFloat(attrs[key]); ok {
+			return &f
+		}
+	}
+	return nil
+}
+
+func attrBool(attrs map[string]any, keys ...string) *bool {
+	if attrs == nil {
+		return nil
+	}
+	for _, key := range keys {
+		v, ok := attrs[key]
+		if !ok || v == nil {
+			continue
+		}
+		switch x := v.(type) {
+		case bool:
+			return &x
+		case float64:
+			if x == 0 || x == 1 {
+				b := x == 1
+				return &b
+			}
+		case int:
+			if x == 0 || x == 1 {
+				b := x == 1
+				return &b
+			}
+		}
+	}
+	return nil
 }

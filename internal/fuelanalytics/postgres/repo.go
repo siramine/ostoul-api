@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"strings"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/dispatch"
 	"github.com/ostoul/ostoul-api/internal/fuelanalytics"
 	"github.com/ostoul/ostoul-api/internal/platform/storage"
+	"github.com/ostoul/ostoul-api/internal/telemetry"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 	"github.com/ostoul/ostoul-api/pkg/ids"
 )
@@ -134,6 +136,138 @@ func (s *Service) ByVehicle(ctx context.Context, tenantID string, from, to time.
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+func (s *Service) ProbeSeries(ctx context.Context, tenantID string, opts fuelanalytics.ProbeSeriesOpts) (fuelanalytics.ProbeSeries, error) {
+	vehicleID := strings.TrimSpace(opts.VehicleID)
+	if vehicleID == "" {
+		return fuelanalytics.ProbeSeries{}, apperr.Validation("vehicleId required", apperr.FieldIssue{Field: "vehicleId", Issue: "required"})
+	}
+	from, to := opts.From, opts.To
+	if to.IsZero() {
+		to = time.Now().UTC()
+	}
+	if from.IsZero() {
+		from = to.Add(-24 * time.Hour)
+	}
+	from, to = from.UTC(), to.UTC()
+	if !to.After(from) {
+		to = from.Add(time.Hour)
+	}
+	bucket := strings.TrimSpace(opts.Bucket)
+	if bucket == "" {
+		bucket = "15m"
+	}
+	var bucketDur time.Duration
+	switch bucket {
+	case "5m":
+		bucketDur = 5 * time.Minute
+	case "15m":
+		bucketDur = 15 * time.Minute
+	case "1h":
+		bucketDur = time.Hour
+	default:
+		return fuelanalytics.ProbeSeries{}, apperr.Validation("invalid bucket", apperr.FieldIssue{Field: "bucket", Issue: "must be 5m, 15m, or 1h"})
+	}
+
+	var exists bool
+	if err := s.Pool.QueryRow(ctx, `
+		SELECT EXISTS(SELECT 1 FROM vehicles WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL)`,
+		vehicleID, tenantID).Scan(&exists); err != nil {
+		return fuelanalytics.ProbeSeries{}, err
+	}
+	if !exists {
+		return fuelanalytics.ProbeSeries{}, apperr.NotFound("vehicle")
+	}
+
+	out := fuelanalytics.ProbeSeries{
+		VehicleID: vehicleID,
+		From:      from,
+		To:        to,
+		Bucket:    bucket,
+		Points:    []fuelanalytics.ProbeSeriesPoint{},
+	}
+	_ = s.Pool.QueryRow(ctx, `
+		SELECT fuel_level_pct, fuel_level_updated_at
+		FROM vehicle_current_state
+		WHERE tenant_id=$1 AND vehicle_id=$2`, tenantID, vehicleID).Scan(&out.CurrentPct, &out.CurrentUpdatedAt)
+
+	_ = s.Pool.QueryRow(ctx, `
+		SELECT COALESCE(BOOL_OR(dm.cap_fuel_probe), false)
+		FROM vehicles v
+		LEFT JOIN devices d ON d.tenant_id = v.tenant_id AND (
+			d.id = NULLIF(v.device_id, '') OR d.vehicle_id = v.id
+		)
+		LEFT JOIN device_models dm ON dm.tenant_id = v.tenant_id AND dm.name = d.model
+		WHERE v.id=$1 AND v.tenant_id=$2`, vehicleID, tenantID).Scan(&out.CapFuelProbe)
+
+	rows, err := s.Pool.Query(ctx, `
+		SELECT recorded_at, attributes
+		FROM positions
+		WHERE tenant_id=$1 AND vehicle_id=$2
+		  AND recorded_at >= $3 AND recorded_at < $4
+		  AND attributes ?| array['fuelLevel','fuel_level','fuel_level_pct','fuelPercent','fuel_pct','fuel','io89','io90']
+		ORDER BY recorded_at ASC
+		LIMIT 20000`, tenantID, vehicleID, from, to)
+	if err != nil {
+		return fuelanalytics.ProbeSeries{}, err
+	}
+	defer rows.Close()
+
+	type agg struct {
+		sum     float64
+		min     float64
+		max     float64
+		samples int
+		start   time.Time
+	}
+	buckets := map[int64]*agg{}
+	var order []int64
+	for rows.Next() {
+		var at time.Time
+		var raw []byte
+		if err := rows.Scan(&at, &raw); err != nil {
+			return fuelanalytics.ProbeSeries{}, err
+		}
+		var attrs map[string]any
+		if err := json.Unmarshal(raw, &attrs); err != nil {
+			continue
+		}
+		pct := telemetry.FuelLevelPct(attrs)
+		if pct == nil {
+			continue
+		}
+		at = at.UTC()
+		key := at.Unix() / int64(bucketDur.Seconds())
+		b := buckets[key]
+		if b == nil {
+			b = &agg{min: *pct, max: *pct, start: time.Unix(key*int64(bucketDur.Seconds()), 0).UTC()}
+			buckets[key] = b
+			order = append(order, key)
+		}
+		b.sum += *pct
+		b.samples++
+		if *pct < b.min {
+			b.min = *pct
+		}
+		if *pct > b.max {
+			b.max = *pct
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fuelanalytics.ProbeSeries{}, err
+	}
+	for _, key := range order {
+		b := buckets[key]
+		out.Points = append(out.Points, fuelanalytics.ProbeSeriesPoint{
+			T:       b.start,
+			AvgPct:  math.Round((b.sum/float64(b.samples))*10) / 10,
+			MinPct:  b.min,
+			MaxPct:  b.max,
+			Samples: b.samples,
+		})
+	}
+	return out, nil
 }
 
 func (s *Service) ListMappings(ctx context.Context, tenantID string) ([]fuelanalytics.SupplierMapping, error) {

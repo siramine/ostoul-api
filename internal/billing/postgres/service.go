@@ -18,6 +18,15 @@ type Service struct {
 	Pool   *pgxpool.Pool
 	Stripe config.StripeConfig
 	Client *stripeclient.Client
+	// Now is optional clock override for tests.
+	Now func() time.Time
+}
+
+func (s *Service) now() time.Time {
+	if s != nil && s.Now != nil {
+		return s.Now().UTC()
+	}
+	return time.Now().UTC()
 }
 
 func (s *Service) ProviderConfigured() bool {
@@ -37,7 +46,7 @@ func (s *Service) stripeClient() *stripeclient.Client {
 func (s *Service) GetSubscription(ctx context.Context, tenantID string) (billing.Subscription, error) {
 	var plan, status, provider, customerID, subID string
 	var cancelAt bool
-	var periodEnd *time.Time
+	var periodEnd, trialEnds *time.Time
 	err := s.Pool.QueryRow(ctx, `
 		SELECT t.plan,
 		       COALESCE(sub.status, 'active'),
@@ -45,15 +54,23 @@ func (s *Service) GetSubscription(ctx context.Context, tenantID string) (billing
 		       COALESCE(sub.provider_customer_id, ''),
 		       COALESCE(sub.provider_subscription_id, ''),
 		       COALESCE(sub.cancel_at_period_end, false),
-		       sub.current_period_end
+		       sub.current_period_end,
+		       sub.trial_ends_at
 		FROM tenants t
 		LEFT JOIN subscriptions sub ON sub.tenant_id = t.id
 		WHERE t.id = $1`, tenantID).Scan(
-		&plan, &status, &provider, &customerID, &subID, &cancelAt, &periodEnd)
+		&plan, &status, &provider, &customerID, &subID, &cancelAt, &periodEnd, &trialEnds)
 	if err != nil {
 		return billing.Subscription{}, apperr.NotFound("subscription")
 	}
 	plan = billing.NormalizePlan(plan)
+	now := s.now()
+	if billing.TrialExpired(status, trialEnds, now) {
+		if err := s.expireTrial(ctx, tenantID); err != nil {
+			return billing.Subscription{}, err
+		}
+		status = "expired"
+	}
 	out := billing.Subscription{
 		TenantID:           tenantID,
 		Plan:               plan,
@@ -68,7 +85,16 @@ func (s *Service) GetSubscription(ctx context.Context, tenantID string) (billing
 	if periodEnd != nil {
 		out.CurrentPeriodEnd = periodEnd.UTC().Format(time.RFC3339)
 	}
+	billing.AttachTrialFields(&out, trialEnds, now)
 	return out, nil
+}
+
+func (s *Service) expireTrial(ctx context.Context, tenantID string) error {
+	_, err := s.Pool.Exec(ctx, `
+		UPDATE subscriptions
+		SET status = 'expired', updated_at = now()
+		WHERE tenant_id = $1 AND lower(status) = 'trialing'`, tenantID)
+	return err
 }
 
 func (s *Service) Require(ctx context.Context, tenantID, entitlement string) error {
@@ -127,11 +153,39 @@ func (s *Service) EnsureQuota(ctx context.Context, tenantID, resource string) er
 	return nil
 }
 
-func (s *Service) SetPlan(ctx context.Context, tenantID, plan string) (billing.Subscription, error) {
-	plan = billing.NormalizePlan(plan)
+func (s *Service) SetPlan(ctx context.Context, tenantID string, in billing.PlanUpdate) (billing.Subscription, error) {
+	plan := billing.NormalizePlan(in.Plan)
 	if !billing.ValidPlan(plan) {
 		return billing.Subscription{}, apperr.Validation("invalid plan", apperr.FieldIssue{Field: "plan", Issue: "must be starter, professional, or enterprise"})
 	}
+	status := strings.ToLower(strings.TrimSpace(in.Status))
+	var trialEnds *time.Time
+	switch status {
+	case "":
+		if in.TrialEndsAt != nil {
+			status = "trialing"
+			trialEnds = in.TrialEndsAt
+		} else {
+			status = "active"
+		}
+	case "active":
+		trialEnds = nil
+	case "trialing":
+		if in.TrialEndsAt == nil {
+			return billing.Subscription{}, apperr.Validation("trial end required", apperr.FieldIssue{Field: "trialEndsAt", Issue: "required when status is trialing"})
+		}
+		trialEnds = in.TrialEndsAt
+	default:
+		return billing.Subscription{}, apperr.Validation("invalid status", apperr.FieldIssue{Field: "status", Issue: "must be active or trialing"})
+	}
+	if status == "trialing" {
+		if trialEnds == nil || !trialEnds.After(s.now()) {
+			return billing.Subscription{}, apperr.Validation("trial end must be in the future", apperr.FieldIssue{Field: "trialEndsAt", Issue: "must be in the future"})
+		}
+		t := trialEnds.UTC()
+		trialEnds = &t
+	}
+
 	tag, err := s.Pool.Exec(ctx, `UPDATE tenants SET plan=$2 WHERE id=$1`, tenantID, plan)
 	if err != nil {
 		return billing.Subscription{}, err
@@ -140,10 +194,13 @@ func (s *Service) SetPlan(ctx context.Context, tenantID, plan string) (billing.S
 		return billing.Subscription{}, apperr.NotFound("tenant")
 	}
 	_, err = s.Pool.Exec(ctx, `
-		INSERT INTO subscriptions (tenant_id, plan, status, updated_at)
-		VALUES ($1, $2, 'active', now())
+		INSERT INTO subscriptions (tenant_id, plan, status, trial_ends_at, updated_at)
+		VALUES ($1, $2, $3, $4, now())
 		ON CONFLICT (tenant_id) DO UPDATE
-		SET plan = EXCLUDED.plan, status = 'active', updated_at = now()`, tenantID, plan)
+		SET plan = EXCLUDED.plan,
+		    status = EXCLUDED.status,
+		    trial_ends_at = EXCLUDED.trial_ends_at,
+		    updated_at = now()`, tenantID, plan, status, trialEnds)
 	if err != nil {
 		return billing.Subscription{}, err
 	}
@@ -272,7 +329,10 @@ func (s *Service) applyInvoiceStatus(ctx context.Context, raw json.RawMessage, s
 		return nil
 	}
 	_, err := s.Pool.Exec(ctx, `
-		UPDATE subscriptions SET status=$2, updated_at=now()
+		UPDATE subscriptions
+		SET status=$2,
+		    trial_ends_at = CASE WHEN $2 = 'active' THEN NULL ELSE trial_ends_at END,
+		    updated_at=now()
 		WHERE tenant_id=$1`, tenantID, status)
 	return err
 }
@@ -301,17 +361,18 @@ func (s *Service) applyCheckoutCompleted(ctx context.Context, raw json.RawMessag
 	if !billing.ValidPlan(plan) {
 		plan = ""
 	}
-	return s.upsertProvider(ctx, tenantID, sess.Customer, sess.Subscription, plan, "active", nil, false)
+	return s.upsertProvider(ctx, tenantID, sess.Customer, sess.Subscription, plan, "active", nil, false, nil)
 }
 
 func (s *Service) applySubscription(ctx context.Context, raw json.RawMessage, deleted bool) error {
 	var sub struct {
-		ID                 string `json:"id"`
-		Customer           string `json:"customer"`
-		Status             string `json:"status"`
-		CancelAtPeriodEnd  bool   `json:"cancel_at_period_end"`
-		CurrentPeriodEnd   int64  `json:"current_period_end"`
-		Metadata           struct {
+		ID                string `json:"id"`
+		Customer          string `json:"customer"`
+		Status            string `json:"status"`
+		CancelAtPeriodEnd bool   `json:"cancel_at_period_end"`
+		CurrentPeriodEnd  int64  `json:"current_period_end"`
+		TrialEnd          int64  `json:"trial_end"`
+		Metadata          struct {
 			TenantID string `json:"tenant_id"`
 			Plan     string `json:"plan"`
 		} `json:"metadata"`
@@ -355,10 +416,17 @@ func (s *Service) applySubscription(ctx context.Context, raw json.RawMessage, de
 		t := time.Unix(sub.CurrentPeriodEnd, 0).UTC()
 		period = &t
 	}
-	return s.upsertProvider(ctx, tenantID, sub.Customer, sub.ID, plan, status, period, sub.CancelAtPeriodEnd)
+	var trialEnds *time.Time
+	if strings.EqualFold(status, "trialing") && sub.TrialEnd > 0 {
+		t := time.Unix(sub.TrialEnd, 0).UTC()
+		trialEnds = &t
+	} else if strings.EqualFold(status, "active") || deleted {
+		trialEnds = nil
+	}
+	return s.upsertProvider(ctx, tenantID, sub.Customer, sub.ID, plan, status, period, sub.CancelAtPeriodEnd, trialEnds)
 }
 
-func (s *Service) upsertProvider(ctx context.Context, tenantID, customerID, subscriptionID, plan, status string, periodEnd *time.Time, cancelAt bool) error {
+func (s *Service) upsertProvider(ctx context.Context, tenantID, customerID, subscriptionID, plan, status string, periodEnd *time.Time, cancelAt bool, trialEnds *time.Time) error {
 	if plan != "" && billing.ValidPlan(plan) {
 		_, err := s.Pool.Exec(ctx, `UPDATE tenants SET plan=$2 WHERE id=$1`, tenantID, plan)
 		if err != nil {
@@ -371,11 +439,12 @@ func (s *Service) upsertProvider(ctx context.Context, tenantID, customerID, subs
 	if status == "" {
 		status = "active"
 	}
+	clearTrial := strings.EqualFold(status, "active") || strings.EqualFold(status, "canceled") || strings.EqualFold(status, "cancelled")
 	_, err := s.Pool.Exec(ctx, `
 		INSERT INTO subscriptions (
 			tenant_id, plan, status, provider, provider_customer_id, provider_subscription_id,
-			current_period_end, cancel_at_period_end, updated_at
-		) VALUES ($1,$2,$3,'stripe',$4,$5,$6,$7,now())
+			current_period_end, cancel_at_period_end, trial_ends_at, updated_at
+		) VALUES ($1,$2,$3,'stripe',$4,$5,$6,$7,$8,now())
 		ON CONFLICT (tenant_id) DO UPDATE SET
 			plan = CASE WHEN EXCLUDED.plan <> '' THEN EXCLUDED.plan ELSE subscriptions.plan END,
 			status = EXCLUDED.status,
@@ -384,8 +453,13 @@ func (s *Service) upsertProvider(ctx context.Context, tenantID, customerID, subs
 			provider_subscription_id = CASE WHEN EXCLUDED.provider_subscription_id <> '' THEN EXCLUDED.provider_subscription_id ELSE subscriptions.provider_subscription_id END,
 			current_period_end = COALESCE(EXCLUDED.current_period_end, subscriptions.current_period_end),
 			cancel_at_period_end = EXCLUDED.cancel_at_period_end,
+			trial_ends_at = CASE
+				WHEN $9 THEN NULL
+				WHEN EXCLUDED.trial_ends_at IS NOT NULL THEN EXCLUDED.trial_ends_at
+				ELSE subscriptions.trial_ends_at
+			END,
 			updated_at = now()`,
-		tenantID, plan, status, customerID, subscriptionID, periodEnd, cancelAt)
+		tenantID, plan, status, customerID, subscriptionID, periodEnd, cancelAt, trialEnds, clearTrial)
 	return err
 }
 

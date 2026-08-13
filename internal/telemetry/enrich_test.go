@@ -59,3 +59,25 @@ func TestEnrichFromAttributes(t *testing.T) {
 		t.Fatalf("expected empty enrichment, got %#v %#v %#v", city, odo, fuel)
 	}
 }
+
+func TestFuelLevelPct(t *testing.T) {
+	if got := telemetry.FuelLevelPct(map[string]any{"fuelLevel": 80.0}); got == nil || *got != 80 {
+		t.Fatalf("fuelLevel: %#v", got)
+	}
+	if got := telemetry.FuelLevelPct(map[string]any{"fuel": 12.0}); got == nil || *got != 12 {
+		t.Fatalf("fuel: %#v", got)
+	}
+	if got := telemetry.FuelLevelPct(map[string]any{"fuelLevel": 150.0}); got != nil {
+		t.Fatalf("out of range prefer key should not write: %#v", got)
+	}
+	if got := telemetry.FuelLevelPct(map[string]any{"fuel": 250.0}); got != nil {
+		t.Fatalf("liters-like fuel ignored: %#v", got)
+	}
+	if got := telemetry.FuelLevelPct(map[string]any{"io89": 61.0}); got == nil || *got != 61 {
+		t.Fatalf("io89: %#v", got)
+	}
+	// Prefer fuelLevel over fuel when both present.
+	if got := telemetry.FuelLevelPct(map[string]any{"fuelLevel": 70.0, "fuel": 10.0}); got == nil || *got != 70 {
+		t.Fatalf("prefer fuelLevel: %#v", got)
+	}
+}

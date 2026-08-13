@@ -52,7 +52,7 @@ func (b planBilling) CreatePortalSession(context.Context, string, string) (billi
 }
 func (b planBilling) HandleStripeWebhook(context.Context, []byte, string) error { return nil }
 func (b planBilling) EnsureQuota(context.Context, string, string) error         { return nil }
-func (b planBilling) SetPlan(context.Context, string, string) (billing.Subscription, error) {
+func (b planBilling) SetPlan(context.Context, string, billing.PlanUpdate) (billing.Subscription, error) {
 	return billing.Subscription{}, apperr.Unavailable("not configured")
 }
 func (b planBilling) ProviderConfigured() bool { return false }

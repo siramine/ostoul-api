@@ -21,10 +21,11 @@ type Driver struct {
 	EmployeeID       string `json:"employeeId,omitempty"`
 	EmploymentStatus string `json:"employmentStatus,omitempty"`
 	Notes            string `json:"notes,omitempty"`
-	PhotoKey         string `json:"-"`
-	PhotoURL         string `json:"photoUrl,omitempty"`
-	Safety           int    `json:"safety"`
-	LastTrip         string `json:"lastTrip"`
+	PhotoKey         string     `json:"-"`
+	PhotoURL         string     `json:"photoUrl,omitempty"`
+	// Safety is today's UTC daily score when present; null when no driver_score_daily row (IPC W4).
+	Safety           *int       `json:"safety"`
+	LastTrip         string     `json:"lastTrip"`
 	BranchID         string     `json:"branchId,omitempty"`
 	DeletedAt        *time.Time `json:"deletedAt,omitempty"`
 }

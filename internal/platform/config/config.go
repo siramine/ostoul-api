@@ -15,7 +15,7 @@ type Config struct {
 	HTTPAddr    string
 	LogLevel    string
 	DatabaseURL string
-	JWTSecret string
+	JWTSecret   string
 	// JWTTTL is access-token lifetime (OSTOUL_JWT_TTL). Defaults: 24h in development, 1h otherwise.
 	// Refresh tokens use OSTOUL_JWT_REFRESH_TTL (default 30d) via POST /auth/refresh (D2).
 	JWTTTL time.Duration
@@ -34,6 +34,7 @@ type Config struct {
 	Storage       StorageConfig
 	Email         EmailConfig
 	SMS           SMSConfig
+	WebPush       WebPushConfig
 	OTA           OTAConfig
 	Stripe        StripeConfig
 	OverspeedKmh  float64
@@ -107,6 +108,17 @@ func (c SMSConfig) Configured() bool {
 		strings.TrimSpace(c.From) != ""
 }
 
+// WebPushConfig is VAPID Web Push. Configured when public + private keys are set.
+type WebPushConfig struct {
+	PublicKey  string
+	PrivateKey string
+	Subject    string // mailto: or https: contact
+}
+
+func (c WebPushConfig) Configured() bool {
+	return strings.TrimSpace(c.PublicKey) != "" && strings.TrimSpace(c.PrivateKey) != ""
+}
+
 // StorageConfig selects S3 when Bucket is set; otherwise local disk.
 type StorageConfig struct {
 	S3Bucket          string
@@ -166,25 +178,25 @@ func Load() (Config, error) {
 
 	env := getenv("OSTOUL_ENV", "development")
 	cfg := Config{
-		Env:                 env,
-		HTTPAddr:            getenv("OSTOUL_HTTP_ADDR", ":8080"),
-		LogLevel:            getenv("OSTOUL_LOG_LEVEL", "info"),
-		DatabaseURL:         os.Getenv("OSTOUL_DATABASE_URL"),
-		JWTSecret:           getenv("OSTOUL_JWT_SECRET", "dev-only-change-me"),
-		JWTTTL:              durationEnv("OSTOUL_JWT_TTL", 0),
-		JWTRefreshTTL:       durationEnv("OSTOUL_JWT_REFRESH_TTL", 0),
-		SecretsKey:          os.Getenv("OSTOUL_SECRETS_KEY"),
-		Store:               getenv("OSTOUL_STORE", "postgres"),
-		MigrationsDir:       getenv("OSTOUL_MIGRATIONS_DIR", "migrations"),
-		AutoMigrate:         boolEnv("OSTOUL_AUTO_MIGRATE", true),
-		MetricsAddr:         getenv("OSTOUL_METRICS_ADDR", ""),
-		ShutdownGrace:       durationEnv("OSTOUL_SHUTDOWN_GRACE", 15*time.Second),
-		OverspeedKmh:        floatEnv("OSTOUL_OVERSPEED_KMH", 120),
-		WSAllowedOrigins:    splitCSV(os.Getenv("OSTOUL_WS_ALLOWED_ORIGINS")),
-		CORSAllowedOrigins:  splitCSV(os.Getenv("OSTOUL_CORS_ALLOWED_ORIGINS")),
-		AuthLoginRatePerMin: intEnv("OSTOUL_AUTH_LOGIN_RATE_PER_MIN", 10),
-		SignupEnabled:       boolEnv("OSTOUL_SIGNUP_ENABLED", true),
-		WebBaseURL:          getenv("OSTOUL_WEB_BASE_URL", ""),
+		Env:                   env,
+		HTTPAddr:              getenv("OSTOUL_HTTP_ADDR", ":8080"),
+		LogLevel:              getenv("OSTOUL_LOG_LEVEL", "info"),
+		DatabaseURL:           os.Getenv("OSTOUL_DATABASE_URL"),
+		JWTSecret:             getenv("OSTOUL_JWT_SECRET", "dev-only-change-me"),
+		JWTTTL:                durationEnv("OSTOUL_JWT_TTL", 0),
+		JWTRefreshTTL:         durationEnv("OSTOUL_JWT_REFRESH_TTL", 0),
+		SecretsKey:            os.Getenv("OSTOUL_SECRETS_KEY"),
+		Store:                 getenv("OSTOUL_STORE", "postgres"),
+		MigrationsDir:         getenv("OSTOUL_MIGRATIONS_DIR", "migrations"),
+		AutoMigrate:           boolEnv("OSTOUL_AUTO_MIGRATE", true),
+		MetricsAddr:           getenv("OSTOUL_METRICS_ADDR", ""),
+		ShutdownGrace:         durationEnv("OSTOUL_SHUTDOWN_GRACE", 15*time.Second),
+		OverspeedKmh:          floatEnv("OSTOUL_OVERSPEED_KMH", 120),
+		WSAllowedOrigins:      splitCSV(os.Getenv("OSTOUL_WS_ALLOWED_ORIGINS")),
+		CORSAllowedOrigins:    splitCSV(os.Getenv("OSTOUL_CORS_ALLOWED_ORIGINS")),
+		AuthLoginRatePerMin:   intEnv("OSTOUL_AUTH_LOGIN_RATE_PER_MIN", 10),
+		SignupEnabled:         boolEnv("OSTOUL_SIGNUP_ENABLED", true),
+		WebBaseURL:            getenv("OSTOUL_WEB_BASE_URL", ""),
 		AllowBillingPlanPatch: boolEnv("OSTOUL_ALLOW_BILLING_PLAN_PATCH", false),
 		// Org query JWT: default on in development only; staging/prod default off (prod hard-rejects).
 		AllowQueryAccessToken: boolEnv("OSTOUL_ALLOW_QUERY_ACCESS_TOKEN", strings.EqualFold(env, "development")),
@@ -240,6 +252,11 @@ func Load() (Config, error) {
 			TwilioAccountSID: os.Getenv("OSTOUL_SMS_TWILIO_ACCOUNT_SID"),
 			TwilioAuthToken:  os.Getenv("OSTOUL_SMS_TWILIO_AUTH_TOKEN"),
 			From:             os.Getenv("OSTOUL_SMS_FROM"),
+		},
+		WebPush: WebPushConfig{
+			PublicKey:  os.Getenv("OSTOUL_VAPID_PUBLIC_KEY"),
+			PrivateKey: os.Getenv("OSTOUL_VAPID_PRIVATE_KEY"),
+			Subject:    getenv("OSTOUL_VAPID_SUBJECT", "mailto:ops@ostoul.com"),
 		},
 		OTA: OTAConfig{
 			AckTimeout: durationEnv("OSTOUL_OTA_ACK_TIMEOUT", 24*time.Hour),

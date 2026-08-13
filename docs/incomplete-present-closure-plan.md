@@ -34,7 +34,7 @@ Also out: Timescale cutover, generated OpenAPI clients, break-glass admin, multi
 | P3 | **Stream auth** | SSE prefers headers; WS prefers `Sec-WebSocket-Protocol`; **`?access_token=` still accepted** | Query token rejected in production (and default); web never sends it |
 | P4 | **Driver scoring** | “Coming soon” UI; display field only | Event-based score pipeline + history + coaching queue; entitlement-gated; no fake numbers |
 | P5 | **IFTA / compliance filing** | Crossings + export package; filing not automated | Quarter **workflow** (draft → package → mark submitted → archive); no fake EDI claim |
-| P6 | **Device health signals** | VCS columns exist (`gsm_signal`, `battery_pct`, …); attribute key coverage uneven | Canonical Traccar attr map + Connectivity UI always from VCS; unknown → “—” |
+| P6 | **Device health signals** | **Closed (W6)** — VCS + Traccar attr map; Connectivity/Reliability from VCS only | Canonical Traccar attr map + Connectivity UI always from VCS; unknown → “—” |
 | P7 | **Fuel probes L3** | Manual/CSV + analytics; `cap_fuel_probe` catalog flag only | Probe level ingest → tank % / drop events → theft/sudden-drop alerts |
 | P8 | **Alerts engine** | Rules: overspeed, idle_timeout, harsh_braking, offline | Expand rule catalog + wire **Web Push** into notification fan-out (org users) |
 | P9 | **Manager / driver PWA** | Responsive SPA only | Installable PWA, offline shell, idempotent driver mutations, Web Push |
@@ -383,15 +383,15 @@ Suggested milestone tags: `IPC-W1` … `IPC-W12` (Incomplete Present Closure).
 All must be true:
 
 - [ ] W1–W12 Exit criteria met on master (or release branch)
-- [ ] No coming-soon driver safety when `driver_safety` entitled; hidden otherwise
+- [x] No coming-soon driver safety when `driver_safety` entitled; hidden otherwise
 - [x] MFA badge only for enrolled users
 - [x] Production org streams reject `?access_token=`
 - [x] Web survives access-token expiry via refresh
 - [x] Compliance filing statuses exist end-to-end
-- [ ] Fuel probe drop → alert path demoable on seed/sim
-- [ ] Web Push optional path documented; works when VAPID set
+- [x] Fuel probe drop → alert path demoable on seed/sim
+- [x] Web Push optional path documented; works when VAPID set
 - [ ] PWA installable; Driver offline queue happy path
-- [ ] Trial banner + expiry behavior demoable
+- [x] Trial banner + expiry behavior demoable
 - [ ] OTel optional path documented
 - [x] Entitlement matrix + enforcement tests green
 - [ ] Assessment / go-live gaps updated to close corresponding rows
@@ -436,13 +436,13 @@ Resolve in feature docs before coding the affected wave.
 | W1 Sessions | done | session-refresh-web.md | Web memory access + localStorage refresh + 401 interceptor; Phase B cookies behind OSTOUL_SESSION_COOKIES |
 | W2 MFA TOTP | done | mfa-totp.md | user_mfa + tenant mfa_required; setup/confirm/disable/verify; web enroll + challenge; badge from enrollment |
 | W3 Stream auth | done | (short note OK) | Org query JWT hard gate + metrics; school parent exception |
-| W4 Driver scoring | planned | driver-safety-scoring.md | |
+| W4 Driver scoring | done | driver-safety-scoring.md | Daily event-count score + coaching; Enterprise `driver_safety` |
 | W5 Compliance filings | done | compliance-filing-workflow.md | draft→package→submit→archive; export_jobs ifta artifact; no EDI |
-| W6 Device signals | planned | extend fleet-reliability.md | |
-| W7 Fuel probes | planned | fuel-probes.md | |
-| W8 Alerts + Web Push | planned | alert-rules-webpush.md | |
+| W6 Device signals | done | fleet-reliability.md | Traccar attr aliases + VCS on devices/reliability; Connectivity null → — |
+| W7 Fuel probes | done | fuel-probes.md | VCS fuel_level_pct + worker fuel_sudden_drop / fuel.probe.drop + GET /fuel/probe/series |
+| W8 Alerts + Web Push | done | alert-rules-webpush.md | Rule catalog + VAPID webpush fan-out; geofence rule-gated; fuel_sudden_drop eval in W7 |
 | W9 Ops PWA | planned | ops-pwa.md | |
-| W10 Trials | planned | billing-trials.md | |
+| W10 Trials | done | billing-trials.md | trial_ends_at + countdown API; expire→subscription_inactive; Billing + shell banner CTAs |
 | W11 OTel | planned | otel-tracing.md | |
 | W12 Entitlements | done | entitlement-matrix.md | Enforce core fleet/alerts/trips/dispatch + sold add-ons; denial + registration lint tests |
 

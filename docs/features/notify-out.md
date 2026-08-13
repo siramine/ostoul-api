@@ -25,7 +25,7 @@ In-app notification fan-out already works; outbound email/SMS stayed noop/`recor
 
 ### Out of scope
 
-- Push (FCM/APNs) — Deferred (not in I15 subset)
+- Push (FCM/APNs) — Deferred (not in I15 subset). Org Web Push (VAPID) is IPC W8 — see [alert-rules-webpush](alert-rules-webpush.md).
 - Org-level default prefs / digests
 - HTML email templates
 

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -32,14 +34,25 @@ type PositionUpdate struct {
 	OccurredAt time.Time
 }
 
+// diagnosticValues maps known Traccar (and vendor IO) attribute aliases into VCS columns.
+// Prefer Traccar canonical keys (batteryLevel, rssi, sat, charge, power) over raw ioN.
+// Traccar "battery" is volts — never treated as battery_pct.
 func diagnosticValues(attrs map[string]any, at time.Time) (*bool, *float64, *float64, *int, *float64, *time.Time) {
 	if len(attrs) == 0 {
 		return nil, nil, nil, nil, nil, nil
 	}
-	extPower := attributeBool(attrs, "ext_power", "external_power", "extPower")
-	batteryPct := attributeFloat(attrs, "battery_pct", "battery", "batteryPercent")
-	gsmSignal := attributeFloat(attrs, "gsm_signal", "gsm", "signal")
-	satellites := attributeInt(attrs, "satellites", "satellite_count")
+	extPower := attributeBool(attrs, "ext_power", "external_power", "extPower", "charge")
+	if extPower == nil {
+		// External supply voltage (Traccar KEY_POWER / Teltonika io66). Near-zero ⇒ disconnected.
+		if powerV := attributeFloat(attrs, "power", "ext_voltage", "externalVoltage", "external_voltage", "io66"); powerV != nil {
+			on := *powerV >= 6
+			extPower = &on
+		}
+	}
+	// Percent only — batteryLevel / Teltonika io113. Do not use Traccar "battery" (volts).
+	batteryPct := attributeFloat(attrs, "batteryLevel", "battery_pct", "batteryPercent", "battery_level", "io113")
+	gsmSignal := attributeFloat(attrs, "gsm_signal", "gsmSignal", "gsm", "signal", "rssi", "io21")
+	satellites := attributeInt(attrs, "satellites", "satellite_count", "sat", "satVisible")
 	gpsAccuracy := attributeFloat(attrs, "gps_accuracy_m", "gps_accuracy", "accuracy")
 	if extPower == nil && batteryPct == nil && gsmSignal == nil && satellites == nil && gpsAccuracy == nil {
 		return nil, nil, nil, nil, nil, nil
@@ -89,8 +102,48 @@ func presenceDiagnosticKind(presence vehicles.Presence) (kind, summary string) {
 
 func attributeBool(attrs map[string]any, keys ...string) *bool {
 	for _, key := range keys {
-		if value, ok := attrs[key].(bool); ok {
+		v, ok := attrs[key]
+		if !ok || v == nil {
+			continue
+		}
+		switch value := v.(type) {
+		case bool:
 			return &value
+		case float64:
+			if value == 0 || value == 1 {
+				b := value == 1
+				return &b
+			}
+		case float32:
+			if value == 0 || value == 1 {
+				b := value == 1
+				return &b
+			}
+		case int:
+			if value == 0 || value == 1 {
+				b := value == 1
+				return &b
+			}
+		case int64:
+			if value == 0 || value == 1 {
+				b := value == 1
+				return &b
+			}
+		case json.Number:
+			f, err := value.Float64()
+			if err == nil && (f == 0 || f == 1) {
+				b := f == 1
+				return &b
+			}
+		case string:
+			switch strings.ToLower(strings.TrimSpace(value)) {
+			case "true", "1", "yes", "on":
+				b := true
+				return &b
+			case "false", "0", "no", "off":
+				b := false
+				return &b
+			}
 		}
 	}
 	return nil
@@ -98,18 +151,32 @@ func attributeBool(attrs map[string]any, keys ...string) *bool {
 
 func attributeFloat(attrs map[string]any, keys ...string) *float64 {
 	for _, key := range keys {
-		switch value := attrs[key].(type) {
+		v, ok := attrs[key]
+		if !ok || v == nil {
+			continue
+		}
+		switch value := v.(type) {
 		case float64:
 			return &value
 		case float32:
-			v := float64(value)
-			return &v
+			f := float64(value)
+			return &f
 		case int:
-			v := float64(value)
-			return &v
+			f := float64(value)
+			return &f
 		case int64:
-			v := float64(value)
-			return &v
+			f := float64(value)
+			return &f
+		case json.Number:
+			f, err := value.Float64()
+			if err == nil {
+				return &f
+			}
+		case string:
+			f, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+			if err == nil {
+				return &f
+			}
 		}
 	}
 	return nil
@@ -117,15 +184,39 @@ func attributeFloat(attrs map[string]any, keys ...string) *float64 {
 
 func attributeInt(attrs map[string]any, keys ...string) *int {
 	for _, key := range keys {
-		switch value := attrs[key].(type) {
+		v, ok := attrs[key]
+		if !ok || v == nil {
+			continue
+		}
+		switch value := v.(type) {
 		case int:
 			return &value
 		case int64:
-			v := int(value)
-			return &v
+			i := int(value)
+			return &i
 		case float64:
-			v := int(value)
-			return &v
+			i := int(value)
+			return &i
+		case float32:
+			i := int(value)
+			return &i
+		case json.Number:
+			i64, err := value.Int64()
+			if err == nil {
+				i := int(i64)
+				return &i
+			}
+			f, err := value.Float64()
+			if err == nil {
+				i := int(f)
+				return &i
+			}
+		case string:
+			i64, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
+			if err == nil {
+				i := int(i64)
+				return &i
+			}
 		}
 	}
 	return nil
@@ -193,6 +284,11 @@ func (s *StateStore) ApplyPositionsInTxIngest(ctx context.Context, tx pgx.Tx, in
 			}
 		}
 		extPower, batteryPct, gsmSignal, satellites, gpsAccuracy, diagAt := diagnosticValues(in.Attributes, at)
+		fuelPct := telemetry.FuelLevelPct(in.Attributes)
+		var fuelAt *time.Time
+		if fuelPct != nil {
+			fuelAt = &at
+		}
 		kind, summary := presenceDiagnosticKind(vehicles.PresenceOnline)
 		b.Queue(`
 			WITH prev AS (
@@ -204,8 +300,8 @@ func (s *StateStore) ApplyPositionsInTxIngest(ctx context.Context, tx pgx.Tx, in
 				INSERT INTO vehicle_current_state (
 					vehicle_id, tenant_id, presence, motion, device_id, lat, lng, speed_kmh, ignition, heading,
 					attributes, last_event_at, last_position_at, last_online_at, ext_power, battery_pct, gsm_signal,
-					satellites, gps_accuracy_m, diag_updated_at, updated_at
-				) VALUES ($1,$2,'online',$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$11,$12,$13,$14,$15,$16,$17,now())
+					satellites, gps_accuracy_m, diag_updated_at, fuel_level_pct, fuel_level_updated_at, updated_at
+				) VALUES ($1,$2,'online',$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$11,$12,$13,$14,$15,$16,$17,$18,$19,now())
 				ON CONFLICT (vehicle_id) DO UPDATE SET
 					presence = 'online',
 					motion = EXCLUDED.motion,
@@ -225,19 +321,21 @@ func (s *StateStore) ApplyPositionsInTxIngest(ctx context.Context, tx pgx.Tx, in
 					satellites = COALESCE(EXCLUDED.satellites, vehicle_current_state.satellites),
 					gps_accuracy_m = COALESCE(EXCLUDED.gps_accuracy_m, vehicle_current_state.gps_accuracy_m),
 					diag_updated_at = COALESCE(EXCLUDED.diag_updated_at, vehicle_current_state.diag_updated_at),
+					fuel_level_pct = COALESCE(EXCLUDED.fuel_level_pct, vehicle_current_state.fuel_level_pct),
+					fuel_level_updated_at = COALESCE(EXCLUDED.fuel_level_updated_at, vehicle_current_state.fuel_level_updated_at),
 					updated_at = now()
 				WHERE vehicle_current_state.last_position_at IS NULL
 				   OR EXCLUDED.last_position_at > vehicle_current_state.last_position_at
 				RETURNING vehicle_id, tenant_id, COALESCE(device_id, '') AS device_id
 			)
 			INSERT INTO device_diagnostic_events (id, tenant_id, device_id, vehicle_id, at, kind, summary, attrs)
-			SELECT $18, upd.tenant_id, upd.device_id, upd.vehicle_id, $11, $19, $20,
+			SELECT $20, upd.tenant_id, upd.device_id, upd.vehicle_id, $11, $21, $22,
 				jsonb_build_object('from', COALESCE(prev.presence, ''), 'to', 'online')
 			FROM upd
 			LEFT JOIN prev ON true
 			WHERE COALESCE(prev.presence, '') IS DISTINCT FROM 'online'`,
 			in.VehicleID, in.TenantID, motion, in.DeviceID, in.Lat, in.Lng, in.SpeedKmh, in.Ignition, in.Heading, attrs, at,
-			extPower, batteryPct, gsmSignal, satellites, gpsAccuracy, diagAt,
+			extPower, batteryPct, gsmSignal, satellites, gpsAccuracy, diagAt, fuelPct, fuelAt,
 			ids.New("dde"), kind, summary,
 		)
 		queued++
@@ -271,6 +369,11 @@ func (s *StateStore) applyPositionInTx(ctx context.Context, tx pgx.Tx, in Positi
 		}
 	}
 	extPower, batteryPct, gsmSignal, satellites, gpsAccuracy, diagAt := diagnosticValues(in.Attributes, at)
+	fuelPct := telemetry.FuelLevelPct(in.Attributes)
+	var fuelAt *time.Time
+	if fuelPct != nil {
+		fuelAt = &at
+	}
 
 	override := vehicles.Status("")
 	var prevPresence vehicles.Presence
@@ -296,8 +399,8 @@ func (s *StateStore) applyPositionInTx(ctx context.Context, tx pgx.Tx, in Positi
 		INSERT INTO vehicle_current_state (
 			vehicle_id, tenant_id, presence, motion, device_id, lat, lng, speed_kmh, ignition, heading,
 			attributes, last_event_at, last_position_at, last_online_at, ext_power, battery_pct, gsm_signal,
-			satellites, gps_accuracy_m, diag_updated_at, updated_at
-		) VALUES ($1,$2,'online',$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$11,$12,$13,$14,$15,$16,$17,now())
+			satellites, gps_accuracy_m, diag_updated_at, fuel_level_pct, fuel_level_updated_at, updated_at
+		) VALUES ($1,$2,'online',$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$11,$12,$13,$14,$15,$16,$17,$18,$19,now())
 		ON CONFLICT (vehicle_id) DO UPDATE SET
 			presence = 'online',
 			motion = EXCLUDED.motion,
@@ -317,12 +420,14 @@ func (s *StateStore) applyPositionInTx(ctx context.Context, tx pgx.Tx, in Positi
 			satellites = COALESCE(EXCLUDED.satellites, vehicle_current_state.satellites),
 			gps_accuracy_m = COALESCE(EXCLUDED.gps_accuracy_m, vehicle_current_state.gps_accuracy_m),
 			diag_updated_at = COALESCE(EXCLUDED.diag_updated_at, vehicle_current_state.diag_updated_at),
+			fuel_level_pct = COALESCE(EXCLUDED.fuel_level_pct, vehicle_current_state.fuel_level_pct),
+			fuel_level_updated_at = COALESCE(EXCLUDED.fuel_level_updated_at, vehicle_current_state.fuel_level_updated_at),
 			updated_at = now()
 		WHERE vehicle_current_state.last_position_at IS NULL
 		   OR EXCLUDED.last_position_at > vehicle_current_state.last_position_at
 		RETURNING presence, motion, COALESCE(override_status, '')`,
 		in.VehicleID, in.TenantID, motion, in.DeviceID, in.Lat, in.Lng, in.SpeedKmh, in.Ignition, in.Heading, attrs, at,
-		extPower, batteryPct, gsmSignal, satellites, gpsAccuracy, diagAt,
+		extPower, batteryPct, gsmSignal, satellites, gpsAccuracy, diagAt, fuelPct, fuelAt,
 	).Scan(&gotPresence, &gotMotion, &gotOverride)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

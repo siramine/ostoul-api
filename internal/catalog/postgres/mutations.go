@@ -32,17 +32,19 @@ func (r *CatalogRepo) CreateDriver(ctx context.Context, d catalog.Driver) (catal
 	if d.EmploymentStatus == "" {
 		d.EmploymentStatus = "active"
 	}
+	// IPC W4: never accept client-supplied safety scores; worker mirrors real daily scores.
 	_, err := r.Pool.Exec(ctx, `
 		INSERT INTO drivers (id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip,
 			license_class, license_number, license_expiry, hire_date, notes, photo_key, branch_id,
 			employee_id, employment_status, email)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
-		d.ID, d.TenantID, d.Name, d.Status, d.VehiclePlate, d.Phone, d.License, d.Safety, d.LastTrip,
+		VALUES ($1,$2,$3,$4,$5,$6,$7,0,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+		d.ID, d.TenantID, d.Name, d.Status, d.VehiclePlate, d.Phone, d.License, d.LastTrip,
 		d.LicenseClass, d.LicenseNumber, d.LicenseExpiry, d.HireDate, d.Notes, d.PhotoKey, d.BranchID,
 		d.EmployeeID, d.EmploymentStatus, d.Email)
 	if err != nil {
 		return catalog.Driver{}, err
 	}
+	d.Safety = nil
 	if d.PhotoKey != "" {
 		d.PhotoURL = "/api/v1/files/driver/" + d.ID + "/photo"
 	}
@@ -64,12 +66,13 @@ func (r *CatalogRepo) UpdateDriver(ctx context.Context, d catalog.Driver) (catal
 	if d.EmploymentStatus == "" {
 		d.EmploymentStatus = "active"
 	}
+	// Do not overwrite drivers.safety from client — scoring worker is source of truth (IPC W4).
 	tag, err := r.Pool.Exec(ctx, `
-		UPDATE drivers SET name=$3, status=$4, vehicle_plate=$5, phone=$6, license=$7, safety=$8, last_trip=$9,
-			license_class=$10, license_number=$11, license_expiry=$12, hire_date=$13, notes=$14, photo_key=$15, branch_id=$16,
-			employee_id=$17, employment_status=$18, email=$19
+		UPDATE drivers SET name=$3, status=$4, vehicle_plate=$5, phone=$6, license=$7, last_trip=$8,
+			license_class=$9, license_number=$10, license_expiry=$11, hire_date=$12, notes=$13, photo_key=$14, branch_id=$15,
+			employee_id=$16, employment_status=$17, email=$18
 		WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`,
-		d.ID, d.TenantID, d.Name, d.Status, d.VehiclePlate, d.Phone, d.License, d.Safety, d.LastTrip,
+		d.ID, d.TenantID, d.Name, d.Status, d.VehiclePlate, d.Phone, d.License, d.LastTrip,
 		d.LicenseClass, d.LicenseNumber, d.LicenseExpiry, d.HireDate, d.Notes, d.PhotoKey, d.BranchID,
 		d.EmployeeID, d.EmploymentStatus, d.Email)
 	if err != nil {
@@ -78,10 +81,7 @@ func (r *CatalogRepo) UpdateDriver(ctx context.Context, d catalog.Driver) (catal
 	if tag.RowsAffected() == 0 {
 		return catalog.Driver{}, apperr.NotFound("driver")
 	}
-	if d.PhotoKey != "" {
-		d.PhotoURL = "/api/v1/files/driver/" + d.ID + "/photo"
-	}
-	return d, nil
+	return r.GetDriver(ctx, d.TenantID, d.ID)
 }
 
 func (r *CatalogRepo) SoftDeleteDriver(ctx context.Context, tenantID, id string) error {
@@ -1209,9 +1209,7 @@ func (r *CatalogRepo) CreateAlertRule(ctx context.Context, rule catalog.AlertRul
 	if rule.RuleType == "" {
 		rule.RuleType = "overspeed"
 	}
-	if rule.Threshold == 0 {
-		rule.Threshold = 120
-	}
+	rule.Threshold = catalog.DefaultAlertRuleThreshold(rule.RuleType, rule.Threshold)
 	_, err := r.Pool.Exec(ctx, `
 		INSERT INTO alert_rules (id, tenant_id, name, rule_type, threshold, active)
 		VALUES ($1,$2,$3,$4,$5,$6)`,
@@ -1917,11 +1915,17 @@ func (s *CatalogService) ListAlertRules(ctx context.Context, tenantID string) ([
 	return s.Repo.ListAlertRules(ctx, tenantID)
 }
 func (s *CatalogService) CreateAlertRule(ctx context.Context, tenantID string, rule catalog.AlertRule) (catalog.AlertRule, error) {
+	if err := catalog.ValidateAlertRuleType(rule.RuleType); err != nil {
+		return catalog.AlertRule{}, err
+	}
 	rule.ID = ""
 	rule.TenantID = tenantID
 	return s.Repo.CreateAlertRule(ctx, rule)
 }
 func (s *CatalogService) UpdateAlertRule(ctx context.Context, tenantID string, rule catalog.AlertRule) (catalog.AlertRule, error) {
+	if err := catalog.ValidateAlertRuleType(rule.RuleType); err != nil {
+		return catalog.AlertRule{}, err
+	}
 	rule.TenantID = tenantID
 	return s.Repo.UpdateAlertRule(ctx, rule)
 }

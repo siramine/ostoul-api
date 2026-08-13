@@ -33,9 +33,9 @@ All domain events use the `eventbus.Envelope` shape:
 | `trip.started` | trips worker | notifications | `tripId`, `vehicleId`, `driverId`, `startedAt` |
 | `trip.ended` | trips worker | analytics | `tripId`, `vehicleId`, `distanceKm`, `endedAt` |
 | `overspeed.detected` | alerts engine | notifications, webhooks | `vehicleId`, `speedKmh`, `limitKmh`, `alertId` |
-| `alert.created` | alerts engine | notifications, webhooks | `alertId`, `type`, `vehicleId`, `ruleId` |
-| `geofence.entered` | geofences | alerts (+ webhook_deliveries), notifications | `geofenceId`, `vehicleId`, `at` |
-| `geofence.exited` | geofences | alerts (+ webhook_deliveries), notifications | `geofenceId`, `vehicleId`, `at` |
+| `alert.created` | alerts engine | notifications, webhooks | `alertId`, `type`, `vehicleId`, `ruleId` (geofence/battery/ext-power/fuel_sudden_drop as well as idle/harsh/offline) |
+| `geofence.entered` | geofences | alerts (only if active `geofence_enter` rule) + webhook_deliveries, notifications | `geofenceId`, `vehicleId`, `at` |
+| `geofence.exited` | geofences | alerts (only if active `geofence_exit` rule) + webhook_deliveries, notifications | `geofenceId`, `vehicleId`, `at` |
 | `vehicle.state.changed` | vehicle-state worker | (optional WS fan-out later) | `vehicleId`, `from`, `to` |
 | `job.created` | dispatch API | notifications | `jobId`, `reference` |
 | `job.assigned` | dispatch API | notifications | `jobId`, `vehicleId`, `driverId` |
@@ -48,6 +48,7 @@ All domain events use the `eventbus.Envelope` shape:
 | `dvir.submitted` | dispatch API | notifications | `submissionId`, `vehicleId`, `status` |
 | `dvir.failed` | dispatch API | notifications, gates | `submissionId`, `vehicleId` |
 | `fuel.logged` | dispatch API | (analytics later) | `fuelLogId`, `vehicleId`, `liters` |
+| `fuel.probe.drop` | alerts worker | notifications, webhooks | `alertId`, `vehicleId`, `ruleId`, `fromPct`, `toPct`, `dropPct`, `threshold`, `stationary`, `lat?`, `lng?` |
 | `rental.agreement_activated` | rental API | notifications | `agreementId`, `vehicleId`, `customerId` |
 | `rental.checked_out` | rental API | analytics later | `agreementId`, `vehicleId`, `checkoutId`, `checkoutAt` |
 | `rental.returned` | rental API | usage recompute | `agreementId`, `vehicleId`, `returnId`, `returnAt` |
@@ -63,6 +64,8 @@ All domain events use the `eventbus.Envelope` shape:
 | `immobilize.failed` | immobilize worker | notifications, alerts | `requestId`, `vehicleId`, `error` |
 | `immobilize.restore_requested` | immobilize API | immobilize worker | `requestId`, `vehicleId`, `restorerUserId` |
 | `immobilize.restored` | immobilize worker | notifications | `requestId`, `vehicleId`, `commandId` |
+| `driver.score.updated` | driver-safety worker | (webhooks later) | `driverId`, `date`, `score`, `components` |
+| `driver.coaching.created` | driver-safety worker / coaching API | notifications (optional later) | `coachingId`, `driverId`, `alertId?`, `scoreDate?` |
 
 ## Planned (O12 verticals)
 

@@ -40,6 +40,11 @@ type Device struct {
 	TraccarDeviceID string     `json:"-"` // infrastructure mapping only — never on public API
 	LastMessageAt   time.Time  `json:"lastMessageAt,omitempty"`
 	DeletedAt       *time.Time `json:"deletedAt,omitempty"`
+	// Live diagnostics from vehicle_current_state (same source as reliability). Null when unknown.
+	Signal        *float64   `json:"signal,omitempty"`
+	Battery       *float64   `json:"battery,omitempty"`
+	ExtPower      *bool      `json:"extPower,omitempty"`
+	DiagUpdatedAt *time.Time `json:"diagUpdatedAt,omitempty"`
 }
 
 // Assignment is a historical link between a device and a vehicle.

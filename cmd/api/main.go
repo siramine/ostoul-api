@@ -27,6 +27,7 @@ import (
 	dispatchpg "github.com/ostoul/ostoul-api/internal/dispatch/postgres"
 	dispatchopspg "github.com/ostoul/ostoul-api/internal/dispatchops/postgres"
 	drivercompliancepg "github.com/ostoul/ostoul-api/internal/drivercompliance/postgres"
+	driversafetypg "github.com/ostoul/ostoul-api/internal/driversafety/postgres"
 	membus "github.com/ostoul/ostoul-api/internal/eventbus/memory"
 	exportspg "github.com/ostoul/ostoul-api/internal/exports/postgres"
 	exportworker "github.com/ostoul/ostoul-api/internal/exports/worker"
@@ -225,6 +226,8 @@ func main() {
 		}
 		billingSvc := &billingpg.Service{Pool: pool, Stripe: cfg.Stripe}
 		notifySender := notifications.NewSenderFromConfig(cfg)
+		notifyRepo := &notifypg.NotificationRepo{Pool: pool}
+		notifications.AttachWebPushGoneHandler(notifySender, notifyRepo.DeleteWebPushByEndpoint)
 		var identityMail auth.Mailer
 		if cfg.Email.Configured() {
 			identityMail = &smtpmail.Sender{
@@ -235,7 +238,6 @@ func main() {
 		identitySvc := &auth.IdentityService{
 			Users: users, Passwords: users, Tokens: tokenRepo, Mail: identityMail, WebBase: cfg.WebBaseURL,
 		}
-		notifyRepo := &notifypg.NotificationRepo{Pool: pool}
 		notifySvc := &notifypg.Service{Store: notifyRepo, Sender: notifySender}
 		dispatchSvc := &dispatchpg.Service{Repo: &dispatchpg.JobRepo{Pool: pool}, Bus: outBus}
 		dispatchOpsSvc := &dispatchopspg.Service{Pool: pool, Jobs: dispatchSvc, Log: log}
@@ -283,6 +285,7 @@ func main() {
 		rolesSvc := &rolespg.Service{Pool: pool}
 		maintenanceSvc := &maintenancepg.Service{Pool: pool, Log: log}
 		driverComplianceSvc := &drivercompliancepg.Service{Pool: pool, Log: log}
+		driverSafetySvc := &driversafetypg.Service{Pool: pool, Bus: outBus}
 		complianceFilingsSvc := &compliancefilingpg.Service{
 			Pool:     pool,
 			Exports:  exportRepo,
@@ -328,6 +331,7 @@ func main() {
 			Roles:                 rolesSvc,
 			Maintenance:           maintenanceSvc,
 			DriverCompliance:      driverComplianceSvc,
+			DriverSafety:          driverSafetySvc,
 			ComplianceFilings:     complianceFilingsSvc,
 			DispatchOps:           dispatchOpsSvc,
 			SavedViews:            savedViewsSvc,

@@ -28,7 +28,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | POST | `/auth/mfa/totp/confirm` | implemented | Enable MFA + backup codes once; enroll token also issues session |
 | POST | `/auth/mfa/totp/disable` | implemented | Password or backup code |
 | POST | `/auth/mfa/totp/verify` | implemented | Challenge `mfaToken` + TOTP/backup → access + refresh; rate-limited; audit ok/fail |
-| GET | `/auth/me` | implemented | Includes `mfaEnabled` |
+| GET | `/auth/me` | implemented | Includes `mfaEnabled`, `notificationPrefs.webpush`, `providers.webpush`, `vapidPublicKey` when VAPID set (IPC W8) |
 | POST | `/auth/logout` | implemented | Denylists JWT `jti` (I13) + revokes refresh for subject; clears cookie when session cookies on |
 | POST | `/auth/revoke-all` | implemented | User-wide JWT revoke watermark + refresh revoke |
 | GET | `/overview/stats` | implemented | Requires `analytics` entitlement (Pro+) |
@@ -48,8 +48,8 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | PUT/DELETE | `/vehicles/{id}/photo` | implemented | Profile photo multipart |
 | POST | `/vehicles/{id}/assign-driver` | implemented | |
 | GET | `/files/{entityType}/{entityId}/photo` | implemented | Auth photo stream |
-| GET/POST | `/devices` | implemented | Entitlement `fleet` |
-| GET | `/devices/{id}` | implemented | Entitlement `fleet` |
+| GET/POST | `/devices` | implemented | Entitlement `fleet`; list attaches VCS `signal`/`battery`/`extPower`/`diagUpdatedAt` when present |
+| GET | `/devices/{id}` | implemented | Entitlement `fleet`; same VCS diagnostics as list |
 | POST | `/devices/{id}/configure` | implemented | Entitlement `fleet`; Traccar `custom` when token set; else 503 |
 | POST | `/devices/{id}/reboot` | implemented | Entitlement `fleet`; Traccar `deviceReboot` when token set; else 503 |
 | POST | `/devices/{id}/unassign` | implemented | Entitlement `fleet` |
@@ -69,7 +69,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET/POST | `/geofences` | implemented | Entitlement `fleet` |
 | GET/PATCH/DELETE | `/geofences/{id}` | implemented | Entitlement `fleet` |
 | PATCH | `/geofences/{id}/active` | implemented | Entitlement `fleet` |
-| GET/POST | `/alert-rules` | implemented | Entitlement `alerts` |
+| GET/POST | `/alert-rules` | implemented | Entitlement `alerts`; `ruleType` allowlist (IPC W8) |
 | PATCH/DELETE | `/alert-rules/{id}` | implemented | Entitlement `alerts` |
 | GET/POST | `/drivers` | implemented | Expanded create fields + photo; O7: employeeId, employmentStatus, email |
 | GET/PATCH | `/drivers/{id}` | implemented | |
@@ -81,6 +81,10 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | PATCH/DELETE | `/drivers/{id}/training/{trainingId}` | implemented | |
 | GET/POST | `/drivers/{id}/incidents` | implemented | Manual incident registry |
 | PATCH/DELETE | `/drivers/{id}/incidents/{incidentId}` | implemented | |
+| GET | `/drivers/{id}/safety` | implemented | IPC W4 daily score; entitlement `driver_safety`; null when no row |
+| GET | `/drivers/{id}/safety/history` | implemented | Daily score history (`from`/`to`/`days`) |
+| GET/POST | `/coaching` | implemented | Coaching queue list/create; Viewer read / Write create |
+| PATCH | `/coaching/{id}` | implemented | Status/notes; Write |
 | PUT/DELETE | `/drivers/{id}/photo` | implemented | Profile photo multipart |
 | POST | `/drivers/{id}/assign-vehicle` | implemented | Sets vehicle.driver_id + driver.vehicle_plate |
 | GET/POST | `/assets` | implemented | Expanded create fields + photo |
@@ -130,7 +134,9 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET | `/notifications/unread-count` | implemented | Topbar badge |
 | POST | `/notifications/{id}/read` | implemented | |
 | POST | `/notifications/read-all` | implemented | |
-| PATCH | `/auth/me/notification-prefs` | implemented | Email/SMS prefs (I11) |
+| PATCH | `/auth/me/notification-prefs` | implemented | Email/SMS/webpush prefs (I11, IPC W8) |
+| POST | `/auth/me/web-push` | implemented | Upsert browser Push subscription (IPC W8) |
+| DELETE | `/auth/me/web-push` | implemented | Unregister by endpoint, or all if omitted (IPC W8) |
 | GET/POST | `/feature-flags` | implemented | |
 | PATCH/DELETE | `/feature-flags/{id}` | implemented | |
 | GET/POST | `/gdpr/requests` | implemented | Worker completes/holds; export stores artifact (I14) |
@@ -146,11 +152,11 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET/PATCH | `/retention-settings` | implemented | Admin + `data_governance`; `retentionDays` + `legalHold` |
 | POST | `/orgs/offboard` | implemented | Admin+GDPR; queues tenant erase (`tenant:{id}`) |
 | GET | `/gdpr/requests/{id}/download` | implemented | Completed export artifact stream (I14) |
-| GET | `/billing/subscription` | implemented | Plan + entitlements + period/checkout flags |
+| GET | `/billing/subscription` | implemented | Plan + entitlements + period/checkout flags + trialEndsAt/trialDaysLeft (IPC W10) |
 | POST | `/billing/checkout-session` | implemented | Stripe Checkout when configured (I14) |
 | POST | `/billing/portal-session` | implemented | Stripe Customer Portal (I14) |
-| PATCH | `/billing/plan` | implemented | Admin manual plan (I14) |
-| POST | `/billing/stripe/webhook` | implemented | Signature-verified plan sync (I14) |
+| PATCH | `/billing/plan` | implemented | Admin manual plan; optional `status=trialing` + `trialEndsAt` (I14 / IPC W10) |
+| POST | `/billing/stripe/webhook` | implemented | Signature-verified plan/trial sync (I14 / IPC W10) |
 | GET | `/auth/sso/discover` | implemented | Public email-domain SSO lookup; hard-gated on `sso` plan |
 | POST | `/auth/sso/start` | implemented | OIDC authorize URL + signed state; requires `sso` |
 | POST | `/auth/sso/callback` | implemented | Code/id_token → Ostoul JWT; requires `sso` |
@@ -195,7 +201,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET | `/drivers/me/jobs` | implemented | Entitlement `dispatch`; driver-linked via `users.driver_id` |
 | GET | `/ops/exceptions` | implemented | Exception board |
 | GET | `/reliability/summary` | implemented | Fleet health counts; entitlement `reliability` |
-| GET | `/reliability/vehicles` | implemented | Vehicle health list; filter `presence` |
+| GET | `/reliability/vehicles` | implemented | Vehicle health list; filter `presence`; VCS diags + `diagUpdatedAt` |
 | GET | `/reliability/vehicles/{id}` | implemented | Vehicle health detail + recommendations |
 | GET | `/reliability/vehicles/{id}/timeline` | implemented | Diagnostic events (`presence_*`); optional `limit` |
 | POST | `/jobs/{id}/tracking-links` | implemented | Create public tracking link; entitlement `tracking_links` |
@@ -216,6 +222,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET | `/report-runs/{id}/html` | implemented | |
 | GET | `/fuel/analytics/summary` | implemented | L/100km + cost/km; entitlement `fuel_analytics` |
 | GET | `/fuel/analytics/by-vehicle` | implemented | |
+| GET | `/fuel/probe/series` | implemented | Tank % buckets from positions + VCS current; entitlement `fuel_analytics` (IPC W7) |
 | GET | `/fuel/imports/template` | implemented | Morocco fuel-card CSV template |
 | GET/POST | `/fuel/imports` | implemented | List / multipart CSV import (`dryRun`, `mappingId`) |
 | GET | `/fuel/imports/{id}` | implemented | Import detail |
@@ -395,6 +402,9 @@ I8 commercial (skeleton): billing subscription + entitlements, SSO login, GDPR w
 
 I11 notify-out: SMTP email + Twilio SMS behind env; fan-out emails subscribed users; driver `channel=sms` → `sent|failed`; prefs on `/auth/me` — see [notify-out](../features/notify-out.md).
 
+IPC W8: alert rule types include `geofence_enter`/`exit`, `battery_low`, `ext_power_lost`, `fuel_sudden_drop` (eval wired in W7); Web Push VAPID channel (`webpush`) no-op when unset — see [alert-rules-webpush](../features/alert-rules-webpush.md).
+IPC W7: fuel probe L3 — VCS `fuel_level_pct`, worker `fuel_sudden_drop` / `fuel.probe.drop`, `GET /fuel/probe/series` — see [fuel-probes](../features/fuel-probes.md).
+
 I12 OTA real: Traccar `custom` firmware channel + ack (commandResult / firmware hint / timeout) — see [ota-real](../features/ota-real.md) · ADR-0010.
 
 I13 identity-ent: JIT SSO, SCIM Users + token rotate, runtime flags (`ota.enabled`, `experimental.ws_fleet`), JWT denylist / revoke-all — see [identity-ent](../features/identity-ent.md).
@@ -409,7 +419,7 @@ I15 scale-realtime: Postgres LISTEN/NOTIFY → SSE/WS; optional Traccar position
 - Logout denylists JWT `jti` and revokes refresh tokens for the subject; `POST /auth/revoke-all` invalidates JWTs + refresh. Optional Phase B: `OSTOUL_SESSION_COOKIES=1` sets HttpOnly `ostoul_refresh` (see [session-refresh-web](../features/session-refresh-web.md)).
 - SSO login: `GET /auth/sso/discover`, `POST /auth/sso/start`, `POST /auth/sso/callback` issue Ostoul JWTs + refresh after IdP code exchange. Discover/start/callback require Enterprise `sso` entitlement. Missing local users are JIT-provisioned on Enterprise.
 - SCIM: Bearer `scim_…` from `POST /sso/connections/{id}/scim-token` against `/scim/v2/Users`.
-- Billing: `GET /billing/subscription`; Stripe checkout/portal when configured; admin `PATCH /billing/plan` otherwise. Plan entitlements are enforced on matching routes (IPC W12 — see [entitlement-matrix.md](entitlement-matrix.md)): sold add-ons plus core `fleet` / `alerts` / `trips` / `dispatch`. Starter tenants get **403** (`meta.reason=plan_required`) on Pro+/Enterprise-only surfaces (SSO/OTA/exports/API-key/GDPR/analytics overview/…). Inactive subscription statuses (`past_due`, `canceled`, `suspended`) return **403** (`meta.reason=subscription_inactive`) on core product APIs; billing routes remain reachable. In `OSTOUL_ENV=production`, a missing billing service returns **503**.
+- Billing: `GET /billing/subscription`; Stripe checkout/portal when configured; admin `PATCH /billing/plan` otherwise (optional `status=trialing` + `trialEndsAt`). Plan entitlements are enforced on matching routes (IPC W12 — see [entitlement-matrix.md](entitlement-matrix.md)): sold add-ons plus core `fleet` / `alerts` / `trips` / `dispatch`. Starter tenants get **403** (`meta.reason=plan_required`) on Pro+/Enterprise-only surfaces (SSO/OTA/exports/API-key/GDPR/analytics overview/…). Inactive subscription statuses (`past_due`, `canceled`, `suspended`, `expired`) return **403** (`meta.reason=subscription_inactive`) on core product APIs; billing routes remain reachable. While `trialing`, entitlements follow the locked plan (D10); elapsed trials flip to `expired` on read. In `OSTOUL_ENV=production`, a missing billing service returns **503**.
 - Machine clients: create an API key, then call protected routes with `X-Api-Key: ost_…` (or `Authorization: Bearer ost_…`). Secret is returned once; hash is stored.
 - RBAC: `Viewer` / `apikey:read` → read; `Dispatcher`/`Manager`/`apikey:write` → fleet mutations; `Admin`/`apikey:admin` → administration + DLQ. Mutations by unauthorized roles return **403**.
 - Seed logins (password `password`): `dispatcher@atlas-transport.ma`, `driver@atlas-transport.ma` (Driver → My Jobs), `viewer@atlas-transport.ma`, `admin@atlas-transport.ma`.

@@ -16,6 +16,8 @@ import (
 	devicesworker "github.com/ostoul/ostoul-api/internal/devices/worker"
 	dispatchpg "github.com/ostoul/ostoul-api/internal/dispatch/postgres"
 	dispatchworker "github.com/ostoul/ostoul-api/internal/dispatch/worker"
+	driversafetypg "github.com/ostoul/ostoul-api/internal/driversafety/postgres"
+	driversafetyworker "github.com/ostoul/ostoul-api/internal/driversafety/worker"
 	"github.com/ostoul/ostoul-api/internal/eventbus"
 	kafkabus "github.com/ostoul/ostoul-api/internal/eventbus/kafka"
 	"github.com/ostoul/ostoul-api/internal/geofences"
@@ -91,7 +93,9 @@ func main() {
 	alertW.EnableRulesCache(15 * time.Second)
 	presenceW := &devicesworker.PresenceWorker{Pool: pool}
 	notifyRepo := &notifypg.NotificationRepo{Pool: pool}
-	notifySvc := &notifypg.Service{Store: notifyRepo, Sender: notifications.NewSenderFromConfig(cfg)}
+	notifySender := notifications.NewSenderFromConfig(cfg)
+	notifications.AttachWebPushGoneHandler(notifySender, notifyRepo.DeleteWebPushByEndpoint)
+	notifySvc := &notifypg.Service{Store: notifyRepo, Sender: notifySender}
 	notifyW := &notifyworker.NotificationWorker{Pool: pool, Notif: notifySvc}
 	analyticsW := &analyticsworker.AnalyticsWorker{Pool: pool}
 	vehicleStateW := &vehiclestateworker.Worker{
@@ -110,6 +114,8 @@ func main() {
 	rentalOverdueW := &rentalworker.OverdueWorker{
 		Pool: pool, Rental: rentalSvc, Alerts: &alertspg.AlertRepo{Pool: pool}, Bus: publishBus, Log: log,
 	}
+	driverSafetySvc := &driversafetypg.Service{Pool: pool, Bus: publishBus}
+	driverSafetyW := &driversafetyworker.ScoringWorker{Pool: pool, Svc: driverSafetySvc, Log: log}
 	immobilizeSvc := &immobilizepg.Service{Pool: pool, Bus: publishBus}
 	var immobilizeCmds devices.CommandPort
 	if cfg.Traccar.APIToken != "" {
@@ -186,21 +192,21 @@ func main() {
 		{
 			name: notifyworker.ConsumerNotifications,
 			accept: map[eventbus.Type]struct{}{
-				eventbus.TypeOverspeed:           {},
-				eventbus.TypeAlertCreated:        {},
-				eventbus.TypeGeofenceEntered:     {},
-				eventbus.TypeGeofenceExited:      {},
-				eventbus.TypeTripStarted:         {},
-				eventbus.TypeJobCreated:          {},
-				eventbus.TypeJobAssigned:         {},
-				eventbus.TypeJobLate:             {},
-				eventbus.TypeJobStatusChanged:    {},
-				eventbus.TypeStopArrived:         {},
-				eventbus.TypeStopArriveSuggested: {},
-				eventbus.TypeStopCompleted:       {},
-				eventbus.TypePODSubmitted:        {},
-				eventbus.TypeDVIRSubmitted:       {},
-				eventbus.TypeDVIRFailed:          {},
+				eventbus.TypeOverspeed:             {},
+				eventbus.TypeAlertCreated:          {},
+				eventbus.TypeGeofenceEntered:       {},
+				eventbus.TypeGeofenceExited:        {},
+				eventbus.TypeTripStarted:           {},
+				eventbus.TypeJobCreated:            {},
+				eventbus.TypeJobAssigned:           {},
+				eventbus.TypeJobLate:               {},
+				eventbus.TypeJobStatusChanged:      {},
+				eventbus.TypeStopArrived:           {},
+				eventbus.TypeStopArriveSuggested:   {},
+				eventbus.TypeStopCompleted:         {},
+				eventbus.TypePODSubmitted:          {},
+				eventbus.TypeDVIRSubmitted:         {},
+				eventbus.TypeDVIRFailed:            {},
 				eventbus.TypeSchoolMissedPickup:    {},
 				eventbus.TypeSchoolArrivalImminent: {},
 				eventbus.TypeSchoolRouteDeviated:   {},
@@ -260,8 +266,8 @@ func main() {
 		{
 			name: schoolworker.ConsumerSchoolDeviation,
 			accept: map[eventbus.Type]struct{}{
-				eventbus.TypeSchoolStopArrived:  {},
-				eventbus.TypePositionReceived: {},
+				eventbus.TypeSchoolStopArrived: {},
+				eventbus.TypePositionReceived:  {},
 			},
 			fn: schoolDeviationW.Handle,
 		},
@@ -271,6 +277,14 @@ func main() {
 				eventbus.TypePositionReceived: {},
 			},
 			fn: schoolArrivalW.Handle,
+		},
+		{
+			name: driversafetyworker.ConsumerDriverSafety,
+			accept: map[eventbus.Type]struct{}{
+				eventbus.TypeAlertCreated: {},
+				eventbus.TypeOverspeed:    {},
+			},
+			fn: driverSafetyW.Handle,
 		},
 	}
 
@@ -308,6 +322,7 @@ func main() {
 
 	go vehicleStateW.RunStaleLoop(ctx, 30*time.Second)
 	go rentalOverdueW.Run(ctx, 60*time.Second)
+	go driverSafetyW.RunNightlyReconcile(ctx, time.Hour)
 
 	<-ctx.Done()
 	log.Info("worker shutdown")

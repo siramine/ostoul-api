@@ -185,8 +185,10 @@ func (s *stubUsers) ActivateInvitedUser(context.Context, string, string) error {
 }
 
 type statusBilling struct {
-	status string
-	plan   string
+	status        string
+	plan          string
+	trialEndsAt   string
+	trialDaysLeft *int
 }
 
 func (b statusBilling) GetSubscription(_ context.Context, tenantID string) (billing.Subscription, error) {
@@ -198,12 +200,15 @@ func (b statusBilling) GetSubscription(_ context.Context, tenantID string) (bill
 	if status == "" {
 		status = "active"
 	}
-	return billing.Subscription{
-		TenantID:     tenantID,
-		Plan:         plan,
-		Status:       status,
-		Entitlements: billing.PlanEntitlements(plan),
-	}, nil
+	sub := billing.Subscription{
+		TenantID:      tenantID,
+		Plan:          plan,
+		Status:        status,
+		Entitlements:  billing.PlanEntitlements(plan),
+		TrialEndsAt:   b.trialEndsAt,
+		TrialDaysLeft: b.trialDaysLeft,
+	}
+	return sub, nil
 }
 
 func (b statusBilling) Require(ctx context.Context, tenantID, entitlement string) error {
@@ -228,7 +233,7 @@ func (b statusBilling) CreatePortalSession(context.Context, string, string) (bil
 }
 func (b statusBilling) HandleStripeWebhook(context.Context, []byte, string) error { return nil }
 func (b statusBilling) EnsureQuota(context.Context, string, string) error         { return nil }
-func (b statusBilling) SetPlan(context.Context, string, string) (billing.Subscription, error) {
+func (b statusBilling) SetPlan(context.Context, string, billing.PlanUpdate) (billing.Subscription, error) {
 	return billing.Subscription{}, apperr.Unavailable("not configured")
 }
 func (b statusBilling) ProviderConfigured() bool { return false }
@@ -406,6 +411,86 @@ func TestPastDueBlocksCoreAPIsButBillingReadable(t *testing.T) {
 	}
 	if !strings.EqualFold(sub.Status, "past_due") {
 		t.Fatalf("status %q", sub.Status)
+	}
+}
+
+func TestTrialingSubscriptionExposesCountdown(t *testing.T) {
+	jwt := auth.NewJWTManager("trialing-test-secret", time.Hour)
+	tok, err := jwt.Sign(auth.Principal{
+		UserID: "user_1", Email: "u@example.com", TenantID: "org_1", Roles: []string{"Admin"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	days := 5
+	bill := statusBilling{
+		status: "trialing", plan: "professional",
+		trialEndsAt: "2026-08-17T00:00:00Z", trialDaysLeft: &days,
+	}
+	h := v1.NewHandler(v1.Dependencies{
+		Auth:    jwt,
+		Fleets:  stubFleets{},
+		Billing: bill,
+		Env:     "production",
+	})
+
+	recCore := httptest.NewRecorder()
+	reqCore := httptest.NewRequest(http.MethodGet, "/api/v1/fleets", nil)
+	reqCore.Header.Set("Authorization", "Bearer "+tok.AccessToken)
+	h.ServeHTTP(recCore, reqCore)
+	if recCore.Code != http.StatusOK {
+		t.Fatalf("trialing fleets: expected 200, got %d body=%s", recCore.Code, recCore.Body.String())
+	}
+
+	recBill := httptest.NewRecorder()
+	reqBill := httptest.NewRequest(http.MethodGet, "/api/v1/billing/subscription", nil)
+	reqBill.Header.Set("Authorization", "Bearer "+tok.AccessToken)
+	h.ServeHTTP(recBill, reqBill)
+	if recBill.Code != http.StatusOK {
+		t.Fatalf("trialing billing: expected 200, got %d", recBill.Code)
+	}
+	var sub billing.Subscription
+	if err := json.Unmarshal(recBill.Body.Bytes(), &sub); err != nil {
+		t.Fatal(err)
+	}
+	if sub.Status != "trialing" || sub.TrialEndsAt == "" || sub.TrialDaysLeft == nil || *sub.TrialDaysLeft != 5 {
+		t.Fatalf("trial fields: %+v", sub)
+	}
+	if !billing.HasEntitlement(sub.Plan, billing.EntitlementExports) {
+		t.Fatal("trialing professional should keep plan entitlements")
+	}
+}
+
+func TestExpiredTrialBlocksCoreAPIsButBillingReadable(t *testing.T) {
+	jwt := auth.NewJWTManager("expired-trial-test-secret", time.Hour)
+	tok, err := jwt.Sign(auth.Principal{
+		UserID: "user_1", Email: "u@example.com", TenantID: "org_1", Roles: []string{"Admin"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bill := statusBilling{status: "expired", plan: "starter", trialEndsAt: "2026-08-01T00:00:00Z"}
+	h := v1.NewHandler(v1.Dependencies{
+		Auth:    jwt,
+		Fleets:  stubFleets{},
+		Billing: bill,
+		Env:     "production",
+	})
+
+	recCore := httptest.NewRecorder()
+	reqCore := httptest.NewRequest(http.MethodGet, "/api/v1/fleets", nil)
+	reqCore.Header.Set("Authorization", "Bearer "+tok.AccessToken)
+	h.ServeHTTP(recCore, reqCore)
+	if recCore.Code != http.StatusForbidden {
+		t.Fatalf("expired fleets: expected 403, got %d body=%s", recCore.Code, recCore.Body.String())
+	}
+
+	recBill := httptest.NewRecorder()
+	reqBill := httptest.NewRequest(http.MethodGet, "/api/v1/billing/subscription", nil)
+	reqBill.Header.Set("Authorization", "Bearer "+tok.AccessToken)
+	h.ServeHTTP(recBill, reqBill)
+	if recBill.Code != http.StatusOK {
+		t.Fatalf("expired billing: expected 200, got %d body=%s", recBill.Code, recBill.Body.String())
 	}
 }
 

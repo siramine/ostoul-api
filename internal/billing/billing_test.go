@@ -2,6 +2,7 @@ package billing_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/ostoul/ostoul-api/internal/billing"
 )
@@ -157,7 +158,7 @@ func TestPlanEntitlements(t *testing.T) {
 }
 
 func TestInactiveSubscription(t *testing.T) {
-	for _, status := range []string{"past_due", "canceled", "cancelled", "suspended", "PAST_DUE"} {
+	for _, status := range []string{"past_due", "canceled", "cancelled", "suspended", "expired", "PAST_DUE"} {
 		if !billing.InactiveSubscription(status) {
 			t.Fatalf("%q should be inactive", status)
 		}
@@ -166,6 +167,32 @@ func TestInactiveSubscription(t *testing.T) {
 		if billing.InactiveSubscription(status) {
 			t.Fatalf("%q should be active", status)
 		}
+	}
+}
+
+func TestTrialExpiredAndDaysLeft(t *testing.T) {
+	now := time.Date(2026, 8, 12, 12, 0, 0, 0, time.UTC)
+	past := now.Add(-time.Hour)
+	future := now.Add(36 * time.Hour)
+	if !billing.TrialExpired("trialing", &past, now) {
+		t.Fatal("past trial should be expired")
+	}
+	if billing.TrialExpired("trialing", &future, now) {
+		t.Fatal("future trial should not be expired")
+	}
+	if billing.TrialExpired("active", &past, now) {
+		t.Fatal("active must not expire via trial helper")
+	}
+	if got := billing.TrialDaysLeft(future, now); got != 2 {
+		t.Fatalf("days left=%d want 2", got)
+	}
+	if got := billing.TrialDaysLeft(past, now); got != 0 {
+		t.Fatalf("ended days left=%d", got)
+	}
+	sub := billing.Subscription{Status: "trialing"}
+	billing.AttachTrialFields(&sub, &future, now)
+	if sub.TrialEndsAt == "" || sub.TrialDaysLeft == nil || *sub.TrialDaysLeft != 2 {
+		t.Fatalf("attach fields: %+v", sub)
 	}
 }
 

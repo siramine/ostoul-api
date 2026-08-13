@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/ostoul/ostoul-api/internal/auth"
 	"github.com/ostoul/ostoul-api/internal/billing"
@@ -194,13 +195,30 @@ func (h *Handler) patchBillingPlan(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var body struct {
-		Plan string `json:"plan"`
+		Plan        string  `json:"plan"`
+		Status      string  `json:"status"`
+		TrialEndsAt *string `json:"trialEndsAt"`
 	}
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		httpx.WriteError(w, err)
 		return
 	}
-	sub, err := h.deps.Billing.SetPlan(r.Context(), tid, body.Plan)
+	in := billing.PlanUpdate{Plan: body.Plan, Status: body.Status}
+	if body.TrialEndsAt != nil {
+		raw := strings.TrimSpace(*body.TrialEndsAt)
+		if raw == "" {
+			httpx.WriteError(w, apperr.Validation("invalid trialEndsAt", apperr.FieldIssue{Field: "trialEndsAt", Issue: "must be RFC3339"}))
+			return
+		}
+		t, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			httpx.WriteError(w, apperr.Validation("invalid trialEndsAt", apperr.FieldIssue{Field: "trialEndsAt", Issue: "must be RFC3339"}))
+			return
+		}
+		tt := t.UTC()
+		in.TrialEndsAt = &tt
+	}
+	sub, err := h.deps.Billing.SetPlan(r.Context(), tid, in)
 	if err != nil {
 		httpx.WriteError(w, err)
 		return
@@ -208,6 +226,12 @@ func (h *Handler) patchBillingPlan(w http.ResponseWriter, r *http.Request) {
 	action := "billing.plan.set"
 	if h.deps.Billing.ProviderConfigured() {
 		action = "billing.plan.set.break_glass"
+	}
+	if strings.EqualFold(sub.Status, "trialing") {
+		action = "billing.trial.set"
+		if h.deps.Billing.ProviderConfigured() {
+			action = "billing.trial.set.break_glass"
+		}
 	}
 	h.recordAudit(r, tid, action, body.Plan)
 	httpx.WriteJSON(w, http.StatusOK, sub)

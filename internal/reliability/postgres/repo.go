@@ -138,6 +138,7 @@ func (s *Service) ListVehicles(ctx context.Context, tenantID string, f reliabili
 			cs.gsm_signal,
 			cs.satellites,
 			cs.gps_accuracy_m,
+			cs.diag_updated_at,
 			cs.lat,
 			cs.lng
 		FROM vehicles v
@@ -186,6 +187,7 @@ func (s *Service) ListVehicles(ctx context.Context, tenantID string, f reliabili
 			&row.GsmSignal,
 			&row.Satellites,
 			&row.GpsAccuracyM,
+			&row.DiagUpdatedAt,
 			&row.Lat,
 			&row.Lng,
 		); err != nil {

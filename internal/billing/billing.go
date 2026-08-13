@@ -2,8 +2,10 @@ package billing
 
 import (
 	"context"
+	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 )
@@ -41,22 +43,31 @@ const (
 	EntitlementRental           = "rental"
 	EntitlementSchoolTransport  = "school_transport"
 	EntitlementImmobilize       = "immobilize"
-	// EntitlementDriverSafety is Enterprise (IPC W4 handlers; constant reserved in W12).
+	// EntitlementDriverSafety is Enterprise (IPC W4).
 	EntitlementDriverSafety = "driver_safety"
 )
 
 // Subscription describes a tenant commercial plan.
 type Subscription struct {
-	TenantID            string   `json:"tenantId"`
-	Plan                string   `json:"plan"`
-	Status              string   `json:"status"`
-	Entitlements        []string `json:"entitlements"`
-	Provider            string   `json:"provider,omitempty"`
-	ProviderConfigured  bool     `json:"providerConfigured"`
-	CurrentPeriodEnd    string   `json:"currentPeriodEnd,omitempty"`
-	CancelAtPeriodEnd   bool     `json:"cancelAtPeriodEnd,omitempty"`
-	CheckoutAvailable   bool     `json:"checkoutAvailable"`
-	PortalAvailable     bool     `json:"portalAvailable"`
+	TenantID           string   `json:"tenantId"`
+	Plan               string   `json:"plan"`
+	Status             string   `json:"status"`
+	Entitlements       []string `json:"entitlements"`
+	Provider           string   `json:"provider,omitempty"`
+	ProviderConfigured bool     `json:"providerConfigured"`
+	CurrentPeriodEnd   string   `json:"currentPeriodEnd,omitempty"`
+	CancelAtPeriodEnd  bool     `json:"cancelAtPeriodEnd,omitempty"`
+	TrialEndsAt        string   `json:"trialEndsAt,omitempty"`
+	TrialDaysLeft      *int     `json:"trialDaysLeft,omitempty"`
+	CheckoutAvailable  bool     `json:"checkoutAvailable"`
+	PortalAvailable    bool     `json:"portalAvailable"`
+}
+
+// PlanUpdate is the admin PATCH /billing/plan payload (IPC W10).
+type PlanUpdate struct {
+	Plan        string
+	Status      string     // optional: active | trialing
+	TrialEndsAt *time.Time // required when Status=trialing
 }
 
 // CheckoutSession is a Stripe Checkout redirect.
@@ -119,7 +130,7 @@ type Service interface {
 	CreateCheckoutSession(ctx context.Context, tenantID, plan, successURL, cancelURL string) (CheckoutSession, error)
 	CreatePortalSession(ctx context.Context, tenantID, returnURL string) (PortalSession, error)
 	HandleStripeWebhook(ctx context.Context, payload []byte, sigHeader string) error
-	SetPlan(ctx context.Context, tenantID, plan string) (Subscription, error)
+	SetPlan(ctx context.Context, tenantID string, in PlanUpdate) (Subscription, error)
 	ProviderConfigured() bool
 }
 
@@ -196,10 +207,42 @@ func HasEntitlement(plan, entitlement string) bool {
 // InactiveSubscription reports whether status must block core product APIs.
 func InactiveSubscription(status string) bool {
 	switch strings.ToLower(strings.TrimSpace(status)) {
-	case "canceled", "cancelled", "suspended", "past_due":
+	case "canceled", "cancelled", "suspended", "past_due", "expired":
 		return true
 	default:
 		return false
+	}
+}
+
+// TrialExpired reports whether a trialing subscription has passed its end time.
+func TrialExpired(status string, trialEndsAt *time.Time, now time.Time) bool {
+	if !strings.EqualFold(strings.TrimSpace(status), "trialing") {
+		return false
+	}
+	if trialEndsAt == nil {
+		return false
+	}
+	return !trialEndsAt.After(now.UTC())
+}
+
+// TrialDaysLeft returns ceiling days remaining until trialEndsAt (0 if ended).
+func TrialDaysLeft(trialEndsAt time.Time, now time.Time) int {
+	rem := trialEndsAt.UTC().Sub(now.UTC())
+	if rem <= 0 {
+		return 0
+	}
+	return int(math.Ceil(rem.Hours() / 24))
+}
+
+// AttachTrialFields sets TrialEndsAt / TrialDaysLeft on a subscription snapshot.
+func AttachTrialFields(sub *Subscription, trialEndsAt *time.Time, now time.Time) {
+	if sub == nil || trialEndsAt == nil {
+		return
+	}
+	sub.TrialEndsAt = trialEndsAt.UTC().Format(time.RFC3339)
+	if strings.EqualFold(sub.Status, "trialing") {
+		days := TrialDaysLeft(*trialEndsAt, now)
+		sub.TrialDaysLeft = &days
 	}
 }
 

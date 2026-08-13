@@ -37,6 +37,17 @@ func (s *isolatingFuelAnalytics) Summary(context.Context, string, time.Time, tim
 func (s *isolatingFuelAnalytics) ByVehicle(context.Context, string, time.Time, time.Time) ([]fuelanalytics.VehicleRow, error) {
 	return nil, nil
 }
+func (s *isolatingFuelAnalytics) ProbeSeries(_ context.Context, tenantID string, opts fuelanalytics.ProbeSeriesOpts) (fuelanalytics.ProbeSeries, error) {
+	s.ensure(tenantID)
+	if opts.VehicleID == "" {
+		return fuelanalytics.ProbeSeries{}, apperr.Validation("vehicleId required", apperr.FieldIssue{Field: "vehicleId", Issue: "required"})
+	}
+	return fuelanalytics.ProbeSeries{
+		VehicleID: opts.VehicleID,
+		Bucket:    "15m",
+		Points:    []fuelanalytics.ProbeSeriesPoint{},
+	}, nil
+}
 
 func (s *isolatingFuelAnalytics) ListMappings(_ context.Context, tenantID string) ([]fuelanalytics.SupplierMapping, error) {
 	s.ensure(tenantID)
