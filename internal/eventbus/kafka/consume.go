@@ -79,15 +79,26 @@ func RunHandlerLoop(ctx context.Context, cons *Consumer, opts HandlerLoopOptions
 			continue
 		}
 
+		handleCtx := extractKafkaContext(ctx, msg.Headers)
+		handleCtx, span := startConsumerSpan(handleCtx, msg.Topic, opts.Name)
+		if tid := observ.TraceIDFromSpan(handleCtx); tid != "" {
+			handleCtx = observ.WithTraceID(handleCtx, tid)
+			if evt.TraceID == "" {
+				evt.TraceID = tid
+			}
+		}
+
 		if evt.Type != "" {
 			if _, ok := opts.Accept[evt.Type]; !ok {
+				endSpan(span, nil)
 				_ = cons.Commit(ctx, msg)
 				continue
 			}
 		}
 
 		start := time.Now()
-		err = runWithRetry(ctx, opts, policy, evt)
+		err = runWithRetry(handleCtx, opts, policy, evt)
+		endSpan(span, err)
 		if opts.Metrics != nil {
 			opts.Metrics.Observe("ostoul_worker_handler_duration", time.Since(start).Seconds(), map[string]string{
 				"consumer": opts.Name,

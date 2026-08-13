@@ -126,11 +126,21 @@ func PublishRaw(ctx context.Context, writer *kafkago.Writer, key string, payload
 	if key == "" {
 		key = "unknown"
 	}
-	return writer.WriteMessages(ctx, kafkago.Message{
-		Key:   []byte(key),
-		Value: payload,
-		Time:  time.Now().UTC(),
+	topic := ""
+	if writer != nil {
+		topic = writer.Topic
+	}
+	ctx, span := startProducerSpan(ctx, topic)
+	headers := []kafkago.Header{}
+	injectKafkaHeaders(ctx, &headers)
+	err := writer.WriteMessages(ctx, kafkago.Message{
+		Key:     []byte(key),
+		Value:   payload,
+		Headers: headers,
+		Time:    time.Now().UTC(),
 	})
+	endSpan(span, err)
+	return err
 }
 
 // PublishRawBatch publishes many pre-encoded outbox payloads in one WriteMessages call.
@@ -138,7 +148,19 @@ func PublishRawBatch(ctx context.Context, writer *kafkago.Writer, msgs []kafkago
 	if len(msgs) == 0 {
 		return nil
 	}
-	return writer.WriteMessages(ctx, msgs...)
+	topic := ""
+	if writer != nil {
+		topic = writer.Topic
+	}
+	ctx, span := startProducerSpan(ctx, topic)
+	for i := range msgs {
+		headers := append([]kafkago.Header(nil), msgs[i].Headers...)
+		injectKafkaHeaders(ctx, &headers)
+		msgs[i].Headers = headers
+	}
+	err := writer.WriteMessages(ctx, msgs...)
+	endSpan(span, err)
+	return err
 }
 
 // RawMessage builds a keyed Kafka message for outbox relay.

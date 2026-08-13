@@ -134,7 +134,7 @@ flowchart LR
 | Authentication lifecycle | P0 | PARTIAL | 2 | 2 | 2 | 2 | Partial | No | No reset/MFA/refresh/rate limit |
 | Billing / SaaS lifecycle | P0 | PARTIAL | 2 | 2 | 2 | 2 | Soft | No | Fail-open; past_due; seats |
 | GDPR / privacy | P0 | PARTIAL | 3 | 3 | 3 | 2 | Tenant erase (A8) | No | A8 done; no legal UI / org offboarding |
-| Observability | P0 | PARTIAL | 2 | 3 | 1 | 1 | N/A | No | Private metrics + API `/ready` (A3); traces still missing |
+| Observability | P0 | MOSTLY_COMPLETE | 4 | 4 | 3 | 3 | N/A | No | Private metrics + API `/ready` (A3); **OTel traces optional (IPC W11)** |
 
 ---
 
@@ -733,8 +733,8 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 | Authorization | 3 | Works; coarse Driver write |
 | Test coverage | 3 | Good unit/integration presence; thin web E2E |
 | Reliability | 3 | Solid workers; ops gaps |
-| Observability | 2 | Metrics exist; exposure + no traces |
-| Mobile usability | 2 | Responsive only |
+| Observability | 4 | Metrics + optional OTel traces (IPC W11); Prometheus wire/chaos still ops |
+| Mobile usability | 3 | Responsive + installable PWA / Driver offline queue (IPC W9) |
 | Integration readiness | 3 | Traccar/Stripe/SSO real; HMAC/etc. gaps |
 | Customer usability | 3 | Strong ops UX; honesty gaps |
 | Documentation | 4 | Excellent internal docs |

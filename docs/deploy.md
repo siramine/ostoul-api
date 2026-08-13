@@ -541,6 +541,22 @@ Metrics stay on the **private** Docker network (`OSTOUL_METRICS_ADDR`):
 
 Alert rule stubs (lag, DLQ, `/ready`/up, disk, cert): [`deploy/prometheus/alerts.yml`](../deploy/prometheus/alerts.yml). Wire into Prometheus / Grafana Alloy on the VPS; do not publish scrape ports. Chaos check: stop Kafka briefly → expect lag alert → recover.
 
+### 13.2 OpenTelemetry traces (optional, IPC W11)
+
+Traces export via **OTLP/HTTP** when `OSTOUL_OTEL_ENDPOINT` is set (api / worker / ingest-http). Unset = no export (D11).
+
+Local collector (not in default compose):
+
+```bash
+cd deploy/docker
+docker compose --profile otel up -d
+# Compose services: OSTOUL_OTEL_ENDPOINT=http://jaeger:4318
+# Host `go run`: OSTOUL_OTEL_ENDPOINT=http://localhost:4318
+# UI: http://localhost:16686 — login should show HTTP → db.query spans
+```
+
+See [features/otel-tracing.md](features/otel-tracing.md).
+
 ---
 
 ## Related deliverables still to add in-repo

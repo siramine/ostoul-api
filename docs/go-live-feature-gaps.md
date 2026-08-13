@@ -109,11 +109,11 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | ~~No authenticated change-password~~ | `POST /auth/change-password` + App Settings | **Closed (D2)** | — | — |
 | **`Login` rejects non-`active` `users.status`** | `internal/auth/auth.go` `Login` | **Closed (A5)** | — | — |
 | ~~Invite empty password / no token~~ | `auth_tokens` invite + email on create; `/auth/accept-invite` | **Closed (gap #15)** | — | SMTP for mail |
-| MFA boolean writable / display-only; no TOTP/WebAuthn challenge | Badge **hidden** in Users list until real MFA | Closed (honesty) | **C** if marketed | Real MFA or keep badge hidden |
-| Access token only; configurable TTL via `OSTOUL_JWT_TTL` (default **24h** development / **1h** otherwise); **no refresh tokens** | `config.JWTTTL` + `cmd/api` `NewJWTManager`; residual localStorage XSS still open | **Partial (shorter TTL closed)**; refresh rotation still open | C | Refresh rotation or HttpOnly cookies |
+| MFA boolean writable / display-only; no TOTP/WebAuthn challenge | **Closed (IPC W2)** — TOTP enroll/verify + recovery codes; badge only when enrolled; WebAuthn deferred | **Closed** | — | — |
+| Access token only; configurable TTL via `OSTOUL_JWT_TTL` (default **24h** development / **1h** otherwise); **no refresh tokens** | **Closed (IPC W1)** — refresh rotation + web interceptor; Phase B cookies behind `OSTOUL_SESSION_COOKIES` | **Closed** (refresh); cookie Phase B optional | — | — |
 | No HttpOnly cookie session — **CSP + 401→login accepted** | `nginx.conf` CSP; `onUnauthorized` → login shell | **Closed (D3 interim)** | — | HttpOnly cookies still optional hardening |
 | JWT accepted from **`?access_token=` on SSE/WS paths only** | `allowsQueryAccessToken` + env gate in `handler.go` | **Closed (A6 + IPC W3)** | Org query JWT rejected in production; non-prod `OSTOUL_ALLOW_QUERY_ACCESS_TOKEN` (default off outside development); school parent `/live/stream` temporary exception |
-| Web: JWT in `localStorage` (residual XSS) | `client.ts` | Hardening | C | Cookie session later |
+| Web: JWT in `localStorage` (residual XSS) | **Partial (IPC W1):** access in memory; refresh in `localStorage` until cookie Phase B | Hardening | C | Enable `OSTOUL_SESSION_COOKIES` when topology allows |
 | Web/SSE/WS also put token in query string | **Closed (IPC W3):** web SSE header-only; WS `Sec-WebSocket-Protocol` only (no query fallback) | **Closed** | — | — |
 | ~~Login/SSO + public track in-process only~~ | Postgres `rate_limit_hits` shared limiter (`000042`) | **Closed (gap #7)** | — | — |
 | ~~Web 401 does not force login shell~~ | `onUnauthorized` in `OstoulProvider` | **Closed (D3)** | — | — |
@@ -152,7 +152,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | Billing nil / unset → **503 in production**; Enterprise fake only in non-prod | `commercial.go` | **Closed (A7)** | — | — |
 | `PATCH /billing/plan` always available to Admin (Stripe bypass) | Stripe live → break-glass only (`OSTOUL_ALLOW_BILLING_PLAN_PATCH` + `X-Ostoul-Break-Glass: billing-plan`) + audit | **Closed** | — | — |
 | No seat / device / user limits | `billing.PlanLimits` + createVehicle/Device/OrgUser quotas | **Closed (D5)** | — | — |
-| No trial / `trialing` product logic | `trialing` treated as active via subscription status | Partial | C if trials sold | Explicit trial UX |
+| No trial / `trialing` product logic | **Closed (IPC W10)** — `trial_ends_at` + countdown + expire→`subscription_inactive`; Billing/shell banners | **Closed** | — | — |
 | ~~Stripe webhook ignores payment_failed~~ | `invoice.payment_failed` → `past_due`; `invoice.payment_succeeded` → `active` | **Closed (D5)** | — | — |
 | Web Billing: status badge **always green**; checkout `?success|cancel` ignored | Status-aware + return handling | **Closed** (earlier honesty) | — | — |
 | ~~Entitlements shown as raw API strings~~ | `BillingView` + `lib/billing/labels` (en/fr/ar) | **Closed** | — | — |
@@ -189,7 +189,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | ~~Public track: no `robots`/noindex, English POD labels, silent errors, endless 20s poll~~ | `robots.txt` + noindex meta; POD i18n; error surfacing; poll backoff | **Closed** | — | — |
 | No favicon / `public/` assets | `public/favicon.svg` + index link | **Closed** | — | — |
 | ~~Nav groups + many toasts/forms still English-first~~ | nav sections + toast map + form field keys (en/fr/ar) | **Closed** | — | — |
-| IFTA “Filing submission is not automated yet” while Compliance nav looks complete | CTA → “Export IFTA package” (en/fr/ar); form copy remains honest | **Closed** (honesty) | — | Automate only if filing sold |
+| IFTA “Filing submission is not automated yet” while Compliance nav looks complete | **Closed (IPC W5 honesty + workflow)** — quarter package → mark submitted; no EDI claim | **Closed** | — | — |
 | Prototype `Ostoul.dc.html` / `support.js`; no `.dockerignore` | Moved to `_quarantine/`; `.dockerignore` added | **Closed** | — | — |
 | No Sentry / analytics consent | `main.tsx` + `lib/monitoring.ts` (`VITE_SENTRY_DSN`); no-op when unset | **Partial (Sentry optional closed)**; CMP still open | B,C | Wire DSN in prod; consent/CMP if marketed |
 | ESLint / a11y not in CI | `npm run lint` in web CI (eslint flat config) | **Closed** (lint); a11y still open | — | Optional a11y plugin |
@@ -216,6 +216,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | Gap | Evidence | Severity | Blocks | Close via |
 |-----|----------|----------|--------|-----------|
 | Prometheus alert set not wired (lag, DLQ, 5xx, disk, cert, `/ready`) | go-live §8; **stubs:** `deploy/prometheus/alerts.yml` + deploy §13.1 | Partial (stubs); wire+chaos still open | B,C | §8 |
+| Distributed traces missing | **Closed (IPC W11)** — OTLP/HTTP via `OSTOUL_OTEL_ENDPOINT`; optional compose `--profile otel`; off when unset | **Closed** (optional path) | — | Set endpoint in prod if desired |
 | Web error monitoring missing | `VITE_SENTRY_DSN` → `@sentry/react` (no-op when unset) | **Partial (optional Sentry closed)** | B,C | Set DSN on prod build |
 | Load / scale-500 gate on staging | go-live §11.2; [scale-500](features/scale-500.md); `make staging-a10` | **Closed (local A10 PASS 2026-08-08)**; **staging OPEN** until real PASS | **C** (and B if ≥~100 devices) | `load-acceptance` green on staging |
 | Failure drills: Kafka stop, worker restart, DB restore, **JWT secret rotate** | go-live §11.3; JWT procedure in [deploy.md](deploy.md) §10.1 | Partial (JWT rotate **documented**; execute on staging still open) | B,C | Documented drills + staged execution |
@@ -236,7 +237,7 @@ Do **not** block Core Fleet Control Tier C unless marketing claims them.
 | Full a11y audit | roadmap Deferred |
 | Partner API versioning beyond `/api/v1` | roadmap Deferred |
 | HOS/ELD, route optimization, dedicated reporting hub | roadmap Deferred |
-| Offline driver PWA, driver safety scoring, Morocco legal workspace | [commercial-expansion-plan.md](commercial-expansion-plan.md) |
+| Offline driver PWA, driver safety scoring | **Closed as IPC W9 / W4** (see [incomplete-present-closure-plan](incomplete-present-closure-plan.md)); Morocco legal workspace still expansion |
 | Admin cross-tenant break-glass | roadmap Deferred |
 
 ---

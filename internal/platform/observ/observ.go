@@ -211,12 +211,18 @@ func splitKey(k string) (name, labelStr string) {
 }
 
 // HTTPMiddleware adds trace ids and records request latency/status metrics.
+// When OTel is active and the request already has a span (via HTTPHandler),
+// X-Trace-Id is correlated to the W3C trace id.
 func HTTPMiddleware(reg *Registry, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		tid := r.Header.Get("X-Trace-Id")
 		if tid == "" {
-			tid = NewTraceID()
+			if otelID := TraceIDFromSpan(r.Context()); otelID != "" {
+				tid = otelID
+			} else {
+				tid = NewTraceID()
+			}
 		}
 		w.Header().Set("X-Trace-Id", tid)
 		ctx := WithTraceID(r.Context(), tid)

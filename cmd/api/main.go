@@ -112,6 +112,13 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 
+	shutdownTracing := observ.InitTracing(ctx, "ostoul-api", cfg.OTelEndpoint, cfg.Env)
+	defer func() {
+		flushCtx, flushCancel := context.WithTimeout(context.Background(), cfg.ShutdownGrace)
+		defer flushCancel()
+		_ = shutdownTracing(flushCtx)
+	}()
+
 	var (
 		apiDeps v1.Dependencies
 		bridge  *traccar.Bridge
@@ -446,7 +453,7 @@ func main() {
 
 	api := v1.NewHandler(apiDeps)
 	mux := http.NewServeMux()
-	mux.Handle("/", observ.HTTPMiddleware(metrics, httpx.CORS(cfg.CORSAllowedOrigins, api)))
+	mux.Handle("/", observ.HTTPHandler("ostoul-api", observ.HTTPMiddleware(metrics, httpx.CORS(cfg.CORSAllowedOrigins, api))))
 
 	if cfg.MetricsAddr != "" {
 		go func() {

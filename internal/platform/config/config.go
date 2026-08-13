@@ -28,6 +28,8 @@ type Config struct {
 	MigrationsDir string
 	AutoMigrate   bool
 	MetricsAddr   string // private /metrics listen addr (api/ingest/worker)
+	// OTelEndpoint is the OTLP/HTTP collector URL (OSTOUL_OTEL_ENDPOINT). Empty = traces off (D11).
+	OTelEndpoint string
 	Traccar       TraccarConfig
 	EventBus      EventBusConfig
 	OIDC          OIDCConfig
@@ -190,6 +192,7 @@ func Load() (Config, error) {
 		MigrationsDir:         getenv("OSTOUL_MIGRATIONS_DIR", "migrations"),
 		AutoMigrate:           boolEnv("OSTOUL_AUTO_MIGRATE", true),
 		MetricsAddr:           getenv("OSTOUL_METRICS_ADDR", ""),
+		OTelEndpoint:          strings.TrimSpace(os.Getenv("OSTOUL_OTEL_ENDPOINT")),
 		ShutdownGrace:         durationEnv("OSTOUL_SHUTDOWN_GRACE", 15*time.Second),
 		OverspeedKmh:          floatEnv("OSTOUL_OVERSPEED_KMH", 120),
 		WSAllowedOrigins:      splitCSV(os.Getenv("OSTOUL_WS_ALLOWED_ORIGINS")),

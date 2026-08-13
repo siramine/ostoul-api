@@ -45,6 +45,13 @@ func main() {
 	rootCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	shutdownTracing := observ.InitTracing(rootCtx, "ostoul-ingest-http", cfg.OTelEndpoint, cfg.Env)
+	defer func() {
+		flushCtx, flushCancel := context.WithTimeout(context.Background(), cfg.ShutdownGrace)
+		defer flushCancel()
+		_ = shutdownTracing(flushCtx)
+	}()
+
 	if cfg.MetricsAddr != "" {
 		go func() {
 			if err := observ.ServeMetrics(rootCtx, cfg.MetricsAddr, metrics); err != nil {
@@ -169,7 +176,7 @@ func main() {
 
 	addr := getenv("OSTOUL_INGEST_HTTP_ADDR", getenv("OSTOUL_HTTP_ADDR", ":8083"))
 	mux := http.NewServeMux()
-	mux.Handle("/internal/traccar/webhook", observ.HTTPMiddleware(metrics, wh))
+	mux.Handle("/internal/traccar/webhook", observ.HTTPHandler("ostoul-ingest-http", observ.HTTPMiddleware(metrics, wh)))
 	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))

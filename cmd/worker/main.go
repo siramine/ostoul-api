@@ -59,6 +59,13 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 
+	shutdownTracing := observ.InitTracing(ctx, "ostoul-worker", cfg.OTelEndpoint, cfg.Env)
+	defer func() {
+		flushCtx, flushCancel := context.WithTimeout(context.Background(), cfg.ShutdownGrace)
+		defer flushCancel()
+		_ = shutdownTracing(flushCtx)
+	}()
+
 	if cfg.MetricsAddr != "" {
 		go func() {
 			if err := observ.ServeMetrics(ctx, cfg.MetricsAddr, metrics); err != nil {

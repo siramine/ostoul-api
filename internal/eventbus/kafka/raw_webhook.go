@@ -231,7 +231,13 @@ func RunRawHandlerLoop(ctx context.Context, cons *Consumer, opts RawHandlerLoopO
 
 		inFlight.Add(int64(len(msgs)))
 		start := time.Now()
-		err = processRawBatchWithRetry(ctx, opts, policy, classify, msgs)
+		handleCtx := ctx
+		if len(msgs) > 0 {
+			handleCtx = extractKafkaContext(ctx, msgs[0].Headers)
+		}
+		handleCtx, span := startConsumerSpan(handleCtx, firstTopic(msgs), opts.Name)
+		err = processRawBatchWithRetry(handleCtx, opts, policy, classify, msgs)
+		endSpan(span, err)
 		elapsed := time.Since(start).Seconds()
 		inFlight.Add(-int64(len(msgs)))
 
@@ -543,4 +549,11 @@ func defaultClassifyRawError(err error) bool {
 		return ae.Retryable
 	}
 	return true
+}
+
+func firstTopic(msgs []kafkago.Message) string {
+	if len(msgs) == 0 {
+		return ""
+	}
+	return msgs[0].Topic
 }

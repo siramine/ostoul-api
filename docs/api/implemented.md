@@ -174,6 +174,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | POST | `/admin/dlq/{id}/replay` | implemented | Re-queue to outbox + clear idempotency |
 | GET | `/admin/dlq/{id}/discard` | implemented | Mark discarded |
 | — | `/metrics` | private | Served on `OSTOUL_METRICS_ADDR` only (not public API mux) |
+| — | OpenTelemetry traces | ops | OTLP/HTTP when `OSTOUL_OTEL_ENDPOINT` set (api/worker/ingest-http); off when unset (IPC W11 / D11). No new public routes. |
 
 ## Dispatch / daily ops (`/api/v1`)
 

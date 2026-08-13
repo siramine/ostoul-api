@@ -1,8 +1,8 @@
 # Incomplete-but-present closure plan
 
-**Status:** planned  
+**Status:** complete (W1–W12 done)  
 **Created:** 2026-08-12  
-**Updated:** 2026-08-12  
+**Updated:** 2026-08-13  
 **Repos:** ostoul-api + ostoul-web  
 **Related:** [go-live-feature-gaps.md](go-live-feature-gaps.md) · [roadmap.md](roadmap.md) · [commercial-expansion-plan.md](commercial-expansion-plan.md) · [architecture.md](architecture.md) · [events.md](events.md)
 
@@ -39,7 +39,7 @@ Also out: Timescale cutover, generated OpenAPI clients, break-glass admin, multi
 | P8 | **Alerts engine** | Rules: overspeed, idle_timeout, harsh_braking, offline | Expand rule catalog + wire **Web Push** into notification fan-out (org users) |
 | P9 | **Manager / driver PWA** | Responsive SPA only | Installable PWA, offline shell, idempotent driver mutations, Web Push |
 | P10 | **Trialing UX** | `trialing` ≈ active | Explicit trial period, countdown UX, convert/dunning paths |
-| P11 | **Observability traces** | Metrics + `/ready` + request ids | OpenTelemetry traces end-to-end (API → worker spans where practical) |
+| P11 | **Observability traces** | **Closed (W11)** — OTLP/HTTP via `OSTOUL_OTEL_ENDPOINT`; off when unset | OpenTelemetry traces end-to-end (API → worker spans where practical) |
 | P12 | **Entitlement softness** | Sold add-ons gated; core/dispatch uneven | **Closed (W12)** — audit matrix + enforce every sold entitlement + `fleet`/`alerts`/`trips`/`dispatch` (D12) |
 
 ---
@@ -382,7 +382,7 @@ Suggested milestone tags: `IPC-W1` … `IPC-W12` (Incomplete Present Closure).
 
 All must be true:
 
-- [ ] W1–W12 Exit criteria met on master (or release branch)
+- [x] W1–W12 Exit criteria met on master (or release branch)
 - [x] No coming-soon driver safety when `driver_safety` entitled; hidden otherwise
 - [x] MFA badge only for enrolled users
 - [x] Production org streams reject `?access_token=`
@@ -392,9 +392,9 @@ All must be true:
 - [x] Web Push optional path documented; works when VAPID set
 - [x] PWA installable; Driver offline queue happy path
 - [x] Trial banner + expiry behavior demoable
-- [ ] OTel optional path documented
+- [x] OTel optional path documented
 - [x] Entitlement matrix + enforcement tests green
-- [ ] Assessment / go-live gaps updated to close corresponding rows
+- [x] Assessment / go-live gaps updated to close corresponding rows
 
 ---
 
@@ -443,7 +443,7 @@ Resolve in feature docs before coding the affected wave.
 | W8 Alerts + Web Push | done | alert-rules-webpush.md | Rule catalog + VAPID webpush fan-out; geofence rule-gated; fuel_sudden_drop eval in W7 |
 | W9 Ops PWA | done | ops-pwa.md | vite-plugin-pwa + IndexedDB Driver queue (job status/DVIR) + offline banner; Web Push via PWA SW |
 | W10 Trials | done | billing-trials.md | trial_ends_at + countdown API; expire→subscription_inactive; Billing + shell banner CTAs |
-| W11 OTel | planned | otel-tracing.md | |
+| W11 OTel | done | [otel-tracing.md](features/otel-tracing.md) | OTLP/HTTP; api/worker/ingest-http; optional compose profile `otel` |
 | W12 Entitlements | done | entitlement-matrix.md | Enforce core fleet/alerts/trips/dispatch + sold add-ons; denial + registration lint tests |
 
 Update status in place: `planned` → `doing` → `done`.
