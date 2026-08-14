@@ -99,7 +99,7 @@ func main() {
 		FenceCache: ttlcache.New[[]geofences.Geofence](2 * time.Minute),
 	}
 	alertW := &alertworker.AlertWorker{Pool: pool, Alerts: &alertspg.AlertRepo{Pool: pool}, Bus: publishBus, DefaultLimit: cfg.OverspeedKmh}
-	alertW.EnableRulesCache(15 * time.Second)
+	alertW.EnableRulesCache(2 * time.Second)
 	presenceW := &devicesworker.PresenceWorker{Pool: pool}
 	notifyRepo := &notifypg.NotificationRepo{Pool: pool}
 	notifySender := notifications.NewSenderFromConfig(cfg)
@@ -187,10 +187,11 @@ func main() {
 		{
 			name: alertworker.ConsumerAlerts,
 			accept: map[eventbus.Type]struct{}{
-				eventbus.TypePositionReceived: {},
-				eventbus.TypeGeofenceEntered:  {},
-				eventbus.TypeGeofenceExited:   {},
-				eventbus.TypeDeviceOffline:    {},
+				eventbus.TypePositionReceived:   {},
+				eventbus.TypeGeofenceEntered:    {},
+				eventbus.TypeGeofenceExited:     {},
+				eventbus.TypeDeviceOffline:      {},
+				eventbus.TypeAlertRulesChanged:  {},
 			},
 			fn: alertW.Handle,
 		},

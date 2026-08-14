@@ -1,0 +1,42 @@
+# Docker build context = repo root (compose context: ../..).
+# OSM/OSRM under data/osm is multi-GB and must never enter the image context.
+
+.git/
+.gitignore
+.gitattributes
+
+# Secrets / local env
+.env
+.env.*
+!.env.example
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Build & test artifacts
+bin/
+dist/
+coverage.out
+*.exe
+*.test
+*.out
+vendor/
+
+# Local runtime data (uploads, backups, Morocco PBF + OSRM graphs)
+data/
+
+# Not required to compile Go binaries / ship migrations
+docs/
+scripts/
+*.md
+.cursor/
+agent-transcripts/
+
+# Compose assets are bind-mounted at runtime, not COPY'd into the API image
+deploy/docker/docker-compose*.yml
+deploy/docker/keycloak/
+deploy/docker/*.md

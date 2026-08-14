@@ -18,11 +18,16 @@ Starts the full local stack (build + run):
 | **Web UI** | http://localhost:3000 |
 | **API** | http://localhost:8080 |
 | **Ingest HTTP** (Traccar webhook) | http://localhost:8083 |
-| **Kafka UI** | http://localhost:8088 |
 | **Traccar** | http://localhost:8082 |
 | Kafka | `localhost:9092` (host) / `kafka:29092` (in-compose) |
 | Postgres | `localhost:5432` |
 | Metrics | ingest-http `:2113`, ingest `:2114`, worker `:2115` |
+
+Optional Kafka UI (profile `kafka-ui`): http://localhost:8088
+
+```bash
+docker compose -f deploy/docker/docker-compose.yml --profile kafka-ui up -d kafka-ui
+```
 
 
 Also runs `ingest-http`, `ingest`, and `worker` against Kafka.

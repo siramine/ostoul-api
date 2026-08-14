@@ -94,7 +94,10 @@ services:
           --topic ostoul.positions.raw --partitions 24 || true
         echo "kafka topics ready"
 
+  # Optional browser UI for Kafka topics (not started by default).
+  #   docker compose -f deploy/docker/docker-compose.yml --profile kafka-ui up -d kafka-ui
   kafka-ui:
+    profiles: ["kafka-ui"]
     image: provectuslabs/kafka-ui:latest
     ports:
       - "8088:8080"

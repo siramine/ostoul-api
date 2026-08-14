@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
 	"os"
@@ -20,7 +19,6 @@ import (
 	"github.com/ostoul/ostoul-api/internal/platform/db"
 	"github.com/ostoul/ostoul-api/internal/platform/logx"
 	"github.com/ostoul/ostoul-api/internal/traccar"
-	"github.com/ostoul/ostoul-api/pkg/geo"
 )
 
 type seedVeh struct {
@@ -74,7 +72,7 @@ func main() {
 	fmt.Println("seed complete (local/dev only — never run in production):")
 	fmt.Println("  tenant: org_atlas")
 	fmt.Printf("  vehicles/devices/drivers: %d\n", n)
-	fmt.Println("  fleet/vehicles/devices/positions/trips/alerts/geofences linked")
+	fmt.Println("  fleet/vehicles/devices/geofences linked (no fake trips/positions/alerts — use simulate)")
 	fmt.Println("  branches + sites on real Morocco hubs (A1 / A7 corridors)")
 	fmt.Println("  catalog domains seeded with matching plates, drivers, sites, models")
 	fmt.Println("  hardware catalogue: curated Traccar devices (FMC130/FMB920 fleet + gt06/osmand/…)")
@@ -82,8 +80,8 @@ func main() {
 	fmt.Println("  rental: customers → plans → agreements (draft/reserved/active/overdue/returned/stolen)")
 	fmt.Println("  rental: checkout/return/damage, limits/breaches, charges, stolen↔immobilize linked")
 	fmt.Println("  school: students↔guardians↔routes/stops↔assignments↔runs/attendance↔calendar↔safety↔push")
-	fmt.Println("  cold-chain: channels/thresholds, live VCS probes, excursions, calibrations, shipment↔job")
-	fmt.Println("  daily ops: jobs, stops, messages, shifts, fuel, hitch, DVIR, gates")
+	fmt.Println("  cold-chain: channels/thresholds, calibrations, shipment↔job (excursions from simulate/worker)")
+	fmt.Println("  daily ops: jobs, stops, messages, shifts, hitch, DVIR, gates")
 	fmt.Println("  login: dispatcher@atlas-transport.ma / password")
 	fmt.Println("  login: admin@atlas-transport.ma / password")
 	fmt.Println("  login: viewer@atlas-transport.ma / password")
@@ -208,7 +206,7 @@ func clearSeedData(ctx context.Context, tx pgx.Tx) error {
 		`DELETE FROM feature_flags WHERE id LIKE 'seed_%'`,
 		`DELETE FROM gdpr_requests WHERE id LIKE 'seed_%'`,
 		`DELETE FROM sso_connections WHERE id LIKE 'seed_%'`,
-		`DELETE FROM alert_rules WHERE id LIKE 'seed_%'`,
+		`DELETE FROM alert_rules WHERE id LIKE 'seed_%' OR id = 'rule_overspeed'`,
 	}
 	for _, q := range queries {
 		if _, err := tx.Exec(ctx, q); err != nil {
@@ -536,7 +534,7 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 
 	type veh = seedVeh
 	// Curated demo vehicles each have an assigned driver (incl. co-drivers on 1–2).
-	// Positions sit on real Morocco hubs aligned with fleets / branches / trips.
+	// Starting coords are Morocco hubs for live map / simulate — not trip history.
 	vehicles := []veh{
 		{veh1, plate[veh1], "Renault Master", "moving", dev1, "OST-8821", "356938035643801", drvYoussef, fleetID, placeCasaCentre[0], placeCasaCentre[1], 68},
 		{veh2, plate[veh2], "Iveco Daily", "moving", dev2, "OST-7710", "356938035643802", drvSalma, fleetID, placeRabatAgdal[0], placeRabatAgdal[1], 82},
@@ -635,26 +633,19 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		}
 		presence, motion, override := seedPresenceMotion(v.status)
 		ignition := v.status == "moving" || v.status == "idling" || v.status == "critical" || v.status == "maintenance"
-		city := cityFromLatLng(v.lat, v.lng)
 		fuel := 35.0 + float64(i%6)*10  // 35–85
-		odo := 40000.0 + float64(i)*175 // ~40k–127k across 500
-		attrMap := map[string]any{
-			"city":     city,
-			"fuel":     fuel,
-			"odometer": odo,
-		}
 		var tempC, humidity *float64
 		var doorOpen *bool
 		if profile, ok := seedColdChainProfile(v.id); ok {
 			t, h := profile.tempC, profile.humidity
 			d := profile.doorOpen
 			tempC, humidity, doorOpen = &t, &h, &d
-			attrMap["temp"] = t
-			attrMap["humidity"] = h
-			attrMap["door"] = d
 		}
+		var engineHours any
+		var engineHoursAt any
 		if hours, ok := seedEngineHours(v.id, i); ok {
-			attrMap["engineHours"] = hours
+			engineHours = hours
+			engineHoursAt = now
 		}
 		if err := mustExec(`
 			INSERT INTO vehicle_current_state (
@@ -673,25 +664,8 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 			now, override, now,
 			fuel,
 			tempC, nullableTime(tempC != nil, now), humidity, nullableTime(humidity != nil, now), doorOpen, nullableTime(doorOpen != nil, now),
-			nullableFloat(attrMap, "engineHours"), nullableTime(attrMap["engineHours"] != nil, now),
+			engineHours, engineHoursAt,
 		); err != nil {
-			return err
-		}
-		attrs, err := json.Marshal(attrMap)
-		if err != nil {
-			return err
-		}
-		recordedAt := now
-		if v.status == "offline" {
-			recordedAt = now.Add(-20 * time.Minute)
-		} else if i == 3 {
-			recordedAt = now.Add(-5 * time.Minute)
-		}
-		posIgnition := v.status == "moving" || v.status == "idling" || v.status == "critical"
-		if err := mustExec(`
-			INSERT INTO positions (id, tenant_id, device_id, vehicle_id, lat, lng, speed_kmh, heading, altitude_m, ignition, recorded_at, received_at, attributes)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,40,$9,$10,$11,$12::jsonb)`,
-			"seed_pos_"+v.id, tenant, v.deviceID, v.id, v.lat, v.lng, v.speed, 90.0, posIgnition, recordedAt, now, string(attrs)); err != nil {
 			return err
 		}
 	}
@@ -744,97 +718,24 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		return err
 	}
 
-	if err := mustExec(`
-		INSERT INTO vehicle_geofence_state (tenant_id, vehicle_id, geofence_id, inside, updated_at) VALUES
-		($1,$2,$3,true,$4),
-		($1,$5,$3,true,$4),
-		($1,$6,$3,true,$4),
-		($1,$7,$8,true,$4),
-		($1,$2,$9,true,$4)
-	`, tenant, veh1, gfCasa, now, veh6, veh7, veh3, gfPort, gfYard); err != nil {
+	// Geofence presence/events, trips, positions, and telematics alerts are usage-generated
+	// (ingest + workers + simulate) — not seeded.
+
+	// Drop bootstrap's single default so seed owns the full inactive catalog.
+	if err := mustExec(`DELETE FROM alert_rules WHERE id = 'rule_overspeed'`); err != nil {
 		return err
 	}
-
-	if err := mustExec(`
-		INSERT INTO geofence_events (id, tenant_id, geofence_id, vehicle_id, event_type, occurred_at) VALUES
-		('seed_gfe_1',$1,$2,$3,'entered',$4),
-		('seed_gfe_2',$1,$2,$5,'entered',$6),
-		('seed_gfe_3',$1,$7,$8,'entered',$9),
-		('seed_gfe_4',$1,$10,$3,'exited',$11)
-	`, tenant, gfCasa, veh1, now.Add(-90*time.Minute),
-		veh7, now.Add(-40*time.Minute),
-		gfPort, veh3, now.Add(-3*time.Hour),
-		gfYard, now.Add(-70*time.Minute)); err != nil {
-		return err
-	}
-
-	// Trips share driver_id with the assigned vehicle driver.
-	tripStart := now.Add(-2 * time.Hour)
-	tripEarlier := now.Add(-8 * time.Hour)
-	if err := mustExec(`
-		INSERT INTO trips (id, tenant_id, vehicle_id, driver_id, status, started_at, ended_at, distance_km) VALUES
-		('seed_trip_1',$1,$2,$3,'active',$4,NULL,42.5),
-		('seed_trip_2',$1,$5,$6,'active',$4,NULL,88.0),
-		('seed_trip_3',$1,$7,$8,'completed',$9,$4,210.4)
-	`, tenant, veh1, drvYoussef, tripStart, veh2, drvSalma, veh8, drvOmar, tripEarlier); err != nil {
-		return err
-	}
-
-	// Breadcrumb polylines along real A1 / A7 corridors (I3).
-	byID := map[string]veh{}
-	for _, v := range vehicles {
-		byID[v.id] = v
-	}
-	routes := []struct {
-		tripID      string
-		v           veh
-		from, to    time.Time
-		n           int
-		path        [][2]float64
-		syncLivePos bool
-	}{
-		{"seed_trip_1", byID[veh1], tripStart, now, 12, routeCasaToRabat(), true},                // A1 Casa → Rabat
-		{"seed_trip_2", byID[veh2], tripStart, now, 14, routeRabatToTangier(), true},             // A1 Rabat → Tangier
-		{"seed_trip_3", byID[veh8], tripEarlier, tripStart, 14, routeAgadirToMarrakech(), false}, // A7 Agadir → Marrakech
-	}
-	for _, rt := range routes {
-		dist := pathDistanceKm(rt.path)
-		if err := insertTripBreadcrumbs(mustExec, tenant, rt.tripID, rt.v.id, rt.v.deviceID, rt.v.speed, rt.from, rt.to, rt.n, rt.path, rt.syncLivePos); err != nil {
-			return err
-		}
-		if err := mustExec(`UPDATE trips SET distance_km=$2 WHERE id=$1`, rt.tripID, dist); err != nil {
-			return err
-		}
-	}
-
-	ackAt := now.Add(-2 * time.Minute)
-	resAt := now.Add(-1 * time.Minute)
-	if err := mustExec(`
-		INSERT INTO alerts (id, tenant_id, severity, type, vehicle_id, status, assigned_to, created_at,
-			acknowledged_at, resolved_at, acknowledged_by, resolved_by) VALUES
-		('seed_al_1',$1,'critical','harsh_braking',$2,'active','dispatcher@atlas-transport.ma',$3,NULL,NULL,'',''),
-		('seed_al_2',$1,'warning','overspeed',$4,'active','ops@atlas-transport.ma',$5,NULL,NULL,'',''),
-		('seed_al_3',$1,'warning','idle_timeout',$6,'acknowledged','dispatcher@atlas-transport.ma',$7,$8,NULL,'dispatcher@atlas-transport.ma',''),
-		('seed_al_4',$1,'info','ignition_on',$9,'resolved','',$10,$11,$12,'dispatcher@atlas-transport.ma','dispatcher@atlas-transport.ma'),
-		('seed_al_5',$1,'critical','power_disconnect',$13,'active','ops@atlas-transport.ma',$14,NULL,NULL,'',''),
-		('seed_al_6',$1,'info','geofence_enter',$15,'active','dispatcher@atlas-transport.ma',$16,NULL,NULL,'',''),
-		('seed_al_7',$1,'info','geofence_exit',$17,'resolved','',$18,$19,$20,'dispatcher@atlas-transport.ma','dispatcher@atlas-transport.ma')
-	`, tenant,
-		veh7, now.Add(-1*time.Minute),
-		veh2, now.Add(-2*time.Minute),
-		veh3, now.Add(-3*time.Minute), ackAt,
-		veh1, now.Add(-4*time.Minute), ackAt, resAt,
-		veh5, now.Add(-5*time.Minute),
-		veh1, now.Add(-90*time.Minute),
-		veh1, now.Add(-70*time.Minute), ackAt, resAt); err != nil {
-		return err
-	}
-
 	if err := mustExec(`
 		INSERT INTO alert_rules (id, tenant_id, name, rule_type, threshold, active) VALUES
-		('seed_rule_1',$1,'City overspeed','overspeed',90,true),
-		('seed_rule_2',$1,'Idle watch','idle_timeout',15,true),
-		('seed_rule_3',$1,'Harsh braking','harsh_braking',1,true)
+		('seed_rule_overspeed',$1,'Overspeed','overspeed',90,false),
+		('seed_rule_idle_timeout',$1,'Idle timeout','idle_timeout',15,false),
+		('seed_rule_harsh_braking',$1,'Harsh braking','harsh_braking',30,false),
+		('seed_rule_offline',$1,'Device offline','offline',0,false),
+		('seed_rule_geofence_enter',$1,'Geofence enter','geofence_enter',0,false),
+		('seed_rule_geofence_exit',$1,'Geofence exit','geofence_exit',0,false),
+		('seed_rule_battery_low',$1,'Battery low','battery_low',20,false),
+		('seed_rule_ext_power_lost',$1,'External power lost','ext_power_lost',0,false),
+		('seed_rule_fuel_sudden_drop',$1,'Fuel sudden drop','fuel_sudden_drop',15,false)
 	`, tenant); err != nil {
 		return err
 	}
@@ -967,14 +868,6 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		return err
 	}
 
-	if err := mustExec(`
-		INSERT INTO ifta_crossings (id, tenant_id, plate, from_juris, to_juris, date, odo) VALUES
-		('seed_ifta_1',$1,$2,'MA-CAS','MA-AGD','2026-07-25','210442'),
-		('seed_ifta_2',$1,$3,'MA-RBA','MA-KEN','2026-07-24','88210')
-	`, tenant, plate[veh8], plate[veh2]); err != nil {
-		return err
-	}
-
 	// OTA targets match device model counts.
 	if err := mustExec(`
 		INSERT INTO ota_campaigns (id, tenant_id, name, model, firmware, targets, progress, success, failed, status, created_by) VALUES
@@ -986,25 +879,24 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 
 	if err := mustExec(`
 		INSERT INTO webhooks (id, tenant_id, name, endpoint, events, active, success_rate, last_delivery, deliveries) VALUES
-		('seed_wh_1',$1,'Dispatch Slack','https://hooks.example/slack','alert.created,trip.ended,geofence.entered,geofence.exited,overspeed.detected',true,99.2,'2m ago',1280),
-		('seed_wh_2',$1,'ERP Sync','https://erp.example/ostoul','vehicle.updated,geofence.entered',true,97.5,'11m ago',440)
+		('seed_wh_1',$1,'Dispatch Slack','https://hooks.example/slack','alert.created,trip.ended,geofence.entered,geofence.exited,overspeed.detected',true,0,'',0),
+		('seed_wh_2',$1,'ERP Sync','https://erp.example/ostoul','vehicle.updated,geofence.entered',true,0,'',0)
 	`, tenant); err != nil {
 		return err
 	}
 
 	if err := mustExec(`
 		INSERT INTO api_keys (id, tenant_id, name, prefix, scopes, created, last_used, status) VALUES
-		('seed_key_1',$1,'Ingest','ost_live_ab','positions:write','2026-01-12','2m ago','active'),
-		('seed_key_2',$1,'Reports','ost_live_cd','trips:read,alerts:read','2026-03-01','1d ago','active')
+		('seed_key_1',$1,'Ingest','ost_live_ab','positions:write','2026-01-12','','active'),
+		('seed_key_2',$1,'Reports','ost_live_cd','trips:read,alerts:read','2026-03-01','','active')
 	`, tenant); err != nil {
 		return err
 	}
 
 	if err := mustExec(`
 		INSERT INTO audit_entries (id, tenant_id, actor, action, entity, time, ip) VALUES
-		('seed_aud_1',$1,'dispatcher@atlas-transport.ma','alert.acknowledge','seed_al_3','10m ago','41.140.1.22'),
-		('seed_aud_2',$1,'ops@atlas-transport.ma','vehicle.update',$2,'1h ago','41.140.1.30'),
-		('seed_aud_3',$1,'dispatcher@atlas-transport.ma','driver.assign',$3,'2h ago','41.140.1.22')
+		('seed_aud_1',$1,'ops@atlas-transport.ma','vehicle.update',$2,'1h ago','41.140.1.30'),
+		('seed_aud_2',$1,'dispatcher@atlas-transport.ma','driver.assign',$3,'2h ago','41.140.1.22')
 	`, tenant, veh1, drvYoussef); err != nil {
 		return err
 	}
@@ -1248,31 +1140,12 @@ func seedDailyOps(
 	}
 
 	if err := mustExec(`
-		INSERT INTO job_events (id, tenant_id, job_id, stop_id, type, actor_id, payload, at) VALUES
-		('seed_jevt_1',$1,$2,'','job.created','seed','{"reference":"JOB-1001"}'::jsonb,$3),
-		('seed_jevt_2',$1,$2,'','job.assigned','seed','{"vehicleId":"seed_veh_1","driverId":"seed_drv_1"}'::jsonb,$3),
-		('seed_jevt_3',$1,$4,'seed_jstop_3a','stop.arrived','seed','{}'::jsonb,$5),
-		('seed_jevt_4',$1,$6,'','job.assigned','seed','{"vehicleId":"seed_veh_7","driverId":"seed_drv_6"}'::jsonb,$3),
-		('seed_jevt_5',$1,$4,'','job.assigned','seed','{"vehicleId":"seed_veh_3","driverId":"seed_drv_3"}'::jsonb,$3)`,
-		tenant, jobAssigned, now.Add(-10*time.Minute), jobActive, now.Add(-20*time.Minute), jobLate); err != nil {
-		return err
-	}
-
-	if err := mustExec(`
 		INSERT INTO driver_messages (id, tenant_id, driver_id, body, channel, status, created_by, created_at, job_id, direction) VALUES
 		('seed_msg_1',$1,$2,'Please confirm ETA at Marjane Californie.','log','recorded','user_dispatcher',$3,$4,'to_driver'),
 		('seed_msg_2',$1,$2,'On site in ~20 min.','log','recorded','user_driver',$5,$4,'from_driver'),
 		('seed_msg_3',$1,$6,'Gate code for Port Tanger Med is 4419.','log','recorded','user_dispatcher',$3,$7,'to_driver')`,
 		tenant, drvYoussef, now.Add(-25*time.Minute), jobAssigned, now.Add(-20*time.Minute),
 		drvKarim, jobActive); err != nil {
-		return err
-	}
-
-	if err := mustExec(`
-		INSERT INTO fuel_logs (id, tenant_id, vehicle_id, job_id, liters, cost_mad, odometer, notes, logged_by, logged_at, variance_l, variance_tip) VALUES
-		('seed_fuel_1',$1,$2,$3,62.5,780,40120,'Seed refill near Casa DC','user_driver',$4,4.2,'4.2 L above last trip fuel used (58.3 L)'),
-		('seed_fuel_2',$1,$5,'',48.0,600,88250,'A7 Agadir corridor top-up','seed',$6,NULL,'')`,
-		tenant, veh1, jobAssigned, now.Add(-40*time.Minute), veh8, now.Add(-5*time.Hour)); err != nil {
 		return err
 	}
 
@@ -1301,14 +1174,6 @@ func seedDailyOps(
 	if err := mustExec(`
 		UPDATE work_orders SET blocks_dispatch=false, odometer_due=45000, meter_interval_km=10000
 		WHERE id='seed_wo_1' AND tenant_id=$1`, tenant); err != nil {
-		return err
-	}
-
-	if err := mustExec(`
-		INSERT INTO notifications (id, tenant_id, user_id, title, body, source_type, source_id, read_at, created_at) VALUES
-		('seed_ntf_1',$1,'user_dispatcher','Late stop','JOB-1004 delivery window passed at Sidi Maarouf','job.late','seed_jstop_4a',NULL,$2),
-		('seed_ntf_2',$1,'user_driver','New assignment','JOB-1001 assigned to you','job.assigned',$3,NULL,$2)`,
-		tenant, now.Add(-5*time.Minute), jobAssigned); err != nil {
 		return err
 	}
 
@@ -2017,33 +1882,6 @@ func seedColdChain(
 		return err
 	}
 
-	excStart := now.Add(-3 * time.Hour)
-	excOpen := now.Add(-2*time.Hour - 50*time.Minute)
-	excEnd := now.Add(-2 * time.Hour)
-	formingStart := now.Add(-45 * time.Second)
-	if err := mustExec(`
-		INSERT INTO alerts (id, tenant_id, severity, type, vehicle_id, status, assigned_to, notes, created_at) VALUES
-		('seed_al_cc_temp',$1,'warning','temp_excursion',$2,'acknowledged','dispatcher@atlas-transport.ma',
-		 'Closed cargo warm-up near Casa DC (seed)',$3),
-		('seed_al_cc_door',$1,'warning','door_open_while_cooling',$2,'active','dispatcher@atlas-transport.ma',
-		 'Door open during chill cycle (seed)',$4)
-	`, tenant, vehChilled, excOpen, now.Add(-20*time.Minute)); err != nil {
-		return err
-	}
-	if err := mustExec(`
-		INSERT INTO coldchain_excursions (
-			id, tenant_id, vehicle_id, channel_id, channel_key, status,
-			min_observed, max_observed, threshold_min, threshold_max,
-			started_at, opened_at, ended_at, acked_at, acked_by, alert_id, created_at, updated_at
-		) VALUES
-		('seed_cc_exc_closed',$1,$2,$3,'temp_c','acked',
-		 8.4,11.2,2,8,$4,$5,$6,$6,'user_dispatcher','seed_al_cc_temp',$7,$7),
-		('seed_cc_exc_forming',$1,$2,$3,'temp_c','forming',
-		 8.6,9.1,2,8,$8,NULL,NULL,NULL,'','',$7,$7)
-	`, tenant, vehChilled, chTemp2, excStart, excOpen, excEnd, now, formingStart); err != nil {
-		return err
-	}
-
 	if err := mustExec(`
 		INSERT INTO coldchain_shipment_profiles (
 			id, tenant_id, name, description, min_temp_c, max_temp_c, min_humidity_pct, max_humidity_pct,
@@ -2210,157 +2048,6 @@ func nullableTime(ok bool, t time.Time) any {
 		return nil
 	}
 	return t
-}
-
-func nullableFloat(attrs map[string]any, key string) any {
-	v, ok := attrs[key]
-	if !ok {
-		return nil
-	}
-	return v
-}
-
-// cityFromLatLng maps seed coordinates to demo city labels.
-func cityFromLatLng(lat, lng float64) string {
-	type ref struct {
-		name     string
-		lat, lng float64
-	}
-	refs := []ref{
-		{"Casablanca", 33.57, -7.59},
-		{"Rabat", 34.02, -6.84},
-		{"Kenitra", 34.26, -6.58},
-		{"Tangier", 35.76, -5.83},
-		{"Tangier Med", 35.89, -5.50},
-		{"Marrakech", 31.63, -7.98},
-		{"Agadir", 30.43, -9.60},
-	}
-	best := refs[0].name
-	bestD := 1e18
-	for _, r := range refs {
-		dlat, dlng := lat-r.lat, lng-r.lng
-		d := dlat*dlat + dlng*dlng
-		if d < bestD {
-			bestD = d
-			best = r.name
-		}
-	}
-	return best
-}
-
-func insertTripBreadcrumbs(
-	exec func(string, ...any) error,
-	tenant, tripID, vehicleID, deviceID string,
-	baseSpeed float64,
-	from, to time.Time,
-	n int,
-	path [][2]float64,
-	syncLivePos bool,
-) error {
-	if n < 2 {
-		n = 2
-	}
-	if len(path) < 2 {
-		return nil
-	}
-	span := to.Sub(from)
-	if span <= 0 {
-		span = time.Hour
-	}
-	var endLat, endLng float64
-	var endCity string
-	var endFuel float64
-	for i := 0; i < n; i++ {
-		frac := float64(i) / float64(n-1)
-		seg := frac * float64(len(path)-1)
-		si := int(seg)
-		if si >= len(path)-1 {
-			si = len(path) - 2
-		}
-		local := seg - float64(si)
-		lat := path[si][0] + (path[si+1][0]-path[si][0])*local
-		lng := path[si][1] + (path[si+1][1]-path[si][1])*local
-		endLat, endLng = lat, lng
-		at := from.Add(time.Duration(float64(span) * frac))
-		speed := baseSpeed
-		if speed <= 0 {
-			speed = 55
-		}
-		city := cityFromLatLng(lat, lng)
-		fuel := 70.0 - float64(i)*1.5
-		endCity, endFuel = city, fuel
-		attrMap := map[string]any{"city": city, "fuel": fuel, "odometer": 50000 + float64(i)*12}
-		if profile, ok := seedColdChainProfile(vehicleID); ok {
-			// Drift slightly along the trip so series charts are non-flat.
-			t := profile.tempC + float64(i%5)*0.15
-			h := profile.humidity + float64(i%3)
-			attrMap["temp"] = t
-			attrMap["humidity"] = h
-			attrMap["door"] = i > 0 && i < 3 // brief door-open near start
-		}
-		if hours, ok := seedEngineHours(vehicleID, i); ok {
-			attrMap["engineHours"] = hours + float64(i)*0.05
-		}
-		attrs, err := json.Marshal(attrMap)
-		if err != nil {
-			return err
-		}
-		ignition := true
-		if err := exec(`
-			INSERT INTO positions (id, tenant_id, device_id, vehicle_id, lat, lng, speed_kmh, heading, altitude_m, ignition, recorded_at, received_at, attributes)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,90,40,$8,$9,$9,$10::jsonb)`,
-			"seed_bc_"+tripID+"_"+itoa(i), tenant, deviceID, vehicleID, lat, lng, speed, ignition, at, string(attrs)); err != nil {
-			return err
-		}
-	}
-	if syncLivePos {
-		attrMap := map[string]any{"city": endCity, "fuel": endFuel, "odometer": 50000 + float64(n-1)*12}
-		if profile, ok := seedColdChainProfile(vehicleID); ok {
-			attrMap["temp"] = profile.tempC
-			attrMap["humidity"] = profile.humidity
-			attrMap["door"] = false
-		}
-		if hours, ok := seedEngineHours(vehicleID, n-1); ok {
-			attrMap["engineHours"] = hours + float64(n-1)*0.05
-		}
-		attrs, err := json.Marshal(attrMap)
-		if err != nil {
-			return err
-		}
-		speed := baseSpeed
-		if speed <= 0 {
-			speed = 55
-		}
-		if err := exec(`
-			UPDATE positions SET lat=$3, lng=$4, speed_kmh=$5, recorded_at=$6, received_at=$6, attributes=$7::jsonb, ignition=true
-			WHERE id=$1 AND tenant_id=$2`,
-			"seed_pos_"+vehicleID, tenant, endLat, endLng, speed, to, string(attrs)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func pathDistanceKm(path [][2]float64) float64 {
-	var sum float64
-	for i := 1; i < len(path); i++ {
-		sum += geo.HaversineKm(path[i-1][0], path[i-1][1], path[i][0], path[i][1])
-	}
-	return sum
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b [12]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	return string(b[i:])
 }
 
 // syncTraccarDevices registers seed devices in Traccar via the same DeviceService

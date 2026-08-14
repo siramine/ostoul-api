@@ -250,7 +250,7 @@ func EnsureDevSeedLogins(ctx context.Context, tx pgx.Tx) error {
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO alert_rules (id, tenant_id, name, rule_type, threshold, active) VALUES
-		('rule_overspeed',$1,'Default overspeed','overspeed',120,true)
+		('rule_overspeed',$1,'Default overspeed','overspeed',120,false)
 		ON CONFLICT (id) DO NOTHING`, DevTenantID); err != nil {
 		return fmt.Errorf("alert_rules: %w", err)
 	}

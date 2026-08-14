@@ -3,9 +3,11 @@ package worker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ostoul/ostoul-api/internal/alerts"
 	alertspg "github.com/ostoul/ostoul-api/internal/alerts/postgres"
@@ -29,13 +31,14 @@ type AlertWorker struct {
 
 // EnableRulesCache installs a tenant TTL cache for alert rules.
 // Keep TTL short so disable/enable via API takes effect quickly (API and worker
-// are separate processes; in-process invalidation is not shared).
+// are separate processes; in-process invalidation is not shared). Prefer
+// alert.rules_changed invalidation; TTL is a safety net only.
 func (w *AlertWorker) EnableRulesCache(ttl time.Duration) {
 	if w == nil {
 		return
 	}
 	if ttl <= 0 {
-		ttl = 15 * time.Second
+		ttl = 2 * time.Second
 	}
 	w.RulesCache = ttlcache.New[[]ruleRow](ttl)
 }
@@ -54,6 +57,11 @@ func (w *AlertWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
 		return w.handleGeofence(ctx, evt)
 	case eventbus.TypeDeviceOffline:
 		return w.handleOffline(ctx, evt)
+	case eventbus.TypeAlertRulesChanged:
+		if w.RulesCache != nil && evt.TenantID != "" {
+			w.RulesCache.Delete(evt.TenantID)
+		}
+		return nil
 	default:
 		return nil
 	}
@@ -111,6 +119,10 @@ func (w *AlertWorker) evalOverspeed(ctx context.Context, evt eventbus.Envelope, 
 	}
 	if speed <= limit {
 		return nil
+	}
+	okActive, err := w.ruleStillActive(ctx, evt.TenantID, rule.ID)
+	if err != nil || !okActive {
+		return err
 	}
 	// One overspeed alert per position event (already claimed); still dedupe per rule+vehicle+hour.
 	dedupe := fmt.Sprintf("%s:%s:%s:%s", evt.IdempotencyKey, rule.ID, vehicleID, "os")
@@ -174,6 +186,10 @@ func (w *AlertWorker) evalIdle(ctx context.Context, evt eventbus.Envelope, rule 
 	if at.Sub(lastMoving) < time.Duration(minutes)*time.Minute {
 		return nil
 	}
+	okActive, err := w.ruleStillActive(ctx, evt.TenantID, rule.ID)
+	if err != nil || !okActive {
+		return err
+	}
 	// Cool down: one idle alert per vehicle per rule per hour.
 	hourKey := at.UTC().Format("2006-01-02T15")
 	ok, err := outbox.ClaimIdempotency(ctx, w.Pool, ConsumerAlerts+":idle", rule.ID+":"+vehicleID+":"+hourKey)
@@ -232,6 +248,10 @@ func (w *AlertWorker) evalHarsh(ctx context.Context, evt eventbus.Envelope, rule
 	if prevSpeed-speed < dropMin {
 		return nil
 	}
+	okActive, err := w.ruleStillActive(ctx, evt.TenantID, rule.ID)
+	if err != nil || !okActive {
+		return err
+	}
 	ok, err := outbox.ClaimIdempotency(ctx, w.Pool, ConsumerAlerts+":harsh", evt.IdempotencyKey+":"+rule.ID)
 	if err != nil || !ok {
 		return err
@@ -278,6 +298,13 @@ func (w *AlertWorker) handleOffline(ctx context.Context, evt eventbus.Envelope) 
 	}
 	for _, rule := range rules {
 		if rule.RuleType != "offline" {
+			continue
+		}
+		okActive, err := w.ruleStillActive(ctx, evt.TenantID, rule.ID)
+		if err != nil {
+			return err
+		}
+		if !okActive {
 			continue
 		}
 		a, err := w.Alerts.Create(ctx, alerts.Alert{
@@ -332,6 +359,10 @@ func (w *AlertWorker) handleGeofence(ctx context.Context, evt eventbus.Envelope)
 		// No configurable rule → no alert (unify always-on geofence alerts).
 		return nil
 	}
+	okActive, err := w.ruleStillActive(ctx, evt.TenantID, matched.ID)
+	if err != nil || !okActive {
+		return err
+	}
 	lat, lng := coordsFromPayload(evt.Payload)
 	a, err := w.Alerts.Create(ctx, alerts.Alert{
 		TenantID:  evt.TenantID,
@@ -376,6 +407,10 @@ func (w *AlertWorker) evalBatteryLow(ctx context.Context, evt eventbus.Envelope,
 	if *pct > floor {
 		return nil
 	}
+	okActive, err := w.ruleStillActive(ctx, evt.TenantID, rule.ID)
+	if err != nil || !okActive {
+		return err
+	}
 	at := evt.OccurredAt
 	if at.IsZero() {
 		at = time.Now().UTC()
@@ -417,6 +452,10 @@ func (w *AlertWorker) evalExtPowerLost(ctx context.Context, evt eventbus.Envelop
 	on := extPowerFromEvent(ctx, w.Pool, evt)
 	if on == nil || *on {
 		return nil
+	}
+	okActive, err := w.ruleStillActive(ctx, evt.TenantID, rule.ID)
+	if err != nil || !okActive {
+		return err
 	}
 	at := evt.OccurredAt
 	if at.IsZero() {
@@ -476,6 +515,10 @@ func (w *AlertWorker) evalFuelSuddenDrop(ctx context.Context, evt eventbus.Envel
 	}
 	if drop < threshold {
 		return nil
+	}
+	okActive, err := w.ruleStillActive(ctx, evt.TenantID, rule.ID)
+	if err != nil || !okActive {
+		return err
 	}
 	hourKey := at.UTC().Format("2006-01-02T15")
 	ok, err := outbox.ClaimIdempotency(ctx, w.Pool, ConsumerAlerts+":fuel", rule.ID+":"+vehicleID+":"+hourKey)
@@ -593,6 +636,24 @@ func (w *AlertWorker) loadRules(ctx context.Context, tenantID string) ([]ruleRow
 		w.RulesCache.Set(tenantID, out)
 	}
 	return out, nil
+}
+
+// ruleStillActive re-checks the DB so disable/delete takes effect even if the
+// tenant rules cache is briefly stale (cross-process TTL).
+func (w *AlertWorker) ruleStillActive(ctx context.Context, tenantID, ruleID string) (bool, error) {
+	if ruleID == "" || ruleID == "default" {
+		return true, nil
+	}
+	var active bool
+	err := w.Pool.QueryRow(ctx, `
+		SELECT active FROM alert_rules WHERE id=$1 AND tenant_id=$2`, ruleID, tenantID).Scan(&active)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	return active, nil
 }
 
 // useDefaultOverspeedFallback is true only when the tenant has no alert_rules rows at all.

@@ -34,6 +34,7 @@ All domain events use the `eventbus.Envelope` shape:
 | `trip.ended` | trips worker | analytics | `tripId`, `vehicleId`, `distanceKm`, `endedAt` |
 | `overspeed.detected` | alerts engine | notifications, webhooks | `vehicleId`, `speedKmh`, `limitKmh`, `alertId` |
 | `alert.created` | alerts engine | notifications, webhooks | `alertId`, `type`, `vehicleId`, `ruleId` (geofence/battery/ext-power/fuel_sudden_drop as well as idle/harsh/offline) |
+| `alert.rules_changed` | catalog API | alerts worker (invalidate rules cache) | `ruleId`, `action` (`created`/`updated`/`deleted`) |
 | `geofence.entered` | geofences | alerts (only if active `geofence_enter` rule) + webhook_deliveries, notifications | `geofenceId`, `vehicleId`, `at` |
 | `geofence.exited` | geofences | alerts (only if active `geofence_exit` rule) + webhook_deliveries, notifications | `geofenceId`, `vehicleId`, `at` |
 | `vehicle.state.changed` | vehicle-state worker | (optional WS fan-out later) | `vehicleId`, `from`, `to` |

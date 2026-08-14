@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ostoul/ostoul-api/internal/catalog"
 	"github.com/ostoul/ostoul-api/internal/devices"
+	"github.com/ostoul/ostoul-api/internal/eventbus"
 	"github.com/ostoul/ostoul-api/internal/notifications"
 	"github.com/ostoul/ostoul-api/internal/platform/secrets"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
@@ -659,6 +660,8 @@ type CatalogService struct {
 	SMS notifications.SMSSender
 	// Commands pushes OTA firmware via Traccar (nil → devices marked failed on push).
 	Commands devices.CommandPort
+	// Bus publishes alert.rules_changed so workers drop stale rules caches (optional).
+	Bus eventbus.Bus
 }
 
 func (s *CatalogService) ListDrivers(ctx context.Context, tenantID string) ([]catalog.Driver, error) {

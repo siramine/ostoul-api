@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/ostoul/ostoul-api/internal/auth"
 	"github.com/ostoul/ostoul-api/internal/catalog"
+	"github.com/ostoul/ostoul-api/internal/eventbus"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 	"github.com/ostoul/ostoul-api/pkg/ids"
 )
@@ -1920,15 +1921,42 @@ func (s *CatalogService) CreateAlertRule(ctx context.Context, tenantID string, r
 	}
 	rule.ID = ""
 	rule.TenantID = tenantID
-	return s.Repo.CreateAlertRule(ctx, rule)
+	out, err := s.Repo.CreateAlertRule(ctx, rule)
+	if err != nil {
+		return catalog.AlertRule{}, err
+	}
+	s.publishAlertRulesChanged(ctx, tenantID, out.ID, "created")
+	return out, nil
 }
 func (s *CatalogService) UpdateAlertRule(ctx context.Context, tenantID string, rule catalog.AlertRule) (catalog.AlertRule, error) {
 	if err := catalog.ValidateAlertRuleType(rule.RuleType); err != nil {
 		return catalog.AlertRule{}, err
 	}
 	rule.TenantID = tenantID
-	return s.Repo.UpdateAlertRule(ctx, rule)
+	out, err := s.Repo.UpdateAlertRule(ctx, rule)
+	if err != nil {
+		return catalog.AlertRule{}, err
+	}
+	s.publishAlertRulesChanged(ctx, tenantID, out.ID, "updated")
+	return out, nil
 }
 func (s *CatalogService) DeleteAlertRule(ctx context.Context, tenantID, id string) error {
-	return s.Repo.DeleteAlertRule(ctx, tenantID, id)
+	if err := s.Repo.DeleteAlertRule(ctx, tenantID, id); err != nil {
+		return err
+	}
+	s.publishAlertRulesChanged(ctx, tenantID, id, "deleted")
+	return nil
+}
+
+func (s *CatalogService) publishAlertRulesChanged(ctx context.Context, tenantID, ruleID, action string) {
+	if s == nil || s.Bus == nil || tenantID == "" {
+		return
+	}
+	_ = s.Bus.Publish(ctx, eventbus.Envelope{
+		ID: ids.New("evt"), Type: eventbus.TypeAlertRulesChanged, TenantID: tenantID,
+		OccurredAt: time.Now().UTC(),
+		IdempotencyKey: fmt.Sprintf("alert.rules_changed:%s:%s:%s:%d", tenantID, ruleID, action, time.Now().UnixNano()),
+		Producer:       "catalog",
+		Payload:        map[string]any{"ruleId": ruleID, "action": action},
+	})
 }

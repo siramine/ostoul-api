@@ -250,7 +250,7 @@ func main() {
 		dispatchSvc := &dispatchpg.Service{Repo: &dispatchpg.JobRepo{Pool: pool}, Bus: outBus}
 		dispatchOpsSvc := &dispatchopspg.Service{Pool: pool, Jobs: dispatchSvc, Log: log}
 		gdprStore := &gdprpg.Store{Pool: pool}
-		catalogSvc := &catalogpg.CatalogService{Repo: catalogRepo, SMS: notifySender.SMS, Commands: deviceCmds}
+		catalogSvc := &catalogpg.CatalogService{Repo: catalogRepo, SMS: notifySender.SMS, Commands: deviceCmds, Bus: outBus}
 		var htmlMailer reportspg.HTMLMailer
 		if smtp, ok := notifySender.Email.(*smtpmail.Sender); ok {
 			htmlMailer = smtp
