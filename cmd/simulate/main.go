@@ -61,7 +61,7 @@ type simDevice struct {
 	EngineHours float64
 	HasEngineH  bool
 
-	// Optional OSRM road-following (when OSTOUL_SIM_OSRM_URL is set).
+	// Optional OSRM road-following (when OSTOUL_SIM_OSRM_URL or OSTOUL_OSRM_URL is set).
 	route          *routePath
 	routeFailUntil time.Time
 }
@@ -140,8 +140,20 @@ func main() {
 		IdleConnTimeout:     90 * time.Second,
 	}
 	client := &http.Client{Timeout: 15 * time.Second, Transport: transport}
+	// Prefer sim-specific URL; fall back to shared OSTOUL_OSRM_URL (R0).
 	osrmURL := getenv("OSTOUL_SIM_OSRM_URL", "")
-	router := newOSRMRouter(osrmURL, client)
+	if osrmURL == "" {
+		osrmURL = cfg.OSRM.URL
+	}
+	osrmTimeout := cfg.OSRM.Timeout
+	if osrmTimeout <= 0 {
+		osrmTimeout = 4 * time.Second
+	}
+	// Sim pulls full geometries; prefer at least 4s unless explicitly lower via env.
+	if _, set := os.LookupEnv("OSTOUL_OSRM_TIMEOUT"); !set && osrmTimeout < 4*time.Second {
+		osrmTimeout = 4 * time.Second
+	}
+	router := newOSRMRouter(osrmURL, osrmTimeout, cfg.OSRM.Profile)
 	log.Info("device simulator started",
 		"devices", len(devices),
 		"interval", interval.String(),
@@ -156,7 +168,7 @@ func main() {
 		"targetPosPerSec", float64(len(devices))/interval.Seconds(),
 	)
 	if router == nil {
-		log.Info("road follow off — set OSTOUL_SIM_OSRM_URL after make osrm-build / osrm-up")
+		log.Info("road follow off — set OSTOUL_SIM_OSRM_URL or OSTOUL_OSRM_URL after make osrm-build / osrm-up")
 	}
 	if len(devices) >= 500 && interval <= 5*time.Second {
 		log.Info("scale envelope active", "slo", "500 devices @ 5s ≈ 100 pos/s")

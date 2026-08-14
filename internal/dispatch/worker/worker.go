@@ -3,6 +3,8 @@ package worker
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
@@ -14,11 +16,18 @@ import (
 	"github.com/ostoul/ostoul-api/internal/eventbus"
 	"github.com/ostoul/ostoul-api/internal/geofences"
 	"github.com/ostoul/ostoul-api/internal/outbox"
+	"github.com/ostoul/ostoul-api/internal/platform/observ"
 	"github.com/ostoul/ostoul-api/internal/platform/ttlcache"
+	"github.com/ostoul/ostoul-api/internal/routing"
 	"github.com/ostoul/ostoul-api/pkg/geo"
 )
 
 const ConsumerETA = "dispatch-eta"
+
+const (
+	etaSourceOSRM      = "osrm"
+	etaSourceHaversine = "haversine"
+)
 
 func autoArriveMode() string {
 	m := strings.ToLower(strings.TrimSpace(os.Getenv("OSTOUL_AUTO_ARRIVE")))
@@ -42,9 +51,15 @@ func etaMinInterval() time.Duration {
 
 // ETAWorker updates stop ETAs from live positions and emits job.late / arrive suggest.
 // Throttled per vehicle so rapid GPS pings do not hammer Postgres.
+// When Routing is enabled, ETA uses OSRM road duration (free-flow); otherwise haversine ÷ speed.
 type ETAWorker struct {
 	Pool *pgxpool.Pool
 	Svc  dispatch.Service
+	// Routing is optional OSRM client. Nil / disabled = haversine only.
+	Routing routing.Client
+	// Metrics records eta_source / routing fallback counters (optional).
+	Metrics *observ.Registry
+	Log     *slog.Logger
 
 	// Recent: vehicle recently ran an ETA pass (throttle).
 	Recent *ttlcache.Cache[struct{}]
@@ -98,12 +113,13 @@ func (w *ETAWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
 	}
 
 	mode := autoArriveMode()
+	now := time.Now().UTC()
 	for _, j := range jobs {
 		var next *dispatch.Stop
 		for i := range j.Stops {
 			st := &j.Stops[i]
 			if st.Status == dispatch.StopArrived {
-				if st.WindowEnd != nil && time.Now().UTC().After(*st.WindowEnd) {
+				if st.WindowEnd != nil && now.After(*st.WindowEnd) {
 					_ = w.Svc.MarkStopLate(ctx, evt.TenantID, j.ID, st.ID)
 				}
 				continue
@@ -117,12 +133,10 @@ func (w *ETAWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
 			continue
 		}
 		if next.Lat != 0 || next.Lng != 0 {
-			dist := dispatchpg.HaversineKm(lat, lng, next.Lat, next.Lng)
-			hours := dist / avgSpeed
-			eta := time.Now().UTC().Add(time.Duration(hours * float64(time.Hour)))
+			eta, _ := w.computeStopETA(ctx, lat, lng, avgSpeed, next.Lat, next.Lng, now)
 			_ = w.Svc.UpdateStopETA(ctx, evt.TenantID, next.ID, eta)
 		}
-		if next.WindowEnd != nil && time.Now().UTC().After(*next.WindowEnd) {
+		if next.WindowEnd != nil && now.After(*next.WindowEnd) {
 			_ = w.Svc.MarkStopLate(ctx, evt.TenantID, j.ID, next.ID)
 		}
 		if mode == "off" {
@@ -139,6 +153,69 @@ func (w *ETAWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
 		}
 	}
 	return nil
+}
+
+// computeStopETA returns arrival time and source (osrm | haversine).
+// OSRM failures (disabled, timeout, 5xx, NoRoute) never error out — always haversine fallback.
+func (w *ETAWorker) computeStopETA(ctx context.Context, lat, lng, speedKmh, stopLat, stopLng float64, now time.Time) (time.Time, string) {
+	if routing.Enabled(w.Routing) {
+		res, err := w.Routing.Route(ctx, "", []routing.LatLng{
+			{Lat: lat, Lng: lng},
+			{Lat: stopLat, Lng: stopLng},
+		}, routing.RouteOpts{Overview: "false"})
+		if err == nil && res != nil {
+			w.recordETASource(etaSourceOSRM, "")
+			return now.Add(time.Duration(res.DurationS * float64(time.Second))), etaSourceOSRM
+		}
+		reason := fallbackReason(err)
+		w.recordETASource(etaSourceHaversine, reason)
+		if w.Log != nil {
+			w.Log.Debug("eta routing fallback", "reason", reason, "err", err)
+		}
+	} else {
+		w.recordETASource(etaSourceHaversine, "disabled")
+	}
+	return haversineETA(lat, lng, stopLat, stopLng, speedKmh, now), etaSourceHaversine
+}
+
+func haversineETA(lat, lng, stopLat, stopLng, speedKmh float64, now time.Time) time.Time {
+	if speedKmh < 25 {
+		speedKmh = 25
+	}
+	dist := dispatchpg.HaversineKm(lat, lng, stopLat, stopLng)
+	hours := dist / speedKmh
+	return now.Add(time.Duration(hours * float64(time.Hour)))
+}
+
+func fallbackReason(err error) string {
+	if err == nil {
+		return "error"
+	}
+	if errors.Is(err, routing.ErrDisabled) {
+		return "disabled"
+	}
+	if errors.Is(err, routing.ErrNoRoute) {
+		return "no_route"
+	}
+	msg := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(msg, "timeout") || strings.Contains(msg, "deadline exceeded"):
+		return "timeout"
+	case strings.Contains(msg, "status 5"):
+		return "http_5xx"
+	default:
+		return "error"
+	}
+}
+
+func (w *ETAWorker) recordETASource(source, fallbackReason string) {
+	if w.Metrics == nil {
+		return
+	}
+	w.Metrics.Inc("ostoul_eta_source_total", map[string]string{"source": source})
+	if source == etaSourceHaversine && fallbackReason != "" {
+		w.Metrics.Inc("ostoul_routing_fallback_total", map[string]string{"reason": fallbackReason})
+	}
 }
 
 func (w *ETAWorker) nearStop(ctx context.Context, tenantID string, next *dispatch.Stop, lat, lng float64) bool {

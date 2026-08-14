@@ -40,6 +40,14 @@ func TestReadyChecksDatabase(t *testing.T) {
 	if recOK.Code != http.StatusOK {
 		t.Fatalf("status %d", recOK.Code)
 	}
+	var body map[string]any
+	if err := json.Unmarshal(recOK.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	routing, _ := body["routing"].(map[string]any)
+	if routing == nil || routing["configured"] != false {
+		t.Fatalf("expected routing.configured=false, got %#v", body["routing"])
+	}
 }
 
 func TestMetricsNotOnPublicMux(t *testing.T) {

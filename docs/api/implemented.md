@@ -14,7 +14,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | Method | Path | Status | Notes |
 |--------|------|--------|-------|
 | GET | `/health`, `/api/v1/health` | implemented | Liveness (no DB) |
-| GET | `/ready`, `/api/v1/ready` | implemented | Readiness; Postgres ping when store=postgres |
+| GET | `/ready`, `/api/v1/ready` | implemented | Readiness; Postgres ping when store=postgres; soft `routing` status when `OSTOUL_OSRM_URL` set (never fails ready if OSRM down) |
 | POST | `/auth/login` | implemented | Local JWT + refresh token (D2 JSON body); optional `ostoul_refresh` cookie when `OSTOUL_SESSION_COOKIES=1`; rejects non-`active` / unverified email; rate-limited; MFA enrolled → `{ mfaRequired, mfaToken }`; tenant `mfa_required` + not enrolled → `{ mfaEnrollmentRequired, mfaToken }` (IPC W2) |
 | POST | `/auth/refresh` | implemented | O12 S2b / IPC W1; rotate refresh → new access + refresh (`{ refreshToken }` and/or cookie); user + guardian subjects |
 | POST | `/auth/signup` | implemented | Self-serve tenant + Admin (starter); requires `acceptTerms`; consent rows; `OSTOUL_SIGNUP_ENABLED`; email verify when SMTP set; returns refresh when store configured |
@@ -63,7 +63,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | PATCH | `/alerts/{id}/notes` | implemented | Entitlement `alerts`; persist dispatcher notes (I10) |
 | GET | `/trips` | implemented | Entitlement `trips`; enriched list (plate/driver/from/to); optional rental attribution |
 | GET | `/trips/{id}` | implemented | Entitlement `trips`; enriched trip detail; optional rental attribution |
-| GET | `/trips/{id}/route` | implemented | Entitlement `trips`; GPS breadcrumbs for playback |
+| GET | `/trips/{id}/route` | implemented | Entitlement `trips`; GPS breadcrumbs; `?matched=1` adds ephemeral OSRM `matchedGeometry` when routing on |
 | GET | `/trips/{id}/events` | implemented | Entitlement `trips`; start/end + geofence/alert timeline |
 | GET | `/trips/{id}/series` | implemented | Entitlement `trips`; speed/fuel series from positions |
 | GET/POST | `/geofences` | implemented | Entitlement `fleet` |
@@ -182,6 +182,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 |--------|------|--------|-------|
 | GET/POST | `/jobs` | implemented | Entitlement `dispatch`; list/create jobs; optional requiredPayloadKg / requiredLicenseClass |
 | GET/PATCH | `/jobs/{id}` | implemented | |
+| GET | `/jobs/{id}/route` | implemented | OSRM road geometry when `OSTOUL_OSRM_URL` set; empty `geometry` on fallback |
 | POST | `/jobs/{id}/assign` | implemented | Gates → 409 + blockers (incl. capacity/licence O8) |
 | POST | `/jobs/{id}/status` | implemented | Optional `failureReasonCode` when failing; optional `Idempotency-Key` (web always sends; IPC W9) |
 | GET/POST | `/dispatch/templates` | implemented | Entitlement `dispatch_ops` (Pro+); materialize via CreateJob |

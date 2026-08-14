@@ -131,11 +131,12 @@ Optional **road-follow** on Morocco OSM: place extract at `data/osm/morocco-2608
 ```bash
 make osrm-build   # Docker extract/partition/customize (slow, multi-GB)
 make osrm-up      # OSRM on :50000 (host; avoids Traccar :5000–5150)
-OSTOUL_SIM_OSRM_URL=http://localhost:50000 make simulate
-# compose: OSTOUL_SIM_OSRM_URL=http://osrm:5000 make compose-sim  (with --profile osrm)
+# Shared client: OSTOUL_OSRM_URL (API/worker) or OSTOUL_SIM_OSRM_URL (sim; falls back to OSTOUL_OSRM_URL)
+OSTOUL_OSRM_URL=http://localhost:50000 make simulate
+# compose: OSTOUL_OSRM_URL=http://osrm:5000 make compose-sim  (with --profile osrm / make compose-osrm)
 ```
 
-Without `OSTOUL_SIM_OSRM_URL`, motion stays synthetic (bearing walk).
+Without `OSTOUL_SIM_OSRM_URL` / `OSTOUL_OSRM_URL`, motion stays synthetic (bearing walk). Soft routing status appears on API `GET /ready` (`routing.configured` / `routing.healthy`) and never fails readiness.
 
 ## Position backfill (I15)
 

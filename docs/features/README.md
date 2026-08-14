@@ -2,11 +2,13 @@
 
 Every product capability starts as a document in `docs/features/`.
 
-**Planned multi-epic tracks:** [ops-crud-commercial-expansion.md](../ops-crud-commercial-expansion.md) (O1–O11 done — **Event changes: None**; O12 optional registry), [o12-verticals-implementation-plan.md](../o12-verticals-implementation-plan.md) (full rental + school, **includes events**; school driver/parent mobile APIs), [o13-verticals-implementation-plan.md](../o13-verticals-implementation-plan.md) (cold-chain, construction, waste, field-service — **planned**), [commercial-expansion-plan.md](../commercial-expansion-plan.md).
+**Planned multi-epic tracks:** [ops-crud-commercial-expansion.md](../ops-crud-commercial-expansion.md) (O1–O11 done — **Event changes: None**; O12 optional registry), [o12-verticals-implementation-plan.md](../o12-verticals-implementation-plan.md) (full rental + school, **includes events**; school driver/parent mobile APIs), [o13-verticals-implementation-plan.md](../o13-verticals-implementation-plan.md) (cold-chain, construction, waste, field-service — **planned**), [osrm-integration-plan.md](../osrm-integration-plan.md) (OSRM road ETAs/paths — **R3 done**), [commercial-expansion-plan.md](../commercial-expansion-plan.md).
 
 **O12 feature docs (F0):** [vehicle-rental.md](vehicle-rental.md), [school-transport.md](school-transport.md), [remote-immobilization.md](remote-immobilization.md), [school-mobile-apps.md](school-mobile-apps.md).
 
 **O13 feature docs (F0 done; cold-chain CC0–CC2 done):** [cold-chain.md](cold-chain.md), [construction-equipment.md](construction-equipment.md), [waste-municipal.md](waste-municipal.md), [field-service.md](field-service.md) — see [O13 plan](../o13-verticals-implementation-plan.md).
+
+**OSRM (R3 done — road ETAs + job polylines + trip map-match):** [osrm-routing.md](osrm-routing.md) — see [OSRM integration plan](../osrm-integration-plan.md) (R0–R6; keep OSRM, no Valhalla). Next: R4 school or R5 optimize.
 
 **IPC:** [session-refresh-web.md](session-refresh-web.md) (W1), [mfa-totp.md](mfa-totp.md) (W2), [driver-safety-scoring.md](driver-safety-scoring.md) (W4), [compliance-filing-workflow.md](compliance-filing-workflow.md) (W5), [fleet-reliability.md](fleet-reliability.md) (W6), [fuel-probes.md](fuel-probes.md) (W7), [alert-rules-webpush.md](alert-rules-webpush.md) (W8), [ops-pwa.md](ops-pwa.md) (W9), [billing-trials.md](billing-trials.md) (W10), [otel-tracing.md](otel-tracing.md) (W11).
 

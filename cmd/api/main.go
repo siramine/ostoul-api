@@ -64,6 +64,7 @@ import (
 	reportspg "github.com/ostoul/ostoul-api/internal/reports/postgres"
 	retentionpg "github.com/ostoul/ostoul-api/internal/retention/postgres"
 	rolespg "github.com/ostoul/ostoul-api/internal/roles/postgres"
+	"github.com/ostoul/ostoul-api/internal/routing"
 	savedviewspg "github.com/ostoul/ostoul-api/internal/savedviews/postgres"
 	schoolpg "github.com/ostoul/ostoul-api/internal/school/postgres"
 	"github.com/ostoul/ostoul-api/internal/scim"
@@ -125,6 +126,17 @@ func main() {
 		bridge  *traccar.Bridge
 	)
 
+	router := routing.New(routing.Config{
+		BaseURL: cfg.OSRM.URL,
+		Timeout: cfg.OSRM.Timeout,
+		Profile: cfg.OSRM.Profile,
+	})
+	if routing.Enabled(router) {
+		log.Info("osrm routing enabled", "url", cfg.OSRM.URL, "profile", cfg.OSRM.Profile, "timeout", cfg.OSRM.Timeout.String())
+	} else {
+		log.Info("osrm routing disabled (set OSTOUL_OSRM_URL)")
+	}
+
 	jwtMgr := auth.NewJWTManager(cfg.JWTSecret, cfg.JWTTTL)
 	oidcAuth := auth.NewJWKSAuthenticator(auth.OIDCConfig{Issuer: cfg.OIDC.Issuer, Audience: cfg.OIDC.Audience})
 	composers := []auth.Authenticator{jwtMgr}
@@ -155,6 +167,8 @@ func main() {
 			AllowQueryAccessToken: cfg.AllowQueryAccessToken,
 			SessionCookies:        cfg.SessionCookies,
 			Metrics:               metrics,
+			Routing:               router,
+			JobRouteCacheTTL:      cfg.OSRM.GeometryTTL,
 		}
 	} else {
 		if cfg.AutoMigrate {
@@ -386,6 +400,8 @@ func main() {
 			Idempotency:      &outbox.PoolIdempotency{Pool: pool},
 			MaxImageBytes:    cfg.Storage.MaxImageBytes,
 			MaxDocumentBytes: cfg.Storage.MaxDocumentBytes,
+			Routing:          router,
+			JobRouteCacheTTL: cfg.OSRM.GeometryTTL,
 		}
 
 		go rtHub.RunListen(ctx, pool)

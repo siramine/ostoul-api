@@ -51,6 +51,12 @@ type RoutePoint struct {
 type Route struct {
 	TripID string       `json:"tripId"`
 	Points []RoutePoint `json:"points"`
+	// MatchedGeometry is OSRM snap-to-road [[lng,lat],…] when ?matched=1 succeeds (ephemeral R3a).
+	MatchedGeometry [][]float64 `json:"matchedGeometry,omitempty"`
+	// MatchedDistanceM is road distance from matchings when MatchedGeometry is set.
+	MatchedDistanceM float64 `json:"matchedDistanceM,omitempty"`
+	// Source is "osrm_match" when MatchedGeometry is present.
+	Source string `json:"source,omitempty"`
 }
 
 type Event struct {

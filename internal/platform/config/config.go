@@ -29,7 +29,7 @@ type Config struct {
 	AutoMigrate   bool
 	MetricsAddr   string // private /metrics listen addr (api/ingest/worker)
 	// OTelEndpoint is the OTLP/HTTP collector URL (OSTOUL_OTEL_ENDPOINT). Empty = traces off (D11).
-	OTelEndpoint string
+	OTelEndpoint  string
 	Traccar       TraccarConfig
 	EventBus      EventBusConfig
 	OIDC          OIDCConfig
@@ -41,6 +41,8 @@ type Config struct {
 	Stripe        StripeConfig
 	OverspeedKmh  float64
 	ShutdownGrace time.Duration
+	// OSRM is optional road routing (empty URL = disabled).
+	OSRM OSRMConfig
 	// WSAllowedOrigins are browser origins allowed for fleet WebSocket.
 	WSAllowedOrigins []string
 	// CORSAllowedOrigins are browser origins for Access-Control-* headers.
@@ -175,6 +177,19 @@ type OIDCConfig struct {
 	Audience string
 }
 
+// OSRMConfig is the shared Morocco (or other) osrm-routed endpoint.
+// Empty URL disables routing for API/worker; simulate falls back via OSTOUL_SIM_OSRM_URL.
+type OSRMConfig struct {
+	URL         string
+	Timeout     time.Duration // default 2s
+	Profile     string        // OSRM profile path segment; default driving
+	GeometryTTL time.Duration // in-process job route cache; default 120s
+}
+
+func (c OSRMConfig) Configured() bool {
+	return strings.TrimSpace(c.URL) != ""
+}
+
 func Load() (Config, error) {
 	_ = loadDotEnv(".env")
 
@@ -273,6 +288,12 @@ func Load() (Config, error) {
 			SuccessURL:        getenv("OSTOUL_STRIPE_SUCCESS_URL", "http://localhost:5173/billing?checkout=success"),
 			CancelURL:         getenv("OSTOUL_STRIPE_CANCEL_URL", "http://localhost:5173/billing?checkout=cancel"),
 			PortalReturnURL:   getenv("OSTOUL_STRIPE_PORTAL_RETURN_URL", "http://localhost:5173/billing"),
+		},
+		OSRM: OSRMConfig{
+			URL:         strings.TrimSpace(os.Getenv("OSTOUL_OSRM_URL")),
+			Timeout:     durationEnv("OSTOUL_OSRM_TIMEOUT", 2*time.Second),
+			Profile:     getenv("OSTOUL_OSRM_PROFILE", "driving"),
+			GeometryTTL: time.Duration(intEnv("OSTOUL_OSRM_GEOMETRY_TTL_SEC", 120)) * time.Second,
 		},
 	}
 

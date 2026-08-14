@@ -2,6 +2,7 @@
 package ttlcache
 
 import (
+	"strings"
 	"sync"
 	"time"
 )
@@ -56,6 +57,20 @@ func (c *Cache[T]) Delete(key string) {
 	}
 	c.mu.Lock()
 	delete(c.items, key)
+	c.mu.Unlock()
+}
+
+// DeletePrefix removes all keys with the given prefix.
+func (c *Cache[T]) DeletePrefix(prefix string) {
+	if c == nil || prefix == "" {
+		return
+	}
+	c.mu.Lock()
+	for k := range c.items {
+		if strings.HasPrefix(k, prefix) {
+			delete(c.items, k)
+		}
+	}
 	c.mu.Unlock()
 }
 

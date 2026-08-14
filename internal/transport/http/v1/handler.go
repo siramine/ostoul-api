@@ -40,12 +40,14 @@ import (
 	"github.com/ostoul/ostoul-api/internal/platform/observ"
 	"github.com/ostoul/ostoul-api/internal/platform/ratelimit"
 	"github.com/ostoul/ostoul-api/internal/platform/storage"
+	"github.com/ostoul/ostoul-api/internal/platform/ttlcache"
 	"github.com/ostoul/ostoul-api/internal/realtime"
 	"github.com/ostoul/ostoul-api/internal/reliability"
 	"github.com/ostoul/ostoul-api/internal/rental"
 	"github.com/ostoul/ostoul-api/internal/reports"
 	"github.com/ostoul/ostoul-api/internal/retention"
 	"github.com/ostoul/ostoul-api/internal/roles"
+	"github.com/ostoul/ostoul-api/internal/routing"
 	"github.com/ostoul/ostoul-api/internal/savedviews"
 	"github.com/ostoul/ostoul-api/internal/school"
 	"github.com/ostoul/ostoul-api/internal/scim"
@@ -136,10 +138,14 @@ type Dependencies struct {
 	// Identity handles verify / reset / change-password / invite accept.
 	Identity *auth.IdentityService
 	// ReadyCheck probes dependencies for GET /ready (nil = always ready).
-	ReadyCheck    func(ctx context.Context) error
-	Positions     PositionLister
-	VehicleStates VehicleStateLister
-	TripPlay      TripPlayback
+	ReadyCheck func(ctx context.Context) error
+	// Routing is optional OSRM client (nil = disabled). Soft-pinged on /ready; job route + trip match.
+	Routing       routing.Client
+	// JobRouteCacheTTL is in-process geometry cache TTL (default 120s when unset on Handler).
+	JobRouteCacheTTL time.Duration
+	Positions        PositionLister
+	VehicleStates    VehicleStateLister
+	TripPlay         TripPlayback
 	// Audit is an optional narrow inserter for tests; Catalog is used when Audit is nil.
 	Audit            AuditInserter
 	Catalog          catalog.Service
@@ -184,8 +190,9 @@ type DLQOperator interface {
 }
 
 type Handler struct {
-	deps Dependencies
-	mux  *http.ServeMux
+	deps          Dependencies
+	mux           *http.ServeMux
+	jobRouteCache *ttlcache.Cache[jobRouteResponse]
 }
 
 func NewHandler(deps Dependencies) *Handler {
@@ -281,6 +288,7 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/jobs", h.withAuth(h.listJobs))
 	h.mux.Handle("POST /api/v1/jobs", h.withWrite(h.createJob))
 	h.mux.Handle("GET /api/v1/jobs/{id}", h.withAuth(h.getJob))
+	h.mux.Handle("GET /api/v1/jobs/{id}/route", h.withAuth(h.getJobRoute))
 	h.mux.Handle("PATCH /api/v1/jobs/{id}", h.withWrite(h.updateJob))
 	h.mux.Handle("POST /api/v1/jobs/{id}/assign", h.withWrite(h.assignJob))
 	h.mux.Handle("POST /api/v1/jobs/{id}/status", h.withDriverWrite(h.setJobStatusWithOps))
@@ -804,11 +812,23 @@ func (h *Handler) ready(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+	body := map[string]any{
 		"status":  "ready",
 		"service": "ostoul-api",
 		"time":    time.Now().UTC().Format(time.RFC3339),
-	})
+	}
+	// Soft OSRM status: never fails readiness when routing is down.
+	if routing.Enabled(h.deps.Routing) {
+		pingCtx, cancel := context.WithTimeout(r.Context(), 500*time.Millisecond)
+		defer cancel()
+		body["routing"] = map[string]any{
+			"configured": true,
+			"healthy":    h.deps.Routing.Healthy(pingCtx),
+		}
+	} else {
+		body["routing"] = map[string]any{"configured": false}
+	}
+	httpx.WriteJSON(w, http.StatusOK, body)
 }
 
 func (h *Handler) withAuth(next http.HandlerFunc) http.Handler {
@@ -2001,29 +2021,6 @@ func (h *Handler) getTrip(w http.ResponseWriter, r *http.Request) {
 	}
 	h.enrichOneTripAttribution(r, tid, &t)
 	httpx.WriteJSON(w, http.StatusOK, t)
-}
-
-func (h *Handler) getTripRoute(w http.ResponseWriter, r *http.Request) {
-	tid, err := tenant(r)
-	if err != nil {
-		httpx.WriteError(w, err)
-		return
-	}
-	t, err := h.deps.Trips.Get(r.Context(), tid, r.PathValue("id"))
-	if err != nil {
-		httpx.WriteError(w, err)
-		return
-	}
-	if h.deps.TripPlay == nil {
-		httpx.WriteJSON(w, http.StatusOK, trips.Route{TripID: t.ID, Points: []trips.RoutePoint{}})
-		return
-	}
-	route, err := h.deps.TripPlay.Route(r.Context(), tid, t)
-	if err != nil {
-		httpx.WriteError(w, err)
-		return
-	}
-	httpx.WriteJSON(w, http.StatusOK, route)
 }
 
 func (h *Handler) listTripEvents(w http.ResponseWriter, r *http.Request) {

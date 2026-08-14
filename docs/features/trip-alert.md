@@ -4,7 +4,7 @@ Trips and alerts are telemetry-backed: GPS playback, enriched alert rows, and li
 
 ## API
 
-- `GET /trips/{id}/route` — positions in `[startedAt, endedAt]` as `{lat,lng,t}`
+- `GET /trips/{id}/route` — positions in `[startedAt, endedAt]` as `{lat,lng,t}`; optional `?matched=1` adds ephemeral OSRM snap-to-road `matchedGeometry` / `matchedDistanceM` when `OSTOUL_OSRM_URL` is set (raw `points` always kept; Match failure → unchanged breadcrumbs)
 - `GET /trips/{id}/events` — trip start/end + geofence + alert timeline (alerts include trigger `lat`/`lng` when known; legacy rows snap to nearest route point)
 - Alerts persist trigger `lat`/`lng` from the position/geofence event at create time
 - `GET /trips/{id}/series` — speed and fuel arrays from the same window
@@ -14,7 +14,7 @@ Trips and alerts are telemetry-backed: GPS playback, enriched alert rows, and li
 
 ## Web
 
-- Trip detail loads route/events/series and plays back API breadcrumbs
+- Trip detail loads route/events/series (`?matched=1`) and plays back matched road geometry when present, else API breadcrumbs
 - Alert and geofence events with coordinates render as markers on the trip map
 - Alert mappers and timelines use enriched fields and real ack/resolve times
 - Overview charts call the four live endpoints instead of client-side fillers

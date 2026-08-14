@@ -2,13 +2,11 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"math"
-	"net/http"
-	"strings"
 	"time"
+
+	"github.com/ostoul/ostoul-api/internal/routing"
 )
 
 // Morocco hubs used as OD waypoints for road-following simulation.
@@ -42,73 +40,38 @@ type routePath struct {
 	frac   float64
 }
 
+// osrmRouter is a thin simulate wrapper around the shared routing client.
 type osrmRouter struct {
-	base   string
-	client *http.Client
+	client  routing.Client
+	profile string
 }
 
-func newOSRMRouter(base string, client *http.Client) *osrmRouter {
-	base = strings.TrimRight(strings.TrimSpace(base), "/")
-	if base == "" {
+func newOSRMRouter(base string, timeout time.Duration, profile string) *osrmRouter {
+	c := routing.New(routing.Config{BaseURL: base, Timeout: timeout, Profile: profile})
+	if c == nil {
 		return nil
 	}
-	return &osrmRouter{base: base, client: client}
-}
-
-type osrmRouteResp struct {
-	Code   string `json:"code"`
-	Routes []struct {
-		Distance float64 `json:"distance"`
-		Duration float64 `json:"duration"`
-		Geometry struct {
-			Coordinates [][]float64 `json:"coordinates"`
-		} `json:"geometry"`
-	} `json:"routes"`
+	return &osrmRouter{client: c, profile: c.DefaultProfile()}
 }
 
 func (r *osrmRouter) route(ctx context.Context, from, to latLng) (*routePath, float64, error) {
-	u := fmt.Sprintf("%s/route/v1/driving/%.6f,%.6f;%.6f,%.6f?overview=full&geometries=geojson",
-		r.base, from.Lng, from.Lat, to.Lng, to.Lat)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	res, err := r.client.Route(ctx, r.profile, []routing.LatLng{
+		{Lat: from.Lat, Lng: from.Lng},
+		{Lat: to.Lat, Lng: to.Lng},
+	}, routing.RouteOpts{Overview: "full", Geometries: "geojson"})
 	if err != nil {
 		return nil, 0, err
 	}
-	res, err := r.client.Do(req)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer res.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
-	if err != nil {
-		return nil, 0, err
-	}
-	if res.StatusCode >= 300 {
-		return nil, 0, fmt.Errorf("osrm status %d: %s", res.StatusCode, strings.TrimSpace(string(body)))
-	}
-	var parsed osrmRouteResp
-	if err := json.Unmarshal(body, &parsed); err != nil {
-		return nil, 0, err
-	}
-	if !strings.EqualFold(parsed.Code, "Ok") || len(parsed.Routes) == 0 {
-		return nil, 0, fmt.Errorf("osrm code %q", parsed.Code)
-	}
-	coords := parsed.Routes[0].Geometry.Coordinates
-	if len(coords) < 2 {
+	if len(res.Geometry) < 2 {
 		return nil, 0, fmt.Errorf("osrm empty geometry")
 	}
-	pts := make([]latLng, 0, len(coords))
-	for _, c := range coords {
-		if len(c) < 2 {
-			continue
-		}
-		pts = append(pts, latLng{Lat: c[1], Lng: c[0]})
-	}
-	if len(pts) < 2 {
-		return nil, 0, fmt.Errorf("osrm too few points")
+	pts := make([]latLng, len(res.Geometry))
+	for i, p := range res.Geometry {
+		pts[i] = latLng{Lat: p.Lat, Lng: p.Lng}
 	}
 	avgKmh := 50.0
-	if parsed.Routes[0].Duration > 1 {
-		avgKmh = (parsed.Routes[0].Distance / 1000.0) / (parsed.Routes[0].Duration / 3600.0)
+	if res.DurationS > 1 {
+		avgKmh = (res.DistanceM / 1000.0) / (res.DurationS / 3600.0)
 		avgKmh = clamp(avgKmh, 20, 110)
 	}
 	return &routePath{points: pts}, avgKmh, nil

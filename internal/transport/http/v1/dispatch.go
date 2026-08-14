@@ -318,6 +318,7 @@ func (h *Handler) assignJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.recordAudit(r, tid, "job.assign", j.ID)
+	h.invalidateJobRouteCache(tid, j.ID)
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"job": j, "blockers": blockers})
 }
 
@@ -409,6 +410,7 @@ func (h *Handler) addJobStop(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.invalidateJobRouteCache(tid, r.PathValue("id"))
 	httpx.WriteJSON(w, http.StatusCreated, st)
 }
 
@@ -444,6 +446,7 @@ func (h *Handler) updateJobStop(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.invalidateJobRouteCache(tid, r.PathValue("id"))
 	httpx.WriteJSON(w, http.StatusOK, st)
 }
 
@@ -460,6 +463,7 @@ func (h *Handler) deleteJobStop(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.invalidateJobRouteCache(tid, r.PathValue("id"))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -483,6 +487,7 @@ func (h *Handler) reorderJobStops(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.invalidateJobRouteCache(tid, r.PathValue("id"))
 	j, err := h.deps.Dispatch.GetJob(r.Context(), tid, r.PathValue("id"))
 	if err != nil {
 		httpx.WriteError(w, err)
@@ -535,6 +540,7 @@ func (h *Handler) stopAction(w http.ResponseWriter, r *http.Request, action stri
 		httpx.WriteError(w, err)
 		return
 	}
+	h.invalidateJobRouteCache(tid, jobID)
 	httpx.WriteJSON(w, http.StatusOK, st)
 }
 

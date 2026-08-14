@@ -5,7 +5,7 @@
 | **Status** | implemented |
 | **Owner** | product |
 | **Created** | 2026-08-01 |
-| **Updated** | 2026-08-02 |
+| **Updated** | 2026-08-14 |
 
 ## Goal / problem statement
 
@@ -16,18 +16,27 @@ Jobs need ordered stops with time windows and live ETAs so dispatchers see at-ri
 ### In scope
 
 - `job_stops` CRUD, reorder, arrive/complete/skip
-- ETA worker: haversine distance / max(ping speed, 25 km/h); throttled per vehicle (`OSTOUL_ETA_MIN_INTERVAL_SEC`, default 20s)
+- ETA worker: **OSRM road duration** when `OSTOUL_OSRM_URL` is set (`Route(vehicle → next pending/en_route stop)` → `eta_at = now + DurationS`); otherwise haversine distance ÷ max(ping speed, 25 km/h)
+- Haversine fallback on routing disabled / timeout / 5xx / `NoRoute` (never fails the position pipeline). Source tracked via metrics `ostoul_eta_source_total{source}` / `ostoul_routing_fallback_total{reason}` (no DB column)
+- Throttled per vehicle (`OSTOUL_ETA_MIN_INTERVAL_SEC`, default 20s)
 - `job.late` when past `window_end` and stop incomplete
 - Auto-arrive modes via `OSTOUL_AUTO_ARRIVE=suggest|auto|off` (default **suggest**): proximity (geofence or 150 m) emits `stop.arrive_suggested` once; `auto` mutates arrive
-- Map overlay straight-line segments when a job is selected (web)
+- Map overlay: OSRM road polyline when `GET /jobs/{id}/route` returns geometry; otherwise straight-line segments between stops (web)
+- Free-flow honesty: UI labels road path as free-flow (not traffic-aware)
 
-### Out of scope
+### Out of scope (current ship)
 
-- OSRM/Google traffic routing
+- Live traffic / commercial providers (OSRM is **free-flow OSM** — do not claim “traffic-aware” in UI copy)
+- Browser → OSRM (all routing via ostoul-api)
+- Public tracking road geometry (optional follow-up)
 
+### Planned (OSRM)
+
+School live road ETA — see [osrm-routing.md](osrm-routing.md) and [osrm-integration-plan.md](../osrm-integration-plan.md) (wave R4). Trip map-matching shipped in R3 (`GET /trips/{id}/route?matched=1`).
 ## Dependencies
 
 - dispatch jobs, telemetry `position.received`, vehicle_current_state
+- optional: OSRM via `internal/routing` (`OSTOUL_OSRM_URL`)
 
 ## API / DB / Events
 

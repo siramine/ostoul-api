@@ -96,6 +96,35 @@ Topics must exist before traffic (compose `kafka-init` or equivalent; local uses
 
 Local host sim: `make simulate` / `make simulate-heavy` (`go run ./cmd/simulate`).
 
+### 2.5 OSRM road routing (optional)
+
+Morocco MLD graph used by API/worker (`internal/routing`) and `cmd/simulate`. Empty `OSTOUL_OSRM_URL` disables routing (instant rollback to haversine / crow-flies). Browser never talks to OSRM.
+
+```bash
+# Build graph once (slow; needs data/osm/morocco-*.osm.pbf)
+make osrm-build
+
+# Run router — host :50000 → container :5000 (avoids Traccar 5000–5150)
+make osrm-up
+# alias: make compose-osrm
+
+# Soft health: GET /ready includes routing.configured / routing.healthy (never fails ready if OSRM is down)
+curl -sS http://localhost:8080/ready
+
+# API / worker
+OSTOUL_OSRM_URL=http://localhost:50000
+# OSTOUL_OSRM_TIMEOUT=2s
+# OSTOUL_OSRM_PROFILE=driving
+
+# Simulate (compat): prefer OSTOUL_SIM_OSRM_URL, else falls back to OSTOUL_OSRM_URL
+OSTOUL_SIM_OSRM_URL=http://localhost:50000 make simulate
+# compose sim + osrm: OSTOUL_OSRM_URL=http://osrm:5000 (or OSTOUL_SIM_OSRM_URL)
+```
+
+Compose service: `deploy/docker/docker-compose.yml` → `osrm` under `--profile osrm`. Staging checklist: volume with built `.osrm*` artifacts, memory headroom for MLD, restart policy; API start must not block on OSRM cold start.
+
+See [osrm-integration-plan.md](osrm-integration-plan.md) and [features/osrm-routing.md](features/osrm-routing.md).
+
 ---
 
 ## 3. Buy and harden the VPS

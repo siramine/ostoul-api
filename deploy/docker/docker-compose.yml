@@ -166,6 +166,10 @@ services:
       OSTOUL_METRICS_ADDR: ":2112"
       OSTOUL_OTEL_ENDPOINT: ${OSTOUL_OTEL_ENDPOINT:-}
       OSTOUL_WS_ALLOWED_ORIGINS: "http://localhost:5173,http://127.0.0.1:5173"
+      # Optional road routing (R0). Host processes use localhost:50000 after make osrm-up.
+      OSTOUL_OSRM_URL: ${OSTOUL_OSRM_URL:-}
+      OSTOUL_OSRM_TIMEOUT: ${OSTOUL_OSRM_TIMEOUT:-2s}
+      OSTOUL_OSRM_PROFILE: ${OSTOUL_OSRM_PROFILE:-driving}
     depends_on:
       postgres:
         condition: service_healthy
@@ -264,6 +268,9 @@ services:
       OSTOUL_OVERSPEED_KMH: "120"
       OSTOUL_METRICS_ADDR: ":2115"
       OSTOUL_OTEL_ENDPOINT: ${OSTOUL_OTEL_ENDPOINT:-}
+      OSTOUL_OSRM_URL: ${OSTOUL_OSRM_URL:-}
+      OSTOUL_OSRM_TIMEOUT: ${OSTOUL_OSRM_TIMEOUT:-2s}
+      OSTOUL_OSRM_PROFILE: ${OSTOUL_OSRM_PROFILE:-driving}
     depends_on:
       postgres:
         condition: service_healthy
@@ -332,6 +339,7 @@ services:
       OSTOUL_SIM_INTERVAL: ${OSTOUL_SIM_INTERVAL:-5s}
       OSTOUL_SIM_OSMAND_URL: http://traccar:5055
       OSTOUL_SIM_OSRM_URL: ${OSTOUL_SIM_OSRM_URL:-}
+      OSTOUL_OSRM_URL: ${OSTOUL_OSRM_URL:-}
       OSTOUL_SIM_HEAVY: ${OSTOUL_SIM_HEAVY:-}
       OSTOUL_SIM_WORKERS: ${OSTOUL_SIM_WORKERS:-64}
     depends_on:
@@ -357,9 +365,10 @@ services:
     environment:
       COLLECTOR_OTLP_ENABLED: "true"
 
-  # Morocco road router for cmd/simulate (profile osrm).
+  # Morocco road router for API/worker + cmd/simulate (profile osrm).
   # Build once: make osrm-build  (uses data/osm/*.osm.pbf — several minutes)
-  # Then:      make osrm-up
+  # Then:      make osrm-up   (or make compose-osrm)
+  # Set OSTOUL_OSRM_URL=http://osrm:5000 for compose api/worker/sim.
   osrm:
     profiles: ["osrm"]
     image: ghcr.io/project-osrm/osrm-backend:v5.27.1

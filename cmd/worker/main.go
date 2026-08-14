@@ -38,6 +38,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/platform/ttlcache"
 	rentalpg "github.com/ostoul/ostoul-api/internal/rental/postgres"
 	rentalworker "github.com/ostoul/ostoul-api/internal/rental/worker"
+	"github.com/ostoul/ostoul-api/internal/routing"
 	schoolpg "github.com/ostoul/ostoul-api/internal/school/postgres"
 	schoolworker "github.com/ostoul/ostoul-api/internal/school/worker"
 	"github.com/ostoul/ostoul-api/internal/traccar"
@@ -114,7 +115,17 @@ func main() {
 		SkipPositionApply: true, // ingest dual-writes vehicle_current_state
 	}
 	dispatchSvc := &dispatchpg.Service{Repo: &dispatchpg.JobRepo{Pool: pool}, Bus: publishBus}
-	etaW := &dispatchworker.ETAWorker{Pool: pool, Svc: dispatchSvc}
+	router := routing.New(routing.Config{
+		BaseURL: cfg.OSRM.URL,
+		Timeout: cfg.OSRM.Timeout,
+		Profile: cfg.OSRM.Profile,
+	})
+	if routing.Enabled(router) {
+		log.Info("osrm routing enabled", "url", cfg.OSRM.URL, "profile", cfg.OSRM.Profile, "timeout", cfg.OSRM.Timeout.String())
+	} else {
+		log.Info("osrm routing disabled (set OSTOUL_OSRM_URL)")
+	}
+	etaW := &dispatchworker.ETAWorker{Pool: pool, Svc: dispatchSvc, Routing: router, Metrics: metrics, Log: log}
 	rentalSvc := &rentalpg.Service{Pool: pool, Bus: publishBus, Alerts: &alertspg.AlertRepo{Pool: pool}}
 	rentalLimitsW := &rentalworker.LimitsWorker{
 		Pool: pool, Rental: rentalSvc, Alerts: &alertspg.AlertRepo{Pool: pool},
@@ -187,11 +198,11 @@ func main() {
 		{
 			name: alertworker.ConsumerAlerts,
 			accept: map[eventbus.Type]struct{}{
-				eventbus.TypePositionReceived:   {},
-				eventbus.TypeGeofenceEntered:    {},
-				eventbus.TypeGeofenceExited:     {},
-				eventbus.TypeDeviceOffline:      {},
-				eventbus.TypeAlertRulesChanged:  {},
+				eventbus.TypePositionReceived:  {},
+				eventbus.TypeGeofenceEntered:   {},
+				eventbus.TypeGeofenceExited:    {},
+				eventbus.TypeDeviceOffline:     {},
+				eventbus.TypeAlertRulesChanged: {},
 			},
 			fn: alertW.Handle,
 		},
