@@ -13,6 +13,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/auth"
 	"github.com/ostoul/ostoul-api/internal/drivers"
 	"github.com/ostoul/ostoul-api/internal/eventbus"
+	"github.com/ostoul/ostoul-api/internal/routing"
 	"github.com/ostoul/ostoul-api/internal/school"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
 	"github.com/ostoul/ostoul-api/internal/vehicles"
@@ -28,6 +29,8 @@ type Service struct {
 	Alerts   *alertspg.AlertRepo
 	// S3 parent live: vehicle_current_state reader (optional in unit tests)
 	Positions PositionReader
+	// Routing is optional OSRM client for parent live road ETA (nil = haversine).
+	Routing routing.Client
 	// S2b mobile platform deps (optional in unit tests)
 	Mail       auth.Mailer
 	JWT        *auth.JWTManager

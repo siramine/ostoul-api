@@ -71,6 +71,15 @@ type MatchResult struct {
 	Code       string
 }
 
+// TableResult is an OSRM /table duration/distance matrix (seconds / meters).
+// Durations[i][j] is travel time from sources[i] to destinations[j] when
+// using the default sources=destinations=all points.
+type TableResult struct {
+	Durations [][]float64 // seconds; NaN / missing → math.Inf(1) in callers if needed
+	Distances [][]float64 // meters; may be nil if OSRM omitted annotations
+	Code      string
+}
+
 // Config builds an OSRM HTTP client. Empty BaseURL → New returns nil (routing off).
 type Config struct {
 	BaseURL string
@@ -83,6 +92,7 @@ type Config struct {
 type Client interface {
 	Enabled() bool
 	Route(ctx context.Context, profile string, pts []LatLng, opts RouteOpts) (*RouteResult, error)
+	Table(ctx context.Context, profile string, pts []LatLng) (*TableResult, error)
 	Match(ctx context.Context, profile string, pts []LatLng, opts MatchOpts) (*MatchResult, error)
 	Healthy(ctx context.Context) bool
 }

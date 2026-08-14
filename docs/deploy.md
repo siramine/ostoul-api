@@ -123,6 +123,8 @@ OSTOUL_SIM_OSRM_URL=http://localhost:50000 make simulate
 
 Compose service: `deploy/docker/docker-compose.yml` → `osrm` under `--profile osrm`. Staging checklist: volume with built `.osrm*` artifacts, memory headroom for MLD, restart policy; API start must not block on OSRM cold start.
 
+**Extract refresh / truck-bus profiles:** [ops/osrm-extract-refresh.md](ops/osrm-extract-refresh.md) — Geofabrik Morocco → `make osrm-build` (or `osrm-build-truck` / `osrm-build-bus`) → swap stem → `make osrm-up`. Custom Lua under `deploy/osrm/`.
+
 See [osrm-integration-plan.md](osrm-integration-plan.md) and [features/osrm-routing.md](features/osrm-routing.md).
 
 ---

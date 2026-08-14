@@ -23,7 +23,7 @@ Locked default **D12:** enforce sold add-ons **and** core `fleet` / `alerts` / `
 | `fleet` | `/fleets`, `/vehicles`, `/devices`, `/vehicles/positions`, `/stream/positions`, `/ws/fleet`, `/map/cities`, `/geofences`, `/assets` | `with*Ent(EntitlementFleet, …)` in `handler.go` `routes()` |
 | `alerts` | `/alerts`, `/alert-rules`, `/stream/alerts` | `with*Ent(EntitlementAlerts, …)` |
 | `trips` | `/trips`, `/trips/{id}` (+ route/events/series) | `with*Ent(EntitlementTrips, …)` |
-| `dispatch` | `/jobs*`, `/drivers/me/jobs`, `/ops/exceptions`, `/ops/can-assign`, `/dvir*`, `/fuel-logs`, `/driver-shifts` | `requireDispatch` → `requireEntitlement(…, EntitlementDispatch)` (+ service nil check) |
+| `dispatch` | `/jobs*`, `/drivers/me/jobs`, `/ops/exceptions`, `/ops/can-assign`, `/dvir*`, `/fuel-logs`, `/driver-shifts` | `requireDispatch` → `requireEntitlement(…, EntitlementDispatch)` (+ service nil check). Includes `POST /jobs/{id}/optimize` (+ `/apply`) |
 
 ## Sold add-ons
 

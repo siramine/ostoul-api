@@ -1,11 +1,11 @@
 # OSRM Integration Implementation Plan
 
-**Status:** R3 complete — ready for R4/R5  
+**Status:** R6 polish shipped (detour opt-in + extract runbook + truck/bus profiles + planned-vs-actual)  
 **Created:** 2026-08-14  
 **Updated:** 2026-08-14  
 **Engine decision:** keep **OSRM** (no Valhalla / Google for this track)  
 **Feature doc:** [features/osrm-routing.md](features/osrm-routing.md)  
-**Related:** [job-stops-eta.md](features/job-stops-eta.md), [dispatch-jobs.md](features/dispatch-jobs.md), [traccar-position-ingestion.md](features/traccar-position-ingestion.md), [school-transport.md](features/school-transport.md), [field-service.md](features/field-service.md), [OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md](OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md) (C3), [competitive-assessment.md](competitive-assessment.md) §10.3
+**Related:** [job-stops-eta.md](features/job-stops-eta.md), [dispatch-jobs.md](features/dispatch-jobs.md), [traccar-position-ingestion.md](features/traccar-position-ingestion.md), [school-transport.md](features/school-transport.md), [field-service.md](features/field-service.md), [OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md](OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md) (C3), [competitive-assessment.md](competitive-assessment.md) §10.3, [ops/osrm-extract-refresh.md](ops/osrm-extract-refresh.md)
 
 ### Recommended build order (single team)
 
@@ -29,9 +29,9 @@ Tracks after **R2** can parallelize (trips vs school vs optimize) if capacity al
 | R1 | **Done** | 8/10 | Swap haversine duration in `ETAWorker` only |
 | R2 | **Done** | 7/10 | `GET /jobs/{id}/route` + web overlay GeoJSON |
 | R3 | **Done** | 6/10 | Ephemeral `GET /trips/{id}/route?matched=1` via `/match` |
-| R4 | After R1 | 7/10 | School live distance/ETA via routing client |
-| R5 | After R1 | 5/10 | Suggest reorder; no multi-vehicle VRP |
-| R6 | After R2+R3 | 4/10 | Corridor alert + truck.lua; defer if not sold |
+| R4 | **Done** | 7/10 | School live distance/ETA via routing client |
+| R5 | **Done** | 7/10 | Suggest reorder; no multi-vehicle VRP |
+| R6 | **Done** (selected slices) | 7/10 | Extract runbook + detour opt-in + truck/bus + planned-vs-actual; depot ETA deferred |
 
 **Locked defaults for coding** (override only via explicit decision):
 
@@ -75,8 +75,8 @@ Turn the Morocco OSRM stack already used by `cmd/simulate` into Ostoul’s **pro
 | Job ETA | `ETAWorker`: OSRM duration + haversine fallback | Road ETA when `OSTOUL_OSRM_URL` set (R1 done) |
 | Job map | `FleetMapJobOverlay` + `GET /jobs/{id}/route` road polyline | R2 done (straight-line fallback when OSRM off) |
 | Trips | Raw breadcrumbs + optional OSRM matched geometry (`?matched=1`) | Persist matched km (R3b); better `distance_km` on finalize |
-| School live | Haversine to stop | Same crow-flies issue |
-| Assign / optimize | Manual stop order | No matrix |
+| School live | Parent live + arrival_imminent: OSRM duration/distance + haversine fallback; `GET /school/routes/{id}/route` corridor | R4 done |
+| Assign / optimize | `POST /jobs/{id}/optimize` (+ apply); can-assign `roadEtaSec` | R5 done (single-job; no VRP) |
 | Docs | job-stops-eta **out of scope**: OSRM | This plan closes that |
 
 ---
@@ -273,15 +273,15 @@ type RouteResult struct {
 
 **Work**
 
-- [ ] Parent live + arrival imminent: duration/distance from OSRM when enabled
-- [ ] Optional: materialize school route polyline from ordered stops via `/route` (store on `school_routes` or return from GET)
-- [ ] Haversine fallback unchanged when OSRM down
-- [ ] Update school feature docs
+- [x] Parent live + arrival imminent: duration/distance from OSRM when enabled
+- [x] Optional: materialize school route polyline from ordered stops via `/route` (store on `school_routes` or return from GET) — **compute-on-read** `GET /school/routes/{id}/route` (no migration)
+- [x] Haversine fallback unchanged when OSRM down
+- [x] Update school feature docs
 
 **Exit**
 
-- [ ] Parent live ETA changes with OSRM up vs haversine in integration test
-- [ ] Entitlement `school_transport` unchanged
+- [x] Parent live ETA changes with OSRM up vs haversine in integration test
+- [x] Entitlement `school_transport` unchanged
 
 ---
 
@@ -291,18 +291,18 @@ type RouteResult struct {
 
 **Work**
 
-- [ ] `POST /api/v1/jobs/{id}/optimize` → `{ suggestedStopIds: [], savings: { durationS, distanceM } }` using `/table` + greedy or small TSP (≤12 stops hard cap)
-- [ ] `POST …/optimize/apply` or patch reorder with idempotency (optional same request `apply=true`)
-- [ ] Assign assist: extend can-assign or new hint endpoint with `roadEtaSec` per candidate vehicle
-- [ ] Gate: `dispatch` minimum; consider `dispatch_ops` for optimize apply (D7)
-- [ ] Web: “Suggest order” on job detail; show savings; user confirms
+- [x] `POST /api/v1/jobs/{id}/optimize` → `{ suggestedStopIds: [], savings: { durationS, distanceM } }` using `/table` + Held–Karp open TSP (≤12 stops hard cap)
+- [x] `POST …/optimize/apply` or same request `apply=true`; reorders via existing `ReorderStops` + optional `Idempotency-Key`
+- [x] Assign assist: `GET /ops/can-assign?jobId=` enriches with `roadEtaSec` (vehicle → first pending stop) when OSRM up
+- [x] Gate: `dispatch` for suggest + apply (same as stop reorder; no new sold flag — D7). `dispatch_ops` not required (reorder already under `dispatch`)
+- [x] Web: “Suggest better order” on job detail; show savings; user confirms before apply
 
 **Exit**
 
-- [ ] Fixture job with crossed stops → suggestion reduces OSRM duration
-- [ ] >12 stops → 400 with clear error
-- [ ] Assessment C3 remains “partial” until multi-vehicle solver exists
-
+- [x] Fixture job with crossed stops → suggestion reduces OSRM duration
+- [x] >12 stops → 400 with clear error
+- [x] Assessment C3 remains “partial” until multi-vehicle solver exists
+- [x] Empty `OSTOUL_OSRM_URL` / OSRM down → 503 on optimize; can-assign omits `roadEtaSec` (no crash)
 ---
 
 ### R6 — Polish / optional differentiation
@@ -311,16 +311,16 @@ type RouteResult struct {
 
 **Work (pick as needed)**
 
-- [ ] Detour: compare live match to planned job geometry; alert `route.deviated` if off corridor > N m for T min
-- [ ] Planned vs actual report fields on job/trip complete
-- [ ] Custom `truck.lua` / bus profile build target in Makefile; `OSTOUL_OSRM_PROFILE`
-- [ ] OSM extract refresh runbook (monthly Geofabrik Morocco → rebuild → swap volume)
-- [ ] Return-to-depot ETA widget for branches
+- [x] Detour: compare live position to planned job stop corridor; alert `route.deviated` if off corridor > N m for T min (tenant `detourAlertEnabled`, default **false**)
+- [x] Planned vs actual report fields on job complete (`plannedDistanceM` / `actualDistanceM` on `job.status_changed` + timeline `job.route_report`); trip.ended notes GPS haversine honesty
+- [x] Custom `truck.lua` / `bus.lua` + `make osrm-build-truck` / `osrm-build-bus`; `OSTOUL_OSRM_PROFILE` (already wired; typically `driving` after rebuild)
+- [x] OSM extract refresh runbook (Geofabrik Morocco → rebuild → swap volume) — [ops/osrm-extract-refresh.md](ops/osrm-extract-refresh.md)
+- [ ] Return-to-depot ETA widget for branches — **deferred** (branches have no lat/lng yet)
 
 **Exit**
 
-- [ ] Documented runbook for extract refresh
-- [ ] Detour alert only if explicitly enabled per tenant
+- [x] Documented runbook for extract refresh
+- [x] Detour alert only if explicitly enabled per tenant
 
 ---
 
@@ -331,9 +331,11 @@ type RouteResult struct {
 | GET | `/api/v1/jobs/{id}/route` | R2 | Planned geometry + aggregates |
 | POST | `/api/v1/jobs/{id}/optimize` | R5 | Suggest order; no mutation by default |
 | POST | `/api/v1/jobs/{id}/optimize/apply` | R5 | Reorder stops |
+| GET/PATCH | `/api/v1/dispatch/settings` | R6 | Detour opt-in (`detourAlertEnabled` default false) |
 | GET | `/api/v1/trips/{id}/route` | R3 | Query `matched=1` → ephemeral OSRM `/match`; always returns raw `points` |
 | GET | `/api/v1/routing/health` | R0 | Admin/ops optional; or fold into `/ready` |
-| — | School live payloads | R4 | Enrich `distanceM` / `etaAt` source (no new route required) |
+| — | School live payloads | R4 | Enrich `distanceM` / `etaAt` + optional `etaSource` (`osrm`\|`haversine`); free-flow when osrm |
+| GET | `/api/v1/school/routes/{id}/route` | R4 | Ordered-stop corridor geometry (empty when OSRM off) |
 
 Auth: existing job/trip/school gates. No public OSRM proxy.
 
@@ -346,9 +348,9 @@ Auth: existing job/trip/school gates. No public OSRM proxy.
 | R0–R1 | None required | Metrics-only source tracking preferred |
 | R2 | Optional `job_route_cache` table | Only if Redis/memory insufficient; else skip |
 | R3b | `trips.matched_distance_km`, `matched_geometry` (JSONB) | Nullable |
-| R4 | Optional `school_routes.geometry` | JSONB LineString |
+| R4 | Optional `school_routes.geometry` | **Skipped** — compute-on-read `GET …/routes/{id}/route` |
 | R5 | None | Reorder uses existing stop APIs |
-| R6 | Alert rule type / event | If detour shipped |
+| R6 | Alert rule type / event | `route.deviated` + `dispatch_tenant_settings` / `dispatch_detour_off` (migration 000083) |
 
 Migrations only when persistence is proven necessary (start cache-aside in process).
 
@@ -359,7 +361,7 @@ Migrations only when persistence is proven necessary (start cache-aside in proce
 | Event | Wave | When |
 |-------|------|------|
 | (none) | R0–R5 | ETA field updates stay silent; existing `job.late` / school pushes unchanged |
-| `route.deviated` | R6 optional | Live off planned corridor |
+| `route.deviated` | R6 | Live off planned job corridor ≥ T min (tenant opt-in) |
 | `job.route_optimized` | R5 optional | After apply — skip if timeline already has reorder audit |
 
 Update [events.md](events.md) only when a new type is actually emitted.
@@ -373,9 +375,9 @@ Update [events.md](events.md) only when a new type is actually emitted.
 | Job detail + Map | R2 | Road polyline overlay; ETA already shown |
 | Public track | R2 | Path + free-flow disclaimer if space |
 | Trip detail / playback | R3 | Prefer matched line |
-| School parent / ops map | R4 | Corridor + ETA |
-| Job detail | R5 | “Suggest better order” + apply |
-| Assign UI | R5 | Optional road ETA column |
+| School parent / ops map | R4 | Corridor via `GET /school/routes/{id}/route` + parent live road ETA |
+| Job detail | R5 | “Suggest better order” + confirm apply |
+| Assign UI | R5 | Optional road ETA toast on can-assign with `jobId` |
 | Settings / status | R0 | Ops-only: routing configured? (optional) |
 
 ---
@@ -398,10 +400,10 @@ OSTOUL_SIM_OSRM_URL=http://localhost:50000   # or rely on OSTOUL_OSRM_URL
 
 Compose service already exists (`deploy/docker/docker-compose.yml` → `osrm`). Staging checklist:
 
-- [ ] Volume with built `.osrm*` artifacts
+- [x] Volume with built `.osrm*` artifacts (documented in extract refresh runbook)
 - [ ] Memory headroom for MLD (size for Morocco; watch on small VMs)
 - [x] Restart policy; deploy does not block API on OSRM cold start
-- [ ] Backup/rebuild notes when Geofabrik extract updates
+- [x] Backup/rebuild notes when Geofabrik extract updates — [ops/osrm-extract-refresh.md](ops/osrm-extract-refresh.md)
 
 ---
 
@@ -449,7 +451,7 @@ Feature flag alternative: `OSTOUL_OSRM_ETA=1` if URL must stay set for sim only 
 ## 14. Open questions
 
 1. Persist matched trip geometry in R3b or keep compute-on-read? (**R3a = ephemeral; R3b open**)
-2. Gate optimize behind `dispatch_ops` or all `dispatch` plans?
+2. Gate optimize behind `dispatch_ops` or all `dispatch` plans? (**R5 = `dispatch` only**, matching stop reorder)
 3. Should `/ready` fail when OSRM is down in staging only, or never?
 4. Multi-country extracts (MA + ES/PT border) before truck profile?
 5. Any tenant outside Morocco before GA? (If yes, extract strategy becomes P0)
@@ -462,7 +464,9 @@ Feature flag alternative: `OSTOUL_OSRM_ETA=1` if URL must stay set for sim only 
 - [x] Shared `internal/routing` used by worker (+ API for geometry)
 - [x] Job ETAs road-based with haversine fallback
 - [x] Job map shows road polyline when OSRM available
-- [x] Feature docs updated (`job-stops-eta`, this plan waves checked off) — R1–R3; R4+ still open
+- [x] Feature docs updated (`job-stops-eta`, this plan waves checked off) — R0–R6 (depot ETA deferred)
 - [x] No browser → OSRM traffic
 - [x] Honesty: no “live traffic” claims in UI/copy (feature docs + job map free-flow label)
 - [x] Trip playback prefers OSRM matched geometry when `?matched=1` succeeds (raw fallback)
+- [x] School parent live + arrival_imminent use road ETA/distance when OSRM up (haversine fallback)
+- [x] Single-job stop optimize + assign `roadEtaSec` (C3 lite; no multi-vehicle VRP)

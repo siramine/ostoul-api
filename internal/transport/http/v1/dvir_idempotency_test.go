@@ -140,6 +140,12 @@ func (s *stubDispatchDVIR) SuggestArrive(context.Context, string, string, string
 func (s *stubDispatchDVIR) DriverIDForUser(context.Context, string) (string, error) {
 	return "drv_1", nil
 }
+func (s *stubDispatchDVIR) GetSettings(_ context.Context, tenantID string) (dispatch.TenantSettings, error) {
+	return dispatch.DefaultSettings(tenantID), nil
+}
+func (s *stubDispatchDVIR) PatchSettings(_ context.Context, tenantID string, _ dispatch.PatchSettingsInput) (dispatch.TenantSettings, error) {
+	return dispatch.DefaultSettings(tenantID), nil
+}
 
 func TestSubmitDVIRIdempotencyKey(t *testing.T) {
 	jwt := auth.NewJWTManager("dvir-idem-secret", time.Hour)

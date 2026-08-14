@@ -498,6 +498,7 @@ func (h *Handler) createSchoolRouteStop(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	h.recordAudit(r, tid, "school.stop.create", item.ID)
+	h.invalidateSchoolRouteCache(tid, r.PathValue("id"))
 	httpx.WriteJSON(w, http.StatusCreated, item)
 }
 
@@ -525,6 +526,7 @@ func (h *Handler) reorderSchoolRouteStops(w http.ResponseWriter, r *http.Request
 		return
 	}
 	h.recordAudit(r, tid, "school.stops.reorder", r.PathValue("id"))
+	h.invalidateSchoolRouteCache(tid, r.PathValue("id"))
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
@@ -606,6 +608,7 @@ func (h *Handler) patchSchoolStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.recordAudit(r, tid, "school.stop.patch", item.ID)
+	h.invalidateSchoolRouteCache(tid, item.RouteID)
 	httpx.WriteJSON(w, http.StatusOK, item)
 }
 
@@ -623,9 +626,13 @@ func (h *Handler) deleteSchoolStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
+	existing, _ := svc.GetStop(r.Context(), tid, id)
 	if err := svc.DeleteStop(r.Context(), tid, id); err != nil {
 		httpx.WriteError(w, err)
 		return
+	}
+	if existing.RouteID != "" {
+		h.invalidateSchoolRouteCache(tid, existing.RouteID)
 	}
 	h.recordAudit(r, tid, "school.stop.delete", id)
 	w.WriteHeader(http.StatusNoContent)

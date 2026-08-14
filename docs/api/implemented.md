@@ -183,6 +183,8 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET/POST | `/jobs` | implemented | Entitlement `dispatch`; list/create jobs; optional requiredPayloadKg / requiredLicenseClass |
 | GET/PATCH | `/jobs/{id}` | implemented | |
 | GET | `/jobs/{id}/route` | implemented | OSRM road geometry when `OSTOUL_OSRM_URL` set; empty `geometry` on fallback |
+| POST | `/jobs/{id}/optimize` | implemented | Suggest stop order via OSRM `/table` (≤12); optional `apply=true`; 503 when routing off |
+| POST | `/jobs/{id}/optimize/apply` | implemented | Apply suggested order via `ReorderStops`; optional `Idempotency-Key` |
 | POST | `/jobs/{id}/assign` | implemented | Gates → 409 + blockers (incl. capacity/licence O8) |
 | POST | `/jobs/{id}/status` | implemented | Optional `failureReasonCode` when failing; optional `Idempotency-Key` (web always sends; IPC W9) |
 | GET/POST | `/dispatch/templates` | implemented | Entitlement `dispatch_ops` (Pro+); materialize via CreateJob |
@@ -193,6 +195,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET/POST | `/dispatch/failure-reasons` | implemented | Failure-reason catalog |
 | PATCH/DELETE | `/dispatch/failure-reasons/{id}` | implemented | |
 | POST | `/dispatch/jobs/import` | implemented | CSV → CreateJob per row |
+| GET/PATCH | `/dispatch/settings` | implemented | OSRM R6 detour policy: `detourAlertEnabled` (default false), `detourCorridorRadiusM`, `detourMinMinutes` |
 | GET | `/jobs/{id}/timeline` | implemented | |
 | POST | `/jobs/{id}/stops` | implemented | |
 | PUT | `/jobs/{id}/stops/order` | implemented | |
@@ -311,6 +314,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | POST | `/school/guardians/{id}/invite` | implemented | O12 S2b/S5; email magic-link for Parent app (D1); returns `inviteUrl` + `deepLink` + stamps `lastInvitedAt` |
 | GET/POST | `/school/routes` | implemented | |
 | GET/PATCH | `/school/routes/{id}` | implemented | |
+| GET | `/school/routes/{id}/route` | implemented | OSRM free-flow corridor from ordered stops when `OSTOUL_OSRM_URL` set; empty `geometry` on fallback |
 | GET/POST | `/school/routes/{id}/stops` | implemented | Ordered stops |
 | PUT | `/school/routes/{id}/stops/reorder` | implemented | Full stop id list |
 | GET/PATCH/DELETE | `/school/stops/{id}` | implemented | Map coords + metadata; delete rejects run refs |
@@ -345,7 +349,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | PATCH | `/school/parent/me/preferences` | implemented | Quiet hours + channel/event opt-ins |
 | GET | `/school/parent/students` | implemented | Linked children only (display fields) |
 | GET | `/school/parent/students/{id}/today` | implemented | Today's run/stop/attendance snapshot; 404 if unlinked |
-| GET | `/school/parent/students/{id}/live` | implemented | Poll primary (D9); snapped VCS location + distance/ETA to child's stop |
+| GET | `/school/parent/students/{id}/live` | implemented | Poll primary (D9); snapped VCS location + road distance/ETA to child's stop when OSRM on (`etaSource`); haversine fallback |
 | GET | `/school/parent/students/{id}/live/stream` | implemented | SSE `event: live`; temporary `?access_token=` for EventSource (school mobile follow-up) |
 | GET | `/school/parent/students/{id}/attendance` | implemented | History `?from=&to=`; linked student only |
 | POST | `/school/parent/push-tokens` | implemented | Parent JWT; register (`school_parent`) |
@@ -378,7 +382,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | POST | `/compliance/documents/{id}/verify` | implemented | Verification status |
 | GET/PATCH | `/maintenance/reminder-settings` | implemented | Days-before + recipients; API hourly ticker |
 | PATCH | `/auth/me/locale` | implemented | `en`\|`fr` |
-| GET | `/ops/can-assign` | implemented | Gate preview |
+| GET | `/ops/can-assign` | implemented | Gate preview; optional `jobId` → `roadEtaSec` when OSRM up |
 | GET | `/dvir/templates` | implemented | |
 | POST | `/dvir` | implemented | Optional `Idempotency-Key` (`http:dvir`); web always sends (IPC W9) |
 | GET | `/vehicles/{id}/dvir` | implemented | |

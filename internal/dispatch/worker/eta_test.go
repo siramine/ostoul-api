@@ -35,6 +35,10 @@ func (s *stubRoute) Match(context.Context, string, []routing.LatLng, routing.Mat
 	return nil, routing.ErrDisabled
 }
 
+func (s *stubRoute) Table(context.Context, string, []routing.LatLng) (*routing.TableResult, error) {
+	return nil, routing.ErrDisabled
+}
+
 func TestComputeStopETA_OSRMDiffersFromHaversine(t *testing.T) {
 	now := time.Date(2026, 8, 14, 12, 0, 0, 0, time.UTC)
 	// Casa-ish urban leg: ~2 km crow-flies → haversine at 25 km/h ≈ 4.8 min.

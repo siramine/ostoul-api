@@ -13,6 +13,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/dispatch"
 	"github.com/ostoul/ostoul-api/internal/eventbus"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
+	"github.com/ostoul/ostoul-api/pkg/geo"
 	"github.com/ostoul/ostoul-api/pkg/ids"
 )
 
@@ -446,12 +447,27 @@ func (s *Service) SetJobStatusWithFailure(ctx context.Context, tenantID, jobID, 
 	if err != nil {
 		return j, err
 	}
+	if status == dispatch.StatusCompleted || status == dispatch.StatusCancelled || status == dispatch.StatusFailed {
+		_ = s.ClearDetourOff(ctx, tenantID, jobID)
+	}
 	_ = s.appendEvent(ctx, tenantID, jobID, "", "job.status_changed", actorID, map[string]any{
 		"from": from, "to": status, "reason": reason, "failureReasonCode": failureReasonCode,
 	})
-	s.publish(ctx, eventbus.TypeJobStatusChanged, tenantID, "job.status:"+jobID+":"+status+":"+j.UpdatedAt.Format(time.RFC3339Nano), map[string]any{
+	pub := map[string]any{
 		"jobId": jobID, "from": from, "to": status,
-	})
+	}
+	if status == dispatch.StatusCompleted {
+		plannedM, actualM := s.plannedVsActual(ctx, tenantID, jobID, j.VehicleID)
+		if plannedM > 0 || actualM > 0 {
+			pub["plannedDistanceM"] = plannedM
+			pub["actualDistanceM"] = actualM
+			pub["distanceNote"] = "free-flow planned (stop chain); actual = GPS haversine (not traffic)"
+			_ = s.appendEvent(ctx, tenantID, jobID, "", "job.route_report", actorID, map[string]any{
+				"plannedDistanceM": plannedM, "actualDistanceM": actualM,
+			})
+		}
+	}
+	s.publish(ctx, eventbus.TypeJobStatusChanged, tenantID, "job.status:"+jobID+":"+status+":"+j.UpdatedAt.Format(time.RFC3339Nano), pub)
 	return s.GetJob(ctx, tenantID, jobID)
 }
 
@@ -1347,4 +1363,65 @@ func HaversineKm(lat1, lng1, lat2, lng2 float64) float64 {
 	dlng := (lng2 - lng1) * math.Pi / 180
 	a := math.Sin(dlat/2)*math.Sin(dlat/2) + math.Cos(p1)*math.Cos(p2)*math.Sin(dlng/2)*math.Sin(dlng/2)
 	return 2 * r * math.Asin(math.Sqrt(a))
+}
+
+// plannedVsActual returns stop-chain planned meters and GPS-track actual meters (haversine).
+// Free-flow / crow-flies only — not traffic-aware.
+func (s *Service) plannedVsActual(ctx context.Context, tenantID, jobID, vehicleID string) (plannedM, actualM float64) {
+	j, err := s.GetJob(ctx, tenantID, jobID)
+	if err != nil {
+		return 0, 0
+	}
+	var prevLat, prevLng float64
+	var havePrev bool
+	for _, st := range j.Stops {
+		if st.Status == dispatch.StopSkipped || st.Status == dispatch.StopFailed {
+			continue
+		}
+		if st.Lat == 0 && st.Lng == 0 {
+			continue
+		}
+		if havePrev {
+			plannedM += geo.HaversineM(prevLat, prevLng, st.Lat, st.Lng)
+		}
+		prevLat, prevLng = st.Lat, st.Lng
+		havePrev = true
+	}
+	if vehicleID == "" {
+		return plannedM, 0
+	}
+	var from time.Time
+	_ = s.Repo.Pool.QueryRow(ctx, `
+		SELECT at FROM job_events
+		WHERE tenant_id=$1 AND job_id=$2 AND type='job.status_changed'
+		  AND payload->>'to'='in_progress'
+		ORDER BY at ASC LIMIT 1`, tenantID, jobID).Scan(&from)
+	if from.IsZero() {
+		from = j.CreatedAt
+	}
+	to := time.Now().UTC()
+	rows, err := s.Repo.Pool.Query(ctx, `
+		SELECT lat, lng FROM positions
+		WHERE tenant_id=$1 AND vehicle_id=$2 AND recorded_at >= $3 AND recorded_at <= $4
+		ORDER BY recorded_at ASC LIMIT 5000`, tenantID, vehicleID, from, to)
+	if err != nil {
+		return plannedM, 0
+	}
+	defer rows.Close()
+	havePrev = false
+	for rows.Next() {
+		var lat, lng float64
+		if err := rows.Scan(&lat, &lng); err != nil {
+			return plannedM, actualM
+		}
+		if havePrev {
+			d := geo.HaversineM(prevLat, prevLng, lat, lng)
+			if d > 0 && d < 50_000 {
+				actualM += d
+			}
+		}
+		prevLat, prevLng = lat, lng
+		havePrev = true
+	}
+	return plannedM, actualM
 }

@@ -3,6 +3,7 @@ package routing
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -217,5 +218,49 @@ func TestMatchHTTP503(t *testing.T) {
 	_, err := c.Match(context.Background(), "driving", []LatLng{{33.57, -7.59}, {33.58, -7.58}}, MatchOpts{})
 	if err == nil || !strings.Contains(err.Error(), "503") {
 		t.Fatalf("want 503, got %v", err)
+	}
+}
+
+func TestTableOk(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.Contains(r.URL.Path, "/table/v1/driving/") {
+			t.Errorf("path %s", r.URL.Path)
+		}
+		if !strings.Contains(r.URL.RawQuery, "annotations=duration,distance") {
+			t.Errorf("query %s", r.URL.RawQuery)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"code":"Ok",
+			"durations":[[0,10.5],[12,0]],
+			"distances":[[0,100],[120,0]]
+		}`))
+	}))
+	defer srv.Close()
+
+	c := New(Config{BaseURL: srv.URL, Timeout: time.Second})
+	res, err := c.Table(context.Background(), "", []LatLng{{33.57, -7.59}, {33.58, -7.58}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Durations[0][1] != 10.5 || res.Distances[1][0] != 120 {
+		t.Fatalf("got %+v", res)
+	}
+}
+
+func TestTableNilDurationCell(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":"Ok","durations":[[0,null],[1,0]],"distances":[[0,null],[10,0]]}`))
+	}))
+	defer srv.Close()
+
+	c := New(Config{BaseURL: srv.URL, Timeout: time.Second})
+	res, err := c.Table(context.Background(), "driving", []LatLng{{1, 2}, {3, 4}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !math.IsInf(res.Durations[0][1], 1) {
+		t.Fatalf("want Inf, got %v", res.Durations[0][1])
 	}
 }

@@ -253,6 +253,39 @@ type ListFilter struct {
 	Offset    int
 }
 
+// Default detour policy (R6). Alert is off until explicitly enabled per tenant.
+const (
+	DefaultDetourCorridorRadiusM = 300
+	DefaultDetourMinMinutes      = 5
+)
+
+// TenantSettings holds dispatch policy (detour alert opt-in).
+type TenantSettings struct {
+	TenantID              string    `json:"tenantId"`
+	DetourAlertEnabled    bool      `json:"detourAlertEnabled"`
+	DetourCorridorRadiusM int       `json:"detourCorridorRadiusM"`
+	DetourMinMinutes      int       `json:"detourMinMinutes"`
+	UpdatedAt             time.Time `json:"updatedAt"`
+}
+
+// PatchSettingsInput updates dispatch tenant settings (nil = leave unchanged).
+type PatchSettingsInput struct {
+	DetourAlertEnabled    *bool `json:"detourAlertEnabled"`
+	DetourCorridorRadiusM *int  `json:"detourCorridorRadiusM"`
+	DetourMinMinutes      *int  `json:"detourMinMinutes"`
+}
+
+// DefaultSettings returns opt-in-off detour defaults for a tenant with no row.
+func DefaultSettings(tenantID string) TenantSettings {
+	return TenantSettings{
+		TenantID:              tenantID,
+		DetourAlertEnabled:    false,
+		DetourCorridorRadiusM: DefaultDetourCorridorRadiusM,
+		DetourMinMinutes:      DefaultDetourMinMinutes,
+		UpdatedAt:             time.Now().UTC(),
+	}
+}
+
 // CanTransition reports whether from→to is allowed.
 func CanTransition(from, to string) bool {
 	if from == to {
@@ -328,6 +361,10 @@ type Service interface {
 	MarkStopLate(ctx context.Context, tenantID, jobID, stopID string) error
 	SuggestArrive(ctx context.Context, tenantID, jobID, stopID string) error
 	DriverIDForUser(ctx context.Context, userID string) (string, error)
+
+	// Detour policy (R6; default disabled)
+	GetSettings(ctx context.Context, tenantID string) (TenantSettings, error)
+	PatchSettings(ctx context.Context, tenantID string, in PatchSettingsInput) (TenantSettings, error)
 }
 
 // Assignment is retained for backward compatibility with the old placeholder.

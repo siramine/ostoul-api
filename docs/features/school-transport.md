@@ -2,10 +2,10 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | approved — **S1–S5 shipped**; **S6 map-based routes/stops done** (D11) |
+| **Status** | approved — **S1–S5 shipped**; **S6 map-based routes/stops done** (D11); **OSRM R4** parent live / arrival road ETA + route corridor |
 | **Owner** | platform |
 | **Created** | 2026-08-11 |
-| **Updated** | 2026-08-12 |
+| **Updated** | 2026-08-14 |
 | **Related ADRs** | ADR-0001, ADR-0003, ADR-0004, ADR-0005 |
 | **Parent plan** | [o12-verticals-implementation-plan.md](../o12-verticals-implementation-plan.md) |
 | **Mobile contract** | [school-mobile-apps.md](school-mobile-apps.md) |
@@ -153,6 +153,16 @@ External Driver app starts after **S2+S2b** on staging; Parent after **S3**; pho
 | API `GET/PATCH/DELETE /school/stops/{id}` (+ OpenAPI / implemented.md) | done |
 | en / fr / ar `schoolRoutes.*` | done |
 
+## OSRM R4 (road ETA + corridor)
+
+| Surface | Status |
+|---------|--------|
+| Parent live `distanceM` / `etaAt` via OSRM when `OSTOUL_OSRM_URL` set (`etaSource` osrm\|haversine) | done |
+| `school.arrival_imminent` uses same road distance/duration (threshold + ETA); haversine fallback | done |
+| `GET /school/routes/{id}/route` ordered-stop corridor geometry (compute-on-read; empty when OSRM off) | done |
+| Entitlement `school_transport` unchanged | done |
+| Free-flow honesty (no live-traffic claims) | done |
+
 ## Entitlement choice
 
 **`school_transport` (Professional+)**.
@@ -188,6 +198,7 @@ Guardian JWTs still require the tenant plan to include `school_transport` (Billi
 | GET | `/api/v1/public/school/share/{token}` | Public privacy-safe live (unauthenticated) |
 | GET/POST | `/routes` | Named routes |
 | GET/PATCH | `/routes/{id}` | |
+| GET | `/routes/{id}/route` | OSRM free-flow corridor from ordered stops (empty geometry when routing off) |
 | GET/POST | `/routes/{id}/stops` | Ordered stops |
 | PUT | `/routes/{id}/stops/reorder` | |
 | GET/PATCH/DELETE | `/stops/{id}` | Map coords + metadata; delete rejects run/attendance refs |

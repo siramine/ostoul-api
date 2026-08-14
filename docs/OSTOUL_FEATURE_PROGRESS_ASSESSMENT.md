@@ -122,7 +122,7 @@ flowchart LR
 | APIs / webhooks / imports | P0 | MOSTLY_COMPLETE | 4 | 4 | 3 | 3 | Yes | No | No webhook HMAC |
 | Cold-chain | P1 | MISSING | 0 | 0 | 0 | 0 | N/A | No | Absent |
 | Remote immobilization | P1 | MOSTLY_COMPLETE | 4 | 4 | 3 | 3 | Yes | Mostly | Safety gate + live Traccar; soft-delete deferred |
-| Route optimization | P2 | MISSING | 0 | 0 | 0 | 0 | N/A | No | Manual stop order only |
+| Route optimization | P2 | PARTIAL | 2 | 3 | 2 | 2 | Yes | Partial | Single-job `/optimize` (R5); no multi-vehicle VRP |
 | Construction / heavy | P2 | MISSING | 0 | 0 | 0 | 0 | N/A | No | Generic assets only |
 | School / passenger | P2 | MISSING | 0 | 0 | 0 | 0 | N/A | No | Absent |
 | Vehicle rental | P2 | MOSTLY_COMPLETE | 4 | 4 | 4 | 3 | Yes | Mostly | R0–R5; no Stripe; soft-delete deferred; attribution join |
@@ -398,7 +398,7 @@ ostoul-web/src/views/PublicTrackingPage.tsx
 ```
 
 #### Gaps
-Route optimization absent; public track i18n/robots polish; RoleDriver has broad `PermWrite`.
+- Route optimization absent beyond single-job suggest (C3 partial); public track i18n/robots polish; RoleDriver has broad `PermWrite`.
 
 #### Estimated effort
 Polish S–M · Optimization XL
@@ -437,7 +437,7 @@ HMAC + backoff S–M
 | -------- | ------ | ----: | ----- |
 | Cold-chain | MISSING | 0 | No temperature pipeline |
 | Remote immobilization | MOSTLY_COMPLETE | 4 | Safety-gated approve + live Traccar engineStop/Resume; two-person policy |
-| Route optimization | MISSING | 0 | Manual stop reorder only |
+| Route optimization | PARTIAL | 2 | Single-job OSRM optimize ≤12 stops (R5); no multi-vehicle VRP |
 | Construction | MISSING | 0 | Generic assets/hitch only |
 | School / passenger | MISSING | 0 | Absent |
 | Vehicle rental | MOSTLY_COMPLETE | 4 | Agreements→limits→charges→stolen; attribution join; no Stripe |
@@ -634,7 +634,7 @@ Rationale: the operational telematics + dispatch core delivers customer value co
 | -- | ----- | -------- | ---- | -------------- | ------- | ------------ | ------ | ------------------- |
 | C1 | C | P1 | Driver mobile hardening | Role SPA | Field execution | Auth | M | Driver-only UX; stable PoD offline-tolerant |
 | C2 | C | P1 | Public tracking polish | **Done:** noindex, backoff, status/kind i18n, locale dates, EN/FR/AR switcher | Customer ETA trust | — | S | noindex, i18n, backoff |
-| C3 | C | P2 | Route optimization | Missing | Planning edge | Solver vendor | XL | Optimize stops with measurable ETA gain |
+| C3 | C | P2 | Route optimization | **Partial** (single-job suggest/apply via OSRM `/table`; no multi-vehicle VRP) | Planning edge | Full solver = XL later | M done / XL remaining | Optimize stops with measurable ETA gain (R5 exit met; C3 stays partial) |
 | C4 | C | P1 | Fix onboarding settings dead end | **Done:** `org_profile` → `users` (built view) | Faster onboard | Org profile API | S | org_profile opens real editor |
 
 ### Phase D: Enterprise readiness

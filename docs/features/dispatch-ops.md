@@ -29,7 +29,7 @@ Dispatchers need job templates, recurring materialization, CSV bulk import, a fa
 
 - New event types (reuse `job.created` / `job.assigned` / `job.status_changed` via CreateJob/Assign/SetStatus only)
 - ETA worker logic changes
-- Route optimization
+- Multi-vehicle VRP (single-job optimize lives under `dispatch` / OSRM R5, not this entitlement)
 
 ## Dependencies
 

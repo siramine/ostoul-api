@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -344,6 +345,96 @@ func (c *OSRM) matchOnce(ctx context.Context, profile string, pts []LatLng, opts
 	out.Confidence = confSum / float64(len(parsed.Matchings))
 	if overview != "false" && geometries == "geojson" && len(out.Geometry) < 2 {
 		return nil, fmt.Errorf("routing: empty match geometry")
+	}
+	return out, nil
+}
+
+type osrmTableResp struct {
+	Code      string      `json:"code"`
+	Durations [][]*float64 `json:"durations"`
+	Distances [][]*float64 `json:"distances"`
+}
+
+// Table calls OSRM /table/v1/{profile}/{coords}?annotations=duration,distance.
+// Empty profile uses the client default. Requires at least two points.
+func (c *OSRM) Table(ctx context.Context, profile string, pts []LatLng) (*TableResult, error) {
+	if !c.Enabled() {
+		return nil, ErrDisabled
+	}
+	if len(pts) < 2 {
+		return nil, fmt.Errorf("routing: need at least 2 points")
+	}
+	if strings.TrimSpace(profile) == "" {
+		profile = c.profile
+	}
+
+	var b strings.Builder
+	b.WriteString(c.base)
+	b.WriteString("/table/v1/")
+	b.WriteString(profile)
+	b.WriteByte('/')
+	for i, p := range pts {
+		if i > 0 {
+			b.WriteByte(';')
+		}
+		fmt.Fprintf(&b, "%.6f,%.6f", p.Lng, p.Lat)
+	}
+	b.WriteString("?annotations=duration,distance")
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, b.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := c.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
+	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode >= 300 {
+		return nil, fmt.Errorf("routing: osrm status %d: %s", res.StatusCode, strings.TrimSpace(string(body)))
+	}
+
+	var parsed osrmTableResp
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return nil, err
+	}
+	if strings.EqualFold(parsed.Code, "NoRoute") {
+		return nil, fmt.Errorf("%w: code %q", ErrNoRoute, parsed.Code)
+	}
+	if !strings.EqualFold(parsed.Code, "Ok") {
+		return nil, fmt.Errorf("routing: osrm code %q", parsed.Code)
+	}
+	n := len(pts)
+	if len(parsed.Durations) != n {
+		return nil, fmt.Errorf("routing: table duration rows %d want %d", len(parsed.Durations), n)
+	}
+	out := &TableResult{
+		Durations: make([][]float64, n),
+		Distances: make([][]float64, n),
+		Code:      parsed.Code,
+	}
+	for i := 0; i < n; i++ {
+		if len(parsed.Durations[i]) != n {
+			return nil, fmt.Errorf("routing: table duration cols %d want %d", len(parsed.Durations[i]), n)
+		}
+		out.Durations[i] = make([]float64, n)
+		out.Distances[i] = make([]float64, n)
+		for j := 0; j < n; j++ {
+			if parsed.Durations[i][j] == nil {
+				out.Durations[i][j] = math.Inf(1)
+			} else {
+				out.Durations[i][j] = *parsed.Durations[i][j]
+			}
+			if len(parsed.Distances) == n && len(parsed.Distances[i]) == n && parsed.Distances[i][j] != nil {
+				out.Distances[i][j] = *parsed.Distances[i][j]
+			} else if math.IsInf(out.Durations[i][j], 1) {
+				out.Distances[i][j] = math.Inf(1)
+			}
+		}
 	}
 	return out, nil
 }

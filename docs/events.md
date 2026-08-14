@@ -40,12 +40,13 @@ All domain events use the `eventbus.Envelope` shape:
 | `vehicle.state.changed` | vehicle-state worker | (optional WS fan-out later) | `vehicleId`, `from`, `to` |
 | `job.created` | dispatch API | notifications | `jobId`, `reference` |
 | `job.assigned` | dispatch API | notifications | `jobId`, `vehicleId`, `driverId` |
-| `job.status_changed` | dispatch API | notifications | `jobId`, `from`, `to` |
+| `job.status_changed` | dispatch API | notifications | `jobId`, `from`, `to`; on complete may include `plannedDistanceM`, `actualDistanceM` (R6; free-flow / GPS haversine, not traffic) |
 | `stop.arrived` | dispatch API / ETA assist (`OSTOUL_AUTO_ARRIVE=auto`) | notifications | `jobId`, `stopId`, `vehicleId` |
 | `stop.arrive_suggested` | ETA worker (`suggest`, default) | notifications | `jobId`, `stopId`, `vehicleId` |
 | `stop.completed` | dispatch API | notifications | `jobId`, `stopId` |
 | `pod.submitted` | dispatch API | notifications | `jobId`, `stopId`, `podId` |
 | `job.late` | ETA worker | notifications, alerts | `jobId`, `stopId`, `windowEnd` |
+| `route.deviated` | dispatch-detour worker | notifications, alerts | `jobId`, `vehicleId`, `distanceM`, `corridorRadiusM`, `minMinutes` (R6; tenant `detourAlertEnabled`) |
 | `dvir.submitted` | dispatch API | notifications | `submissionId`, `vehicleId`, `status` |
 | `dvir.failed` | dispatch API | notifications, gates | `submissionId`, `vehicleId` |
 | `fuel.logged` | dispatch API | (analytics later) | `fuelLogId`, `vehicleId`, `liters` |
@@ -108,7 +109,7 @@ Listed for design lock. **Do not** add `internal/eventbus` constants until the f
 | `school.student_boarded` | school driver API | parent push (opt-in) | `runId`, `studentId`, `stopId` | implemented (S2) |
 | `school.student_alighted` | school driver API | parent push | `runId`, `studentId`, `stopId` | implemented (S2) |
 | `school.missed_pickup` | school-boarding worker | parent + driver + ops | `runId`, `studentId`, `stopId` | implemented (S4) |
-| `school.arrival_imminent` | school-arrival worker | parent push | `runId`, `studentId`, `etaAt` | implemented (S4) |
+| `school.arrival_imminent` | school-arrival worker | parent push | `runId`, `studentId`, `etaAt`, `distanceM` (OSRM when enabled) | implemented (S4; OSRM R4) |
 | `school.route_deviated` | school-deviation worker | alerts, ops, policy parent | `runId`, `vehicleId` | implemented (S4) |
 | `school.sos` | school driver API | alerts, high-sev push | `runId`, `vehicleId`, `driverId` | implemented (S2; alert type `school_sos`) |
 

@@ -118,6 +118,12 @@ func (s *jobRouteDispatchStub) SuggestArrive(context.Context, string, string, st
 func (s *jobRouteDispatchStub) DriverIDForUser(context.Context, string) (string, error) {
 	return "", apperr.NotFound("driver")
 }
+func (s *jobRouteDispatchStub) GetSettings(_ context.Context, tenantID string) (dispatch.TenantSettings, error) {
+	return dispatch.DefaultSettings(tenantID), nil
+}
+func (s *jobRouteDispatchStub) PatchSettings(_ context.Context, tenantID string, _ dispatch.PatchSettingsInput) (dispatch.TenantSettings, error) {
+	return dispatch.DefaultSettings(tenantID), nil
+}
 
 type jobRoutePosStub struct {
 	lat, lng float64

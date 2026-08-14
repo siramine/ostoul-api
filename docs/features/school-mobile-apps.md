@@ -237,9 +237,12 @@ Base: `/api/v1/school/parent` — guardian JWT + entitlement on tenant.
   },
   "distanceM": 850,
   "etaAt": "2026-08-11T07:22:00Z",
+  "etaSource": "osrm",
   "attendance": { "status": "waiting", "boardedAt": null }
 }
 ```
+
+Distance/ETA use OSRM free-flow roads when `OSTOUL_OSRM_URL` is set (`etaSource: "osrm"`); otherwise haversine ÷ speed (`etaSource: "haversine"`). Do not present ETAs as traffic-aware.
 
 **Hard rules:**
 

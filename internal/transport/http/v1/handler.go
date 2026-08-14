@@ -139,8 +139,8 @@ type Dependencies struct {
 	Identity *auth.IdentityService
 	// ReadyCheck probes dependencies for GET /ready (nil = always ready).
 	ReadyCheck func(ctx context.Context) error
-	// Routing is optional OSRM client (nil = disabled). Soft-pinged on /ready; job route + trip match.
-	Routing       routing.Client
+	// Routing is optional OSRM client (nil = disabled). Soft-pinged on /ready; job/trip/school route.
+	Routing routing.Client
 	// JobRouteCacheTTL is in-process geometry cache TTL (default 120s when unset on Handler).
 	JobRouteCacheTTL time.Duration
 	Positions        PositionLister
@@ -190,9 +190,10 @@ type DLQOperator interface {
 }
 
 type Handler struct {
-	deps          Dependencies
-	mux           *http.ServeMux
-	jobRouteCache *ttlcache.Cache[jobRouteResponse]
+	deps             Dependencies
+	mux              *http.ServeMux
+	jobRouteCache    *ttlcache.Cache[jobRouteResponse]
+	schoolRouteCache *ttlcache.Cache[schoolRouteResponse]
 }
 
 func NewHandler(deps Dependencies) *Handler {
@@ -289,6 +290,8 @@ func (h *Handler) routes() {
 	h.mux.Handle("POST /api/v1/jobs", h.withWrite(h.createJob))
 	h.mux.Handle("GET /api/v1/jobs/{id}", h.withAuth(h.getJob))
 	h.mux.Handle("GET /api/v1/jobs/{id}/route", h.withAuth(h.getJobRoute))
+	h.mux.Handle("POST /api/v1/jobs/{id}/optimize", h.withWrite(h.optimizeJobStops))
+	h.mux.Handle("POST /api/v1/jobs/{id}/optimize/apply", h.withWrite(h.optimizeJobStopsApply))
 	h.mux.Handle("PATCH /api/v1/jobs/{id}", h.withWrite(h.updateJob))
 	h.mux.Handle("POST /api/v1/jobs/{id}/assign", h.withWrite(h.assignJob))
 	h.mux.Handle("POST /api/v1/jobs/{id}/status", h.withDriverWrite(h.setJobStatusWithOps))
@@ -310,6 +313,8 @@ func (h *Handler) routes() {
 	h.mux.Handle("PATCH /api/v1/dispatch/failure-reasons/{id}", h.withWrite(h.patchFailureReason))
 	h.mux.Handle("DELETE /api/v1/dispatch/failure-reasons/{id}", h.withWrite(h.deleteFailureReason))
 	h.mux.Handle("POST /api/v1/dispatch/jobs/import", h.withWrite(h.importJobsCSV))
+	h.mux.Handle("GET /api/v1/dispatch/settings", h.withAuth(h.getDispatchSettings))
+	h.mux.Handle("PATCH /api/v1/dispatch/settings", h.withWrite(h.patchDispatchSettings))
 	h.mux.Handle("PATCH /api/v1/jobs/{id}/stops/{stopId}", h.withWrite(h.updateJobStop))
 	h.mux.Handle("DELETE /api/v1/jobs/{id}/stops/{stopId}", h.withWrite(h.deleteJobStop))
 	h.mux.Handle("POST /api/v1/jobs/{id}/stops/{stopId}/arrive", h.withDriverWrite(h.arriveJobStop))
@@ -480,6 +485,7 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/school/routes", h.withAuth(h.listSchoolRoutes))
 	h.mux.Handle("POST /api/v1/school/routes", h.withWrite(h.createSchoolRoute))
 	h.mux.Handle("GET /api/v1/school/routes/{id}", h.withAuth(h.getSchoolRoute))
+	h.mux.Handle("GET /api/v1/school/routes/{id}/route", h.withAuth(h.getSchoolRouteGeometry))
 	h.mux.Handle("PATCH /api/v1/school/routes/{id}", h.withWrite(h.patchSchoolRoute))
 	h.mux.Handle("GET /api/v1/school/routes/{id}/stops", h.withAuth(h.listSchoolRouteStops))
 	h.mux.Handle("POST /api/v1/school/routes/{id}/stops", h.withWrite(h.createSchoolRouteStop))

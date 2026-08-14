@@ -644,6 +644,7 @@ type ParentLive struct {
 	Target     *ParentStop           `json:"target,omitempty"`
 	DistanceM  *float64              `json:"distanceM,omitempty"`
 	EtaAt      *time.Time            `json:"etaAt,omitempty"`
+	EtaSource  string                `json:"etaSource,omitempty"` // osrm | haversine (free-flow when osrm)
 	Attendance *ParentAttendanceSnap `json:"attendance,omitempty"`
 }
 

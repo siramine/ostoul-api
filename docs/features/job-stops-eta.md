@@ -23,16 +23,18 @@ Jobs need ordered stops with time windows and live ETAs so dispatchers see at-ri
 - Auto-arrive modes via `OSTOUL_AUTO_ARRIVE=suggest|auto|off` (default **suggest**): proximity (geofence or 150 m) emits `stop.arrive_suggested` once; `auto` mutates arrive
 - Map overlay: OSRM road polyline when `GET /jobs/{id}/route` returns geometry; otherwise straight-line segments between stops (web)
 - Free-flow honesty: UI labels road path as free-flow (not traffic-aware)
+- Single-job stop optimize: `POST /jobs/{id}/optimize` (+ `/optimize/apply` or `apply=true`) suggests a shorter free-flow order (≤12 pending stops); web confirms before apply
 
 ### Out of scope (current ship)
 
 - Live traffic / commercial providers (OSRM is **free-flow OSM** — do not claim “traffic-aware” in UI copy)
 - Browser → OSRM (all routing via ostoul-api)
 - Public tracking road geometry (optional follow-up)
+- Multi-vehicle VRP / capacity solver (assessment C3 full)
 
 ### Planned (OSRM)
 
-School live road ETA — see [osrm-routing.md](osrm-routing.md) and [osrm-integration-plan.md](../osrm-integration-plan.md) (wave R4). Trip map-matching shipped in R3 (`GET /trips/{id}/route?matched=1`).
+R5 single-job optimize shipped (`POST /jobs/{id}/optimize`). Multi-vehicle VRP remains out of scope — see [osrm-routing.md](osrm-routing.md) and [osrm-integration-plan.md](../osrm-integration-plan.md) (wave R6 polish). Trip map-matching shipped in R3 (`GET /trips/{id}/route?matched=1`).
 ## Dependencies
 
 - dispatch jobs, telemetry `position.received`, vehicle_current_state

@@ -8,6 +8,7 @@ import (
 
 	"github.com/ostoul/ostoul-api/internal/alerts"
 	"github.com/ostoul/ostoul-api/internal/eventbus"
+	"github.com/ostoul/ostoul-api/internal/routing"
 	"github.com/ostoul/ostoul-api/internal/school"
 	"github.com/ostoul/ostoul-api/internal/school/worker"
 )
@@ -253,6 +254,110 @@ func TestArrivalImminent(t *testing.T) {
 	}
 	if bus.count(eventbus.TypeSchoolArrivalImminent) != 1 {
 		t.Fatal("duplicate arrival_imminent")
+	}
+}
+
+type stubRouteClient struct {
+	enabled bool
+	res     *routing.RouteResult
+	err     error
+}
+
+func (s *stubRouteClient) Enabled() bool { return s.enabled }
+func (s *stubRouteClient) Route(context.Context, string, []routing.LatLng, routing.RouteOpts) (*routing.RouteResult, error) {
+	return s.res, s.err
+}
+func (s *stubRouteClient) Healthy(context.Context) bool { return s.enabled && s.err == nil }
+func (s *stubRouteClient) Match(context.Context, string, []routing.LatLng, routing.MatchOpts) (*routing.MatchResult, error) {
+	return nil, routing.ErrDisabled
+}
+func (s *stubRouteClient) Table(context.Context, string, []routing.LatLng) (*routing.TableResult, error) {
+	return nil, routing.ErrDisabled
+}
+
+func TestArrivalImminent_OSRMUsesRoadDistance(t *testing.T) {
+	bus := &memBus{}
+	claim := newClaimStore()
+	// Crow-flies ~55m (under 500m haversine threshold), but OSRM reports 2000m (over threshold).
+	store := &fakeSafety{
+		settings: school.TenantSettings{ArrivalImminentM: 500},
+		run:      school.Run{ID: "srn_1", VehicleID: "veh_1", Status: school.RunInProgress},
+		found:    true,
+		targets: []school.PickupTarget{
+			{StudentID: "sst_1", StopID: "ssp_1", Lat: 33.573, Lng: -7.589},
+		},
+		gids: []string{"sgu_1"},
+	}
+	w := &worker.ArrivalWorker{
+		Store: store, Bus: bus, ClaimIdempotency: claim.Claim,
+		Routing: &stubRouteClient{
+			enabled: true,
+			res:     &routing.RouteResult{DistanceM: 2000, DurationS: 180},
+		},
+	}
+	evt := eventbus.Envelope{
+		Type: eventbus.TypePositionReceived, TenantID: "org_a",
+		IdempotencyKey: "pos:arr-osrm-far", OccurredAt: time.Now().UTC(),
+		Payload: map[string]any{"vehicleId": "veh_1", "lat": 33.5735, "lng": -7.5895, "speedKmh": 30.0},
+	}
+	if err := w.Handle(context.Background(), evt); err != nil {
+		t.Fatal(err)
+	}
+	if bus.count(eventbus.TypeSchoolArrivalImminent) != 0 {
+		t.Fatal("OSRM road distance over threshold must not fire arrival_imminent")
+	}
+
+	// Road distance under threshold → fire with OSRM distance/duration.
+	claim2 := newClaimStore()
+	bus2 := &memBus{}
+	w2 := &worker.ArrivalWorker{
+		Store: store, Bus: bus2, ClaimIdempotency: claim2.Claim,
+		Routing: &stubRouteClient{
+			enabled: true,
+			res:     &routing.RouteResult{DistanceM: 250, DurationS: 90},
+		},
+	}
+	evt.IdempotencyKey = "pos:arr-osrm-near"
+	if err := w2.Handle(context.Background(), evt); err != nil {
+		t.Fatal(err)
+	}
+	if bus2.count(eventbus.TypeSchoolArrivalImminent) != 1 {
+		t.Fatalf("expected arrival with OSRM near, got %d", bus2.count(eventbus.TypeSchoolArrivalImminent))
+	}
+	bus2.mu.Lock()
+	payload := bus2.evts[0].Payload
+	bus2.mu.Unlock()
+	if dist, _ := payload["distanceM"].(float64); dist != 250 {
+		t.Fatalf("distanceM=%v want 250", dist)
+	}
+}
+
+func TestArrivalImminent_OSRMDownFallsBackHaversine(t *testing.T) {
+	bus := &memBus{}
+	claim := newClaimStore()
+	store := &fakeSafety{
+		settings: school.TenantSettings{ArrivalImminentM: 500},
+		run:      school.Run{ID: "srn_1", VehicleID: "veh_1", Status: school.RunInProgress},
+		found:    true,
+		targets: []school.PickupTarget{
+			{StudentID: "sst_1", StopID: "ssp_1", Lat: 33.573, Lng: -7.589},
+		},
+		gids: []string{"sgu_1"},
+	}
+	w := &worker.ArrivalWorker{
+		Store: store, Bus: bus, ClaimIdempotency: claim.Claim,
+		Routing: &stubRouteClient{enabled: true, err: routing.ErrNoRoute},
+	}
+	evt := eventbus.Envelope{
+		Type: eventbus.TypePositionReceived, TenantID: "org_a",
+		IdempotencyKey: "pos:arr-fallback", OccurredAt: time.Now().UTC(),
+		Payload: map[string]any{"vehicleId": "veh_1", "lat": 33.5735, "lng": -7.5895, "speedKmh": 30.0},
+	}
+	if err := w.Handle(context.Background(), evt); err != nil {
+		t.Fatal(err)
+	}
+	if bus.count(eventbus.TypeSchoolArrivalImminent) != 1 {
+		t.Fatalf("haversine fallback should still fire, got %d", bus.count(eventbus.TypeSchoolArrivalImminent))
 	}
 }
 

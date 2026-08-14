@@ -41,6 +41,7 @@ var EntitlementPathGates = []EntitlementPathGate{
 	{Prefix: "/api/v1/drivers/me/jobs", Entitlement: billing.EntitlementDispatch, ProbePath: "/api/v1/drivers/me/jobs"},
 	{Prefix: "/api/v1/ops/exceptions", Entitlement: billing.EntitlementDispatch, ProbePath: "/api/v1/ops/exceptions"},
 	{Prefix: "/api/v1/ops/can-assign", Entitlement: billing.EntitlementDispatch, ProbePath: "/api/v1/ops/can-assign"},
+	{Prefix: "/api/v1/dispatch/settings", Entitlement: billing.EntitlementDispatch, ProbePath: "/api/v1/dispatch/settings"},
 	{Prefix: "/api/v1/dvir", Entitlement: billing.EntitlementDispatch, ProbePath: "/api/v1/dvir/templates"},
 	{Prefix: "/api/v1/fuel-logs", Entitlement: billing.EntitlementDispatch, ProbePath: "/api/v1/fuel-logs"},
 	{Prefix: "/api/v1/driver-shifts", Entitlement: billing.EntitlementDispatch, ProbePath: "/api/v1/driver-shifts"},

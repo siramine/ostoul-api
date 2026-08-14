@@ -91,6 +91,7 @@ func (w *TripWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
 		}
 		return w.publish(ctx, eventbus.TypeTripEnded, tenantID, map[string]any{
 			"tripId": active.ID, "vehicleId": vehicleID, "endedAt": now, "distanceKm": active.DistanceKm,
+			"distanceNote": "gps_haversine (not traffic; OSRM match optional via GET /trips/{id}/route?matched=1)",
 		}, active.ID+":ended")
 	}
 	return nil

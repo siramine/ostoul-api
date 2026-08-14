@@ -979,7 +979,10 @@ func (h *Handler) canAssignPreview(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
-	blockers, err := h.deps.Dispatch.CanAssign(r.Context(), tid, r.URL.Query().Get("vehicleId"), r.URL.Query().Get("driverId"))
+	vehicleID := r.URL.Query().Get("vehicleId")
+	driverID := r.URL.Query().Get("driverId")
+	jobID := strings.TrimSpace(r.URL.Query().Get("jobId"))
+	blockers, err := h.deps.Dispatch.CanAssign(r.Context(), tid, vehicleID, driverID)
 	if err != nil {
 		httpx.WriteError(w, err)
 		return
@@ -991,5 +994,63 @@ func (h *Handler) canAssignPreview(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": !blocked, "blockers": blockers})
+	out := map[string]any{"ok": !blocked, "blockers": blockers}
+	if jobID != "" {
+		if eta := h.roadEtaSecForAssign(r, tid, vehicleID, jobID); eta >= 0 {
+			out["roadEtaSec"] = eta
+		}
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) getDispatchSettings(w http.ResponseWriter, r *http.Request) {
+	if !h.requireDispatch(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	item, err := h.deps.Dispatch.GetSettings(r.Context(), tid)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, item)
+}
+
+func (h *Handler) patchDispatchSettings(w http.ResponseWriter, r *http.Request) {
+	if !h.requireDispatch(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var raw map[string]any
+	if err := httpx.DecodeJSON(r, &raw); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	in := dispatch.PatchSettingsInput{}
+	if v, ok := raw["detourAlertEnabled"].(bool); ok {
+		in.DetourAlertEnabled = &v
+	}
+	if v, ok := raw["detourCorridorRadiusM"].(float64); ok {
+		n := int(v)
+		in.DetourCorridorRadiusM = &n
+	}
+	if v, ok := raw["detourMinMinutes"].(float64); ok {
+		n := int(v)
+		in.DetourMinMinutes = &n
+	}
+	item, err := h.deps.Dispatch.PatchSettings(r.Context(), tid, in)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.recordAudit(r, tid, "dispatch.settings.patch", tid)
+	httpx.WriteJSON(w, http.StatusOK, item)
 }

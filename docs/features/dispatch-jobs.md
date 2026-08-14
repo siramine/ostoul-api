@@ -5,7 +5,7 @@
 | **Status** | implemented |
 | **Owner** | product |
 | **Created** | 2026-08-01 |
-| **Updated** | 2026-08-01 |
+| **Updated** | 2026-08-14 |
 | **Related ADRs** | ADR-0003, ADR-0004 |
 
 ## Goal / problem statement
@@ -25,24 +25,32 @@ Dispatchers need a first-class job lifecycle (create → assign → progress →
 
 ### Out of scope
 
-- External routing; customer billing; native mobile
+- Multi-vehicle VRP / capacity solver; customer billing; native mobile
+- Live traffic ETAs (OSRM free-flow only — see [osrm-routing.md](osrm-routing.md))
 
 ## Dependencies
 
 - Domains: auth/RBAC, vehicles, drivers (catalog), notifications, outbox
-- External: Postgres
+- External: Postgres; optional OSRM via `OSTOUL_OSRM_URL` for ETAs / optimize / assign assist
 
 ## API changes
 
 - `/jobs`, `/jobs/{id}`, `/jobs/{id}/assign`, `/jobs/{id}/status`, `/jobs/{id}/timeline`, `/drivers/me/jobs`
+- `GET /jobs/{id}/route` — planned road geometry (R2)
+- `POST /jobs/{id}/optimize` — suggest better stop order (R5); optional `apply=true`
+- `POST /jobs/{id}/optimize/apply` — confirm reorder (R5); optional `Idempotency-Key`
+- `GET /ops/can-assign?jobId=` — optional `roadEtaSec` when routing up (R5)
+- `GET/PATCH /dispatch/settings` — detour alert opt-in (R6; default off)
 
 ## Database changes
 
 - Migration `000020_dispatch_jobs.sql`: `jobs`, `job_events`; `users.driver_id`
+- Migration `000083_dispatch_detour_settings.sql`: `dispatch_tenant_settings`, `dispatch_detour_off`
 
 ## Event changes
 
-- `job.created`, `job.assigned`, `job.status_changed`
+- `job.created`, `job.assigned`, `job.status_changed` (complete may include planned/actual distance meters — free-flow / GPS, not traffic)
+- `route.deviated` when tenant enables detour alerts (R6)
 
 ## UI changes
 
@@ -51,6 +59,7 @@ Dispatchers need a first-class job lifecycle (create → assign → progress →
 - Hitch/DVIR/schedule-service wired from vehicle + job actions
 - Driver entity: Jobs / Messages / Activity tabs load live jobs + messages (open job deep-link)
 - Vehicle entity: Jobs tab + hitch asset on overview
+- Job detail: “Suggest better order” (OSRM free-flow; confirm before apply)
 
 ## Edge cases
 

@@ -297,8 +297,8 @@ func main() {
 		rentalSvc := &rentalpg.Service{Pool: pool, Vehicles: vehicleSvc, Bus: outBus, Alerts: &alertspg.AlertRepo{Pool: pool}}
 		schoolSvc := &schoolpg.Service{
 			Pool: pool, Vehicles: vehicleSvc, Bus: outBus, Alerts: &alertspg.AlertRepo{Pool: pool},
-			Positions: stateStore,
-			Mail:      identityMail, JWT: jwtMgr, Refresh: authSvc.Refresh, RefreshTTL: cfg.JWTRefreshTTL,
+			Positions: stateStore, Routing: router,
+			Mail: identityMail, JWT: jwtMgr, Refresh: authSvc.Refresh, RefreshTTL: cfg.JWTRefreshTTL,
 			WebBase: cfg.WebBaseURL, Billing: billingSvc,
 		}
 		authSvc.GuardianLookup = schoolSvc

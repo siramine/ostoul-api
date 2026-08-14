@@ -10,6 +10,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/alerts"
 	"github.com/ostoul/ostoul-api/internal/eventbus"
 	"github.com/ostoul/ostoul-api/internal/outbox"
+	"github.com/ostoul/ostoul-api/internal/routing"
 	"github.com/ostoul/ostoul-api/internal/school"
 	"github.com/ostoul/ostoul-api/pkg/ids"
 )
@@ -329,6 +330,8 @@ type ArrivalWorker struct {
 	Push             PushHook
 	Log              *slog.Logger
 	ClaimIdempotency func(ctx context.Context, consumer, key string) (bool, error)
+	// Routing is optional OSRM client; nil / down → haversine distance + speed ETA.
+	Routing routing.Client
 }
 
 func (w *ArrivalWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
@@ -361,12 +364,10 @@ func (w *ArrivalWorker) Handle(ctx context.Context, evt eventbus.Envelope) error
 		return err
 	}
 	speed, _ := asFloat(evt.Payload["speedKmh"])
-	if speed < 5 {
-		speed = 20
-	}
 	claim := claimFn(w.Pool, w.ClaimIdempotency)
+	now := time.Now().UTC()
 	for _, t := range targets {
-		dist := school.HaversineM(lat, lng, t.Lat, t.Lng)
+		dist, etaAt, _ := school.EstimateApproach(ctx, w.Routing, lat, lng, t.Lat, t.Lng, speed, now)
 		if dist > float64(threshold) {
 			continue
 		}
@@ -382,8 +383,6 @@ func (w *ArrivalWorker) Handle(ctx context.Context, evt eventbus.Envelope) error
 		if len(guardians) == 0 {
 			continue
 		}
-		etaSec := dist / (speed * 1000.0 / 3600.0)
-		etaAt := time.Now().UTC().Add(time.Duration(etaSec) * time.Second)
 		payload := map[string]any{
 			"runId": run.ID, "studentId": t.StudentID, "stopId": t.StopID,
 			"vehicleId": vehicleID, "etaAt": etaAt.Format(time.RFC3339), "distanceM": dist,

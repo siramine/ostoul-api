@@ -126,6 +126,9 @@ func main() {
 		log.Info("osrm routing disabled (set OSTOUL_OSRM_URL)")
 	}
 	etaW := &dispatchworker.ETAWorker{Pool: pool, Svc: dispatchSvc, Routing: router, Metrics: metrics, Log: log}
+	detourW := &dispatchworker.DetourWorker{
+		Pool: pool, Store: dispatchSvc, Alerts: &alertspg.AlertRepo{Pool: pool}, Bus: publishBus, Log: log,
+	}
 	rentalSvc := &rentalpg.Service{Pool: pool, Bus: publishBus, Alerts: &alertspg.AlertRepo{Pool: pool}}
 	rentalLimitsW := &rentalworker.LimitsWorker{
 		Pool: pool, Rental: rentalSvc, Alerts: &alertspg.AlertRepo{Pool: pool},
@@ -173,7 +176,7 @@ func main() {
 		Pool: pool, Store: schoolSvc, Alerts: alertRepo, Bus: publishBus, Push: schoolPush, Log: log,
 	}
 	schoolArrivalW := &schoolworker.ArrivalWorker{
-		Pool: pool, Store: schoolSvc, Bus: publishBus, Push: schoolPush, Log: log,
+		Pool: pool, Store: schoolSvc, Bus: publishBus, Push: schoolPush, Log: log, Routing: router,
 	}
 
 	handlers := []struct {
@@ -232,6 +235,7 @@ func main() {
 				eventbus.TypePODSubmitted:          {},
 				eventbus.TypeDVIRSubmitted:         {},
 				eventbus.TypeDVIRFailed:            {},
+				eventbus.TypeRouteDeviated:         {},
 				eventbus.TypeSchoolMissedPickup:    {},
 				eventbus.TypeSchoolArrivalImminent: {},
 				eventbus.TypeSchoolRouteDeviated:   {},
@@ -263,6 +267,13 @@ func main() {
 				eventbus.TypePositionReceived: {},
 			},
 			fn: etaW.Handle,
+		},
+		{
+			name: dispatchworker.ConsumerDetour,
+			accept: map[eventbus.Type]struct{}{
+				eventbus.TypePositionReceived: {},
+			},
+			fn: detourW.Handle,
 		},
 		{
 			name: rentalworker.ConsumerRentalLimits,

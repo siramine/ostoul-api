@@ -25,6 +25,7 @@ func (w *NotificationWorker) Handle(ctx context.Context, evt eventbus.Envelope) 
 		eventbus.TypeJobCreated, eventbus.TypeJobAssigned, eventbus.TypeJobLate, eventbus.TypeJobStatusChanged,
 		eventbus.TypeStopArrived, eventbus.TypeStopArriveSuggested, eventbus.TypeStopCompleted,
 		eventbus.TypePODSubmitted, eventbus.TypeDVIRSubmitted, eventbus.TypeDVIRFailed,
+		eventbus.TypeRouteDeviated,
 		eventbus.TypeSchoolMissedPickup, eventbus.TypeSchoolArrivalImminent, eventbus.TypeSchoolRouteDeviated,
 		eventbus.TypeSchoolSOS, eventbus.TypeSchoolStudentBoarded, eventbus.TypeSchoolStudentAlighted:
 	default:
@@ -96,6 +97,14 @@ func describe(evt eventbus.Envelope) (title, body, sourceID string) {
 		title = "Job stop late"
 		body = fmt.Sprintf("Job %s stop %s is past window", jobID, stopID)
 		sourceID = jobID
+	case eventbus.TypeRouteDeviated:
+		title = "Route deviation"
+		body = fmt.Sprintf("Vehicle %s left planned corridor on job %s", vehicleID, jobID)
+		if aid, _ := evt.Payload["alertId"].(string); aid != "" {
+			sourceID = aid
+		} else {
+			sourceID = jobID
+		}
 	case eventbus.TypeJobStatusChanged:
 		to, _ := evt.Payload["to"].(string)
 		title = "Job status"

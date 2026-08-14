@@ -1,4 +1,4 @@
-.PHONY: run run-api run-ingest run-ingest-http run-worker test tidy lint compose-up compose-down compose-logs compose-sim compose-sim-heavy compose-sim-stress compose-prod-config compose-osrm fmt vet migrate seed seed-heavy bootstrap purge-dev-seed simulate simulate-heavy dlq reset-telemetry prune-telemetry test-integration check-boundaries smoke-traccar smoke-security smoke-pilot load-acceptance backup-restore-drill staging-a10 osrm-build osrm-up osrm-down
+.PHONY: run run-api run-ingest run-ingest-http run-worker test tidy lint compose-up compose-down compose-logs compose-sim compose-sim-heavy compose-sim-stress compose-prod-config compose-osrm fmt vet migrate seed seed-heavy bootstrap purge-dev-seed simulate simulate-heavy dlq reset-telemetry prune-telemetry test-integration check-boundaries smoke-traccar smoke-security smoke-pilot load-acceptance backup-restore-drill staging-a10 osrm-build osrm-build-truck osrm-build-bus osrm-up osrm-down
 
 run: run-api
 
@@ -46,6 +46,7 @@ else
 endif
 
 # Build OSRM MLD graph from data/osm/morocco-*.osm.pbf (Docker; ~10–30+ min, multi-GB disk).
+# Default profile: /opt/car.lua. Custom: make osrm-build-truck / osrm-build-bus (deploy/osrm/*.lua).
 OSRM_STEM ?= morocco-260813
 OSRM_IMG ?= ghcr.io/project-osrm/osrm-backend:v5.27.1
 osrm-build:
@@ -57,6 +58,34 @@ ifeq ($(OS),Windows_NT)
 else
 	@if [ ! -f data/osm/$(OSRM_STEM).osm.pbf ]; then echo "missing data/osm/$(OSRM_STEM).osm.pbf"; exit 1; fi
 	docker run --rm -t -v "$(CURDIR)/data/osm:/data" $(OSRM_IMG) osrm-extract -p /opt/car.lua /data/$(OSRM_STEM).osm.pbf
+	docker run --rm -t -v "$(CURDIR)/data/osm:/data" $(OSRM_IMG) osrm-partition /data/$(OSRM_STEM).osrm
+	docker run --rm -t -v "$(CURDIR)/data/osm:/data" $(OSRM_IMG) osrm-customize /data/$(OSRM_STEM).osrm
+endif
+
+# HGV dimensions (deploy/osrm/truck.lua). Keep OSTOUL_OSRM_PROFILE=driving after rebuild.
+osrm-build-truck:
+ifeq ($(OS),Windows_NT)
+	@if not exist data\osm\$(OSRM_STEM).osm.pbf (echo missing data/osm/$(OSRM_STEM).osm.pbf & exit /b 1)
+	docker run --rm -t -v "$(CURDIR)/data/osm:/data" -v "$(CURDIR)/deploy/osrm:/opt/ostoul" $(OSRM_IMG) osrm-extract -p /opt/ostoul/truck.lua /data/$(OSRM_STEM).osm.pbf
+	docker run --rm -t -v "$(CURDIR)/data/osm:/data" $(OSRM_IMG) osrm-partition /data/$(OSRM_STEM).osrm
+	docker run --rm -t -v "$(CURDIR)/data/osm:/data" $(OSRM_IMG) osrm-customize /data/$(OSRM_STEM).osrm
+else
+	@if [ ! -f data/osm/$(OSRM_STEM).osm.pbf ]; then echo "missing data/osm/$(OSRM_STEM).osm.pbf"; exit 1; fi
+	docker run --rm -t -v "$(CURDIR)/data/osm:/data" -v "$(CURDIR)/deploy/osrm:/opt/ostoul" $(OSRM_IMG) osrm-extract -p /opt/ostoul/truck.lua /data/$(OSRM_STEM).osm.pbf
+	docker run --rm -t -v "$(CURDIR)/data/osm:/data" $(OSRM_IMG) osrm-partition /data/$(OSRM_STEM).osrm
+	docker run --rm -t -v "$(CURDIR)/data/osm:/data" $(OSRM_IMG) osrm-customize /data/$(OSRM_STEM).osrm
+endif
+
+# Bus / coach dimensions (deploy/osrm/bus.lua).
+osrm-build-bus:
+ifeq ($(OS),Windows_NT)
+	@if not exist data\osm\$(OSRM_STEM).osm.pbf (echo missing data/osm/$(OSRM_STEM).osm.pbf & exit /b 1)
+	docker run --rm -t -v "$(CURDIR)/data/osm:/data" -v "$(CURDIR)/deploy/osrm:/opt/ostoul" $(OSRM_IMG) osrm-extract -p /opt/ostoul/bus.lua /data/$(OSRM_STEM).osm.pbf
+	docker run --rm -t -v "$(CURDIR)/data/osm:/data" $(OSRM_IMG) osrm-partition /data/$(OSRM_STEM).osrm
+	docker run --rm -t -v "$(CURDIR)/data/osm:/data" $(OSRM_IMG) osrm-customize /data/$(OSRM_STEM).osrm
+else
+	@if [ ! -f data/osm/$(OSRM_STEM).osm.pbf ]; then echo "missing data/osm/$(OSRM_STEM).osm.pbf"; exit 1; fi
+	docker run --rm -t -v "$(CURDIR)/data/osm:/data" -v "$(CURDIR)/deploy/osrm:/opt/ostoul" $(OSRM_IMG) osrm-extract -p /opt/ostoul/bus.lua /data/$(OSRM_STEM).osm.pbf
 	docker run --rm -t -v "$(CURDIR)/data/osm:/data" $(OSRM_IMG) osrm-partition /data/$(OSRM_STEM).osrm
 	docker run --rm -t -v "$(CURDIR)/data/osm:/data" $(OSRM_IMG) osrm-customize /data/$(OSRM_STEM).osrm
 endif

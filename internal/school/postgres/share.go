@@ -227,15 +227,12 @@ func (s *Service) buildStudentLive(ctx context.Context, tenantID, studentID stri
 					Lat: slat, Lng: slng, UpdatedAt: updated, PrecisionM: precision,
 				}
 				if out.Target != nil && out.Target.Lat != nil && out.Target.Lng != nil {
-					dist := school.HaversineM(slat, slng, *out.Target.Lat, *out.Target.Lng)
+					dist, eta, src := school.EstimateApproach(
+						ctx, s.Routing, slat, slng, *out.Target.Lat, *out.Target.Lng, pos.SpeedKmh, time.Now().UTC(),
+					)
 					out.DistanceM = &dist
-					speed := pos.SpeedKmh
-					if speed < 5 {
-						speed = 20
-					}
-					etaSec := dist / (speed * 1000.0 / 3600.0)
-					eta := time.Now().UTC().Add(time.Duration(etaSec) * time.Second)
 					out.EtaAt = &eta
+					out.EtaSource = src
 				}
 			}
 		}

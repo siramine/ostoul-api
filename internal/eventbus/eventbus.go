@@ -29,6 +29,7 @@ const (
 	TypeStopCompleted       Type = "stop.completed"
 	TypePODSubmitted        Type = "pod.submitted"
 	TypeJobLate             Type = "job.late"
+	TypeRouteDeviated       Type = "route.deviated"
 	TypeDVIRSubmitted       Type = "dvir.submitted"
 	TypeDVIRFailed          Type = "dvir.failed"
 	TypeFuelLogged          Type = "fuel.logged"
