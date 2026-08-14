@@ -34,6 +34,40 @@ type PositionUpdate struct {
 	OccurredAt time.Time
 }
 
+// sensorChannelValues maps O13 CC0 / W7 probe aliases onto VCS typed columns (nil = leave previous).
+type sensorChannels struct {
+	fuelPct      *float64
+	fuelAt       *time.Time
+	tempC        *float64
+	tempAt       *time.Time
+	humidityPct  *float64
+	humidityAt   *time.Time
+	doorOpen     *bool
+	doorAt       *time.Time
+	engineHours  *float64
+	hoursAt      *time.Time
+}
+
+func sensorChannelValues(attrs map[string]any, at time.Time) sensorChannels {
+	var s sensorChannels
+	if s.fuelPct = telemetry.FuelLevelPct(attrs); s.fuelPct != nil {
+		s.fuelAt = &at
+	}
+	if s.tempC = telemetry.TempC(attrs); s.tempC != nil {
+		s.tempAt = &at
+	}
+	if s.humidityPct = telemetry.HumidityPct(attrs); s.humidityPct != nil {
+		s.humidityAt = &at
+	}
+	if s.doorOpen = telemetry.DoorOpen(attrs); s.doorOpen != nil {
+		s.doorAt = &at
+	}
+	if s.engineHours = telemetry.EngineHours(attrs); s.engineHours != nil {
+		s.hoursAt = &at
+	}
+	return s
+}
+
 // diagnosticValues maps known Traccar (and vendor IO) attribute aliases into VCS columns.
 // Prefer Traccar canonical keys (batteryLevel, rssi, sat, charge, power) over raw ioN.
 // Traccar "battery" is volts — never treated as battery_pct.
@@ -284,11 +318,7 @@ func (s *StateStore) ApplyPositionsInTxIngest(ctx context.Context, tx pgx.Tx, in
 			}
 		}
 		extPower, batteryPct, gsmSignal, satellites, gpsAccuracy, diagAt := diagnosticValues(in.Attributes, at)
-		fuelPct := telemetry.FuelLevelPct(in.Attributes)
-		var fuelAt *time.Time
-		if fuelPct != nil {
-			fuelAt = &at
-		}
+		sens := sensorChannelValues(in.Attributes, at)
 		kind, summary := presenceDiagnosticKind(vehicles.PresenceOnline)
 		b.Queue(`
 			WITH prev AS (
@@ -300,8 +330,11 @@ func (s *StateStore) ApplyPositionsInTxIngest(ctx context.Context, tx pgx.Tx, in
 				INSERT INTO vehicle_current_state (
 					vehicle_id, tenant_id, presence, motion, device_id, lat, lng, speed_kmh, ignition, heading,
 					attributes, last_event_at, last_position_at, last_online_at, ext_power, battery_pct, gsm_signal,
-					satellites, gps_accuracy_m, diag_updated_at, fuel_level_pct, fuel_level_updated_at, updated_at
-				) VALUES ($1,$2,'online',$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$11,$12,$13,$14,$15,$16,$17,$18,$19,now())
+					satellites, gps_accuracy_m, diag_updated_at, fuel_level_pct, fuel_level_updated_at,
+					temp_c, temp_updated_at, humidity_pct, humidity_updated_at, door_open, door_open_updated_at,
+					engine_hours, engine_hours_updated_at, updated_at
+				) VALUES ($1,$2,'online',$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$11,$12,$13,$14,$15,$16,$17,$18,$19,
+					$20,$21,$22,$23,$24,$25,$26,$27,now())
 				ON CONFLICT (vehicle_id) DO UPDATE SET
 					presence = 'online',
 					motion = EXCLUDED.motion,
@@ -323,19 +356,29 @@ func (s *StateStore) ApplyPositionsInTxIngest(ctx context.Context, tx pgx.Tx, in
 					diag_updated_at = COALESCE(EXCLUDED.diag_updated_at, vehicle_current_state.diag_updated_at),
 					fuel_level_pct = COALESCE(EXCLUDED.fuel_level_pct, vehicle_current_state.fuel_level_pct),
 					fuel_level_updated_at = COALESCE(EXCLUDED.fuel_level_updated_at, vehicle_current_state.fuel_level_updated_at),
+					temp_c = COALESCE(EXCLUDED.temp_c, vehicle_current_state.temp_c),
+					temp_updated_at = COALESCE(EXCLUDED.temp_updated_at, vehicle_current_state.temp_updated_at),
+					humidity_pct = COALESCE(EXCLUDED.humidity_pct, vehicle_current_state.humidity_pct),
+					humidity_updated_at = COALESCE(EXCLUDED.humidity_updated_at, vehicle_current_state.humidity_updated_at),
+					door_open = COALESCE(EXCLUDED.door_open, vehicle_current_state.door_open),
+					door_open_updated_at = COALESCE(EXCLUDED.door_open_updated_at, vehicle_current_state.door_open_updated_at),
+					engine_hours = COALESCE(EXCLUDED.engine_hours, vehicle_current_state.engine_hours),
+					engine_hours_updated_at = COALESCE(EXCLUDED.engine_hours_updated_at, vehicle_current_state.engine_hours_updated_at),
 					updated_at = now()
 				WHERE vehicle_current_state.last_position_at IS NULL
 				   OR EXCLUDED.last_position_at > vehicle_current_state.last_position_at
 				RETURNING vehicle_id, tenant_id, COALESCE(device_id, '') AS device_id
 			)
 			INSERT INTO device_diagnostic_events (id, tenant_id, device_id, vehicle_id, at, kind, summary, attrs)
-			SELECT $20, upd.tenant_id, upd.device_id, upd.vehicle_id, $11, $21, $22,
+			SELECT $28, upd.tenant_id, upd.device_id, upd.vehicle_id, $11, $29, $30,
 				jsonb_build_object('from', COALESCE(prev.presence, ''), 'to', 'online')
 			FROM upd
 			LEFT JOIN prev ON true
 			WHERE COALESCE(prev.presence, '') IS DISTINCT FROM 'online'`,
 			in.VehicleID, in.TenantID, motion, in.DeviceID, in.Lat, in.Lng, in.SpeedKmh, in.Ignition, in.Heading, attrs, at,
-			extPower, batteryPct, gsmSignal, satellites, gpsAccuracy, diagAt, fuelPct, fuelAt,
+			extPower, batteryPct, gsmSignal, satellites, gpsAccuracy, diagAt,
+			sens.fuelPct, sens.fuelAt, sens.tempC, sens.tempAt, sens.humidityPct, sens.humidityAt,
+			sens.doorOpen, sens.doorAt, sens.engineHours, sens.hoursAt,
 			ids.New("dde"), kind, summary,
 		)
 		queued++
@@ -369,11 +412,7 @@ func (s *StateStore) applyPositionInTx(ctx context.Context, tx pgx.Tx, in Positi
 		}
 	}
 	extPower, batteryPct, gsmSignal, satellites, gpsAccuracy, diagAt := diagnosticValues(in.Attributes, at)
-	fuelPct := telemetry.FuelLevelPct(in.Attributes)
-	var fuelAt *time.Time
-	if fuelPct != nil {
-		fuelAt = &at
-	}
+	sens := sensorChannelValues(in.Attributes, at)
 
 	override := vehicles.Status("")
 	var prevPresence vehicles.Presence
@@ -399,8 +438,11 @@ func (s *StateStore) applyPositionInTx(ctx context.Context, tx pgx.Tx, in Positi
 		INSERT INTO vehicle_current_state (
 			vehicle_id, tenant_id, presence, motion, device_id, lat, lng, speed_kmh, ignition, heading,
 			attributes, last_event_at, last_position_at, last_online_at, ext_power, battery_pct, gsm_signal,
-			satellites, gps_accuracy_m, diag_updated_at, fuel_level_pct, fuel_level_updated_at, updated_at
-		) VALUES ($1,$2,'online',$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$11,$12,$13,$14,$15,$16,$17,$18,$19,now())
+			satellites, gps_accuracy_m, diag_updated_at, fuel_level_pct, fuel_level_updated_at,
+			temp_c, temp_updated_at, humidity_pct, humidity_updated_at, door_open, door_open_updated_at,
+			engine_hours, engine_hours_updated_at, updated_at
+		) VALUES ($1,$2,'online',$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$11,$12,$13,$14,$15,$16,$17,$18,$19,
+			$20,$21,$22,$23,$24,$25,$26,$27,now())
 		ON CONFLICT (vehicle_id) DO UPDATE SET
 			presence = 'online',
 			motion = EXCLUDED.motion,
@@ -422,12 +464,22 @@ func (s *StateStore) applyPositionInTx(ctx context.Context, tx pgx.Tx, in Positi
 			diag_updated_at = COALESCE(EXCLUDED.diag_updated_at, vehicle_current_state.diag_updated_at),
 			fuel_level_pct = COALESCE(EXCLUDED.fuel_level_pct, vehicle_current_state.fuel_level_pct),
 			fuel_level_updated_at = COALESCE(EXCLUDED.fuel_level_updated_at, vehicle_current_state.fuel_level_updated_at),
+			temp_c = COALESCE(EXCLUDED.temp_c, vehicle_current_state.temp_c),
+			temp_updated_at = COALESCE(EXCLUDED.temp_updated_at, vehicle_current_state.temp_updated_at),
+			humidity_pct = COALESCE(EXCLUDED.humidity_pct, vehicle_current_state.humidity_pct),
+			humidity_updated_at = COALESCE(EXCLUDED.humidity_updated_at, vehicle_current_state.humidity_updated_at),
+			door_open = COALESCE(EXCLUDED.door_open, vehicle_current_state.door_open),
+			door_open_updated_at = COALESCE(EXCLUDED.door_open_updated_at, vehicle_current_state.door_open_updated_at),
+			engine_hours = COALESCE(EXCLUDED.engine_hours, vehicle_current_state.engine_hours),
+			engine_hours_updated_at = COALESCE(EXCLUDED.engine_hours_updated_at, vehicle_current_state.engine_hours_updated_at),
 			updated_at = now()
 		WHERE vehicle_current_state.last_position_at IS NULL
 		   OR EXCLUDED.last_position_at > vehicle_current_state.last_position_at
 		RETURNING presence, motion, COALESCE(override_status, '')`,
 		in.VehicleID, in.TenantID, motion, in.DeviceID, in.Lat, in.Lng, in.SpeedKmh, in.Ignition, in.Heading, attrs, at,
-		extPower, batteryPct, gsmSignal, satellites, gpsAccuracy, diagAt, fuelPct, fuelAt,
+		extPower, batteryPct, gsmSignal, satellites, gpsAccuracy, diagAt,
+		sens.fuelPct, sens.fuelAt, sens.tempC, sens.tempAt, sens.humidityPct, sens.humidityAt,
+		sens.doorOpen, sens.doorAt, sens.engineHours, sens.hoursAt,
 	).Scan(&gotPresence, &gotMotion, &gotOverride)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

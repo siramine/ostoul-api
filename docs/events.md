@@ -113,6 +113,47 @@ Listed for design lock. **Do not** add `internal/eventbus` constants until the f
 
 **Phone GPS:** reuse existing `position.received` (Pipeline `Producer: "ingestion"`); set `Attributes.source=mobile_driver`. No separate phone-position event type.
 
+## Planned (O13 verticals)
+
+Listed for design lock. **Do not** add `internal/eventbus` constants until the first producer PR for each type. Feature docs: [cold-chain.md](features/cold-chain.md), [construction-equipment.md](features/construction-equipment.md), [waste-municipal.md](features/waste-municipal.md), [field-service.md](features/field-service.md). Parent: [o13-verticals-implementation-plan.md](o13-verticals-implementation-plan.md).
+
+### Cold-chain
+
+| Type | Producer | Intended consumers | Payload (sketch) | Status |
+|------|----------|--------------------|------------------|--------|
+| `coldchain.excursion_started` | coldchain-eval worker | alerts, notifications | `excursionId`, `vehicleId`, `channel`, `min`, `max`, `observed` | implemented (CC1) |
+| `coldchain.excursion_ended` | coldchain-eval worker | notifications, reports | `excursionId`, `vehicleId`, `channel`, `endedAt` | implemented (CC1) |
+| `coldchain.sensor_disconnected` | coldchain-eval worker | alerts | `vehicleId`, `channel`, `silentForSec` | implemented (CC1) |
+| `coldchain.door_open` | coldchain-eval worker | alerts | `vehicleId`, `at`, `tempC` | implemented (CC1; tempC CC2) |
+| `coldchain.calibration_due` | coldchain API / hourly ticker | alerts, notifications | `calibrationId`, `vehicleId`, `dueAt` | implemented (CC4) |
+
+### Construction
+
+| Type | Producer | Intended consumers | Payload (sketch) | Status |
+|------|----------|--------------------|------------------|--------|
+| `construction.hours_updated` | construction-hours worker | maintenance hooks | `vehicleId`, `hours`, `source`, `delta` | planned |
+| `construction.after_hours_movement` | construction-site worker | alerts, notifications | `vehicleId`, `siteId?`, `at` | planned |
+| `construction.unauthorized_exit` | construction-site worker | alerts | `vehicleId`, `siteId`, `geofenceId` | planned |
+| `construction.excessive_idle` | construction-site / alerts | alerts | `vehicleId`, `idleSec` | planned |
+
+### Waste
+
+| Type | Producer | Intended consumers | Payload (sketch) | Status |
+|------|----------|--------------------|------------------|--------|
+| `waste.run_started` | waste API | notifications | `runId`, `routeId`, `vehicleId` | planned |
+| `waste.stop_serviced` | waste API / waste-progress | progress UI | `runId`, `stopId`, `vehicleId` | planned |
+| `waste.stop_missed` | waste-progress worker | alerts, reports | `runId`, `stopId` | planned |
+| `waste.run_completed` | waste API | reports | `runId`, `routeId` | planned |
+| `waste.route_incomplete` | waste API / worker | alerts, notifications | `runId`, `missCount` | planned |
+
+### Field service
+
+| Type | Producer | Intended consumers | Payload (sketch) | Status |
+|------|----------|--------------------|------------------|--------|
+| `fieldservice.job_created` | fieldservice API | analytics | `jobId`, `presetId?` | planned |
+| `fieldservice.sla_breached` | fieldservice-sla worker | alerts, notifications | `jobId`, `slaDueAt` | planned |
+| `fieldservice.sla_rescued` | fieldservice API / worker | reports | `jobId`, `completedAt` | planned |
+
 ## Dead-letter handling
 
 - Interface: `eventbus.DeadLetterStore` (Postgres `event_dlq` is system of record)

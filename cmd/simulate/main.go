@@ -30,9 +30,9 @@ import (
 )
 
 type simDevice struct {
-	OstoulDeviceID  string
-	VehicleID       string
-	Plate           string
+	OstoulDeviceID string
+	VehicleID      string
+	Plate          string
 	// Profile is fixed sim behavior (moving/idling/…), not live vehicles.status.
 	Profile         string
 	IMEI            string
@@ -49,6 +49,21 @@ type simDevice struct {
 	FuelPct         float64
 	Sat             int
 	PosSeq          int64
+
+	// Vertical sensor state (cold-chain / construction-prep).
+	ColdChain   bool
+	TempTarget  float64 // setpoint center (°C)
+	TempC       float64
+	HumidityPct float64
+	DoorOpen    bool
+	DoorUntil   time.Time
+	Excursion   bool // periodically push temp outside threshold
+	EngineHours float64
+	HasEngineH  bool
+
+	// Optional OSRM road-following (when OSTOUL_SIM_OSRM_URL is set).
+	route          *routePath
+	routeFailUntil time.Time
 }
 
 func main() {
@@ -125,6 +140,8 @@ func main() {
 		IdleConnTimeout:     90 * time.Second,
 	}
 	client := &http.Client{Timeout: 15 * time.Second, Transport: transport}
+	osrmURL := getenv("OSTOUL_SIM_OSRM_URL", "")
+	router := newOSRMRouter(osrmURL, client)
 	log.Info("device simulator started",
 		"devices", len(devices),
 		"interval", interval.String(),
@@ -132,8 +149,15 @@ func main() {
 		"workers", workers,
 		"protocol", "osmand",
 		"osmand", osmandURL,
+		"osrm", osrmURL,
+		"roadFollow", router != nil,
+		"coldChain", countColdChain(devices),
+		"engineHours", countEngineHours(devices),
 		"targetPosPerSec", float64(len(devices))/interval.Seconds(),
 	)
+	if router == nil {
+		log.Info("road follow off — set OSTOUL_SIM_OSRM_URL after make osrm-build / osrm-up")
+	}
 	if len(devices) >= 500 && interval <= 5*time.Second {
 		log.Info("scale envelope active", "slo", "500 devices @ 5s ≈ 100 pos/s")
 	}
@@ -142,14 +166,14 @@ func main() {
 	defer ticker.Stop()
 
 	// Immediate first tick.
-	tick(ctx, log, client, devices, interval, osmandURL, heavy, workers)
+	tick(ctx, log, client, router, devices, interval, osmandURL, heavy, workers)
 	for {
 		select {
 		case <-ctx.Done():
 			log.Info("simulator stopped")
 			return
 		case <-ticker.C:
-			tick(ctx, log, client, devices, interval, osmandURL, heavy, workers)
+			tick(ctx, log, client, router, devices, interval, osmandURL, heavy, workers)
 		}
 	}
 }
@@ -158,6 +182,7 @@ func tick(
 	ctx context.Context,
 	log *slog.Logger,
 	client *http.Client,
+	router *osrmRouter,
 	devices []*simDevice,
 	interval time.Duration,
 	osmandURL string,
@@ -166,9 +191,9 @@ func tick(
 ) {
 	now := time.Now().UTC()
 	started := time.Now()
-	// Advance all devices before IO so motion stays deterministic under concurrency.
+	// Advance all devices before OsmAnd IO so motion stays consistent under concurrency.
 	for _, d := range devices {
-		advance(d, interval, now)
+		advance(ctx, d, interval, now, router)
 	}
 
 	var okOsm, fail atomic.Int64
@@ -224,6 +249,10 @@ func tick(
 }
 
 func loadDevices(ctx context.Context, pool *pgxpool.Pool) ([]*simDevice, error) {
+	coldSet, err := loadColdChainVehicles(ctx, pool)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := pool.Query(ctx, `
 		SELECT d.id, COALESCE(d.vehicle_id, ''), COALESCE(v.plate, ''),
 		       COALESCE(v.status, 'moving'),
@@ -232,7 +261,10 @@ func loadDevices(ctx context.Context, pool *pgxpool.Pool) ([]*simDevice, error) 
 		       COALESCE(p.speed_kmh, 0), COALESCE(p.heading, 90), COALESCE(p.altitude_m, 40),
 		       COALESCE(p.ignition, false),
 		       COALESCE((p.attributes->>'fuel')::float8, 50),
-		       COALESCE((p.attributes->>'odometer')::float8, 50000)
+		       COALESCE((p.attributes->>'odometer')::float8, 50000),
+		       COALESCE((p.attributes->>'temp')::float8, (p.attributes->>'tempC')::float8, (p.attributes->>'temperature')::float8),
+		       COALESCE((p.attributes->>'humidity')::float8, (p.attributes->>'humidity_pct')::float8),
+		       COALESCE((p.attributes->>'engineHours')::float8, (p.attributes->>'engine_hours')::float8)
 		FROM devices d
 		LEFT JOIN device_mappings m ON m.ostoul_device_id = d.id
 		LEFT JOIN vehicles v ON v.id = d.vehicle_id
@@ -243,7 +275,7 @@ func loadDevices(ctx context.Context, pool *pgxpool.Pool) ([]*simDevice, error) 
 			ORDER BY recorded_at DESC
 			LIMIT 1
 		) p ON true
-		WHERE d.id LIKE 'seed_%'
+		WHERE d.id LIKE 'seed_%' AND COALESCE(d.kind, 'hardware') = 'hardware'
 		ORDER BY d.id`)
 	if err != nil {
 		return nil, err
@@ -256,11 +288,13 @@ func loadDevices(ctx context.Context, pool *pgxpool.Pool) ([]*simDevice, error) 
 	for rows.Next() {
 		var d simDevice
 		var status string
+		var tempAttr, humAttr, hoursAttr *float64
 		if err := rows.Scan(
 			&d.OstoulDeviceID, &d.VehicleID, &d.Plate, &status,
 			&d.IMEI, &d.Serial, &d.TraccarDeviceID,
 			&d.Lat, &d.Lng, &d.SpeedKmh, &d.Heading, &d.AltitudeM,
 			&d.Ignition, &d.FuelPct, &d.OdometerKm,
+			&tempAttr, &humAttr, &hoursAttr,
 		); err != nil {
 			return nil, err
 		}
@@ -272,10 +306,106 @@ func loadDevices(ctx context.Context, pool *pgxpool.Pool) ([]*simDevice, error) 
 		if (d.Profile == "moving" || d.Profile == "critical") && d.SpeedKmh < 15 {
 			d.SpeedKmh = 45 + float64(i%40)
 		}
+		if coldSet[d.VehicleID] {
+			applyColdChainSim(&d, tempAttr, humAttr)
+		}
+		if hoursAttr != nil {
+			d.EngineHours = *hoursAttr
+			d.HasEngineH = true
+		} else if seedHasEngineHours(d.VehicleID) {
+			d.EngineHours = 8200 + float64(i)*37.5
+			d.HasEngineH = true
+		}
 		i++
 		out = append(out, &d)
 	}
 	return out, rows.Err()
+}
+
+func loadColdChainVehicles(ctx context.Context, pool *pgxpool.Pool) (map[string]bool, error) {
+	out := map[string]bool{}
+	rows, err := pool.Query(ctx, `
+		SELECT DISTINCT vehicle_id FROM coldchain_channels
+		WHERE tenant_id = 'org_atlas' AND enabled AND vehicle_id LIKE 'seed_%'`)
+	if err != nil {
+		// Table may not exist on older DBs — fall back to curated IDs.
+		if strings.Contains(err.Error(), "coldchain_channels") {
+			for _, id := range []string{"seed_veh_2", "seed_veh_8"} {
+				out[id] = true
+			}
+			return out, nil
+		}
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(out) == 0 {
+		for _, id := range []string{"seed_veh_2", "seed_veh_8"} {
+			out[id] = true
+		}
+	}
+	return out, nil
+}
+
+func applyColdChainSim(d *simDevice, tempAttr, humAttr *float64) {
+	d.ColdChain = true
+	switch d.VehicleID {
+	case "seed_veh_8":
+		d.TempTarget = -17.5
+	default:
+		d.TempTarget = 4.0
+	}
+	if tempAttr != nil {
+		d.TempC = *tempAttr
+	} else {
+		d.TempC = d.TempTarget
+	}
+	if humAttr != nil {
+		d.HumidityPct = *humAttr
+	} else if d.TempTarget < 0 {
+		d.HumidityPct = 38
+	} else {
+		d.HumidityPct = 62
+	}
+	d.DoorOpen = false
+}
+
+func seedHasEngineHours(vehicleID string) bool {
+	switch vehicleID {
+	case "seed_veh_3", "seed_veh_5", "seed_veh_6", "seed_veh_8":
+		return true
+	default:
+		return false
+	}
+}
+
+func countColdChain(devices []*simDevice) int {
+	n := 0
+	for _, d := range devices {
+		if d.ColdChain {
+			n++
+		}
+	}
+	return n
+}
+
+func countEngineHours(devices []*simDevice) int {
+	n := 0
+	for _, d := range devices {
+		if d.HasEngineH {
+			n++
+		}
+	}
+	return n
 }
 
 // seedSimProfile picks fixed simulator behavior.
@@ -344,7 +474,8 @@ func syncMappings(ctx context.Context, pool *pgxpool.Pool, cfg config.Config) (i
 	}
 	rows, err := pool.Query(ctx, `
 		SELECT d.id, d.tenant_id FROM devices d
-		WHERE d.id LIKE 'seed_%' ORDER BY d.id`)
+		WHERE d.id LIKE 'seed_%' AND COALESCE(d.kind, 'hardware') = 'hardware'
+		ORDER BY d.id`)
 	if err != nil {
 		return 0, err
 	}
@@ -395,7 +526,7 @@ func syncMappings(ctx context.Context, pool *pgxpool.Pool, cfg config.Config) (i
 	return int(synced.Load()), firstErr
 }
 
-func advance(d *simDevice, dt time.Duration, now time.Time) {
+func advance(ctx context.Context, d *simDevice, dt time.Duration, now time.Time, router *osrmRouter) {
 	d.PosSeq++
 	status := strings.ToLower(d.Profile)
 	hours := dt.Hours()
@@ -408,6 +539,7 @@ func advance(d *simDevice, dt time.Duration, now time.Time) {
 		// Rare heartbeat: mostly silent motion-wise.
 		d.SpeedKmh = 0
 		d.Ignition = false
+		d.route = nil
 		d.Lat += (rand.Float64() - 0.5) * 0.00002
 		d.Lng += (rand.Float64() - 0.5) * 0.00002
 		d.BatteryPct = math.Max(5, d.BatteryPct-0.002)
@@ -415,6 +547,7 @@ func advance(d *simDevice, dt time.Duration, now time.Time) {
 	case "parked", "maintenance":
 		d.SpeedKmh = 0
 		d.Ignition = status == "maintenance"
+		d.route = nil
 		d.Lat += (rand.Float64() - 0.5) * 0.00001
 		d.Lng += (rand.Float64() - 0.5) * 0.00001
 		d.BatteryPct = math.Min(100, d.BatteryPct+0.01) // plugged / resting
@@ -422,6 +555,7 @@ func advance(d *simDevice, dt time.Duration, now time.Time) {
 	case "idling":
 		d.SpeedKmh = rand.Float64() * 1.5
 		d.Ignition = true
+		d.route = nil
 		d.Lat += (rand.Float64() - 0.5) * 0.00003
 		d.Lng += (rand.Float64() - 0.5) * 0.00003
 		d.Heading = math.Mod(d.Heading+float64(rand.Intn(5)-2)+360, 360)
@@ -438,9 +572,22 @@ func advance(d *simDevice, dt time.Duration, now time.Time) {
 			d.SpeedKmh = clamp(d.SpeedKmh+15, 40, 130) // overspeed-ish for alerts
 		}
 		d.Ignition = true
-		d.Heading = math.Mod(d.Heading+(rand.Float64()-0.5)*18+360, 360)
 		distKm := d.SpeedKmh * hours
-		d.Lat, d.Lng = destination(d.Lat, d.Lng, d.Heading, distKm)
+		if router != nil {
+			d.ensureRoute(ctx, router, now)
+			if d.stepAlongRoute(distKm) {
+				// GPS jitter on the road polyline.
+				d.Lat += (rand.Float64() - 0.5) * 0.00002
+				d.Lng += (rand.Float64() - 0.5) * 0.00002
+			} else {
+				// OSRM unavailable / between routes — keep prior synthetic motion.
+				d.Heading = math.Mod(d.Heading+(rand.Float64()-0.5)*18+360, 360)
+				d.Lat, d.Lng = destination(d.Lat, d.Lng, d.Heading, distKm)
+			}
+		} else {
+			d.Heading = math.Mod(d.Heading+(rand.Float64()-0.5)*18+360, 360)
+			d.Lat, d.Lng = destination(d.Lat, d.Lng, d.Heading, distKm)
+		}
 		d.OdometerKm += distKm
 		d.AltitudeM = clamp(d.AltitudeM+(rand.Float64()-0.5)*3, 5, 250)
 		d.BatteryPct = math.Max(15, d.BatteryPct-0.02)
@@ -448,7 +595,49 @@ func advance(d *simDevice, dt time.Duration, now time.Time) {
 		d.Sat = 9 + rand.Intn(5)
 	}
 
-	_ = now
+	if d.HasEngineH && d.Ignition {
+		d.EngineHours += hours
+	}
+	advanceColdChain(d, now)
+}
+
+func advanceColdChain(d *simDevice, now time.Time) {
+	if !d.ColdChain {
+		return
+	}
+	// Occasional door-open windows (delivery stops).
+	if d.DoorOpen && now.After(d.DoorUntil) {
+		d.DoorOpen = false
+	}
+	if !d.DoorOpen && rand.Float64() < 0.02 {
+		d.DoorOpen = true
+		d.DoorUntil = now.Add(time.Duration(20+rand.Intn(40)) * time.Second)
+	}
+	// Brief out-of-range bursts so excursion worker can open alerts locally.
+	if !d.Excursion && rand.Float64() < 0.015 {
+		d.Excursion = true
+	} else if d.Excursion && rand.Float64() < 0.08 {
+		d.Excursion = false
+	}
+
+	target := d.TempTarget
+	if d.DoorOpen {
+		if target < 0 {
+			target += 4
+		} else {
+			target += 3
+		}
+	}
+	if d.Excursion {
+		if target < 0 {
+			target = -12 // above frozen max (-15)
+		} else {
+			target = 11 // above chilled max (8)
+		}
+	}
+	d.TempC += (target - d.TempC) * 0.25
+	d.TempC += (rand.Float64() - 0.5) * 0.15
+	d.HumidityPct = clamp(d.HumidityPct+(rand.Float64()-0.5)*1.2, 15, 90)
 }
 
 func sendOsmAnd(ctx context.Context, client *http.Client, base string, d *simDevice, now time.Time) error {
@@ -467,12 +656,29 @@ func sendOsmAnd(ctx context.Context, client *http.Client, base string, d *simDev
 	q.Set("accuracy", fmt.Sprintf("%.1f", 3+rand.Float64()*8))
 	q.Set("timestamp", strconv.FormatInt(now.Unix(), 10))
 	q.Set("batt", fmt.Sprintf("%.0f", d.BatteryPct))
+	q.Set("batteryLevel", fmt.Sprintf("%.0f", d.BatteryPct))
+	q.Set("sat", strconv.Itoa(d.Sat))
 	if d.Ignition {
 		q.Set("ignition", "true")
 	} else {
 		q.Set("ignition", "false")
 	}
 	q.Set("charge", fmt.Sprintf("%t", d.SpeedKmh < 1 && d.BatteryPct > 80))
+	// Fleet-wide fuel / odometer (W7 + rental mileage).
+	q.Set("fuel", fmt.Sprintf("%.1f", d.FuelPct))
+	q.Set("odometer", fmt.Sprintf("%.1f", d.OdometerKm))
+	if d.ColdChain {
+		q.Set("temp", fmt.Sprintf("%.2f", d.TempC))
+		q.Set("humidity", fmt.Sprintf("%.1f", d.HumidityPct))
+		if d.DoorOpen {
+			q.Set("door", "true")
+		} else {
+			q.Set("door", "false")
+		}
+	}
+	if d.HasEngineH {
+		q.Set("engineHours", fmt.Sprintf("%.2f", d.EngineHours))
+	}
 	u.RawQuery = q.Encode()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)

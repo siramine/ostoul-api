@@ -21,6 +21,7 @@ import (
 	branchespg "github.com/ostoul/ostoul-api/internal/branches/postgres"
 	catalogpg "github.com/ostoul/ostoul-api/internal/catalog/postgres"
 	otaworker "github.com/ostoul/ostoul-api/internal/catalog/worker"
+	coldchainpg "github.com/ostoul/ostoul-api/internal/coldchain/postgres"
 	compliancefilingpg "github.com/ostoul/ostoul-api/internal/compliancefiling/postgres"
 	"github.com/ostoul/ostoul-api/internal/devices"
 	devicespg "github.com/ostoul/ostoul-api/internal/devices/postgres"
@@ -293,6 +294,9 @@ func main() {
 		maintenanceSvc := &maintenancepg.Service{Pool: pool, Log: log}
 		driverComplianceSvc := &drivercompliancepg.Service{Pool: pool, Log: log}
 		driverSafetySvc := &driversafetypg.Service{Pool: pool, Bus: outBus}
+		coldChainSvc := &coldchainpg.Service{
+			Pool: pool, Bus: outBus, Alerts: &alertspg.AlertRepo{Pool: pool},
+		}
 		complianceFilingsSvc := &compliancefilingpg.Service{
 			Pool:     pool,
 			Exports:  exportRepo,
@@ -333,6 +337,7 @@ func main() {
 			Rental:                rentalSvc,
 			School:                schoolSvc,
 			Immobilize:            immobilizeSvc,
+			ColdChain:             coldChainSvc,
 			Pipeline:              pipeline,
 			Branches:              branchesSvc,
 			Roles:                 rolesSvc,
@@ -431,6 +436,11 @@ func main() {
 						log.Warn("driver expiry reminders", "err", err)
 					} else if n > 0 {
 						log.Info("driver expiry reminders sent", "count", n)
+					}
+					if n, err := coldChainSvc.RunDueCalibrations(ctx); err != nil {
+						log.Warn("cold-chain calibration due", "err", err)
+					} else if n > 0 {
+						log.Info("cold-chain calibration due notified", "count", n)
 					}
 					if n, err := dispatchOpsSvc.RunDueSchedules(ctx); err != nil {
 						log.Warn("dispatch recurring schedules", "err", err)

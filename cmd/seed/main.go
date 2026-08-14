@@ -82,6 +82,7 @@ func main() {
 	fmt.Println("  rental: customers → plans → agreements (draft/reserved/active/overdue/returned/stolen)")
 	fmt.Println("  rental: checkout/return/damage, limits/breaches, charges, stolen↔immobilize linked")
 	fmt.Println("  school: students↔guardians↔routes/stops↔assignments↔runs/attendance↔calendar↔safety↔push")
+	fmt.Println("  cold-chain: channels/thresholds, live VCS probes, excursions, calibrations, shipment↔job")
 	fmt.Println("  daily ops: jobs, stops, messages, shifts, fuel, hitch, DVIR, gates")
 	fmt.Println("  login: dispatcher@atlas-transport.ma / password")
 	fmt.Println("  login: admin@atlas-transport.ma / password")
@@ -110,6 +111,13 @@ func clearSeedData(ctx context.Context, tx pgx.Tx) error {
 		`DELETE FROM notifications WHERE id LIKE 'seed_%' OR source_id LIKE 'seed_%'`,
 		`DELETE FROM support_ticket_notes WHERE id LIKE 'seed_%' OR ticket_id LIKE 'seed_%'`,
 		`DELETE FROM support_tickets WHERE id LIKE 'seed_%' OR vehicle_id LIKE 'seed_%' OR device_id LIKE 'seed_%'`,
+		`DELETE FROM coldchain_export_rows WHERE export_id LIKE 'seed_%'`,
+		`DELETE FROM coldchain_compliance_exports WHERE id LIKE 'seed_%'`,
+		`DELETE FROM coldchain_calibrations WHERE id LIKE 'seed_%' OR vehicle_id LIKE 'seed_%'`,
+		`DELETE FROM coldchain_excursions WHERE id LIKE 'seed_%' OR vehicle_id LIKE 'seed_%'`,
+		`DELETE FROM coldchain_thresholds WHERE id LIKE 'seed_%' OR channel_id LIKE 'seed_%'`,
+		`DELETE FROM coldchain_channels WHERE id LIKE 'seed_%' OR vehicle_id LIKE 'seed_%'`,
+		`DELETE FROM coldchain_shipment_profiles WHERE id LIKE 'seed_%' OR job_id LIKE 'seed_%'`,
 		`DELETE FROM rental_stolen_cases WHERE id LIKE 'seed_%' OR agreement_id LIKE 'seed_%'`,
 		`DELETE FROM rental_limit_breaches WHERE id LIKE 'seed_%' OR agreement_id LIKE 'seed_%'`,
 		`DELETE FROM rental_agreement_geofences WHERE agreement_id LIKE 'seed_%'`,
@@ -417,17 +425,17 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 			'CE, E-mark', 'Teltonika Codec (port 5027). Compact 2G tracker; I/O + backup battery typical.',
 			'{"traccarProtocol":"teltonika","traccarPort":5027,"source":"https://www.traccar.org/devices","device":"FMB920"}'::jsonb),
 		('seed_dm_fmb125',$1,'FMB125','Teltonika','teltonika','codec8','ignition,gps,io,1wire','03.27.x',
-			FALSE, TRUE, FALSE, FALSE, TRUE, TRUE,
-			'CE, E-mark', 'Teltonika Codec (port 5027). RS232/1-Wire — fuel probe when accessory fitted.',
-			'{"traccarProtocol":"teltonika","traccarPort":5027,"source":"https://www.traccar.org/devices","device":"FMB125","accessories":["1wire_fuel_probe"]}'::jsonb),
+			FALSE, TRUE, FALSE, TRUE, TRUE, TRUE,
+			'CE, E-mark', 'Teltonika Codec (port 5027). RS232/1-Wire — fuel + temp probe when accessory fitted.',
+			'{"traccarProtocol":"teltonika","traccarPort":5027,"source":"https://www.traccar.org/devices","device":"FMB125","accessories":["1wire_fuel_probe","1wire_temp"]}'::jsonb),
 		('seed_dm_fmb140',$1,'FMB140','Teltonika','teltonika','codec8','ignition,gps,can,io','03.27.x',
 			TRUE, FALSE, FALSE, FALSE, TRUE, TRUE,
 			'CE, E-mark', 'Teltonika Codec (port 5027). Built-in CAN reader for fleet trucks/vans.',
 			'{"traccarProtocol":"teltonika","traccarPort":5027,"source":"https://www.traccar.org/devices","device":"FMB140"}'::jsonb),
-		('seed_dm_fmc130',$1,'FMC130','Teltonika','teltonika','codec8','ignition,gps,can,io,4g','03.28.x',
-			TRUE, FALSE, FALSE, FALSE, TRUE, TRUE,
-			'CE, E-mark', 'Teltonika Codec (port 5027). 4G LTE + CAN; primary Atlas fleet SKU.',
-			'{"traccarProtocol":"teltonika","traccarPort":5027,"source":"https://www.traccar.org/devices","device":"FMC130","sim":"4G","notes":"Atlas primary — Casablanca metro"}'::jsonb),
+		('seed_dm_fmc130',$1,'FMC130','Teltonika','teltonika','codec8','ignition,gps,can,io,4g,temp','03.28.x',
+			TRUE, FALSE, FALSE, TRUE, TRUE, TRUE,
+			'CE, E-mark', 'Teltonika Codec (port 5027). 4G LTE + CAN; primary Atlas fleet SKU (reefer temp when probe fitted).',
+			'{"traccarProtocol":"teltonika","traccarPort":5027,"source":"https://www.traccar.org/devices","device":"FMC130","sim":"4G","notes":"Atlas primary — Casablanca metro","accessories":["1wire_temp"]}'::jsonb),
 		('seed_dm_gt06n',$1,'GT06N','Concox','gt06','gt06','ignition,gps','',
 			FALSE, FALSE, FALSE, FALSE, TRUE, TRUE,
 			'CE', 'GT06 binary (port 5023). Widely cloned family — configure device to GT06, not clones port guessing.',
@@ -626,25 +634,50 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 			return err
 		}
 		presence, motion, override := seedPresenceMotion(v.status)
-		if err := mustExec(`
-			INSERT INTO vehicle_current_state (
-				vehicle_id, tenant_id, presence, motion, lat, lng, speed_kmh, ignition, heading,
-				last_event_at, last_position_at, override_status, updated_at
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,90,$9,$9,$10,$11)`,
-			v.id, tenant, presence, motion, v.lat, v.lng, v.speed,
-			v.status == "moving" || v.status == "idling" || v.status == "critical" || v.status == "maintenance",
-			now, override, now); err != nil {
-			return err
-		}
-		ignition := v.status == "moving" || v.status == "idling" || v.status == "critical"
+		ignition := v.status == "moving" || v.status == "idling" || v.status == "critical" || v.status == "maintenance"
 		city := cityFromLatLng(v.lat, v.lng)
 		fuel := 35.0 + float64(i%6)*10  // 35–85
 		odo := 40000.0 + float64(i)*175 // ~40k–127k across 500
-		attrs, err := json.Marshal(map[string]any{
+		attrMap := map[string]any{
 			"city":     city,
 			"fuel":     fuel,
 			"odometer": odo,
-		})
+		}
+		var tempC, humidity *float64
+		var doorOpen *bool
+		if profile, ok := seedColdChainProfile(v.id); ok {
+			t, h := profile.tempC, profile.humidity
+			d := profile.doorOpen
+			tempC, humidity, doorOpen = &t, &h, &d
+			attrMap["temp"] = t
+			attrMap["humidity"] = h
+			attrMap["door"] = d
+		}
+		if hours, ok := seedEngineHours(v.id, i); ok {
+			attrMap["engineHours"] = hours
+		}
+		if err := mustExec(`
+			INSERT INTO vehicle_current_state (
+				vehicle_id, tenant_id, presence, motion, lat, lng, speed_kmh, ignition, heading,
+				last_event_at, last_position_at, override_status, updated_at,
+				fuel_level_pct, fuel_level_updated_at,
+				temp_c, temp_updated_at, humidity_pct, humidity_updated_at, door_open, door_open_updated_at,
+				engine_hours, engine_hours_updated_at
+			) VALUES (
+				$1,$2,$3,$4,$5,$6,$7,$8,90,$9,$9,$10,$11,
+				$12,$9,
+				$13,$14,$15,$16,$17,$18,
+				$19,$20
+			)`,
+			v.id, tenant, presence, motion, v.lat, v.lng, v.speed, ignition,
+			now, override, now,
+			fuel,
+			tempC, nullableTime(tempC != nil, now), humidity, nullableTime(humidity != nil, now), doorOpen, nullableTime(doorOpen != nil, now),
+			nullableFloat(attrMap, "engineHours"), nullableTime(attrMap["engineHours"] != nil, now),
+		); err != nil {
+			return err
+		}
+		attrs, err := json.Marshal(attrMap)
 		if err != nil {
 			return err
 		}
@@ -654,10 +687,11 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 		} else if i == 3 {
 			recordedAt = now.Add(-5 * time.Minute)
 		}
+		posIgnition := v.status == "moving" || v.status == "idling" || v.status == "critical"
 		if err := mustExec(`
 			INSERT INTO positions (id, tenant_id, device_id, vehicle_id, lat, lng, speed_kmh, heading, altitude_m, ignition, recorded_at, received_at, attributes)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,40,$9,$10,$11,$12::jsonb)`,
-			"seed_pos_"+v.id, tenant, v.deviceID, v.id, v.lat, v.lng, v.speed, 90.0, ignition, recordedAt, now, string(attrs)); err != nil {
+			"seed_pos_"+v.id, tenant, v.deviceID, v.id, v.lat, v.lng, v.speed, 90.0, posIgnition, recordedAt, now, string(attrs)); err != nil {
 			return err
 		}
 	}
@@ -1917,6 +1951,129 @@ func seedDailyOps(
 		return err
 	}
 
+	if err := seedColdChain(mustExec, tenant, now, veh2, "seed_veh_8", brCasa, siteCasa, drvSalma); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// seedColdChain installs O13 cold-chain demo config on refrigerated seed vehicles.
+func seedColdChain(
+	mustExec func(string, ...any) error,
+	tenant string,
+	now time.Time,
+	vehChilled, vehFrozen, brCasa, siteCasa, drvSalma string,
+) error {
+	jobCC := "seed_job_cc1"
+	chTemp2 := "seed_cc_ch_temp_2"
+	chHum2 := "seed_cc_ch_hum_2"
+	chDoor2 := "seed_cc_ch_door_2"
+	chTemp8 := "seed_cc_ch_temp_8"
+	chHum8 := "seed_cc_ch_hum_8"
+	chDoor8 := "seed_cc_ch_door_8"
+
+	// Dedicated chilled delivery so job strip / shipment profile has a live fixture.
+	if err := mustExec(`
+		INSERT INTO jobs (id, tenant_id, reference, customer_name, priority, status, vehicle_id, driver_id, asset_id,
+			notes, created_by, scheduled_start, scheduled_end, created_at, updated_at, branch_id,
+			required_payload_kg, required_license_class) VALUES
+		($2,$1,'JOB-CC-1001','Marjane Cold Chain','High','in_progress',$3,$4,'',
+			'Chilled retail run — cargo probe demo (2–8 °C)','seed',$5,$6,$7,$7,$8,2200,'C')
+	`, tenant, jobCC, vehChilled, drvSalma, now.Add(-90*time.Minute), now.Add(4*time.Hour), now, brCasa); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO job_stops (id, tenant_id, job_id, seq, kind, address, site_id, lat, lng, window_start, window_end, status) VALUES
+		('seed_jstop_cc1a',$1,$2,0,'pickup','Casablanca DC — cold dock',$3,$4,$5,$6,$7,'departed'),
+		('seed_jstop_cc1b',$1,$2,1,'delivery','Marjane Californie cold aisle','',$8,$9,$10,$11,'pending')
+	`, tenant, jobCC, siteCasa, placeCasaDC[0], placeCasaDC[1], now.Add(-90*time.Minute), now.Add(-30*time.Minute),
+		placeMarjaneCalifornie[0], placeMarjaneCalifornie[1], now.Add(1*time.Hour), now.Add(3*time.Hour)); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		INSERT INTO coldchain_channels (id, tenant_id, vehicle_id, channel_key, label, unit, enabled, created_at, updated_at) VALUES
+		($2,$1,$3,'temp_c','Cargo temp','°C',true,$8,$8),
+		($4,$1,$3,'humidity_pct','Cargo humidity','%',true,$8,$8),
+		($5,$1,$3,'door_open','Rear door','',true,$8,$8),
+		($6,$1,$7,'temp_c','Frozen cargo','°C',true,$8,$8),
+		($9,$1,$7,'humidity_pct','Frozen humidity','%',true,$8,$8),
+		($10,$1,$7,'door_open','Rear door','',true,$8,$8)
+	`, tenant, chTemp2, vehChilled, chHum2, chDoor2, chTemp8, vehFrozen, now, chHum8, chDoor8); err != nil {
+		return err
+	}
+
+	// Short duration on chilled probe so simulate can open excursions quickly in local demos.
+	if err := mustExec(`
+		INSERT INTO coldchain_thresholds (
+			id, tenant_id, channel_id, min_value, max_value, duration_sec, severity, active, created_at, updated_at
+		) VALUES
+		('seed_cc_th_temp_2',$1,$2,2,8,60,'warning',true,$5,$5),
+		('seed_cc_th_hum_2',$1,$3,40,80,300,'warning',true,$5,$5),
+		('seed_cc_th_temp_8',$1,$4,-20,-15,120,'critical',true,$5,$5),
+		('seed_cc_th_hum_8',$1,$6,20,60,300,'warning',true,$5,$5)
+	`, tenant, chTemp2, chHum2, chTemp8, now, chHum8); err != nil {
+		return err
+	}
+
+	excStart := now.Add(-3 * time.Hour)
+	excOpen := now.Add(-2*time.Hour - 50*time.Minute)
+	excEnd := now.Add(-2 * time.Hour)
+	formingStart := now.Add(-45 * time.Second)
+	if err := mustExec(`
+		INSERT INTO alerts (id, tenant_id, severity, type, vehicle_id, status, assigned_to, notes, created_at) VALUES
+		('seed_al_cc_temp',$1,'warning','temp_excursion',$2,'acknowledged','dispatcher@atlas-transport.ma',
+		 'Closed cargo warm-up near Casa DC (seed)',$3),
+		('seed_al_cc_door',$1,'warning','door_open_while_cooling',$2,'active','dispatcher@atlas-transport.ma',
+		 'Door open during chill cycle (seed)',$4)
+	`, tenant, vehChilled, excOpen, now.Add(-20*time.Minute)); err != nil {
+		return err
+	}
+	if err := mustExec(`
+		INSERT INTO coldchain_excursions (
+			id, tenant_id, vehicle_id, channel_id, channel_key, status,
+			min_observed, max_observed, threshold_min, threshold_max,
+			started_at, opened_at, ended_at, acked_at, acked_by, alert_id, created_at, updated_at
+		) VALUES
+		('seed_cc_exc_closed',$1,$2,$3,'temp_c','acked',
+		 8.4,11.2,2,8,$4,$5,$6,$6,'user_dispatcher','seed_al_cc_temp',$7,$7),
+		('seed_cc_exc_forming',$1,$2,$3,'temp_c','forming',
+		 8.6,9.1,2,8,$8,NULL,NULL,NULL,'','',$7,$7)
+	`, tenant, vehChilled, chTemp2, excStart, excOpen, excEnd, now, formingStart); err != nil {
+		return err
+	}
+
+	if err := mustExec(`
+		INSERT INTO coldchain_shipment_profiles (
+			id, tenant_id, name, description, min_temp_c, max_temp_c, min_humidity_pct, max_humidity_pct,
+			duration_sec, job_id, created_at, updated_at
+		) VALUES
+		('seed_csp_1',$1,'Chilled retail 2–8 °C','Default Marjane / Carrefour chilled aisle',2,8,40,80,300,'',$2,$2),
+		('seed_csp_2',$1,'Frozen -20–-15 °C','Ice cream / frozen protein',-20,-15,20,60,300,'',$2,$2),
+		('seed_csp_job',$1,'JOB-CC-1001 chilled setpoints','Linked profile for in-progress cold job',2,8,40,80,60,$3,$2,$2)
+	`, tenant, now, jobCC); err != nil {
+		return err
+	}
+
+	calOK := now.Add(-40 * 24 * time.Hour)
+	calDue := now.Add(5 * 24 * time.Hour)
+	calOverdue := now.Add(-10 * 24 * time.Hour)
+	if err := mustExec(`
+		INSERT INTO coldchain_calibrations (
+			id, tenant_id, vehicle_id, probe_id, channel_key, calibrated_at, due_at,
+			certificate_object_key, certificate_name, notes, created_at, updated_at
+		) VALUES
+		('seed_cc_cal_1',$1,$2,'probe-cargo-1','temp_c',$3,$4,'','',
+		 'Annual cargo probe — due soon for calibration board',$7,$7),
+		('seed_cc_cal_2',$1,$2,'probe-hum-1','humidity_pct',$3,$4,'','',
+		 'Humidity sensor paired with cargo probe',$7,$7),
+		('seed_cc_cal_3',$1,$5,'probe-frozen-1','temp_c',$6,$8,'','',
+		 'Frozen unit — overdue calibration (demo)',$7,$7)
+	`, tenant, vehChilled, calOK, calDue, vehFrozen, calOverdue.Add(-365*24*time.Hour), now, calOverdue); err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -2021,6 +2178,48 @@ func seedPresenceMotion(status string) (presence, motion, override string) {
 	}
 }
 
+type coldChainSeedProfile struct {
+	tempC, humidity float64
+	doorOpen        bool
+}
+
+// seedColdChainProfile returns live probe values for refrigerated demo vehicles.
+func seedColdChainProfile(vehicleID string) (coldChainSeedProfile, bool) {
+	switch vehicleID {
+	case "seed_veh_2": // Iveco Daily — chilled retail
+		return coldChainSeedProfile{tempC: 4.2, humidity: 62, doorOpen: false}, true
+	case "seed_veh_8": // MAN TGX — frozen corridor
+		return coldChainSeedProfile{tempC: -17.5, humidity: 38, doorOpen: false}, true
+	default:
+		return coldChainSeedProfile{}, false
+	}
+}
+
+// seedEngineHours seeds cumulative hours on heavy / CAN-capable demo trucks.
+func seedEngineHours(vehicleID string, idx int) (float64, bool) {
+	switch vehicleID {
+	case "seed_veh_3", "seed_veh_5", "seed_veh_6", "seed_veh_8":
+		return 8200 + float64(idx)*37.5, true
+	default:
+		return 0, false
+	}
+}
+
+func nullableTime(ok bool, t time.Time) any {
+	if !ok {
+		return nil
+	}
+	return t
+}
+
+func nullableFloat(attrs map[string]any, key string) any {
+	v, ok := attrs[key]
+	if !ok {
+		return nil
+	}
+	return v
+}
+
 // cityFromLatLng maps seed coordinates to demo city labels.
 func cityFromLatLng(lat, lng float64) string {
 	type ref struct {
@@ -2090,7 +2289,19 @@ func insertTripBreadcrumbs(
 		city := cityFromLatLng(lat, lng)
 		fuel := 70.0 - float64(i)*1.5
 		endCity, endFuel = city, fuel
-		attrs, err := json.Marshal(map[string]any{"city": city, "fuel": fuel, "odometer": 50000 + float64(i)*12})
+		attrMap := map[string]any{"city": city, "fuel": fuel, "odometer": 50000 + float64(i)*12}
+		if profile, ok := seedColdChainProfile(vehicleID); ok {
+			// Drift slightly along the trip so series charts are non-flat.
+			t := profile.tempC + float64(i%5)*0.15
+			h := profile.humidity + float64(i%3)
+			attrMap["temp"] = t
+			attrMap["humidity"] = h
+			attrMap["door"] = i > 0 && i < 3 // brief door-open near start
+		}
+		if hours, ok := seedEngineHours(vehicleID, i); ok {
+			attrMap["engineHours"] = hours + float64(i)*0.05
+		}
+		attrs, err := json.Marshal(attrMap)
 		if err != nil {
 			return err
 		}
@@ -2103,7 +2314,16 @@ func insertTripBreadcrumbs(
 		}
 	}
 	if syncLivePos {
-		attrs, err := json.Marshal(map[string]any{"city": endCity, "fuel": endFuel, "odometer": 50000 + float64(n-1)*12})
+		attrMap := map[string]any{"city": endCity, "fuel": endFuel, "odometer": 50000 + float64(n-1)*12}
+		if profile, ok := seedColdChainProfile(vehicleID); ok {
+			attrMap["temp"] = profile.tempC
+			attrMap["humidity"] = profile.humidity
+			attrMap["door"] = false
+		}
+		if hours, ok := seedEngineHours(vehicleID, n-1); ok {
+			attrMap["engineHours"] = hours + float64(n-1)*0.05
+		}
+		attrs, err := json.Marshal(attrMap)
 		if err != nil {
 			return err
 		}
@@ -2165,7 +2385,7 @@ func syncTraccarDevices(ctx context.Context, pool *pgxpool.Pool, cfg config.Conf
 	rows, err := pool.Query(ctx, `
 		SELECT d.id, d.tenant_id
 		FROM devices d
-		WHERE d.id LIKE 'seed_%'
+		WHERE d.id LIKE 'seed_%' AND COALESCE(d.kind, 'hardware') = 'hardware'
 		ORDER BY d.id`)
 	if err != nil {
 		return 0, err

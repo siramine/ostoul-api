@@ -224,6 +224,20 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET | `/fuel/analytics/summary` | implemented | L/100km + cost/km; entitlement `fuel_analytics` |
 | GET | `/fuel/analytics/by-vehicle` | implemented | |
 | GET | `/fuel/probe/series` | implemented | Tank % buckets from positions + VCS current; entitlement `fuel_analytics` (IPC W7) |
+| GET | `/cold-chain/live` | implemented | VCS temp/humidity/door/engine_hours snapshot; entitlement `cold_chain` (O13 CC0) |
+| GET | `/cold-chain/series` | implemented | Temp/humidity buckets + doorIntervals + excursion overlays; entitlement `cold_chain` (O13 CC0/CC2) |
+| GET/POST | `/cold-chain/channels` | implemented | Channel CRUD; entitlement `cold_chain` (O13 CC1) |
+| PATCH | `/cold-chain/channels/{id}` | implemented | |
+| GET/PUT | `/cold-chain/thresholds` | implemented | Upsert min/max + duration; query `channelId` on GET |
+| GET | `/cold-chain/excursions` | implemented | List forming/open/closed |
+| POST | `/cold-chain/excursions/{id}/ack` | implemented | Ack open/closed excursion |
+| GET/POST | `/cold-chain/shipment-profiles` | implemented | Setpoint templates / job-linked profiles; entitlement `cold_chain` (O13 CC3) |
+| POST | `/jobs/{id}/cold-chain-profile` | implemented | Link template (copy) or create+link profile to job; audit `coldchain.job_profile.link` |
+| GET | `/jobs/{id}/cold-chain` | implemented | Job strip: linked profile + excursions for job window/vehicle |
+| GET/POST | `/cold-chain/calibrations` | implemented | Calibration register; optional multipart `certificate`; entitlement `cold_chain` (O13 CC4) |
+| PATCH | `/cold-chain/calibrations/{id}` | implemented | |
+| GET | `/cold-chain/calibrations/{id}/certificate` | implemented | Download stored certificate |
+| GET | `/cold-chain/reports/compliance` | implemented | JSON preview or `format=csv`; persists export audit + excursion evidence rows on CSV |
 | GET | `/fuel/imports/template` | implemented | Morocco fuel-card CSV template |
 | GET/POST | `/fuel/imports` | implemented | List / multipart CSV import (`dryRun`, `mappingId`) |
 | GET | `/fuel/imports/{id}` | implemented | Import detail |
@@ -405,6 +419,11 @@ I11 notify-out: SMTP email + Twilio SMS behind env; fan-out emails subscribed us
 
 IPC W8: alert rule types include `geofence_enter`/`exit`, `battery_low`, `ext_power_lost`, `fuel_sudden_drop` (eval wired in W7); Web Push VAPID channel (`webpush`) no-op when unset — see [alert-rules-webpush](../features/alert-rules-webpush.md).
 IPC W7: fuel probe L3 — VCS `fuel_level_pct`, worker `fuel_sudden_drop` / `fuel.probe.drop`, `GET /fuel/probe/series` — see [fuel-probes](../features/fuel-probes.md).
+O13 CC0: shared sensor registry (`telemetry.TempC` / humidity / door / engine hours) → VCS columns; `GET /cold-chain/live|series` — see [cold-chain](../features/cold-chain.md) · [o13 plan](../o13-verticals-implementation-plan.md).
+O13 CC1: channels + thresholds + excursions; `coldchain-eval` worker; alerts `temp_excursion` / `humidity_excursion` / `sensor_disconnected` / `door_open_while_cooling`.
+O13 CC2: series `doorIntervals` + excursion overlays + threshold bands; door alert requires temp sample; web series chart + excursion timeline.
+O13 CC3: `coldchain_shipment_profiles`; shipment-profile CRUD; job link + `GET /jobs/{id}/cold-chain` strip; job detail attach UI.
+O13 CC4: calibrations register + certificate; `GET /cold-chain/reports/compliance` JSON/CSV; `coldchain.calibration_due` + hourly ticker; web Calibrations + Compliance screens.
 
 I12 OTA real: Traccar `custom` firmware channel + ack (commandResult / firmware hint / timeout) — see [ota-real](../features/ota-real.md) · ADR-0010.
 

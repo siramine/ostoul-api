@@ -11,6 +11,8 @@ import (
 	alertspg "github.com/ostoul/ostoul-api/internal/alerts/postgres"
 	alertworker "github.com/ostoul/ostoul-api/internal/alerts/worker"
 	analyticsworker "github.com/ostoul/ostoul-api/internal/analytics/worker"
+	coldchainpg "github.com/ostoul/ostoul-api/internal/coldchain/postgres"
+	coldchainworker "github.com/ostoul/ostoul-api/internal/coldchain/worker"
 	"github.com/ostoul/ostoul-api/internal/devices"
 	devicespg "github.com/ostoul/ostoul-api/internal/devices/postgres"
 	devicesworker "github.com/ostoul/ostoul-api/internal/devices/worker"
@@ -117,6 +119,10 @@ func main() {
 	rentalLimitsW := &rentalworker.LimitsWorker{
 		Pool: pool, Rental: rentalSvc, Alerts: &alertspg.AlertRepo{Pool: pool},
 		Geo: &geopg.GeofenceRepo{Pool: pool}, Bus: publishBus, Log: log,
+	}
+	coldchainSvc := &coldchainpg.Service{Pool: pool}
+	coldchainW := &coldchainworker.Worker{
+		Pool: pool, CC: coldchainSvc, Alerts: &alertspg.AlertRepo{Pool: pool}, Bus: publishBus, Log: log,
 	}
 	rentalOverdueW := &rentalworker.OverdueWorker{
 		Pool: pool, Rental: rentalSvc, Alerts: &alertspg.AlertRepo{Pool: pool}, Bus: publishBus, Log: log,
@@ -254,6 +260,13 @@ func main() {
 				eventbus.TypePositionReceived: {},
 			},
 			fn: rentalLimitsW.Handle,
+		},
+		{
+			name: coldchainworker.ConsumerColdChain,
+			accept: map[eventbus.Type]struct{}{
+				eventbus.TypePositionReceived: {},
+			},
+			fn: coldchainW.Handle,
 		},
 		{
 			name: immobilizeworker.ConsumerImmobilize,

@@ -126,6 +126,17 @@ make compose-sim       # docker profile "sim"
 
 Requires `OSTOUL_TRACCAR_API_TOKEN` so seed/simulate can register devices in Traccar (`EnsureMapping`). Env: `OSTOUL_SIM_INTERVAL`, `OSTOUL_SIM_OSMAND_URL`, `OSTOUL_SIM_WORKERS` (heavy), `OSTOUL_SIM_HEAVY=1`.
 
+Optional **road-follow** on Morocco OSM: place extract at `data/osm/morocco-260813.osm.pbf`, then:
+
+```bash
+make osrm-build   # Docker extract/partition/customize (slow, multi-GB)
+make osrm-up      # OSRM on :50000 (host; avoids Traccar :5000–5150)
+OSTOUL_SIM_OSRM_URL=http://localhost:50000 make simulate
+# compose: OSTOUL_SIM_OSRM_URL=http://osrm:5000 make compose-sim  (with --profile osrm)
+```
+
+Without `OSTOUL_SIM_OSRM_URL`, motion stays synthetic (bearing walk).
+
 ## Position backfill (I15)
 
 Optional gap fill when webhooks miss ticks: set `OSTOUL_TRACCAR_BACKFILL_INTERVAL` (e.g. `60s`) with `OSTOUL_TRACCAR_API_TOKEN`. The API polls Traccar `GET /api/positions` and feeds the Bridge (idempotent `traccar:{deviceId}:{positionId}`; unmapped devices skipped).

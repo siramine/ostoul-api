@@ -11,3 +11,7 @@ vendor/
 # Local object storage fallback
 data/uploads/
 data/backups/
+
+# OSM / OSRM local routing artifacts (PBF + graph — multi-GB; keep folder via .gitkeep)
+data/osm/*
+!data/osm/.gitkeep

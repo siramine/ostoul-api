@@ -15,6 +15,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/bootstrap"
 	"github.com/ostoul/ostoul-api/internal/branches"
 	"github.com/ostoul/ostoul-api/internal/catalog"
+	"github.com/ostoul/ostoul-api/internal/coldchain"
 	"github.com/ostoul/ostoul-api/internal/compliancefiling"
 	"github.com/ostoul/ostoul-api/internal/devices"
 	"github.com/ostoul/ostoul-api/internal/dispatch"
@@ -101,6 +102,7 @@ type Dependencies struct {
 	Rental        rental.Service
 	School        school.Service
 	Immobilize    immobilize.Service
+	ColdChain     coldchain.Service
 	// Pipeline accepts normalized telemetry (Traccar + school phone GPS). Optional in tests.
 	Pipeline           *ingestion.Pipeline
 	Branches           branches.Service
@@ -334,6 +336,24 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/fuel/analytics/summary", h.withAuth(h.fuelAnalyticsSummary))
 	h.mux.Handle("GET /api/v1/fuel/analytics/by-vehicle", h.withAuth(h.fuelAnalyticsByVehicle))
 	h.mux.Handle("GET /api/v1/fuel/probe/series", h.withAuth(h.fuelProbeSeries))
+	h.mux.Handle("GET /api/v1/cold-chain/series", h.withAuth(h.coldChainSeries))
+	h.mux.Handle("GET /api/v1/cold-chain/live", h.withAuth(h.coldChainLive))
+	h.mux.Handle("GET /api/v1/cold-chain/channels", h.withAuth(h.listColdChainChannels))
+	h.mux.Handle("POST /api/v1/cold-chain/channels", h.withWrite(h.createColdChainChannel))
+	h.mux.Handle("PATCH /api/v1/cold-chain/channels/{id}", h.withWrite(h.patchColdChainChannel))
+	h.mux.Handle("GET /api/v1/cold-chain/thresholds", h.withAuth(h.getColdChainThreshold))
+	h.mux.Handle("PUT /api/v1/cold-chain/thresholds", h.withWrite(h.putColdChainThreshold))
+	h.mux.Handle("GET /api/v1/cold-chain/excursions", h.withAuth(h.listColdChainExcursions))
+	h.mux.Handle("POST /api/v1/cold-chain/excursions/{id}/ack", h.withWrite(h.ackColdChainExcursion))
+	h.mux.Handle("GET /api/v1/cold-chain/shipment-profiles", h.withAuth(h.listColdChainShipmentProfiles))
+	h.mux.Handle("POST /api/v1/cold-chain/shipment-profiles", h.withWrite(h.createColdChainShipmentProfile))
+	h.mux.Handle("POST /api/v1/jobs/{id}/cold-chain-profile", h.withWrite(h.linkJobColdChainProfile))
+	h.mux.Handle("GET /api/v1/jobs/{id}/cold-chain", h.withAuth(h.getJobColdChain))
+	h.mux.Handle("GET /api/v1/cold-chain/calibrations", h.withAuth(h.listColdChainCalibrations))
+	h.mux.Handle("POST /api/v1/cold-chain/calibrations", h.withWrite(h.createColdChainCalibration))
+	h.mux.Handle("PATCH /api/v1/cold-chain/calibrations/{id}", h.withWrite(h.patchColdChainCalibration))
+	h.mux.Handle("GET /api/v1/cold-chain/calibrations/{id}/certificate", h.withAuth(h.downloadColdChainCalibrationCert))
+	h.mux.Handle("GET /api/v1/cold-chain/reports/compliance", h.withAuth(h.coldChainComplianceReport))
 	h.mux.Handle("GET /api/v1/fuel/imports/template", h.withAuth(h.getFuelImportTemplate))
 	h.mux.Handle("GET /api/v1/fuel/imports", h.withAuth(h.listFuelImports))
 	h.mux.Handle("POST /api/v1/fuel/imports", h.withWrite(h.createFuelImport))

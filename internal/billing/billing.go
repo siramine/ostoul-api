@@ -45,6 +45,11 @@ const (
 	EntitlementImmobilize       = "immobilize"
 	// EntitlementDriverSafety is Enterprise (IPC W4).
 	EntitlementDriverSafety = "driver_safety"
+	// O13 verticals (Professional+).
+	EntitlementColdChain     = "cold_chain"
+	EntitlementConstruction  = "construction"
+	EntitlementWaste         = "waste"
+	EntitlementFieldService  = "field_service"
 )
 
 // Subscription describes a tenant commercial plan.
@@ -149,6 +154,7 @@ func PlanEntitlements(plan string) []string {
 			EntitlementMaintenanceDepth, EntitlementDriverCompliance, EntitlementDispatchOps,
 			EntitlementHardwareCatalog, EntitlementOrgBranding, EntitlementSavedViews,
 			EntitlementRental, EntitlementSchoolTransport,
+			EntitlementColdChain, EntitlementConstruction, EntitlementWaste, EntitlementFieldService,
 		}
 	case "enterprise":
 		return []string{
@@ -163,6 +169,7 @@ func PlanEntitlements(plan string) []string {
 			EntitlementBranches, EntitlementCustomRoles, EntitlementDataGovernance,
 			EntitlementRental, EntitlementSchoolTransport, EntitlementImmobilize,
 			EntitlementDriverSafety,
+			EntitlementColdChain, EntitlementConstruction, EntitlementWaste, EntitlementFieldService,
 		}
 	default:
 		// Unknown plans get starter capabilities only.

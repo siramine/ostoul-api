@@ -289,7 +289,8 @@ Product iterations **I0–I15** are complete. Engineering/ops cutover (CI, seed 
 | Go-live / public SaaS trust | [go-live-plan.md](go-live-plan.md), [go-live-feature-gaps.md](go-live-feature-gaps.md) | No |
 | Prior commercial expansion | [commercial-expansion-plan.md](commercial-expansion-plan.md) | Mostly no (reuses existing signals) |
 | **Ops / enterprise CRUD** (inventory, warranty, support, branches, maintenance depth) | **[ops-crud-commercial-expansion.md](ops-crud-commercial-expansion.md)** | **No — hard rule** |
-| Sensor / scoring / verticals | scoring, cold-chain, probes, immobilize, route opt | Yes / external |
+| Sensor / scoring / verticals | scoring, probes, immobilize, route opt | Yes / external |
+| **O13 next verticals** (cold-chain, construction, waste, field-service) | **[o13-verticals-implementation-plan.md](o13-verticals-implementation-plan.md)** | **Yes** (events allowed) |
 
 ## Next program (incomplete-but-present)
 
@@ -313,7 +314,7 @@ Scale path for 500@5s is documented in [scale-500](features/scale-500.md) (ADR-0
 - i18n / full a11y audit
 - Partner public API versioning policy beyond `/api/v1`
 - HOS/ELD, route optimization, dedicated reporting hub (new epics — not in I9–I15)
-- Cold-chain, video/ADAS (event/sensor track — not [ops CRUD expansion](ops-crud-commercial-expansion.md)); driver scoring + fuel probes move to [incomplete-present closure](incomplete-present-closure-plan.md)
+- Cold-chain / construction / waste / field-service → [O13 verticals plan](o13-verticals-implementation-plan.md); video/ADAS still deferred; driver scoring + fuel probes → [incomplete-present closure](incomplete-present-closure-plan.md)
 
 ## Tracking
 

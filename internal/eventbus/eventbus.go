@@ -61,8 +61,14 @@ const (
 	TypeImmobilizeRestoreRequested Type = "immobilize.restore_requested"
 	TypeImmobilizeRestored         Type = "immobilize.restored"
 
-	TypeDriverScoreUpdated     Type = "driver.score.updated"
-	TypeDriverCoachingCreated  Type = "driver.coaching.created"
+	TypeDriverScoreUpdated    Type = "driver.score.updated"
+	TypeDriverCoachingCreated Type = "driver.coaching.created"
+
+	TypeColdchainExcursionStarted    Type = "coldchain.excursion_started"
+	TypeColdchainExcursionEnded      Type = "coldchain.excursion_ended"
+	TypeColdchainSensorDisconnected  Type = "coldchain.sensor_disconnected"
+	TypeColdchainDoorOpen            Type = "coldchain.door_open"
+	TypeColdchainCalibrationDue      Type = "coldchain.calibration_due"
 )
 
 // Envelope is the transport-independent event contract.

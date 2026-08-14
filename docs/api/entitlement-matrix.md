@@ -11,7 +11,7 @@ Locked default **D12:** enforce sold add-ons **and** core `fleet` / `alerts` / `
 | Flag | Starter | Professional | Enterprise |
 |------|---------|--------------|------------|
 | `fleet`, `alerts`, `trips`, `dispatch`, `onboarding` | ✓ | ✓ | ✓ |
-| Pro+ sold add-ons (exports, api_keys, analytics, reliability, tracking_links, scheduled_reports, fuel_analytics, install_workflow, hardware_stock, warranty, support, maintenance_depth, driver_compliance, dispatch_ops, hardware_catalog, org_branding, saved_views, rental, school_transport) | — | ✓ | ✓ |
+| Pro+ sold add-ons (exports, api_keys, analytics, reliability, tracking_links, scheduled_reports, fuel_analytics, install_workflow, hardware_stock, warranty, support, maintenance_depth, driver_compliance, dispatch_ops, hardware_catalog, org_branding, saved_views, rental, school_transport, cold_chain, construction, waste, field_service) | — | ✓ | ✓ |
 | Enterprise-only (`sso`, `ota`, `gdpr`, `branches`, `custom_roles`, `data_governance`, `immobilize`, `driver_safety`) | — | — | ✓ |
 
 `driver_safety` is enforced on Enterprise for IPC W4 safety + coaching routes.
@@ -57,6 +57,10 @@ Locked default **D12:** enforce sold add-ons **and** core `fleet` / `alerts` / `
 | `school_transport` | `/school/*` (org + parent) | `requireSchool` / parent gate |
 | `immobilize` | `/immobilize/*` | `requireImmobilize` |
 | `driver_safety` | `/drivers/{id}/safety*`, `/coaching*` | `requireEntitlement` in driver safety handlers |
+| `cold_chain` | `/cold-chain/*`, `POST /jobs/{id}/cold-chain-profile`, `GET /jobs/{id}/cold-chain` | `requireColdChain` |
+| `construction` | `/construction/*` (O13 — routes land with CX1) | `requireConstruction` (planned) |
+| `waste` | `/waste/*` (O13 — routes land with WM1) | `requireWaste` (planned) |
+| `field_service` | `/field-service/*` (O13 — routes land with FS1; core `/jobs*` stay on `dispatch`) | `requireFieldService` (planned) |
 
 ## Intentionally ungated (not sold flags)
 

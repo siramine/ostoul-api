@@ -137,6 +137,22 @@ func TestPlanEntitlements(t *testing.T) {
 	if !billing.HasEntitlement("enterprise", billing.EntitlementImmobilize) {
 		t.Fatal("enterprise must include immobilize")
 	}
+	for _, e := range []string{
+		billing.EntitlementColdChain,
+		billing.EntitlementConstruction,
+		billing.EntitlementWaste,
+		billing.EntitlementFieldService,
+	} {
+		if billing.HasEntitlement("starter", e) {
+			t.Fatalf("starter must not include %s", e)
+		}
+		if !billing.HasEntitlement("professional", e) {
+			t.Fatalf("professional must include %s", e)
+		}
+		if !billing.HasEntitlement("enterprise", e) {
+			t.Fatalf("enterprise must include %s", e)
+		}
+	}
 	if billing.HasEntitlement("professional", billing.EntitlementDriverSafety) {
 		t.Fatal("professional must not include driver_safety")
 	}

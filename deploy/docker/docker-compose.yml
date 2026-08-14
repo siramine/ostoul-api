@@ -328,6 +328,7 @@ services:
       OSTOUL_TRACCAR_WEBHOOK_SECRET: dev-webhook-secret
       OSTOUL_SIM_INTERVAL: ${OSTOUL_SIM_INTERVAL:-5s}
       OSTOUL_SIM_OSMAND_URL: http://traccar:5055
+      OSTOUL_SIM_OSRM_URL: ${OSTOUL_SIM_OSRM_URL:-}
       OSTOUL_SIM_HEAVY: ${OSTOUL_SIM_HEAVY:-}
       OSTOUL_SIM_WORKERS: ${OSTOUL_SIM_WORKERS:-64}
     depends_on:
@@ -353,7 +354,20 @@ services:
     environment:
       COLLECTOR_OTLP_ENABLED: "true"
 
+  # Morocco road router for cmd/simulate (profile osrm).
+  # Build once: make osrm-build  (uses data/osm/*.osm.pbf — several minutes)
+  # Then:      make osrm-up
+  osrm:
+    profiles: ["osrm"]
+    image: ghcr.io/project-osrm/osrm-backend:v5.27.1
+    command: ["osrm-routed", "--algorithm", "mld", "/data/morocco-260813.osrm"]
+    ports:
+      - "50000:5000"
+    volumes:
+      - ../../data/osm:/data
+
 volumes:
   ostoul_pg:
   ostoul_traccar:
   ostoul_kafka:
+

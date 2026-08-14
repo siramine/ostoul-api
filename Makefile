@@ -1,4 +1,4 @@
-.PHONY: run run-api run-ingest run-ingest-http run-worker test tidy lint compose-up compose-down compose-logs compose-sim compose-sim-heavy compose-sim-stress compose-prod-config fmt vet migrate seed seed-heavy bootstrap purge-dev-seed simulate simulate-heavy dlq reset-telemetry prune-telemetry test-integration check-boundaries smoke-traccar smoke-security smoke-pilot load-acceptance backup-restore-drill staging-a10
+.PHONY: run run-api run-ingest run-ingest-http run-worker test tidy lint compose-up compose-down compose-logs compose-sim compose-sim-heavy compose-sim-stress compose-prod-config fmt vet migrate seed seed-heavy bootstrap purge-dev-seed simulate simulate-heavy dlq reset-telemetry prune-telemetry test-integration check-boundaries smoke-traccar smoke-security smoke-pilot load-acceptance backup-restore-drill staging-a10 osrm-build osrm-up osrm-down
 
 run: run-api
 
@@ -31,6 +31,7 @@ prune-telemetry:
 
 # Live GPS simulator: OsmAnd → Traccar (same path as real OBD trackers).
 # Pair with `make seed` (50 vehicles). Requires Postgres + Traccar :5055 + Traccar→API webhook.
+# Optional road-follow: make osrm-build && make osrm-up, then OSTOUL_SIM_OSRM_URL=http://localhost:50000
 simulate:
 	go run ./cmd/simulate
 
@@ -42,6 +43,28 @@ ifeq ($(OS),Windows_NT)
 else
 	OSTOUL_SIM_HEAVY=1 OSTOUL_SIM_INTERVAL=5s go run ./cmd/simulate
 endif
+
+# Build OSRM MLD graph from data/osm/morocco-*.osm.pbf (Docker; ~10–30+ min, multi-GB disk).
+OSRM_STEM ?= morocco-260813
+OSRM_IMG ?= ghcr.io/project-osrm/osrm-backend:v5.27.1
+osrm-build:
+ifeq ($(OS),Windows_NT)
+	@if not exist data\osm\$(OSRM_STEM).osm.pbf (echo missing data/osm/$(OSRM_STEM).osm.pbf & exit /b 1)
+	docker run --rm -t -v "$(CURDIR)/data/osm:/data" $(OSRM_IMG) osrm-extract -p /opt/car.lua /data/$(OSRM_STEM).osm.pbf
+	docker run --rm -t -v "$(CURDIR)/data/osm:/data" $(OSRM_IMG) osrm-partition /data/$(OSRM_STEM).osrm
+	docker run --rm -t -v "$(CURDIR)/data/osm:/data" $(OSRM_IMG) osrm-customize /data/$(OSRM_STEM).osrm
+else
+	@if [ ! -f data/osm/$(OSRM_STEM).osm.pbf ]; then echo "missing data/osm/$(OSRM_STEM).osm.pbf"; exit 1; fi
+	docker run --rm -t -v "$(CURDIR)/data/osm:/data" $(OSRM_IMG) osrm-extract -p /opt/car.lua /data/$(OSRM_STEM).osm.pbf
+	docker run --rm -t -v "$(CURDIR)/data/osm:/data" $(OSRM_IMG) osrm-partition /data/$(OSRM_STEM).osrm
+	docker run --rm -t -v "$(CURDIR)/data/osm:/data" $(OSRM_IMG) osrm-customize /data/$(OSRM_STEM).osrm
+endif
+
+osrm-up:
+	docker compose --env-file .env -f deploy/docker/docker-compose.yml --profile osrm up -d osrm
+
+osrm-down:
+	docker compose --env-file .env -f deploy/docker/docker-compose.yml --profile osrm stop osrm
 
 migrate:
 	go run ./cmd/migrate
