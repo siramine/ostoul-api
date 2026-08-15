@@ -73,7 +73,7 @@ Turn the Morocco OSRM stack already used by `cmd/simulate` into Ostoul’s **pro
 | Simulate | `OSTOUL_SIM_OSRM_URL` → `/route` road-follow | Dev-only |
 | Client code | `cmd/simulate/osrm.go` | Not shared with API/worker |
 | Job ETA | `ETAWorker`: OSRM duration + haversine fallback | Road ETA when `OSTOUL_OSRM_URL` set (R1 done) |
-| Job map | `FleetMapJobOverlay` + `GET /jobs/{id}/route` road polyline | R2 done (straight-line fallback when OSRM off) |
+| Job map | `FleetMapJobOverlay` + `GET /jobs/{id}/route` road polyline | R2 done (incl. public track snapped geometry) |
 | Trips | Raw breadcrumbs + persisted / ephemeral matched geometry (`?matched=1`) | R3b done — match on finalize; GET prefers stored |
 | School live | Parent live + arrival_imminent: OSRM duration/distance + haversine fallback; `GET /school/routes/{id}/route` corridor | R4 done |
 | Assign / optimize | `POST /jobs/{id}/optimize` (+ apply); can-assign `roadEtaSec` | R5 done (single-job; no VRP) |
@@ -239,7 +239,7 @@ type RouteResult struct {
 - [x] `GET /api/v1/jobs/{id}/route` (auth + `dispatch`): returns `{ distanceM, durationS, geometry: [[lng,lat],…], legs: […] }` for vehicle/current → remaining stops (or first stop → rest if no live position)
 - [x] Cache geometry in memory/Redis keyed by `tenant|job|stopFingerprint|precision` with TTL (D6)
 - [x] Web: extend `FleetMapJobOverlay` with optional `geometry` LineString; Job detail + Map view consume `GET …/route`
-- [ ] Public tracking page: optional simplified geometry (same precision rules as location snap if any) — deferred (auth map + job detail shipped first)
+- [x] Public tracking page: optional simplified geometry (same precision rules as location snap if any)
 - [x] Invalidate cache on stop reorder / assign / complete
 
 **Exit**
@@ -378,7 +378,7 @@ Update [events.md](events.md) only when a new type is actually emitted.
 | Screen | Wave | Change |
 |--------|------|--------|
 | Job detail + Map | R2 | Road polyline overlay; ETA already shown |
-| Public track | R2 | Path + free-flow disclaimer if space |
+| Public track | R2 | Snapped free-flow `routeGeometry` on `GET /public/track/{token}` when OSRM up |
 | Trip detail / playback | R3 | Prefer matched line |
 | School parent / ops map | R4 | Corridor via `GET /school/routes/{id}/route` + parent live road ETA |
 | Job detail | R5 | “Suggest better order” + confirm apply |

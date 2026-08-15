@@ -42,7 +42,7 @@ Ostoul already runs OSRM for Morocco sim road-follow. Production job ETAs, map o
 |------|-------|------|
 | **R0** | Client + ops + sim share URL | → R1 |
 | **R1** | Road ETAs + fallback | **done** → R2 |
-| **R2** | `GET /jobs/{id}/route` + map polyline | **done** → R3 |
+| **R2** | `GET /jobs/{id}/route` + map polyline + public track snapped geometry | **done** → R3 |
 | **R3a** | Trip `/match` ephemeral `?matched=1` | **done** |
 | **R3b** | Persist `matched_geometry` / `matched_distance_km` on trip complete | **done** |
 | **R4** | School road distance/ETA + route corridor | **done** → R5 |
@@ -56,6 +56,7 @@ Ostoul already runs OSRM for Morocco sim road-follow. Production job ETAs, map o
 | Job stop `eta_at` / `job.late` | R1 | Road duration |
 | Public tracking / field-service portal | R1–R2 | Trustworthy ETA + path |
 | Fleet map job overlay | R2 | Road polyline |
+| Public tracking `/t/:token` | R2 | Snapped free-flow `routeGeometry` (link precision); omit when OSRM off |
 | Driver My Jobs ETA | R1 | Same source as dispatch |
 | Trip route / `distance_km` | R3 | Snap-to-road playback; persist match on finalize (R3b) |
 | School parent live + arrival imminent | R4 | Road ETA/distance |
@@ -79,6 +80,8 @@ Ostoul already runs OSRM for Morocco sim road-follow. Production job ETAs, map o
 See parent plan §§6–9.
 
 **R3a:** `GET /trips/{id}/route?matched=1` returns raw `points` plus optional `matchedGeometry` / `matchedDistanceM` / `source=osrm_match`. Match is compute-on-read when nothing stored; trip worker never calls Match on ingest. Empty `OSTOUL_OSRM_URL` or Match failure → raw breadcrumbs only.
+
+**R2 public track:** `GET /public/track/{token}` may include `routeGeometry` ([[lng,lat],…]), `routeSource=osrm`, `freeFlow=true`. Built server-side as vehicle (if shown) → remaining stop coords via OSRM `/route` (simplified), then each vertex snapped with the link’s `locationPrecisionM` (same grid as vehicle approx). Stop lat/lng are never returned on the public payload. OSRM off / failure / completed job → omit geometry (page still works). Browser never calls OSRM (D9).
 
 **R3b:** Migration `000085` adds nullable `trips.matched_distance_km` + `matched_geometry` (JSONB `[[lng,lat],…]`). **Write happens once on trip finalize** (status → completed in trip worker) via best-effort OSRM `/match`. On success: persist geometry, set `distance_km` = matched km, and `trip.ended` payload includes `distanceSource=osrm_match` (free-flow; not traffic). On failure / routing off: keep GPS haversine `distance_km` and `distanceSource=gps_haversine`. `GET …/route?matched=1` **prefers stored geometry** (works with OSRM down); else R3a ephemeral Match. Rollback: migration Down + unset `OSTOUL_OSRM_URL`.
 

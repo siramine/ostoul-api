@@ -79,6 +79,14 @@ type PublicView struct {
 	Vehicle      *PublicVehicleApprox `json:"vehicle,omitempty"`
 	PODAvailable bool                 `json:"podAvailable"`
 	ExpiresAt    time.Time            `json:"expiresAt"`
+
+	// RouteGeometry is OSRM free-flow [[lng,lat],…] snapped to LocationPrecisionM (R2 public).
+	// Omitted when routing off, Match/Route failure, or fewer than 2 waypoints.
+	RouteGeometry [][]float64 `json:"routeGeometry,omitempty"`
+	// RouteSource is "osrm" when RouteGeometry is present.
+	RouteSource string `json:"routeSource,omitempty"`
+	// FreeFlow is true when RouteGeometry is present (honesty: not traffic-aware).
+	FreeFlow bool `json:"freeFlow,omitempty"`
 }
 
 // Service is the tracking-links application boundary.

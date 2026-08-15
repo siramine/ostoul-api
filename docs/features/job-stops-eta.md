@@ -22,6 +22,7 @@ Jobs need ordered stops with time windows and live ETAs so dispatchers see at-ri
 - `job.late` when past `window_end` and stop incomplete
 - Auto-arrive modes via `OSTOUL_AUTO_ARRIVE=suggest|auto|off` (default **suggest**): proximity (geofence or 150 m) emits `stop.arrive_suggested` once; `auto` mutates arrive
 - Map overlay: OSRM road polyline when `GET /jobs/{id}/route` returns geometry; otherwise straight-line segments between stops (web)
+- Public tracking: `GET /public/track/{token}` may include snapped `routeGeometry` (link `locationPrecisionM`; free-flow honesty; omit when OSRM off)
 - Free-flow honesty: UI labels road path as free-flow (not traffic-aware)
 - Single-job stop optimize: `POST /jobs/{id}/optimize` (+ `/optimize/apply` or `apply=true`) suggests a shorter free-flow order (≤12 pending stops); web confirms before apply
 
@@ -29,7 +30,6 @@ Jobs need ordered stops with time windows and live ETAs so dispatchers see at-ri
 
 - Live traffic / commercial providers (OSRM is **free-flow OSM** — do not claim “traffic-aware” in UI copy)
 - Browser → OSRM (all routing via ostoul-api)
-- Public tracking road geometry (optional follow-up)
 - Multi-vehicle VRP / capacity solver (assessment C3 full)
 
 ### Planned (OSRM)

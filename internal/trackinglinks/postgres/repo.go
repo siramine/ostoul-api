@@ -10,13 +10,18 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ostoul/ostoul-api/internal/dispatch"
+	"github.com/ostoul/ostoul-api/internal/routing"
 	"github.com/ostoul/ostoul-api/internal/trackinglinks"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 	"github.com/ostoul/ostoul-api/pkg/ids"
 )
 
 // Service persists tracking links and builds public views.
-type Service struct{ Pool *pgxpool.Pool }
+type Service struct {
+	Pool *pgxpool.Pool
+	// Routing is optional OSRM client for public track road geometry (nil = omit polyline).
+	Routing routing.Client
+}
 
 func (s *Service) Create(ctx context.Context, tenantID, jobID, actorID string, in trackinglinks.CreateInput) (trackinglinks.Link, error) {
 	var exists bool
@@ -136,6 +141,7 @@ func (s *Service) PublicView(ctx context.Context, rawToken string) (trackinglink
 
 	stopRows, err := s.Pool.Query(ctx, `
 		SELECT seq, kind, address, status, eta_at, window_end, completed_at,
+		       COALESCE(lat, 0), COALESCE(lng, 0),
 		       EXISTS(SELECT 1 FROM job_pods p WHERE p.stop_id = job_stops.id AND p.tenant_id = job_stops.tenant_id)
 		FROM job_stops
 		WHERE tenant_id=$1 AND job_id=$2
@@ -154,12 +160,14 @@ func (s *Service) PublicView(ctx context.Context, rawToken string) (trackinglink
 		ExpiresAt:    link.ExpiresAt,
 		PODAvailable: false,
 	}
+	remainingStops := make([]routing.LatLng, 0)
 	var earliest, latest *time.Time
 	now := time.Now().UTC()
 	for stopRows.Next() {
 		var st trackinglinks.PublicStop
 		var hasPOD bool
-		if err := stopRows.Scan(&st.Seq, &st.Kind, &st.Address, &st.Status, &st.EtaAt, &st.WindowEnd, &st.CompletedAt, &hasPOD); err != nil {
+		var stopLat, stopLng float64
+		if err := stopRows.Scan(&st.Seq, &st.Kind, &st.Address, &st.Status, &st.EtaAt, &st.WindowEnd, &st.CompletedAt, &stopLat, &stopLng, &hasPOD); err != nil {
 			return trackinglinks.PublicView{}, err
 		}
 		st.HasPOD = hasPOD && link.ShowPOD && status == dispatch.StatusCompleted
@@ -180,6 +188,10 @@ func (s *Service) PublicView(ctx context.Context, rawToken string) (trackinglink
 				latest = &t
 			}
 		}
+		if st.Status != dispatch.StopCompleted && st.Status != dispatch.StopSkipped && st.Status != dispatch.StopFailed &&
+			!(stopLat == 0 && stopLng == 0) {
+			remainingStops = append(remainingStops, routing.LatLng{Lat: stopLat, Lng: stopLng})
+		}
 		view.Stops = append(view.Stops, st)
 	}
 	if err := stopRows.Err(); err != nil {
@@ -195,6 +207,8 @@ func (s *Service) PublicView(ctx context.Context, rawToken string) (trackinglink
 		view.ETALatest = &hi
 	}
 
+	var vehicleLat, vehicleLng float64
+	var haveVehicle bool
 	if link.ShowVehicleApprox && vehicleID != "" &&
 		status != dispatch.StatusCompleted && status != dispatch.StatusCancelled && status != dispatch.StatusFailed {
 		var lat, lng sql.NullFloat64
@@ -204,7 +218,9 @@ func (s *Service) PublicView(ctx context.Context, rawToken string) (trackinglink
 			WHERE tenant_id=$1 AND vehicle_id=$2 AND lat IS NOT NULL AND lng IS NOT NULL`,
 			link.TenantID, vehicleID).Scan(&lat, &lng, &updated)
 		if lat.Valid && lng.Valid {
-			slat, slng := trackinglinks.SnapCoordinate(lat.Float64, lng.Float64, link.LocationPrecisionM)
+			vehicleLat, vehicleLng = lat.Float64, lng.Float64
+			haveVehicle = true
+			slat, slng := trackinglinks.SnapCoordinate(vehicleLat, vehicleLng, link.LocationPrecisionM)
 			va := &trackinglinks.PublicVehicleApprox{Lat: slat, Lng: slng}
 			if updated.Valid {
 				va.UpdatedAt = updated.Time.UTC()
@@ -212,7 +228,38 @@ func (s *Service) PublicView(ctx context.Context, rawToken string) (trackinglink
 			view.Vehicle = va
 		}
 	}
+
+	s.attachPublicRoute(ctx, &view, link.LocationPrecisionM, haveVehicle, vehicleLat, vehicleLng, remainingStops)
 	return view, nil
+}
+
+// attachPublicRoute adds snapped free-flow geometry when OSRM is available (never fails the view).
+func (s *Service) attachPublicRoute(
+	ctx context.Context,
+	view *trackinglinks.PublicView,
+	precisionM int,
+	haveVehicle bool,
+	vehicleLat, vehicleLng float64,
+	remaining []routing.LatLng,
+) {
+	if view == nil || !routing.Enabled(s.Routing) {
+		return
+	}
+	if view.Status == dispatch.StatusCompleted || view.Status == dispatch.StatusCancelled || view.Status == dispatch.StatusFailed {
+		return
+	}
+	pts := make([]routing.LatLng, 0, len(remaining)+1)
+	if haveVehicle {
+		pts = append(pts, routing.LatLng{Lat: vehicleLat, Lng: vehicleLng})
+	}
+	pts = append(pts, remaining...)
+	geom := trackinglinks.BuildPublicRouteGeometry(ctx, s.Routing, precisionM, pts)
+	if len(geom) < 2 {
+		return
+	}
+	view.RouteGeometry = geom
+	view.RouteSource = "osrm"
+	view.FreeFlow = true
 }
 
 func (s *Service) PublicPOD(ctx context.Context, rawToken, kind string) (string, string, error) {

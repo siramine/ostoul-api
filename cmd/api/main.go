@@ -338,7 +338,7 @@ func main() {
 			Geofences:     &geopg.GeofenceService{Repo: &geopg.GeofenceRepo{Pool: pool}},
 			Analytics:     &analyticspg.AnalyticsService{Pool: pool},
 			Reliability:   &reliabilitypg.Service{Pool: pool},
-			TrackingLinks: &trackinglinkspg.Service{Pool: pool},
+			TrackingLinks: &trackinglinkspg.Service{Pool: pool, Routing: router},
 			Onboarding:    &onboardingpg.Service{Pool: pool},
 			Reports:       reportsSvc,
 			FuelAnalytics: &fuelanalyticspg.Service{
