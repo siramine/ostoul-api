@@ -73,6 +73,7 @@ var EntitlementPathGates = []EntitlementPathGate{
 	{Prefix: "/api/v1/school/students", Entitlement: billing.EntitlementSchoolTransport, ProbePath: "/api/v1/school/students"},
 	{Prefix: "/api/v1/immobilize/requests", Entitlement: billing.EntitlementImmobilize, ProbePath: "/api/v1/immobilize/requests"},
 	{Prefix: "/api/v1/cold-chain", Entitlement: billing.EntitlementColdChain, ProbePath: "/api/v1/cold-chain/live?vehicleId=veh_probe"},
+	{Prefix: "/api/v1/construction", Entitlement: billing.EntitlementConstruction, ProbePath: "/api/v1/construction/hours"},
 	{Prefix: "/api/v1/drivers/{id}/safety", Entitlement: billing.EntitlementDriverSafety, ProbePath: "/api/v1/drivers/drv_probe/safety"},
 	{Prefix: "/api/v1/coaching", Entitlement: billing.EntitlementDriverSafety, ProbePath: "/api/v1/coaching"},
 }

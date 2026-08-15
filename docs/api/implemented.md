@@ -215,6 +215,11 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | POST | `/tracking-links/{id}/revoke` | implemented | Revoke tracking link |
 | GET | `/public/track/{token}` | implemented | Public job tracking (no auth); optional snapped `routeGeometry` when OSRM on (free-flow; TTL-cached like job route; omit on OSRM off/failure — never 5xx) |
 | GET | `/public/track/{token}/pod/{kind}` | implemented | Public POD photo\|signature |
+| GET | `/cold-chain/reports/compliance` | implemented | CSV excursion + calibration export; entitlement `cold_chain` (O13 CC4) |
+| GET | `/construction/assets` | implemented | List construction assets; entitlement `construction` (O13 CX1) |
+| GET/PATCH | `/construction/assets/{vehicleId}` | implemented | Asset hour-meter metadata; entitlement `construction` (O13 CX1) |
+| GET | `/construction/hours` | implemented | Daily engine-hour ledger; entitlement `construction` (O13 CX1) |
+| GET | `/construction/reports/utilization` | implemented | Per-vehicle hour totals; entitlement `construction` (O13 CX1) |
 | GET | `/onboarding` | implemented | Guided checklist; entitlement `onboarding` |
 | POST | `/onboarding/steps/{id}/complete` | implemented | |
 | POST | `/onboarding/steps/{id}/dismiss` | implemented | Optional steps only |
@@ -243,6 +248,10 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | PATCH | `/cold-chain/calibrations/{id}` | implemented | |
 | GET | `/cold-chain/calibrations/{id}/certificate` | implemented | Download stored certificate |
 | GET | `/cold-chain/reports/compliance` | implemented | JSON preview or `format=csv`; persists export audit + excursion evidence rows on CSV |
+| GET | `/construction/assets` | implemented | List construction assets; entitlement `construction` (O13 CX1) |
+| GET/PATCH | `/construction/assets/{vehicleId}` | implemented | Hour-meter metadata; entitlement `construction` (O13 CX1) |
+| GET | `/construction/hours` | implemented | Daily engine-hour ledger (`can`\|`estimated`\|`mixed`); entitlement `construction` (O13 CX1) |
+| GET | `/construction/reports/utilization` | implemented | Per-vehicle delta hours for range; entitlement `construction` (O13 CX1) |
 | GET | `/fuel/imports/template` | implemented | Morocco fuel-card CSV template |
 | GET/POST | `/fuel/imports` | implemented | List / multipart CSV import (`dryRun`, `mappingId`) |
 | GET | `/fuel/imports/{id}` | implemented | Import detail |

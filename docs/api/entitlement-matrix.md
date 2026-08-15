@@ -58,7 +58,7 @@ Locked default **D12:** enforce sold add-ons **and** core `fleet` / `alerts` / `
 | `immobilize` | `/immobilize/*` | `requireImmobilize` |
 | `driver_safety` | `/drivers/{id}/safety*`, `/coaching*` | `requireEntitlement` in driver safety handlers |
 | `cold_chain` | `/cold-chain/*`, `POST /jobs/{id}/cold-chain-profile`, `GET /jobs/{id}/cold-chain` | `requireColdChain` |
-| `construction` | `/construction/*` (O13 — routes land with CX1) | `requireConstruction` (planned) |
+| `construction` | `/construction/*` | `requireConstruction` |
 | `waste` | `/waste/*` (O13 — routes land with WM1) | `requireWaste` (planned) |
 | `field_service` | `/field-service/*` (O13 — routes land with FS1; core `/jobs*` stay on `dispatch`) | `requireFieldService` (planned) |
 

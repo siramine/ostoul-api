@@ -13,6 +13,8 @@ import (
 	analyticsworker "github.com/ostoul/ostoul-api/internal/analytics/worker"
 	coldchainpg "github.com/ostoul/ostoul-api/internal/coldchain/postgres"
 	coldchainworker "github.com/ostoul/ostoul-api/internal/coldchain/worker"
+	constructionpg "github.com/ostoul/ostoul-api/internal/construction/postgres"
+	cxworker "github.com/ostoul/ostoul-api/internal/construction/worker"
 	"github.com/ostoul/ostoul-api/internal/devices"
 	devicespg "github.com/ostoul/ostoul-api/internal/devices/postgres"
 	devicesworker "github.com/ostoul/ostoul-api/internal/devices/worker"
@@ -139,6 +141,8 @@ func main() {
 	coldchainW := &coldchainworker.Worker{
 		Pool: pool, CC: coldchainSvc, Alerts: &alertspg.AlertRepo{Pool: pool}, Bus: publishBus, Log: log,
 	}
+	constructionSvc := &constructionpg.Service{Pool: pool, Bus: publishBus}
+	constructionHoursW := &cxworker.Worker{Svc: constructionSvc, Log: log}
 	rentalOverdueW := &rentalworker.OverdueWorker{
 		Pool: pool, Rental: rentalSvc, Alerts: &alertspg.AlertRepo{Pool: pool}, Bus: publishBus, Log: log,
 	}
@@ -291,6 +295,13 @@ func main() {
 				eventbus.TypePositionReceived: {},
 			},
 			fn: coldchainW.Handle,
+		},
+		{
+			name: cxworker.ConsumerConstructionHours,
+			accept: map[eventbus.Type]struct{}{
+				eventbus.TypePositionReceived: {},
+			},
+			fn: constructionHoursW.Handle,
 		},
 		{
 			name: immobilizeworker.ConsumerImmobilize,

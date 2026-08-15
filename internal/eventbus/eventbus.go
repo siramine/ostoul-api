@@ -71,6 +71,8 @@ const (
 	TypeColdchainSensorDisconnected  Type = "coldchain.sensor_disconnected"
 	TypeColdchainDoorOpen            Type = "coldchain.door_open"
 	TypeColdchainCalibrationDue      Type = "coldchain.calibration_due"
+
+	TypeConstructionHoursUpdated Type = "construction.hours_updated"
 )
 
 // Envelope is the transport-independent event contract.

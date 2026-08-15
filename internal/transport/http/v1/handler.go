@@ -16,6 +16,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/branches"
 	"github.com/ostoul/ostoul-api/internal/catalog"
 	"github.com/ostoul/ostoul-api/internal/coldchain"
+	"github.com/ostoul/ostoul-api/internal/construction"
 	"github.com/ostoul/ostoul-api/internal/compliancefiling"
 	"github.com/ostoul/ostoul-api/internal/devices"
 	"github.com/ostoul/ostoul-api/internal/dispatch"
@@ -105,6 +106,7 @@ type Dependencies struct {
 	School        school.Service
 	Immobilize    immobilize.Service
 	ColdChain     coldchain.Service
+	Construction  construction.Service
 	// Pipeline accepts normalized telemetry (Traccar + school phone GPS). Optional in tests.
 	Pipeline           *ingestion.Pipeline
 	Branches           branches.Service
@@ -368,6 +370,12 @@ func (h *Handler) routes() {
 	h.mux.Handle("PATCH /api/v1/cold-chain/calibrations/{id}", h.withWrite(h.patchColdChainCalibration))
 	h.mux.Handle("GET /api/v1/cold-chain/calibrations/{id}/certificate", h.withAuth(h.downloadColdChainCalibrationCert))
 	h.mux.Handle("GET /api/v1/cold-chain/reports/compliance", h.withAuth(h.coldChainComplianceReport))
+
+	h.mux.Handle("GET /api/v1/construction/assets", h.withAuth(h.listConstructionAssets))
+	h.mux.Handle("GET /api/v1/construction/assets/{vehicleId}", h.withAuth(h.getConstructionAsset))
+	h.mux.Handle("PATCH /api/v1/construction/assets/{vehicleId}", h.withWrite(h.patchConstructionAsset))
+	h.mux.Handle("GET /api/v1/construction/hours", h.withAuth(h.listConstructionHours))
+	h.mux.Handle("GET /api/v1/construction/reports/utilization", h.withAuth(h.constructionUtilization))
 	h.mux.Handle("GET /api/v1/fuel/imports/template", h.withAuth(h.getFuelImportTemplate))
 	h.mux.Handle("GET /api/v1/fuel/imports", h.withAuth(h.listFuelImports))
 	h.mux.Handle("POST /api/v1/fuel/imports", h.withWrite(h.createFuelImport))

@@ -1,6 +1,6 @@
 # O13 — Next Verticals Implementation Plan
 
-**Status:** CC4 **done** (2026-08-14) — next: start **CX1** or **FS1** (cold-chain Path A complete)  
+**Status:** CX1 **done** (2026-08-15) — next: **CX2** worksites / after-hours, or **FS1**  
 **Created:** 2026-08-13  
 **Updated:** 2026-08-14  
 **Prior verticals:** [o12-verticals-implementation-plan.md](o12-verticals-implementation-plan.md) (rental + school + immobilize — shipped)  
@@ -11,8 +11,8 @@
 
 ```text
 F0 (shared docs + entitlements)           ← done
-  → CC0–CC4 (sensor + cold-chain complete) ← done; NEXT CX1 or FS1
-  → CX1–CX2 (construction hours + worksite)
+  → CC0–CC4 (sensor + cold-chain complete) ← done
+  → CX1–CX2 (construction hours + worksite) ← CX1 done; NEXT CX2
   → FS1–FS2 (field-service SKU on dispatch)
   → WM1–WM3 (waste routes + evidence)
 ```
@@ -323,7 +323,7 @@ erDiagram
 
 | Wave | ID | Scope | Effort | Depends | **What’s next when done** |
 |------|----|-------|--------|---------|---------------------------|
-| **CX1** | Hours + utilization | VCS `engine_hours`, ledger job, utilization API/UI | M | F0 (+ CC0 attrs ideal) | → **CX2** |
+| **CX1** | Hours + utilization | VCS `engine_hours`, ledger job, utilization API/UI | M | F0 (+ CC0 attrs ideal) | **done** → **CX2** |
 | **CX2** | Worksites + movement | Site geofences, assignments, after-hours rules, alerts | L | CX1, geofences | → **CX3** or sell |
 | **CX3** | Maintenance by hours | Hook `maintenance_depth` templates to hour thresholds | M | CX1, maintenance | → polish |
 | **CX4** | Attachments / low-freq | Trailer/attachment tracking, sparse device intervals | M | CX2 | Defer if not sold |
@@ -365,16 +365,16 @@ Reuse map + geofence editors (map-first). Vehicle detail shows hour meter + site
 
 ### 5.6 Acceptance (MVP = CX1+CX2)
 
-- [ ] Engine hours visible and non-decreasing on CAN vehicles; estimated path labeled honestly
-- [ ] Worksite assignment + after-hours movement creates alert
-- [ ] Utilization report: working vs idle vs off-site hours
-- [ ] Starter → 403 on `/construction/*`
+- [x] Engine hours visible and non-decreasing on CAN vehicles; estimated path labeled honestly (CX1)
+- [ ] Worksite assignment + after-hours movement creates alert (CX2)
+- [x] Utilization report: working hours from ledger deltas (idle/off-site in CX2)
+- [x] Starter → 403 on `/construction/*`
 
 ### 5.7 Path B checklist — “where am I?”
 
 | If you just finished… | Do next | Blocked until |
 |-----------------------|---------|---------------|
-| F0 | **CX1** hours | Optional: wait CC0 if you want shared attr registry |
+| F0 | **CX1** hours | **done** |
 | CX1 | **CX2** worksites | — |
 | CX2 | **Sell construction MVP** or **CX3** hour-based WO | Maintenance depth entitlement customers |
 | CX3 | CX4 only if attachment SKU sold | Hardware SKU clarity |
@@ -648,7 +648,7 @@ Use this as the standing order when unsure:
 |-------|--------------|-----------|---------|
 | Shared | **F0 done** | — | — |
 | Cold-chain | **CC4 done** | polish / PDF later | — |
-| Construction | — | CX1 | Engine hours attrs already on VCS via CC0 |
+| Construction | **CX1 done** | CX2 | — |
 | Waste | — | WM1 | Prefer after FS2 |
 | Field service | — | FS1 | — |
 

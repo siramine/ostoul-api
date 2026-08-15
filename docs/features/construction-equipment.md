@@ -2,10 +2,10 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | approved |
+| **Status** | CX1 implemented — hours ledger + utilization; next CX2 worksites |
 | **Owner** | platform |
 | **Created** | 2026-08-13 |
-| **Updated** | 2026-08-13 |
+| **Updated** | 2026-08-15 |
 | **Parent plan** | [o13-verticals-implementation-plan.md](../o13-verticals-implementation-plan.md) |
 
 **Locked defaults:** D3 `construction` Pro+; D8 engine hours prefer CAN/attrs, else estimate from ignition-on; D11 map-first worksites.
@@ -34,12 +34,12 @@ Construction fleets need engine hours, utilization, worksite geofences, after-ho
 
 | Wave | Scope | Next |
 |------|-------|------|
-| **CX1** | VCS engine hours + ledger + utilization | → CX2 |
+| **CX1** | VCS engine hours + ledger + utilization | **done** → CX2 |
 | **CX2** | Worksites, assignments, after-hours alerts | → CX3 or sell |
 | **CX3** | Maintenance by hours | → polish |
 | **CX4** | Attachments / low-freq devices | only if SKU sold |
 
-**Do not** start CX1 until F0 is done. Prefer shared CC0 attr registry if available; CX1 may ship with a local hour alias map if CC0 lags.
+**CX1 shipped:** `construction_assets` + `construction_hour_ledger` (migration `000086`); worker `construction-hours` on `position.received` (CAN attrs preferred, ignition estimate labeled `estimated`); APIs `GET/PATCH /construction/assets…`, `GET /construction/hours`, `GET /construction/reports/utilization`; event `construction.hours_updated`; web Construction nav (Hour meters + Utilization). Starter → 403.
 
 ## Dependencies
 

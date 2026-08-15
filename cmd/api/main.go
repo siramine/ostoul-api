@@ -23,6 +23,7 @@ import (
 	otaworker "github.com/ostoul/ostoul-api/internal/catalog/worker"
 	coldchainpg "github.com/ostoul/ostoul-api/internal/coldchain/postgres"
 	compliancefilingpg "github.com/ostoul/ostoul-api/internal/compliancefiling/postgres"
+	constructionpg "github.com/ostoul/ostoul-api/internal/construction/postgres"
 	"github.com/ostoul/ostoul-api/internal/devices"
 	devicespg "github.com/ostoul/ostoul-api/internal/devices/postgres"
 	dispatchpg "github.com/ostoul/ostoul-api/internal/dispatch/postgres"
@@ -311,6 +312,7 @@ func main() {
 		coldChainSvc := &coldchainpg.Service{
 			Pool: pool, Bus: outBus, Alerts: &alertspg.AlertRepo{Pool: pool},
 		}
+		constructionSvc := &constructionpg.Service{Pool: pool, Bus: outBus}
 		complianceFilingsSvc := &compliancefilingpg.Service{
 			Pool:     pool,
 			Exports:  exportRepo,
@@ -354,6 +356,7 @@ func main() {
 			School:                schoolSvc,
 			Immobilize:            immobilizeSvc,
 			ColdChain:             coldChainSvc,
+			Construction:          constructionSvc,
 			Pipeline:              pipeline,
 			Branches:              branchesSvc,
 			Roles:                 rolesSvc,
