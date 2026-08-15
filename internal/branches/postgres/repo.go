@@ -18,22 +18,42 @@ type Service struct {
 	Pool *pgxpool.Pool
 }
 
+func validateCoords(lat, lng *float64) error {
+	if lat == nil && lng == nil {
+		return nil
+	}
+	if lat == nil || lng == nil {
+		return apperr.Validation("lat and lng must both be set", apperr.FieldIssue{Field: "lat", Issue: "pair_required"})
+	}
+	if *lat < -90 || *lat > 90 {
+		return apperr.Validation("lat out of range", apperr.FieldIssue{Field: "lat", Issue: "range"})
+	}
+	if *lng < -180 || *lng > 180 {
+		return apperr.Validation("lng out of range", apperr.FieldIssue{Field: "lng", Issue: "range"})
+	}
+	return nil
+}
+
 func (s *Service) Create(ctx context.Context, tenantID string, in branches.CreateInput) (branches.Branch, error) {
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
 		return branches.Branch{}, apperr.Validation("name required", apperr.FieldIssue{Field: "name", Issue: "required"})
+	}
+	if err := validateCoords(in.Lat, in.Lng); err != nil {
+		return branches.Branch{}, err
 	}
 	now := time.Now().UTC()
 	b := branches.Branch{
 		ID: ids.New("brn"), TenantID: tenantID, Name: name,
 		Code: strings.TrimSpace(in.Code), Address: strings.TrimSpace(in.Address),
 		City: strings.TrimSpace(in.City), Contact: strings.TrimSpace(in.Contact),
-		Notes: strings.TrimSpace(in.Notes), CreatedAt: now, UpdatedAt: now,
+		Notes: strings.TrimSpace(in.Notes), Lat: in.Lat, Lng: in.Lng,
+		CreatedAt: now, UpdatedAt: now,
 	}
 	_, err := s.Pool.Exec(ctx, `
-		INSERT INTO branches (id, tenant_id, name, code, address, city, contact, notes, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-		b.ID, tenantID, b.Name, b.Code, b.Address, b.City, b.Contact, b.Notes, now, now)
+		INSERT INTO branches (id, tenant_id, name, code, address, city, contact, notes, lat, lng, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+		b.ID, tenantID, b.Name, b.Code, b.Address, b.City, b.Contact, b.Notes, b.Lat, b.Lng, now, now)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return branches.Branch{}, apperr.Conflict("branch name already exists")
@@ -53,7 +73,7 @@ func (s *Service) List(ctx context.Context, tenantID string, f branches.ListFilt
 		limit = 100
 	}
 	rows, err := s.Pool.Query(ctx, `
-		SELECT id, tenant_id, name, code, address, city, contact, notes, created_at, updated_at
+		SELECT id, tenant_id, name, code, address, city, contact, notes, lat, lng, created_at, updated_at
 		FROM branches WHERE tenant_id=$1 ORDER BY name LIMIT $2`, tenantID, limit)
 	if err != nil {
 		return nil, err
@@ -97,11 +117,18 @@ func (s *Service) Patch(ctx context.Context, tenantID, id string, in branches.Pa
 	if in.Notes != nil {
 		b.Notes = strings.TrimSpace(*in.Notes)
 	}
+	// Coord patch: both lat and lng must be present together (non-nil). Omitted = leave unchanged.
+	if in.Lat != nil || in.Lng != nil {
+		if err := validateCoords(in.Lat, in.Lng); err != nil {
+			return branches.Branch{}, err
+		}
+		b.Lat, b.Lng = in.Lat, in.Lng
+	}
 	b.UpdatedAt = time.Now().UTC()
 	_, err = s.Pool.Exec(ctx, `
-		UPDATE branches SET name=$3, code=$4, address=$5, city=$6, contact=$7, notes=$8, updated_at=$9
+		UPDATE branches SET name=$3, code=$4, address=$5, city=$6, contact=$7, notes=$8, lat=$9, lng=$10, updated_at=$11
 		WHERE id=$1 AND tenant_id=$2`,
-		id, tenantID, b.Name, b.Code, b.Address, b.City, b.Contact, b.Notes, b.UpdatedAt)
+		id, tenantID, b.Name, b.Code, b.Address, b.City, b.Contact, b.Notes, b.Lat, b.Lng, b.UpdatedAt)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return branches.Branch{}, apperr.Conflict("branch name already exists")
@@ -208,7 +235,7 @@ func (s *Service) MemberBranchIDs(ctx context.Context, tenantID, userID string) 
 
 func (s *Service) load(ctx context.Context, tenantID, id string) (branches.Branch, error) {
 	row := s.Pool.QueryRow(ctx, `
-		SELECT id, tenant_id, name, code, address, city, contact, notes, created_at, updated_at
+		SELECT id, tenant_id, name, code, address, city, contact, notes, lat, lng, created_at, updated_at
 		FROM branches WHERE id=$1 AND tenant_id=$2`, id, tenantID)
 	b, err := scanBranch(row)
 	if err != nil {
@@ -222,7 +249,7 @@ func (s *Service) load(ctx context.Context, tenantID, id string) (branches.Branc
 
 func scanBranch(row pgx.Row) (branches.Branch, error) {
 	var b branches.Branch
-	err := row.Scan(&b.ID, &b.TenantID, &b.Name, &b.Code, &b.Address, &b.City, &b.Contact, &b.Notes, &b.CreatedAt, &b.UpdatedAt)
+	err := row.Scan(&b.ID, &b.TenantID, &b.Name, &b.Code, &b.Address, &b.City, &b.Contact, &b.Notes, &b.Lat, &b.Lng, &b.CreatedAt, &b.UpdatedAt)
 	return b, err
 }
 

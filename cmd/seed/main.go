@@ -352,12 +352,12 @@ func insertSeedData(ctx context.Context, tx pgx.Tx) error {
 	}
 
 	if err := mustExec(`
-		INSERT INTO branches (id, tenant_id, name, code, address, city, contact, notes, created_at, updated_at) VALUES
+		INSERT INTO branches (id, tenant_id, name, code, address, city, contact, notes, lat, lng, created_at, updated_at) VALUES
 		($2,$1,'Casablanca Metro','CAS','Bd Zerktouni, Ain Sebaa','Casablanca','+212522000111',
-		 'HQ + coastal / southern depots',$3,$3),
+		 'HQ + coastal / southern depots',$5,$6,$3,$3),
 		($4,$1,'North Corridor','TNG','Port Tanger Med complex','Tangier','+212539000222',
-		 'Tangier Med + Kenitra staging',$3,$3)
-	`, tenant, brCasa, now, brNorth); err != nil {
+		 'Tangier Med + Kenitra staging',$7,$8,$3,$3)
+	`, tenant, brCasa, now, brNorth, placeCasaDC[0], placeCasaDC[1], placeTangierMed[0], placeTangierMed[1]); err != nil {
 		return err
 	}
 

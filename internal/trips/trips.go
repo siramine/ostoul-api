@@ -24,6 +24,13 @@ type Trip struct {
 	EndedAt    *time.Time `json:"endedAt,omitempty"`
 	DistanceKm float64    `json:"distanceKm"`
 
+	// MatchedDistanceKm is OSRM /match road distance when persisted on finalize (R3b).
+	// When set, DistanceKm is also updated to this value for reporting.
+	MatchedDistanceKm *float64 `json:"matchedDistanceKm,omitempty"`
+	// MatchedGeometry is OSRM snap-to-road [[lng,lat],…] when persisted on finalize.
+	// Loaded on Get for route playback; omitted from list queries for payload size.
+	MatchedGeometry [][]float64 `json:"-"`
+
 	// Enriched presentation fields (OpenAPI Trip / TripDetail).
 	Plate       string  `json:"plate,omitempty"`
 	DriverName  string  `json:"driverName,omitempty"`
@@ -51,12 +58,31 @@ type RoutePoint struct {
 type Route struct {
 	TripID string       `json:"tripId"`
 	Points []RoutePoint `json:"points"`
-	// MatchedGeometry is OSRM snap-to-road [[lng,lat],…] when ?matched=1 succeeds (ephemeral R3a).
+	// MatchedGeometry is OSRM snap-to-road [[lng,lat],…] when ?matched=1 succeeds
+	// (stored R3b preferred; else ephemeral R3a Match).
 	MatchedGeometry [][]float64 `json:"matchedGeometry,omitempty"`
 	// MatchedDistanceM is road distance from matchings when MatchedGeometry is set.
 	MatchedDistanceM float64 `json:"matchedDistanceM,omitempty"`
-	// Source is "osrm_match" when MatchedGeometry is present.
+	// Source is "osrm_match" when MatchedGeometry is present (stored or ephemeral).
 	Source string `json:"source,omitempty"`
+}
+
+// HasStoredMatch reports whether the trip has persisted OSRM match geometry (R3b).
+func (t Trip) HasStoredMatch() bool {
+	return len(t.MatchedGeometry) >= 2
+}
+
+// ApplyStoredMatch copies persisted match onto a route response. Returns false if none.
+func ApplyStoredMatch(route *Route, t Trip) bool {
+	if route == nil || !t.HasStoredMatch() {
+		return false
+	}
+	route.MatchedGeometry = t.MatchedGeometry
+	if t.MatchedDistanceKm != nil {
+		route.MatchedDistanceM = *t.MatchedDistanceKm * 1000
+	}
+	route.Source = "osrm_match"
+	return true
 }
 
 type Event struct {
@@ -83,6 +109,8 @@ type Repository interface {
 	GetActive(ctx context.Context, tenantID, vehicleID string) (Trip, error)
 	Create(ctx context.Context, t Trip) (Trip, error)
 	Update(ctx context.Context, t Trip) (Trip, error)
+	// SaveMatch persists OSRM match on finalize and sets distance_km to the matched km.
+	SaveMatch(ctx context.Context, tenantID, id string, matchedDistanceKm float64, geometry [][]float64) error
 }
 
 type Detector interface {

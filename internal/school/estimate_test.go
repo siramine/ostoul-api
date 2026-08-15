@@ -43,7 +43,7 @@ func TestEstimateApproach_OSRMDiffersFromHaversine(t *testing.T) {
 	stopLat, stopLng := 33.5892, -7.6100
 	speed := 20.0
 
-	havDist, havEta, havSrc := haversineApproach(lat, lng, stopLat, stopLng, speed, now)
+	havDist, havEta, havSrc := EstimateApproach(context.Background(), nil, lat, lng, stopLat, stopLng, speed, now)
 	if havSrc != EtaSourceHaversine {
 		t.Fatalf("source=%s", havSrc)
 	}
@@ -84,7 +84,7 @@ func TestEstimateApproach_OSRMDownFallsBack(t *testing.T) {
 	lat, lng := 33.5731, -7.5898
 	stopLat, stopLng := 33.5892, -7.6100
 	speed := 30.0
-	wantDist, wantEta, _ := haversineApproach(lat, lng, stopLat, stopLng, speed, now)
+	wantDist, wantEta, _ := EstimateApproach(context.Background(), nil, lat, lng, stopLat, stopLng, speed, now)
 
 	cases := []struct {
 		name   string
@@ -119,7 +119,7 @@ func TestEstimateApproach_HTTPServerFallbackNoCrash(t *testing.T) {
 	lat, lng := 33.57, -7.59
 	stopLat, stopLng := 33.58, -7.58
 	speed := 25.0
-	wantDist, wantEta, _ := haversineApproach(lat, lng, stopLat, stopLng, speed, now)
+	wantDist, wantEta, _ := EstimateApproach(context.Background(), nil, lat, lng, stopLat, stopLng, speed, now)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "boom", http.StatusServiceUnavailable)

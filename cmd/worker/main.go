@@ -125,6 +125,7 @@ func main() {
 	} else {
 		log.Info("osrm routing disabled (set OSTOUL_OSRM_URL)")
 	}
+	tripsW.Routing = router
 	etaW := &dispatchworker.ETAWorker{Pool: pool, Svc: dispatchSvc, Routing: router, Metrics: metrics, Log: log}
 	detourW := &dispatchworker.DetourWorker{
 		Pool: pool, Store: dispatchSvc, Alerts: &alertspg.AlertRepo{Pool: pool}, Bus: publishBus, Log: log,

@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -14,19 +15,28 @@ type TripRepo struct{ Pool *pgxpool.Pool }
 
 func (r *TripRepo) Get(ctx context.Context, tenantID, id string) (trips.Trip, error) {
 	var t trips.Trip
+	var matchedKm *float64
+	var geomRaw []byte
 	err := r.Pool.QueryRow(ctx, `
-		SELECT id, tenant_id, vehicle_id, driver_id, status, started_at, ended_at, distance_km
+		SELECT id, tenant_id, vehicle_id, driver_id, status, started_at, ended_at, distance_km,
+		       matched_distance_km, matched_geometry
 		FROM trips WHERE id=$1 AND tenant_id=$2`, id, tenantID).
-		Scan(&t.ID, &t.TenantID, &t.VehicleID, &t.DriverID, &t.Status, &t.StartedAt, &t.EndedAt, &t.DistanceKm)
+		Scan(&t.ID, &t.TenantID, &t.VehicleID, &t.DriverID, &t.Status, &t.StartedAt, &t.EndedAt, &t.DistanceKm,
+			&matchedKm, &geomRaw)
 	if err != nil {
 		return trips.Trip{}, apperr.NotFound("trip")
+	}
+	t.MatchedDistanceKm = matchedKm
+	if len(geomRaw) > 0 {
+		_ = json.Unmarshal(geomRaw, &t.MatchedGeometry)
 	}
 	return t, nil
 }
 
 func (r *TripRepo) List(ctx context.Context, tenantID string) ([]trips.Trip, error) {
 	rows, err := r.Pool.Query(ctx, `
-		SELECT id, tenant_id, vehicle_id, driver_id, status, started_at, ended_at, distance_km
+		SELECT id, tenant_id, vehicle_id, driver_id, status, started_at, ended_at, distance_km,
+		       matched_distance_km
 		FROM trips WHERE tenant_id=$1 ORDER BY started_at DESC LIMIT 200`, tenantID)
 	if err != nil {
 		return nil, err
@@ -35,9 +45,11 @@ func (r *TripRepo) List(ctx context.Context, tenantID string) ([]trips.Trip, err
 	out := make([]trips.Trip, 0)
 	for rows.Next() {
 		var t trips.Trip
-		if err := rows.Scan(&t.ID, &t.TenantID, &t.VehicleID, &t.DriverID, &t.Status, &t.StartedAt, &t.EndedAt, &t.DistanceKm); err != nil {
+		var matchedKm *float64
+		if err := rows.Scan(&t.ID, &t.TenantID, &t.VehicleID, &t.DriverID, &t.Status, &t.StartedAt, &t.EndedAt, &t.DistanceKm, &matchedKm); err != nil {
 			return nil, err
 		}
+		t.MatchedDistanceKm = matchedKm
 		out = append(out, t)
 	}
 	return out, rows.Err()
@@ -75,6 +87,22 @@ func (r *TripRepo) Update(ctx context.Context, t trips.Trip) (trips.Trip, error)
 		UPDATE trips SET status=$3, ended_at=$4, distance_km=$5 WHERE id=$1 AND tenant_id=$2`,
 		t.ID, t.TenantID, t.Status, t.EndedAt, t.DistanceKm)
 	return t, err
+}
+
+// SaveMatch writes OSRM match fields and sets distance_km to the matched road km (R3b finalize).
+func (r *TripRepo) SaveMatch(ctx context.Context, tenantID, id string, matchedDistanceKm float64, geometry [][]float64) error {
+	if len(geometry) < 2 {
+		return nil
+	}
+	raw, err := json.Marshal(geometry)
+	if err != nil {
+		return err
+	}
+	_, err = r.Pool.Exec(ctx, `
+		UPDATE trips SET matched_distance_km=$3, matched_geometry=$4::jsonb, distance_km=$3
+		WHERE id=$1 AND tenant_id=$2`,
+		id, tenantID, matchedDistanceKm, raw)
+	return err
 }
 
 type TripService struct{ Repo *TripRepo }

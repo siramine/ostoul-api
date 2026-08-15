@@ -8,7 +8,7 @@ Every product capability starts as a document in `docs/features/`.
 
 **O13 feature docs (F0 done; cold-chain CC0–CC2 done):** [cold-chain.md](cold-chain.md), [construction-equipment.md](construction-equipment.md), [waste-municipal.md](waste-municipal.md), [field-service.md](field-service.md) — see [O13 plan](../o13-verticals-implementation-plan.md).
 
-**OSRM (R6 polish — detour opt-in + extract runbook + truck/bus + planned-vs-actual):** [osrm-routing.md](osrm-routing.md) — see [OSRM integration plan](../osrm-integration-plan.md) (R0–R6; keep OSRM, no Valhalla). Depot return ETA deferred.
+**OSRM (R0–R6 + R3b — persist matched trip geometry on finalize):** [osrm-routing.md](osrm-routing.md) — see [OSRM integration plan](../osrm-integration-plan.md) (keep OSRM, no Valhalla).
 
 **IPC:** [session-refresh-web.md](session-refresh-web.md) (W1), [mfa-totp.md](mfa-totp.md) (W2), [driver-safety-scoring.md](driver-safety-scoring.md) (W4), [compliance-filing-workflow.md](compliance-filing-workflow.md) (W5), [fleet-reliability.md](fleet-reliability.md) (W6), [fuel-probes.md](fuel-probes.md) (W7), [alert-rules-webpush.md](alert-rules-webpush.md) (W8), [ops-pwa.md](ops-pwa.md) (W9), [billing-trials.md](billing-trials.md) (W10), [otel-tracing.md](otel-tracing.md) (W11).
 

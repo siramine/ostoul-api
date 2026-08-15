@@ -7,14 +7,17 @@ import (
 
 // Branch is a depot / subsidiary within a tenant.
 type Branch struct {
-	ID        string    `json:"id"`
-	TenantID  string    `json:"tenantId"`
-	Name      string    `json:"name"`
-	Code      string    `json:"code,omitempty"`
-	Address   string    `json:"address,omitempty"`
-	City      string    `json:"city,omitempty"`
-	Contact   string    `json:"contact,omitempty"`
-	Notes     string    `json:"notes,omitempty"`
+	ID       string `json:"id"`
+	TenantID string `json:"tenantId"`
+	Name     string `json:"name"`
+	Code     string `json:"code,omitempty"`
+	Address  string `json:"address,omitempty"`
+	City     string `json:"city,omitempty"`
+	Contact  string `json:"contact,omitempty"`
+	Notes    string `json:"notes,omitempty"`
+	// Lat/Lng are WGS84 depot coordinates when set (nullable for legacy rows).
+	Lat       *float64  `json:"lat,omitempty"`
+	Lng       *float64  `json:"lng,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
@@ -27,21 +30,25 @@ type Member struct {
 }
 
 type CreateInput struct {
-	Name    string `json:"name"`
-	Code    string `json:"code"`
-	Address string `json:"address"`
-	City    string `json:"city"`
-	Contact string `json:"contact"`
-	Notes   string `json:"notes"`
+	Name    string   `json:"name"`
+	Code    string   `json:"code"`
+	Address string   `json:"address"`
+	City    string   `json:"city"`
+	Contact string   `json:"contact"`
+	Notes   string   `json:"notes"`
+	Lat     *float64 `json:"lat"`
+	Lng     *float64 `json:"lng"`
 }
 
 type PatchInput struct {
-	Name    *string `json:"name"`
-	Code    *string `json:"code"`
-	Address *string `json:"address"`
-	City    *string `json:"city"`
-	Contact *string `json:"contact"`
-	Notes   *string `json:"notes"`
+	Name    *string  `json:"name"`
+	Code    *string  `json:"code"`
+	Address *string  `json:"address"`
+	City    *string  `json:"city"`
+	Contact *string  `json:"contact"`
+	Notes   *string  `json:"notes"`
+	Lat     *float64 `json:"lat"`
+	Lng     *float64 `json:"lng"`
 }
 
 type SetMembersInput struct {

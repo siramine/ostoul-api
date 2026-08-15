@@ -45,6 +45,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET | `/fleets/{id}` | implemented | Entitlement `fleet` |
 | GET/POST | `/vehicles` | implemented | Expanded create fields + photo |
 | GET/PATCH | `/vehicles/{id}` | implemented | Expanded update fields; S5 `schoolPositionSource` optional override (empty = tenant school default) |
+| GET | `/vehicles/{id}/return-to-depot` | implemented | Free-flow ETA to home branch (or `?branchId=`); requires `branches` entitlement + depot lat/lng + live position |
 | PUT/DELETE | `/vehicles/{id}/photo` | implemented | Profile photo multipart |
 | POST | `/vehicles/{id}/assign-driver` | implemented | |
 | GET | `/files/{entityType}/{entityId}/photo` | implemented | Auth photo stream |
@@ -63,7 +64,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | PATCH | `/alerts/{id}/notes` | implemented | Entitlement `alerts`; persist dispatcher notes (I10) |
 | GET | `/trips` | implemented | Entitlement `trips`; enriched list (plate/driver/from/to); optional rental attribution |
 | GET | `/trips/{id}` | implemented | Entitlement `trips`; enriched trip detail; optional rental attribution |
-| GET | `/trips/{id}/route` | implemented | Entitlement `trips`; GPS breadcrumbs; `?matched=1` adds ephemeral OSRM `matchedGeometry` when routing on |
+| GET | `/trips/{id}/route` | implemented | Entitlement `trips`; GPS breadcrumbs; `?matched=1` prefers stored OSRM match (R3b) else ephemeral `matchedGeometry` when routing on |
 | GET | `/trips/{id}/events` | implemented | Entitlement `trips`; start/end + geofence/alert timeline |
 | GET | `/trips/{id}/series` | implemented | Entitlement `trips`; speed/fuel series from positions |
 | GET/POST | `/geofences` | implemented | Entitlement `fleet` |
@@ -361,8 +362,9 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET | `/immobilize/requests/{id}` | implemented | |
 | POST | `/immobilize/requests/{id}/approve\|reject\|restore` | implemented | Approve re-checks speed gate; approve/restore dispatch live Traccar `engineStop`/`engineResume` via immobilize worker (R5); ack/timeout/fail → `immobilize.acked` / `immobilize.failed` + alert `immobilize_failed` |
 | GET/PATCH | `/immobilize/policy` | implemented | Two-person + school_allowed defaults |
-| GET/POST | `/branches` | implemented | Entitlement `branches` (Enterprise); Admin write |
-| GET/PATCH/DELETE | `/branches/{id}` | implemented | |
+| GET/POST | `/branches` | implemented | Entitlement `branches` (Enterprise); Admin write; optional WGS84 `lat`/`lng` depot coords |
+| GET/PATCH/DELETE | `/branches/{id}` | implemented | Patch may set `lat`/`lng` pair |
+| GET | `/branches/{id}/return-eta` | implemented | `?vehicleId=` → free-flow vehicle→depot ETA (`etaSource` osrm\|haversine, `freeFlow: true`); requires branch coords + live position |
 | GET/PUT | `/branches/{id}/members` | implemented | Replace membership set |
 | GET | `/me/branches` | implemented | Caller's branch ids |
 | GET | `/permissions` | implemented | Permission catalog; entitlement `custom_roles` |

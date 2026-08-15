@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ostoul/ostoul-api/internal/eventbus"
 	"github.com/ostoul/ostoul-api/internal/outbox"
+	"github.com/ostoul/ostoul-api/internal/routing"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
 	"github.com/ostoul/ostoul-api/internal/trips"
 	tripspg "github.com/ostoul/ostoul-api/internal/trips/postgres"
@@ -20,6 +21,10 @@ type TripWorker struct {
 	Pool *pgxpool.Pool
 	Repo *tripspg.TripRepo
 	Bus  eventbus.Bus
+	// Routing is optional OSRM client. On trip complete, best-effort Match persists
+	// matched_geometry / matched_distance_km and rewrites distance_km (R3b).
+	// Never blocks ingest; Match failure keeps GPS haversine distance_km.
+	Routing routing.Client
 }
 
 func (w *TripWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
@@ -89,12 +94,73 @@ func (w *TripWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
 		if _, err := w.Repo.Update(ctx, active); err != nil {
 			return err
 		}
+
+		distanceNote := "gps_haversine (not traffic; OSRM match optional via GET /trips/{id}/route?matched=1)"
+		distanceSource := "gps_haversine"
+		if matchedKm, ok := w.persistMatchOnComplete(ctx, active); ok {
+			active.DistanceKm = matchedKm
+			distanceNote = "osrm_match (free-flow OSM; not traffic-aware)"
+			distanceSource = "osrm_match"
+		}
+
 		return w.publish(ctx, eventbus.TypeTripEnded, tenantID, map[string]any{
 			"tripId": active.ID, "vehicleId": vehicleID, "endedAt": now, "distanceKm": active.DistanceKm,
-			"distanceNote": "gps_haversine (not traffic; OSRM match optional via GET /trips/{id}/route?matched=1)",
+			"distanceSource": distanceSource,
+			"distanceNote":   distanceNote,
 		}, active.ID+":ended")
 	}
 	return nil
+}
+
+// persistMatchOnComplete runs OSRM Match once at trip finalize and stores geometry.
+// Returns matched km and true on success. Never fails the trip complete path.
+func (w *TripWorker) persistMatchOnComplete(ctx context.Context, t trips.Trip) (float64, bool) {
+	if w == nil || w.Repo == nil || !routing.Enabled(w.Routing) || t.EndedAt == nil {
+		return 0, false
+	}
+	points, err := w.loadRoutePoints(ctx, t)
+	if err != nil || len(points) < 2 {
+		return 0, false
+	}
+	res, err := trips.MatchTrace(ctx, w.Routing, points)
+	if err != nil || res == nil {
+		return 0, false
+	}
+	geom := trips.GeometryLngLat(res)
+	if len(geom) < 2 {
+		return 0, false
+	}
+	matchedKm := res.DistanceM / 1000
+	if err := w.Repo.SaveMatch(ctx, t.TenantID, t.ID, matchedKm, geom); err != nil {
+		return 0, false
+	}
+	return matchedKm, true
+}
+
+func (w *TripWorker) loadRoutePoints(ctx context.Context, t trips.Trip) ([]trips.RoutePoint, error) {
+	if w.Pool == nil {
+		return nil, nil
+	}
+	ended := *t.EndedAt
+	rows, err := w.Pool.Query(ctx, `
+		SELECT lat, lng, recorded_at FROM positions
+		WHERE tenant_id=$1 AND vehicle_id=$2
+		  AND recorded_at >= $3 AND recorded_at <= $4
+		ORDER BY recorded_at ASC`,
+		t.TenantID, t.VehicleID, t.StartedAt, ended)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]trips.RoutePoint, 0)
+	for rows.Next() {
+		var p trips.RoutePoint
+		if err := rows.Scan(&p.Lat, &p.Lng, &p.T); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }
 
 // isStalePosition skips trip mutations when a newer fix already exists for the vehicle.
