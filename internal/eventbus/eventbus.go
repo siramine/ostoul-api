@@ -79,6 +79,12 @@ const (
 	TypeFieldServiceJobCreated  Type = "fieldservice.job_created"
 	TypeFieldServiceSLABreached Type = "fieldservice.sla_breached"
 	TypeFieldServiceSLARescued  Type = "fieldservice.sla_rescued"
+
+	TypeWasteRunStarted      Type = "waste.run_started"
+	TypeWasteRunCompleted    Type = "waste.run_completed"
+	TypeWasteStopServiced    Type = "waste.stop_serviced"
+	TypeWasteStopMissed      Type = "waste.stop_missed"
+	TypeWasteRouteIncomplete Type = "waste.route_incomplete"
 )
 
 // Envelope is the transport-independent event contract.

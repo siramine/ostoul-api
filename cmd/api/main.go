@@ -79,6 +79,7 @@ import (
 	tripspg "github.com/ostoul/ostoul-api/internal/trips/postgres"
 	vehiclespg "github.com/ostoul/ostoul-api/internal/vehicles/postgres"
 	warrantypg "github.com/ostoul/ostoul-api/internal/warranty/postgres"
+	wastepg "github.com/ostoul/ostoul-api/internal/waste/postgres"
 	webhookspg "github.com/ostoul/ostoul-api/internal/webhooks/postgres"
 	webhookworker "github.com/ostoul/ostoul-api/internal/webhooks/worker"
 )
@@ -320,6 +321,7 @@ func main() {
 		fieldServiceSvc := &fieldservicepg.Service{
 			Pool: pool, Bus: outBus, Jobs: dispatchSvc, Links: trackingLinksSvc, Storage: blobStore,
 		}
+		wasteSvc := &wastepg.Service{Pool: pool, Bus: outBus, Alerts: &alertspg.AlertRepo{Pool: pool}}
 		complianceFilingsSvc := &compliancefilingpg.Service{
 			Pool:     pool,
 			Exports:  exportRepo,
@@ -363,6 +365,7 @@ func main() {
 			ColdChain:             coldChainSvc,
 			Construction:          constructionSvc,
 			FieldService:          fieldServiceSvc,
+			Waste:                 wasteSvc,
 			Pipeline:              pipeline,
 			Branches:              branchesSvc,
 			Roles:                 rolesSvc,

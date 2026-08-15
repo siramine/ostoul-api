@@ -52,6 +52,8 @@ import (
 	tripworker "github.com/ostoul/ostoul-api/internal/trips/worker"
 	vehiclespg "github.com/ostoul/ostoul-api/internal/vehicles/postgres"
 	vehiclestateworker "github.com/ostoul/ostoul-api/internal/vehicles/worker"
+	wastepg "github.com/ostoul/ostoul-api/internal/waste/postgres"
+	wasteworker "github.com/ostoul/ostoul-api/internal/waste/worker"
 )
 
 func main() {
@@ -160,6 +162,10 @@ func main() {
 	fieldServiceSvc := &fieldservicepg.Service{Pool: pool, Bus: publishBus}
 	fieldServiceSLAW := &fsworker.SLAWorker{
 		Pool: pool, FS: fieldServiceSvc, Alerts: &alertspg.AlertRepo{Pool: pool}, Bus: publishBus, Log: log,
+	}
+	wasteSvc := &wastepg.Service{Pool: pool, Bus: publishBus, Alerts: &alertspg.AlertRepo{Pool: pool}}
+	wasteProgressW := &wasteworker.ProgressWorker{
+		Pool: pool, Svc: wasteSvc, Geofences: &geopg.GeofenceService{Repo: &geopg.GeofenceRepo{Pool: pool}}, Log: log,
 	}
 	driverSafetySvc := &driversafetypg.Service{Pool: pool, Bus: publishBus}
 	driverSafetyW := &driversafetyworker.ScoringWorker{Pool: pool, Svc: driverSafetySvc, Log: log}
@@ -312,6 +318,14 @@ func main() {
 			fn: fieldServiceSLAW.Handle,
 		},
 		{
+			name: wasteworker.ConsumerWasteProgress,
+			accept: map[eventbus.Type]struct{}{
+				eventbus.TypeGeofenceEntered:   {},
+				eventbus.TypePositionReceived: {},
+			},
+			fn: wasteProgressW.Handle,
+		},
+		{
 			name: coldchainworker.ConsumerColdChain,
 			accept: map[eventbus.Type]struct{}{
 				eventbus.TypePositionReceived: {},
@@ -415,6 +429,7 @@ func main() {
 	go vehicleStateW.RunStaleLoop(ctx, 30*time.Second)
 	go rentalOverdueW.Run(ctx, 60*time.Second)
 	go fieldServiceSLAW.Run(ctx, 60*time.Second)
+	go wasteProgressW.Run(ctx, 60*time.Second)
 	go driverSafetyW.RunNightlyReconcile(ctx, time.Hour)
 
 	<-ctx.Done()

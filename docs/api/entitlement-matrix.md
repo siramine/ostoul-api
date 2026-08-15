@@ -59,7 +59,7 @@ Locked default **D12:** enforce sold add-ons **and** core `fleet` / `alerts` / `
 | `driver_safety` | `/drivers/{id}/safety*`, `/coaching*` | `requireEntitlement` in driver safety handlers |
 | `cold_chain` | `/cold-chain/*`, `POST /jobs/{id}/cold-chain-profile`, `GET /jobs/{id}/cold-chain` | `requireColdChain` |
 | `construction` | `/construction/*` | `requireConstruction` |
-| `waste` | `/waste/*` (O13 — routes land with WM1) | `requireWaste` (planned) |
+| `waste` | `/waste/*` (O13 WM1–WM3 — contracts, routes, stops, runs/progress, service/skip, misses) | `requireWaste` |
 | `field_service` | `/field-service/*` (O13 FS1–FS3 — presets, jobs-from-preset, board, tracking-link defaults, proof-pack, SLA report; core `/jobs*` stay on `dispatch`) | `requireFieldService` |
 
 ## Intentionally ungated (not sold flags)

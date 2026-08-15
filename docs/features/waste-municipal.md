@@ -2,10 +2,10 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | approved |
+| **Status** | in_progress (WM1–WM3 done) |
 | **Owner** | platform |
 | **Created** | 2026-08-13 |
-| **Updated** | 2026-08-13 |
+| **Updated** | 2026-08-15 |
 | **Parent plan** | [o13-verticals-implementation-plan.md](../o13-verticals-implementation-plan.md) |
 
 **Locked defaults:** D4 `waste` Pro+; D9 stop verify = geofence dwell (default 45s) **or** driver confirm; D11 map-first routes/stops; no video for MVP.
@@ -34,12 +34,10 @@ Municipal / waste fleets need planned collection routes, run-day completion, mis
 
 | Wave | Scope | Next |
 |------|-------|------|
-| **WM1** | Contracts, routes, stops (map-first) | → WM2 |
-| **WM2** | Run generate/assign + progress board | → WM3 |
-| **WM3** | Dwell/confirm verify + miss detection | → WM4 or sell |
+| **WM1** | Contracts, routes, stops (map-first) — **done** 2026-08-15 | → WM2 |
+| **WM2** | Run generate/assign + progress board — **done** 2026-08-15 | → WM3 |
+| **WM3** | Dwell/confirm verify + miss detection — **done** 2026-08-15 | → WM4 or sell |
 | **WM4** | Evidence + contract PDF/CSV | → polish |
-
-**Do not** start WM1 until F0 is done. Prefer after FS2 if solo (shared evidence lessons).
 
 ## Dependencies
 
@@ -49,6 +47,16 @@ Municipal / waste fleets need planned collection routes, run-day completion, mis
 
 See parent plan §6. Gate: entitlement `waste`.
 
+**WM1 shipped:** `waste_contracts`, `waste_routes`, `waste_stops`; HTTP contracts/routes/stops + reorder; web Contracts + Routes (map-first); starter → 403.
+
+**WM2 shipped:** `waste_runs`, `waste_run_stops`; generate by weekday mask; start/complete + progress; events `waste.run_started` / `waste.run_completed`; web Today’s runs.
+
+**WM3 shipped:** `waste_stop_events`, `waste_misses`; `POST …/service` (driver confirm) + dwell ≥45s via `waste-progress` worker (`geofence.entered` / `position.received`); `POST …/skip`; complete / end-of-window miss sweep + alerts `waste_stop_missed` / `waste_route_incomplete`; events `waste.stop_serviced` / `waste.stop_missed` / `waste.route_incomplete`; web service/skip on progress + Misses list.
+
 ## Exit (MVP = WM1–WM3)
 
-- Map route + generate run; service/miss tracking; completion counts; starter 403
+- [x] Map route with ordered stops (WM1)
+- [x] Generate run for a weekday (WM2)
+- [x] Dwell or confirm marks stop serviced; incomplete run creates misses (WM3)
+- [ ] Completion report counts serviced vs missed by contract (WM4 / sell)
+- [x] Starter → 403 on `/waste/*`

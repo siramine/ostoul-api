@@ -16,8 +16,8 @@ import (
 	"github.com/ostoul/ostoul-api/internal/branches"
 	"github.com/ostoul/ostoul-api/internal/catalog"
 	"github.com/ostoul/ostoul-api/internal/coldchain"
-	"github.com/ostoul/ostoul-api/internal/construction"
 	"github.com/ostoul/ostoul-api/internal/compliancefiling"
+	"github.com/ostoul/ostoul-api/internal/construction"
 	"github.com/ostoul/ostoul-api/internal/devices"
 	"github.com/ostoul/ostoul-api/internal/dispatch"
 	"github.com/ostoul/ostoul-api/internal/dispatchops"
@@ -60,6 +60,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/trips"
 	"github.com/ostoul/ostoul-api/internal/vehicles"
 	"github.com/ostoul/ostoul-api/internal/warranty"
+	"github.com/ostoul/ostoul-api/internal/waste"
 	"github.com/ostoul/ostoul-api/internal/webhooks"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 )
@@ -109,6 +110,7 @@ type Dependencies struct {
 	ColdChain     coldchain.Service
 	Construction  construction.Service
 	FieldService  fieldservice.Service
+	Waste         waste.Service
 	// Pipeline accepts normalized telemetry (Traccar + school phone GPS). Optional in tests.
 	Pipeline           *ingestion.Pipeline
 	Branches           branches.Service
@@ -397,6 +399,30 @@ func (h *Handler) routes() {
 	h.mux.Handle("POST /api/v1/field-service/jobs/{id}/tracking-link", h.withWrite(h.createFieldServiceTrackingLink))
 	h.mux.Handle("GET /api/v1/field-service/jobs/{id}/proof-pack", h.withAuth(h.fieldServiceProofPack))
 	h.mux.Handle("GET /api/v1/field-service/reports/sla", h.withAuth(h.fieldServiceSLAReport))
+
+	h.mux.Handle("GET /api/v1/waste/contracts", h.withAuth(h.listWasteContracts))
+	h.mux.Handle("POST /api/v1/waste/contracts", h.withWrite(h.createWasteContract))
+	h.mux.Handle("GET /api/v1/waste/contracts/{id}", h.withAuth(h.getWasteContract))
+	h.mux.Handle("PATCH /api/v1/waste/contracts/{id}", h.withWrite(h.patchWasteContract))
+	h.mux.Handle("GET /api/v1/waste/routes", h.withAuth(h.listWasteRoutes))
+	h.mux.Handle("POST /api/v1/waste/routes", h.withWrite(h.createWasteRoute))
+	h.mux.Handle("GET /api/v1/waste/routes/{id}", h.withAuth(h.getWasteRoute))
+	h.mux.Handle("PATCH /api/v1/waste/routes/{id}", h.withWrite(h.patchWasteRoute))
+	h.mux.Handle("GET /api/v1/waste/routes/{id}/stops", h.withAuth(h.listWasteRouteStops))
+	h.mux.Handle("POST /api/v1/waste/routes/{id}/stops", h.withWrite(h.createWasteRouteStop))
+	h.mux.Handle("POST /api/v1/waste/routes/{id}/reorder-stops", h.withWrite(h.reorderWasteRouteStops))
+	h.mux.Handle("PATCH /api/v1/waste/stops/{id}", h.withWrite(h.patchWasteStop))
+	h.mux.Handle("DELETE /api/v1/waste/stops/{id}", h.withWrite(h.deleteWasteStop))
+	h.mux.Handle("POST /api/v1/waste/runs/generate", h.withWrite(h.generateWasteRuns))
+	h.mux.Handle("GET /api/v1/waste/runs", h.withAuth(h.listWasteRuns))
+	h.mux.Handle("GET /api/v1/waste/runs/{id}", h.withAuth(h.getWasteRun))
+	h.mux.Handle("PATCH /api/v1/waste/runs/{id}", h.withWrite(h.patchWasteRun))
+	h.mux.Handle("POST /api/v1/waste/runs/{id}/start", h.withWrite(h.startWasteRun))
+	h.mux.Handle("POST /api/v1/waste/runs/{id}/complete", h.withWrite(h.completeWasteRun))
+	h.mux.Handle("GET /api/v1/waste/runs/{id}/progress", h.withAuth(h.wasteRunProgress))
+	h.mux.Handle("POST /api/v1/waste/runs/{id}/stops/{stopId}/service", h.withWrite(h.serviceWasteRunStop))
+	h.mux.Handle("POST /api/v1/waste/runs/{id}/stops/{stopId}/skip", h.withWrite(h.skipWasteRunStop))
+	h.mux.Handle("GET /api/v1/waste/misses", h.withAuth(h.listWasteMisses))
 
 	h.mux.Handle("GET /api/v1/fuel/imports/template", h.withAuth(h.getFuelImportTemplate))
 	h.mux.Handle("GET /api/v1/fuel/imports", h.withAuth(h.listFuelImports))

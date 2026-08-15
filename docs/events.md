@@ -142,11 +142,11 @@ Listed for design lock. **Do not** add `internal/eventbus` constants until the f
 
 | Type | Producer | Intended consumers | Payload (sketch) | Status |
 |------|----------|--------------------|------------------|--------|
-| `waste.run_started` | waste API | notifications | `runId`, `routeId`, `vehicleId` | planned |
-| `waste.stop_serviced` | waste API / waste-progress | progress UI | `runId`, `stopId`, `vehicleId` | planned |
-| `waste.stop_missed` | waste-progress worker | alerts, reports | `runId`, `stopId` | planned |
-| `waste.run_completed` | waste API | reports | `runId`, `routeId` | planned |
-| `waste.route_incomplete` | waste API / worker | alerts, notifications | `runId`, `missCount` | planned |
+| `waste.run_started` | waste API | notifications | `runId`, `routeId`, `vehicleId` | implemented (WM2) |
+| `waste.stop_serviced` | waste API / waste-progress | progress UI | `runId`, `stopId`, `vehicleId`, `verifyMethod` | implemented (WM3) |
+| `waste.stop_missed` | waste API / waste-progress | alerts, reports | `runId`, `stopId`, `missId`, `reason` | implemented (WM3) |
+| `waste.run_completed` | waste API / waste-progress | reports | `runId`, `routeId` | implemented (WM2) |
+| `waste.route_incomplete` | waste API / waste-progress | alerts, notifications | `runId`, `missCount` | implemented (WM3) |
 
 ### Field service
 

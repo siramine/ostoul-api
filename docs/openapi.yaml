@@ -59,6 +59,8 @@ tags:
     description: School Driver app contract (`/school/driver/*`); entitlement school_transport; JWT Driver + driver_id
   - name: SchoolParent
     description: School Parent app contract (`/school/parent/*`); guardian JWT aud=school_parent; entitlement school_transport
+  - name: Waste
+    description: Waste / municipal collection (O13 WM1 registry; entitlement waste Professional+)
   - name: Immobilize
     description: Remote immobilization safety workflow (entitlement immobilize, Enterprise)
   - name: Sites
@@ -9356,6 +9358,566 @@ paths:
         '101':
           description: Switching Protocols
 
+  /waste/contracts:
+    get:
+      operationId: listWasteContracts
+      tags: [Waste]
+      summary: List municipal waste contracts
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Contracts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/WasteContract'
+    post:
+      operationId: createWasteContract
+      tags: [Waste]
+      summary: Create a waste contract
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                municipality: { type: string }
+                code: { type: string }
+                reportingPeriod: { type: string, enum: [weekly, monthly, quarterly] }
+                slaNotes: { type: string }
+                startsOn: { type: string, format: date }
+                endsOn: { type: string, format: date }
+                active: { type: boolean }
+                notes: { type: string }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WasteContract'
+
+  /waste/contracts/{id}:
+    get:
+      operationId: getWasteContract
+      tags: [Waste]
+      summary: Get a waste contract
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Contract
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WasteContract'
+    patch:
+      operationId: patchWasteContract
+      tags: [Waste]
+      summary: Update a waste contract
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                municipality: { type: string }
+                code: { type: string }
+                reportingPeriod: { type: string, enum: [weekly, monthly, quarterly] }
+                slaNotes: { type: string }
+                startsOn: { type: string, format: date }
+                endsOn: { type: string, format: date }
+                active: { type: boolean }
+                notes: { type: string }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WasteContract'
+
+  /waste/routes:
+    get:
+      operationId: listWasteRoutes
+      tags: [Waste]
+      summary: List collection routes
+      x-ostoul-status: implemented
+      parameters:
+        - name: contractId
+          in: query
+          schema: { type: string }
+        - name: active
+          in: query
+          schema: { type: boolean }
+      responses:
+        '200':
+          description: Routes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/WasteRoute'
+    post:
+      operationId: createWasteRoute
+      tags: [Waste]
+      summary: Create a collection route
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                contractId: { type: string }
+                name: { type: string }
+                code: { type: string }
+                defaultVehicleId: { type: string }
+                defaultDriverId: { type: string }
+                weekdayMask: { type: integer, description: 'Mon=1<<0 … Sun=1<<6; default Mon–Fri (31)' }
+                active: { type: boolean }
+                notes: { type: string }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WasteRoute'
+
+  /waste/routes/{id}:
+    get:
+      operationId: getWasteRoute
+      tags: [Waste]
+      summary: Get a collection route
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Route
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WasteRoute'
+    patch:
+      operationId: patchWasteRoute
+      tags: [Waste]
+      summary: Update a collection route
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                contractId: { type: string }
+                name: { type: string }
+                code: { type: string }
+                defaultVehicleId: { type: string }
+                defaultDriverId: { type: string }
+                weekdayMask: { type: integer }
+                active: { type: boolean }
+                notes: { type: string }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WasteRoute'
+
+  /waste/routes/{id}/stops:
+    get:
+      operationId: listWasteRouteStops
+      tags: [Waste]
+      summary: List ordered stops on a route
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Stops
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/WasteStop'
+    post:
+      operationId: createWasteRouteStop
+      tags: [Waste]
+      summary: Add a stop (map pin and/or geofence)
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                seq: { type: integer }
+                name: { type: string }
+                geofenceId: { type: string }
+                lat: { type: number }
+                lng: { type: number }
+                radiusM: { type: integer }
+                notes: { type: string }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WasteStop'
+
+  /waste/routes/{id}/reorder-stops:
+    post:
+      operationId: reorderWasteRouteStops
+      tags: [Waste]
+      summary: Reorder stops on a route
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [stopIds]
+              properties:
+                stopIds:
+                  type: array
+                  items: { type: string }
+      responses:
+        '200':
+          description: Reordered stops
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/WasteStop'
+
+  /waste/stops/{id}:
+    patch:
+      operationId: patchWasteStop
+      tags: [Waste]
+      summary: Update stop metadata or map coordinates
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                geofenceId: { type: string }
+                lat: { type: number }
+                lng: { type: number }
+                radiusM: { type: integer }
+                notes: { type: string }
+                seq: { type: integer }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WasteStop'
+    delete:
+      operationId: deleteWasteStop
+      tags: [Waste]
+      summary: Delete a stop and compact sequence
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '204':
+          description: Deleted
+
+  /waste/runs/generate:
+    post:
+      operationId: generateWasteRuns
+      tags: [Waste]
+      summary: Generate runs for a date from active routes matching weekday mask
+      x-ostoul-status: implemented
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                date: { type: string, format: date }
+                routeIds:
+                  type: array
+                  items: { type: string }
+      responses:
+        '200':
+          description: Generated or existing runs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/WasteRun'
+
+  /waste/runs:
+    get:
+      operationId: listWasteRuns
+      tags: [Waste]
+      summary: List runs for a date
+      x-ostoul-status: implemented
+      parameters:
+        - name: date
+          in: query
+          schema: { type: string, format: date }
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: routeId
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Runs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/WasteRun'
+
+  /waste/runs/{id}:
+    get:
+      operationId: getWasteRun
+      tags: [Waste]
+      summary: Get a run
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Run
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WasteRun'
+    patch:
+      operationId: patchWasteRun
+      tags: [Waste]
+      summary: Assign vehicle/driver, notes, or cancel
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                vehicleId: { type: string }
+                driverId: { type: string }
+                notes: { type: string }
+                status: { type: string, enum: [scheduled, in_progress, completed, cancelled] }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WasteRun'
+
+  /waste/runs/{id}/start:
+    post:
+      operationId: startWasteRun
+      tags: [Waste]
+      summary: Start a scheduled run
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WasteRun'
+
+  /waste/runs/{id}/complete:
+    post:
+      operationId: completeWasteRun
+      tags: [Waste]
+      summary: Complete an in-progress run
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WasteRun'
+
+  /waste/runs/{id}/progress:
+    get:
+      operationId: getWasteRunProgress
+      tags: [Waste]
+      summary: Progress board for a run
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Progress
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WasteRunProgress'
+
+  /waste/runs/{id}/stops/{stopId}/service:
+    post:
+      operationId: serviceWasteRunStop
+      tags: [Waste]
+      summary: Mark a run stop serviced (driver confirm or dwell verify)
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+        - name: stopId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                method: { type: string, enum: [driver_confirm, dwell], default: driver_confirm }
+                lat: { type: number }
+                lng: { type: number }
+                notes: { type: string }
+      responses:
+        '200':
+          description: Serviced stop
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WasteRunStop'
+
+  /waste/runs/{id}/stops/{stopId}/skip:
+    post:
+      operationId: skipWasteRunStop
+      tags: [Waste]
+      summary: Skip a pending run stop (intentional; not a miss)
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+        - name: stopId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                notes: { type: string }
+      responses:
+        '200':
+          description: Skipped stop
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WasteRunStop'
+
+  /waste/misses:
+    get:
+      operationId: listWasteMisses
+      tags: [Waste]
+      summary: List missed collection stops
+      x-ostoul-status: implemented
+      parameters:
+        - name: date
+          in: query
+          schema: { type: string, format: date }
+        - name: routeId
+          in: query
+          schema: { type: string }
+        - name: runId
+          in: query
+          schema: { type: string }
+        - name: contractId
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Misses
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/WasteMiss'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -11908,6 +12470,127 @@ components:
         notes: { type: string }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+
+    WasteContract:
+      type: object
+      required: [id, tenantId, name, reportingPeriod, active]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        name: { type: string }
+        municipality: { type: string }
+        code: { type: string }
+        reportingPeriod: { type: string, enum: [weekly, monthly, quarterly] }
+        slaNotes: { type: string }
+        startsOn: { type: string, format: date }
+        endsOn: { type: string, format: date }
+        active: { type: boolean }
+        notes: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    WasteRoute:
+      type: object
+      required: [id, tenantId, name, weekdayMask, active]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        contractId: { type: string }
+        name: { type: string }
+        code: { type: string }
+        defaultVehicleId: { type: string }
+        defaultDriverId: { type: string }
+        weekdayMask: { type: integer }
+        active: { type: boolean }
+        notes: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    WasteStop:
+      type: object
+      required: [id, tenantId, routeId, seq, name, radiusM]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        routeId: { type: string }
+        seq: { type: integer }
+        name: { type: string }
+        geofenceId: { type: string }
+        lat: { type: number }
+        lng: { type: number }
+        radiusM: { type: integer }
+        notes: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    WasteRun:
+      type: object
+      required: [id, tenantId, routeId, runDate, status]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        routeId: { type: string }
+        routeName: { type: string }
+        vehicleId: { type: string }
+        driverId: { type: string }
+        runDate: { type: string, format: date }
+        status: { type: string, enum: [scheduled, in_progress, completed, cancelled] }
+        startedAt: { type: string, format: date-time }
+        completedAt: { type: string, format: date-time }
+        notes: { type: string }
+        stopCount: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    WasteRunProgress:
+      type: object
+      required: [run, stops, total, pending, serviced, skipped]
+      properties:
+        run: { $ref: '#/components/schemas/WasteRun' }
+        stops:
+          type: array
+          items:
+            $ref: '#/components/schemas/WasteRunStop'
+        total: { type: integer }
+        pending: { type: integer }
+        serviced: { type: integer }
+        skipped: { type: integer }
+
+    WasteRunStop:
+      type: object
+      properties:
+        runId: { type: string }
+        stopId: { type: string }
+        seq: { type: integer }
+        name: { type: string }
+        status: { type: string, enum: [pending, serviced, skipped] }
+        geofenceId: { type: string }
+        lat: { type: number }
+        lng: { type: number }
+        radiusM: { type: integer }
+        servicedAt: { type: string, format: date-time }
+        skippedAt: { type: string, format: date-time }
+        verifyMethod: { type: string }
+        enteredAt: { type: string, format: date-time }
+
+    WasteMiss:
+      type: object
+      required: [id, tenantId, runId, stopId, runDate, reason]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        runId: { type: string }
+        stopId: { type: string }
+        routeId: { type: string }
+        routeName: { type: string }
+        contractId: { type: string }
+        runDate: { type: string, format: date }
+        stopName: { type: string }
+        seq: { type: integer }
+        reason: { type: string, enum: [pending_at_complete, end_of_window] }
+        vehicleId: { type: string }
+        alertId: { type: string }
+        createdAt: { type: string, format: date-time }
 
     SchoolAssignment:
       type: object

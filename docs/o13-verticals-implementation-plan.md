@@ -1,6 +1,6 @@
 # O13 — Next Verticals Implementation Plan
 
-**Status:** FS1–FS3 **done** (2026-08-15) — field-service sellable with SLA clocks; next polish / FS4 or WM1 / CX4  
+**Status:** WM1–WM3 **done** (2026-08-15) — waste registry + run-day + verify/misses; next WM4 evidence/reports or sell polish  
 **Created:** 2026-08-13  
 **Updated:** 2026-08-15  
 **Prior verticals:** [o12-verticals-implementation-plan.md](o12-verticals-implementation-plan.md) (rental + school + immobilize — shipped)  
@@ -13,8 +13,8 @@
 F0 (shared docs + entitlements)           ← done
   → CC0–CC4 (sensor + cold-chain complete) ← done
   → CX1–CX3 (construction hours + worksite + hour maint) ← done
-  → FS1–FS3 (field-service + SLA) ← done; NEXT sell / WM1 / FS4 if offline gap
-  → WM1–WM3 (waste) when municipal prospect
+  → FS1–FS3 (field-service + SLA) ← done
+  → WM1–WM3 (waste registry + run-day + verify/misses) ← done; NEXT WM4 or sell
 ```
 
 Tracks are **independent after F0**. Parallelize only when capacity allows.
@@ -31,7 +31,9 @@ Tracks are **independent after F0**. Parallelize only when capacity allows.
 | Cold-chain CC4 | **Done** | — | Compliance CSV + calibration register |
 | Construction CX1 | **Yes** | ~6/10 | Engine-hours on VCS + utilization report (no new mobile) |
 | Field service FS1 | **Yes** | ~7/10 | Vertical templates + customer portal packaging on existing jobs |
-| Waste WM1 | **Yes** | ~4/10 | Collection zones + planned routes registry (map-first) |
+| Waste WM1 | **Done** | — | Collection zones + planned routes registry (map-first) |
+| Waste WM2 | **Done** | — | Run generate + progress board |
+| Waste WM3 | **Done** | — | Dwell/confirm verify + miss detection |
 
 **CC4 complete** (Path A cold-chain). Next: **CX1** or **FS1**.
 
@@ -417,9 +419,9 @@ erDiagram
 
 | Wave | ID | Scope | Effort | Depends | **What’s next when done** |
 |------|----|-------|--------|---------|---------------------------|
-| **WM1** | Registry | Contracts, routes, stops (map-first) | L | F0 | → **WM2** |
-| **WM2** | Run-day | Generate runs, assign, live progress board | L | WM1 | → **WM3** |
-| **WM3** | Verify + misses | Dwell/confirm verification, miss detection, alerts | L | WM2, geofences | → **WM4** or sell |
+| **WM1** | Registry | Contracts, routes, stops (map-first) — **done** 2026-08-15 | L | F0 | → **WM2** |
+| **WM2** | Run-day | Generate runs, assign, live progress board — **done** 2026-08-15 | L | WM1 | → **WM3** |
+| **WM3** | Verify + misses | Dwell/confirm verification, miss detection, alerts — **done** 2026-08-15 | L | WM2, geofences | → **WM4** or sell |
 | **WM4** | Evidence + reports | Photos/POD-like evidence, contract completion PDF/CSV | M | WM3 | → polish |
 
 ### 6.3 APIs (sketch)
@@ -463,10 +465,11 @@ Driver surface: reuse ops PWA / driver jobs patterns where possible (`POST …/s
 
 ### 6.6 Acceptance (MVP = WM1–WM3)
 
-- [ ] Build route with ordered map stops; generate run for a weekday
-- [ ] Dwell or confirm marks stop serviced; incomplete run creates misses
+- [x] Build route with ordered map stops (WM1)
+- [x] Generate run for a weekday (WM2)
+- [x] Dwell or confirm marks stop serviced; incomplete run creates misses (WM3)
 - [ ] Completion report counts serviced vs missed by contract
-- [ ] Starter → 403 on `/waste/*`
+- [x] Starter → 403 on `/waste/*`
 
 ### 6.7 Path C checklist — “where am I?”
 
@@ -477,6 +480,8 @@ Driver surface: reuse ops PWA / driver jobs patterns where possible (`POST …/s
 | WM2 | **WM3** verify + misses | Geofence quality for stop radii |
 | WM3 | **Sell municipal MVP** or **WM4** evidence | Sample contract report from first city |
 | WM4 | Stop — do not start video route cams | — |
+
+**Progress:** WM1–WM3 complete — registry + generate/start/complete + dwell/confirm verify + misses/alerts + Today’s runs + Misses board. Next **WM4** or sell.
 
 ---
 
@@ -650,7 +655,7 @@ Use this as the standing order when unsure:
 | Shared | **F0 done** | — | — |
 | Cold-chain | **CC4 done** | polish / PDF later | — |
 | Construction | **CX1–CX3 done** | sell MVP or CX4 | — |
-| Waste | — | WM1 | Prefer after FS2 |
+| Waste | WM3 | WM4 or sell | Evidence/reports optional |
 | Field service | **FS1–FS3 done** | FS4 if offline gap / sell | — |
 
 ---

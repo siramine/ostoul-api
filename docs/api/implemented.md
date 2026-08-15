@@ -233,6 +233,22 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | POST | `/field-service/jobs/{id}/tracking-link` | implemented | Customer tracking link with FS defaults; entitlement `field_service` (O13 FS2) |
 | GET | `/field-service/jobs/{id}/proof-pack` | implemented | ZIP (or `format=pdf`) POD + photos; entitlement `field_service` (O13 FS2) |
 | GET | `/field-service/reports/sla` | implemented | SLA outcomes `?from=&to=`; entitlement `field_service` (O13 FS3) |
+| GET/POST | `/waste/contracts` | implemented | Municipal contracts list/create; entitlement `waste` (O13 WM1) |
+| GET/PATCH | `/waste/contracts/{id}` | implemented | Contract get/patch; entitlement `waste` (O13 WM1) |
+| GET/POST | `/waste/routes` | implemented | Collection routes list/create (`?contractId=&active=`); entitlement `waste` (O13 WM1) |
+| GET/PATCH | `/waste/routes/{id}` | implemented | Route get/patch; entitlement `waste` (O13 WM1) |
+| GET/POST | `/waste/routes/{id}/stops` | implemented | Ordered stops; map pin and/or geofence + radius; entitlement `waste` (O13 WM1) |
+| POST | `/waste/routes/{id}/reorder-stops` | implemented | Full `stopIds` reorder; entitlement `waste` (O13 WM1) |
+| PATCH/DELETE | `/waste/stops/{id}` | implemented | Stop relocate/edit/delete for map editor; entitlement `waste` (O13 WM1) |
+| POST | `/waste/runs/generate` | implemented | Generate runs for date (+ optional routeIds) from weekday mask; entitlement `waste` (O13 WM2) |
+| GET | `/waste/runs` | implemented | List runs `?date=&status=&routeId=`; entitlement `waste` (O13 WM2) |
+| GET/PATCH | `/waste/runs/{id}` | implemented | Get/patch assign (vehicle/driver) or cancel; entitlement `waste` (O13 WM2) |
+| POST | `/waste/runs/{id}/start` | implemented | scheduled → in_progress; event `waste.run_started`; entitlement `waste` (O13 WM2) |
+| POST | `/waste/runs/{id}/complete` | implemented | in_progress → completed; pending → `waste_misses` + alerts; events `waste.run_completed` / `waste.stop_missed` / `waste.route_incomplete`; entitlement `waste` (O13 WM2–WM3) |
+| GET | `/waste/runs/{id}/progress` | implemented | Stop snapshot + pending/serviced/skipped counts; entitlement `waste` (O13 WM2) |
+| POST | `/waste/runs/{id}/stops/{stopId}/service` | implemented | Driver confirm (default) or dwell verify → serviced; event `waste.stop_serviced`; entitlement `waste` (O13 WM3) |
+| POST | `/waste/runs/{id}/stops/{stopId}/skip` | implemented | Intentional skip (not a miss); entitlement `waste` (O13 WM3) |
+| GET | `/waste/misses` | implemented | List misses `?date=&routeId=&runId=&contractId=`; entitlement `waste` (O13 WM3) |
 | GET | `/onboarding` | implemented | Guided checklist; entitlement `onboarding` |
 | POST | `/onboarding/steps/{id}/complete` | implemented | |
 | POST | `/onboarding/steps/{id}/dismiss` | implemented | Optional steps only |
@@ -277,6 +293,20 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | POST | `/field-service/jobs/{id}/tracking-link` | implemented | Customer tracking link with FS defaults; entitlement `field_service` (O13 FS2) |
 | GET | `/field-service/jobs/{id}/proof-pack` | implemented | ZIP (or `format=pdf`) POD + photos; entitlement `field_service` (O13 FS2) |
 | GET | `/field-service/reports/sla` | implemented | SLA outcomes `?from=&to=`; entitlement `field_service` (O13 FS3) |
+| GET/POST | `/waste/contracts` | implemented | Municipal contracts; entitlement `waste` (O13 WM1) |
+| GET/PATCH | `/waste/contracts/{id}` | implemented | Contract get/patch; entitlement `waste` (O13 WM1) |
+| GET/POST | `/waste/routes` | implemented | Collection routes; entitlement `waste` (O13 WM1) |
+| GET/PATCH | `/waste/routes/{id}` | implemented | Route get/patch; entitlement `waste` (O13 WM1) |
+| GET/POST | `/waste/routes/{id}/stops` | implemented | Ordered stops; entitlement `waste` (O13 WM1) |
+| POST | `/waste/routes/{id}/reorder-stops` | implemented | Reorder stops; entitlement `waste` (O13 WM1) |
+| PATCH/DELETE | `/waste/stops/{id}` | implemented | Stop patch/delete; entitlement `waste` (O13 WM1) |
+| POST | `/waste/runs/generate` | implemented | Generate runs; entitlement `waste` (O13 WM2) |
+| GET | `/waste/runs` | implemented | List runs by date; entitlement `waste` (O13 WM2) |
+| GET/PATCH | `/waste/runs/{id}` | implemented | Get/patch run; entitlement `waste` (O13 WM2) |
+| POST | `/waste/runs/{id}/start\|complete` | implemented | Start/complete (+ miss sweep on complete); entitlement `waste` (O13 WM2–WM3) |
+| GET | `/waste/runs/{id}/progress` | implemented | Progress board; entitlement `waste` (O13 WM2) |
+| POST | `/waste/runs/{id}/stops/{stopId}/service\|skip` | implemented | Confirm/dwell service or skip; entitlement `waste` (O13 WM3) |
+| GET | `/waste/misses` | implemented | Missed stops list; entitlement `waste` (O13 WM3) |
 | GET | `/fuel/imports/template` | implemented | Morocco fuel-card CSV template |
 | GET/POST | `/fuel/imports` | implemented | List / multipart CSV import (`dryRun`, `mappingId`) |
 | GET | `/fuel/imports/{id}` | implemented | Import detail |
