@@ -213,7 +213,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | POST | `/jobs/{id}/tracking-links` | implemented | Create public tracking link; entitlement `tracking_links` |
 | GET | `/jobs/{id}/tracking-links` | implemented | List tracking links |
 | POST | `/tracking-links/{id}/revoke` | implemented | Revoke tracking link |
-| GET | `/public/track/{token}` | implemented | Public job tracking (no auth); optional snapped `routeGeometry` when OSRM on (free-flow) |
+| GET | `/public/track/{token}` | implemented | Public job tracking (no auth); optional snapped `routeGeometry` when OSRM on (free-flow; TTL-cached like job route; omit on OSRM off/failure — never 5xx) |
 | GET | `/public/track/{token}/pod/{kind}` | implemented | Public POD photo\|signature |
 | GET | `/onboarding` | implemented | Guided checklist; entitlement `onboarding` |
 | POST | `/onboarding/steps/{id}/complete` | implemented | |

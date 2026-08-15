@@ -41,6 +41,11 @@ func (h *Handler) ensureJobRouteCache() {
 func (h *Handler) invalidateJobRouteCache(tenantID, jobID string) {
 	h.ensureJobRouteCache()
 	h.jobRouteCache.DeletePrefix(tenantID + "|" + jobID + "|")
+	if inv, ok := h.deps.TrackingLinks.(interface {
+		InvalidateRouteCache(tenantID, jobID string)
+	}); ok {
+		inv.InvalidateRouteCache(tenantID, jobID)
+	}
 }
 
 func (h *Handler) getJobRoute(w http.ResponseWriter, r *http.Request) {

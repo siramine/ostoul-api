@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ostoul/ostoul-api/internal/dispatch"
+	"github.com/ostoul/ostoul-api/internal/platform/ttlcache"
 	"github.com/ostoul/ostoul-api/internal/routing"
 	"github.com/ostoul/ostoul-api/internal/trackinglinks"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
@@ -21,6 +22,27 @@ type Service struct {
 	Pool *pgxpool.Pool
 	// Routing is optional OSRM client for public track road geometry (nil = omit polyline).
 	Routing routing.Client
+	// GeometryCacheTTL mirrors OSTOUL_OSRM_GEOMETRY_TTL_SEC (default 120s when unset).
+	GeometryCacheTTL time.Duration
+
+	routeCache *ttlcache.Cache[[][]float64]
+}
+
+func (s *Service) ensureRouteCache() {
+	if s.routeCache != nil {
+		return
+	}
+	ttl := s.GeometryCacheTTL
+	if ttl <= 0 {
+		ttl = 120 * time.Second
+	}
+	s.routeCache = ttlcache.New[[][]float64](ttl)
+}
+
+// InvalidateRouteCache drops public-track geometry for a job (assign / reorder / complete).
+func (s *Service) InvalidateRouteCache(tenantID, jobID string) {
+	s.ensureRouteCache()
+	s.routeCache.DeletePrefix(tenantID + "|" + jobID + "|")
 }
 
 func (s *Service) Create(ctx context.Context, tenantID, jobID, actorID string, in trackinglinks.CreateInput) (trackinglinks.Link, error) {
@@ -229,7 +251,7 @@ func (s *Service) PublicView(ctx context.Context, rawToken string) (trackinglink
 		}
 	}
 
-	s.attachPublicRoute(ctx, &view, link.LocationPrecisionM, haveVehicle, vehicleLat, vehicleLng, remainingStops)
+	s.attachPublicRoute(ctx, &view, link.TenantID, link.JobID, link.LocationPrecisionM, haveVehicle, vehicleLat, vehicleLng, remainingStops)
 	return view, nil
 }
 
@@ -237,23 +259,23 @@ func (s *Service) PublicView(ctx context.Context, rawToken string) (trackinglink
 func (s *Service) attachPublicRoute(
 	ctx context.Context,
 	view *trackinglinks.PublicView,
+	tenantID, jobID string,
 	precisionM int,
 	haveVehicle bool,
 	vehicleLat, vehicleLng float64,
 	remaining []routing.LatLng,
 ) {
-	if view == nil || !routing.Enabled(s.Routing) {
+	if view == nil {
 		return
 	}
 	if view.Status == dispatch.StatusCompleted || view.Status == dispatch.StatusCancelled || view.Status == dispatch.StatusFailed {
 		return
 	}
-	pts := make([]routing.LatLng, 0, len(remaining)+1)
-	if haveVehicle {
-		pts = append(pts, routing.LatLng{Lat: vehicleLat, Lng: vehicleLng})
-	}
-	pts = append(pts, remaining...)
-	geom := trackinglinks.BuildPublicRouteGeometry(ctx, s.Routing, precisionM, pts)
+	s.ensureRouteCache()
+	geom := trackinglinks.ResolvePublicRouteGeometry(
+		ctx, s.routeCache, s.Routing, tenantID, jobID, precisionM,
+		haveVehicle, vehicleLat, vehicleLng, remaining,
+	)
 	if len(geom) < 2 {
 		return
 	}

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ostoul/ostoul-api/internal/platform/ttlcache"
 	"github.com/ostoul/ostoul-api/internal/routing"
 )
 
@@ -87,6 +88,76 @@ func TestBuildPublicRouteGeometry(t *testing.T) {
 	bad := routing.New(routing.Config{BaseURL: down.URL, Timeout: time.Second})
 	if g := BuildPublicRouteGeometry(ctx, bad, 200, []routing.LatLng{{33.57, -7.59}, {33.58, -7.58}}); g != nil {
 		t.Fatalf("OSRM down → nil, got %v", g)
+	}
+}
+
+func TestResolvePublicRouteGeometry_CacheHit(t *testing.T) {
+	ctx := context.Background()
+	var hits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"code":"Ok",
+			"routes":[{
+				"distance":100,"duration":10,
+				"geometry":{"coordinates":[[-7.59,33.57],[-7.58,33.58]]},
+				"legs":[{"distance":100,"duration":10}]
+			}]
+		}`))
+	}))
+	defer srv.Close()
+
+	client := routing.New(routing.Config{BaseURL: srv.URL, Timeout: time.Second})
+	cache := ttlcache.New[[][]float64](time.Minute)
+	remaining := []routing.LatLng{{Lat: 33.58, Lng: -7.58}}
+	args := func() [][]float64 {
+		return ResolvePublicRouteGeometry(ctx, cache, client, "t1", "job_1", 200,
+			true, 33.57001, -7.59002, remaining)
+	}
+	g1 := args()
+	g2 := args()
+	if len(g1) < 2 || len(g2) < 2 {
+		t.Fatalf("geom %v / %v", g1, g2)
+	}
+	if hits != 1 {
+		t.Fatalf("want 1 OSRM call on cache hit, got %d", hits)
+	}
+	// Same fingerprint after vehicle jitter within 1e-4 rounding.
+	_ = ResolvePublicRouteGeometry(ctx, cache, client, "t1", "job_1", 200,
+		true, 33.57009, -7.59008, remaining)
+	if hits != 1 {
+		t.Fatalf("rounded vehicle should still hit cache, hits=%d", hits)
+	}
+	// Different precision → miss.
+	_ = ResolvePublicRouteGeometry(ctx, cache, client, "t1", "job_1", 100,
+		true, 33.57001, -7.59002, remaining)
+	if hits != 2 {
+		t.Fatalf("precision change should miss cache, hits=%d", hits)
+	}
+	cache.DeletePrefix("t1|job_1|")
+	_ = ResolvePublicRouteGeometry(ctx, cache, client, "t1", "job_1", 200,
+		true, 33.57001, -7.59002, remaining)
+	if hits != 3 {
+		t.Fatalf("after invalidate want miss, hits=%d", hits)
+	}
+}
+
+func TestResolvePublicRouteGeometry_RoutingOffOmit(t *testing.T) {
+	ctx := context.Background()
+	cache := ttlcache.New[[][]float64](time.Minute)
+	g := ResolvePublicRouteGeometry(ctx, cache, nil, "t1", "job_1", 200,
+		true, 33.57, -7.59, []routing.LatLng{{Lat: 33.58, Lng: -7.58}})
+	if g != nil {
+		t.Fatalf("routing off → omit, got %v", g)
+	}
+}
+
+func TestPublicRouteCacheKey(t *testing.T) {
+	fp := PublicRouteFingerprint(true, 33.57001, -7.59002, []routing.LatLng{{Lat: 33.58, Lng: -7.58}})
+	key := PublicRouteCacheKey("t1", "job_1", fp, 200)
+	if !strings.HasPrefix(key, "t1|job_1|") || !strings.HasSuffix(key, "|200") {
+		t.Fatalf("key %q", key)
 	}
 }
 

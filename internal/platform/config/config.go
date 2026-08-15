@@ -183,7 +183,7 @@ type OSRMConfig struct {
 	URL         string
 	Timeout     time.Duration // default 2s
 	Profile     string        // OSRM profile path segment; default driving
-	GeometryTTL time.Duration // in-process job route cache; default 120s
+	GeometryTTL time.Duration // in-process job + public-track route geometry cache; default 120s
 }
 
 func (c OSRMConfig) Configured() bool {
