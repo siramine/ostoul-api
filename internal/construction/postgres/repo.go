@@ -18,7 +18,7 @@ import (
 
 const maxEstimateGap = time.Hour
 
-// Service implements construction.Service (O13 CX1).
+// Service implements construction.Service (O13 CX1 + CX2).
 type Service struct {
 	Pool *pgxpool.Pool
 	Bus  eventbus.Bus
@@ -197,7 +197,8 @@ func (s *Service) Utilization(ctx context.Context, tenantID string, opts constru
 	if from.IsZero() {
 		from = to.AddDate(0, 0, -30)
 	}
-	rows, err := s.Pool.Query(ctx, `
+	args := []any{tenantID, from.UTC().Truncate(24 * time.Hour), to.UTC()}
+	q := `
 		SELECT l.vehicle_id, COALESCE(v.plate, ''),
 		       COALESCE(SUM(l.delta_hours), 0),
 		       COUNT(*)::int,
@@ -207,10 +208,22 @@ func (s *Service) Utilization(ctx context.Context, tenantID string, opts constru
 		       END
 		FROM construction_hour_ledger l
 		LEFT JOIN vehicles v ON v.id = l.vehicle_id AND v.tenant_id = l.tenant_id
-		WHERE l.tenant_id=$1 AND l.day >= $2::date AND l.day <= $3::date
+		WHERE l.tenant_id=$1 AND l.day >= $2::date AND l.day <= $3::date`
+	if opts.SiteID != "" {
+		args = append(args, opts.SiteID, from.UTC(), to.UTC())
+		q += `
+		  AND EXISTS (
+		    SELECT 1 FROM construction_assignments a
+		    WHERE a.tenant_id = l.tenant_id AND a.vehicle_id = l.vehicle_id
+		      AND a.worksite_id = $4
+		      AND a.starts_at < $6
+		      AND (a.ends_at IS NULL OR a.ends_at > $5)
+		  )`
+	}
+	q += `
 		GROUP BY l.vehicle_id, v.plate
-		ORDER BY COALESCE(v.plate, l.vehicle_id)`,
-		tenantID, from.UTC().Truncate(24*time.Hour), to.UTC())
+		ORDER BY COALESCE(v.plate, l.vehicle_id)`
+	rows, err := s.Pool.Query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}

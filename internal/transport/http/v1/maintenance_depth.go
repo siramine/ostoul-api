@@ -640,3 +640,108 @@ func (h *Handler) patchMaintenanceReminders(w http.ResponseWriter, r *http.Reque
 	h.recordAudit(r, tid, "maintenance.reminders.patch", tid)
 	httpx.WriteJSON(w, http.StatusOK, item)
 }
+
+func (h *Handler) listMaintenanceHourSchedules(w http.ResponseWriter, r *http.Request) {
+	if !h.requireMaintenanceDepth(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	svc := h.maintenanceSvc(w)
+	if svc == nil {
+		return
+	}
+	items, err := svc.ListHourSchedules(r.Context(), tid, r.URL.Query().Get("vehicleId"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) createMaintenanceHourSchedule(w http.ResponseWriter, r *http.Request) {
+	if !h.requireMaintenanceDepth(w, r) {
+		return
+	}
+	if !h.requireCapability(w, r, roles.PermWorkOrdersWrite) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	svc := h.maintenanceSvc(w)
+	if svc == nil {
+		return
+	}
+	var in maintenance.CreateHourScheduleInput
+	if err := httpx.DecodeJSON(r, &in); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	item, err := svc.CreateHourSchedule(r.Context(), tid, in)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.recordAudit(r, tid, "maintenance.hour_schedule.create", item.ID)
+	httpx.WriteJSON(w, http.StatusCreated, item)
+}
+
+func (h *Handler) patchMaintenanceHourSchedule(w http.ResponseWriter, r *http.Request) {
+	if !h.requireMaintenanceDepth(w, r) {
+		return
+	}
+	if !h.requireCapability(w, r, roles.PermWorkOrdersWrite) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	svc := h.maintenanceSvc(w)
+	if svc == nil {
+		return
+	}
+	var in maintenance.PatchHourScheduleInput
+	if err := httpx.DecodeJSON(r, &in); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	item, err := svc.PatchHourSchedule(r.Context(), tid, r.PathValue("id"), in)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.recordAudit(r, tid, "maintenance.hour_schedule.patch", item.ID)
+	httpx.WriteJSON(w, http.StatusOK, item)
+}
+
+func (h *Handler) deleteMaintenanceHourSchedule(w http.ResponseWriter, r *http.Request) {
+	if !h.requireMaintenanceDepth(w, r) {
+		return
+	}
+	if !h.requireCapability(w, r, roles.PermWorkOrdersWrite) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	svc := h.maintenanceSvc(w)
+	if svc == nil {
+		return
+	}
+	if err := svc.DeleteHourSchedule(r.Context(), tid, r.PathValue("id")); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.recordAudit(r, tid, "maintenance.hour_schedule.delete", r.PathValue("id"))
+	w.WriteHeader(http.StatusNoContent)
+}

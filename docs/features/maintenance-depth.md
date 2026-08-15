@@ -16,7 +16,8 @@ Make maintenance commercially credible: recurring templates, vendors, parts/labo
 
 ### In scope
 
-- Recurring service templates (interval days / km hint; materialize work orders)
+- Recurring service templates (interval days / km / engine hours; materialize work orders)
+- Hour schedules binding vehicles to hour-interval templates (auto WO from `construction.hours_updated`, O13 CX3)
 - Vendors / workshops CRUD
 - Work order parts/labour line items + cost rollup
 - Approval states (`draft` → `pending_approval` → `approved` / `rejected` → existing WO status)

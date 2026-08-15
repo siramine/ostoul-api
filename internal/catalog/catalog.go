@@ -78,19 +78,21 @@ type CoPair struct {
 }
 
 type WorkOrder struct {
-	ID              string  `json:"id"`
-	TenantID        string  `json:"tenantId"`
-	Vehicle         string  `json:"vehicle"`
-	Type            string  `json:"type"`
-	Priority        string  `json:"priority"`
-	Due             string  `json:"due"`
-	Assignee        string  `json:"assignee"`
-	Status          string  `json:"status"`
-	Cost            string  `json:"cost"`
-	OdometerDue     float64 `json:"odometerDue,omitempty"`
-	MeterIntervalKm float64 `json:"meterIntervalKm,omitempty"`
-	BlocksDispatch  bool       `json:"blocksDispatch,omitempty"`
-	DeletedAt       *time.Time `json:"deletedAt,omitempty"`
+	ID                 string  `json:"id"`
+	TenantID           string  `json:"tenantId"`
+	Vehicle            string  `json:"vehicle"`
+	Type               string  `json:"type"`
+	Priority           string  `json:"priority"`
+	Due                string  `json:"due"`
+	Assignee           string  `json:"assignee"`
+	Status             string  `json:"status"`
+	Cost               string  `json:"cost"`
+	OdometerDue        float64 `json:"odometerDue,omitempty"`
+	MeterIntervalKm    float64 `json:"meterIntervalKm,omitempty"`
+	EngineHoursDue     float64 `json:"engineHoursDue,omitempty"`
+	MeterIntervalHours float64 `json:"meterIntervalHours,omitempty"`
+	BlocksDispatch     bool       `json:"blocksDispatch,omitempty"`
+	DeletedAt          *time.Time `json:"deletedAt,omitempty"`
 }
 
 type Site struct {

@@ -29,6 +29,8 @@ import (
 	geoworker "github.com/ostoul/ostoul-api/internal/geofences/worker"
 	immobilizepg "github.com/ostoul/ostoul-api/internal/immobilize/postgres"
 	immobilizeworker "github.com/ostoul/ostoul-api/internal/immobilize/worker"
+	maintenancepg "github.com/ostoul/ostoul-api/internal/maintenance/postgres"
+	maintworker "github.com/ostoul/ostoul-api/internal/maintenance/worker"
 	"github.com/ostoul/ostoul-api/internal/notifications"
 	notifypg "github.com/ostoul/ostoul-api/internal/notifications/postgres"
 	notifyworker "github.com/ostoul/ostoul-api/internal/notifications/worker"
@@ -143,6 +145,13 @@ func main() {
 	}
 	constructionSvc := &constructionpg.Service{Pool: pool, Bus: publishBus}
 	constructionHoursW := &cxworker.Worker{Svc: constructionSvc, Log: log}
+	constructionSiteW := &cxworker.SiteWorker{
+		Pool: pool, Svc: constructionSvc, Alerts: &alertspg.AlertRepo{Pool: pool}, Bus: publishBus, Log: log,
+	}
+	maintenanceSvc := &maintenancepg.Service{Pool: pool, Log: log}
+	constructionMaintW := &maintworker.Worker{
+		Pool: pool, Svc: maintenanceSvc, Alerts: &alertspg.AlertRepo{Pool: pool}, Bus: publishBus, Log: log,
+	}
 	rentalOverdueW := &rentalworker.OverdueWorker{
 		Pool: pool, Rental: rentalSvc, Alerts: &alertspg.AlertRepo{Pool: pool}, Bus: publishBus, Log: log,
 	}
@@ -302,6 +311,21 @@ func main() {
 				eventbus.TypePositionReceived: {},
 			},
 			fn: constructionHoursW.Handle,
+		},
+		{
+			name: cxworker.ConsumerConstructionSite,
+			accept: map[eventbus.Type]struct{}{
+				eventbus.TypeGeofenceExited:   {},
+				eventbus.TypePositionReceived: {},
+			},
+			fn: constructionSiteW.Handle,
+		},
+		{
+			name: maintworker.ConsumerConstructionMaintenance,
+			accept: map[eventbus.Type]struct{}{
+				eventbus.TypeConstructionHoursUpdated: {},
+			},
+			fn: constructionMaintW.Handle,
 		},
 		{
 			name: immobilizeworker.ConsumerImmobilize,

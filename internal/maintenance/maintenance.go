@@ -45,11 +45,54 @@ type Template struct {
 	Priority        string    `json:"priority"`
 	IntervalDays    int       `json:"intervalDays"`
 	IntervalKm      float64   `json:"intervalKm"`
+	IntervalHours   float64   `json:"intervalHours"`
 	DefaultVendorID string    `json:"defaultVendorId,omitempty"`
 	Notes           string    `json:"notes,omitempty"`
 	Active          bool      `json:"active"`
 	CreatedAt       time.Time `json:"createdAt"`
 	UpdatedAt       time.Time `json:"updatedAt"`
+}
+
+// HourSchedule binds a vehicle to a template interval_hours threshold (O13 CX3).
+type HourSchedule struct {
+	ID                string    `json:"id"`
+	TenantID          string    `json:"tenantId"`
+	VehicleID         string    `json:"vehicleId"`
+	TemplateID        string    `json:"templateId"`
+	NextDueHours      float64   `json:"nextDueHours"`
+	LastServiceHours  float64   `json:"lastServiceHours"`
+	LastWorkOrderID   string    `json:"lastWorkOrderId,omitempty"`
+	Active            bool      `json:"active"`
+	CreatedAt         time.Time `json:"createdAt"`
+	UpdatedAt         time.Time `json:"updatedAt"`
+	Plate             string    `json:"plate,omitempty"`
+	TemplateName      string    `json:"templateName,omitempty"`
+	IntervalHours     float64   `json:"intervalHours,omitempty"`
+}
+
+// CreateHourScheduleInput enrolls a vehicle on an hour-interval template.
+type CreateHourScheduleInput struct {
+	VehicleID    string   `json:"vehicleId"`
+	TemplateID   string   `json:"templateId"`
+	NextDueHours *float64 `json:"nextDueHours"` // default: current engine hours + interval
+	Active       *bool    `json:"active"`
+}
+
+// PatchHourScheduleInput updates next-due / active.
+type PatchHourScheduleInput struct {
+	NextDueHours *float64 `json:"nextDueHours"`
+	Active       *bool    `json:"active"`
+}
+
+// HourThresholdResult is one auto-materialized WO from an hour schedule.
+type HourThresholdResult struct {
+	ScheduleID  string         `json:"scheduleId"`
+	WorkOrderID string         `json:"workOrderId"`
+	TemplateID  string         `json:"templateId"`
+	VehicleID   string         `json:"vehicleId"`
+	DueHours    float64        `json:"dueHours"`
+	Hours       float64        `json:"hours"`
+	WorkOrder   MaterializedWO `json:"workOrder"`
 }
 
 type Line struct {
@@ -121,6 +164,7 @@ type CreateTemplateInput struct {
 	Priority        string  `json:"priority"`
 	IntervalDays    int     `json:"intervalDays"`
 	IntervalKm      float64 `json:"intervalKm"`
+	IntervalHours   float64 `json:"intervalHours"`
 	DefaultVendorID string  `json:"defaultVendorId"`
 	Notes           string  `json:"notes"`
 	Active          *bool   `json:"active"`
@@ -132,16 +176,18 @@ type PatchTemplateInput struct {
 	Priority        *string  `json:"priority"`
 	IntervalDays    *int     `json:"intervalDays"`
 	IntervalKm      *float64 `json:"intervalKm"`
+	IntervalHours   *float64 `json:"intervalHours"`
 	DefaultVendorID *string  `json:"defaultVendorId"`
 	Notes           *string  `json:"notes"`
 	Active          *bool    `json:"active"`
 }
 
 type MaterializeInput struct {
-	VehiclePlate string `json:"vehiclePlate"`
-	VehicleID    string `json:"vehicleId"`
-	Due          string `json:"due"`
-	Assignee     string `json:"assignee"`
+	VehiclePlate string   `json:"vehiclePlate"`
+	VehicleID    string   `json:"vehicleId"`
+	Due          string   `json:"due"`
+	Assignee     string   `json:"assignee"`
+	EngineHours  *float64 `json:"engineHours"` // optional; sets engine_hours_due when template has intervalHours
 }
 
 type CreateLineInput struct {
@@ -191,21 +237,41 @@ type WorkOrderDepth struct {
 
 // MaterializedWO is returned when a template creates a catalog work order.
 type MaterializedWO struct {
-	ID              string  `json:"id"`
-	TenantID        string  `json:"tenantId"`
-	Vehicle         string  `json:"vehicle"`
-	VehicleID       string  `json:"vehicleId,omitempty"`
-	Type            string  `json:"type"`
-	Priority        string  `json:"priority"`
-	Due             string  `json:"due"`
-	Assignee        string  `json:"assignee"`
-	Status          string  `json:"status"`
-	VendorID        string  `json:"vendorId,omitempty"`
-	TemplateID      string  `json:"templateId,omitempty"`
-	ApprovalStatus  string  `json:"approvalStatus,omitempty"`
-	Cost            string  `json:"cost,omitempty"`
-	OdometerDue     float64 `json:"odometerDue,omitempty"`
-	MeterIntervalKm float64 `json:"meterIntervalKm,omitempty"`
+	ID                   string  `json:"id"`
+	TenantID             string  `json:"tenantId"`
+	Vehicle              string  `json:"vehicle"`
+	VehicleID            string  `json:"vehicleId,omitempty"`
+	Type                 string  `json:"type"`
+	Priority             string  `json:"priority"`
+	Due                  string  `json:"due"`
+	Assignee             string  `json:"assignee"`
+	Status               string  `json:"status"`
+	VendorID             string  `json:"vendorId,omitempty"`
+	TemplateID           string  `json:"templateId,omitempty"`
+	ApprovalStatus       string  `json:"approvalStatus,omitempty"`
+	Cost                 string  `json:"cost,omitempty"`
+	OdometerDue          float64 `json:"odometerDue,omitempty"`
+	MeterIntervalKm      float64 `json:"meterIntervalKm,omitempty"`
+	EngineHoursDue       float64 `json:"engineHoursDue,omitempty"`
+	MeterIntervalHours   float64 `json:"meterIntervalHours,omitempty"`
+}
+
+// AdvanceNextDueHours computes the next schedule threshold after materializing a due WO.
+// Uses the due threshold (not live hours) when still ahead of the meter; otherwise
+// anchors from current hours so a single overdue cycle does not spam WOs.
+func AdvanceNextDueHours(dueHours, intervalHours, currentHours float64) float64 {
+	if intervalHours <= 0 {
+		return dueHours
+	}
+	base := dueHours
+	if base <= 0 {
+		base = currentHours
+	}
+	next := base + intervalHours
+	if next <= currentHours {
+		next = currentHours + intervalHours
+	}
+	return next
 }
 
 // Mailer is optional SMTP (not Kafka).
@@ -227,6 +293,15 @@ type Service interface {
 	PatchTemplate(ctx context.Context, tenantID, id string, in PatchTemplateInput) (Template, error)
 	DeleteTemplate(ctx context.Context, tenantID, id string) error
 	MaterializeTemplate(ctx context.Context, tenantID, templateID string, in MaterializeInput) (MaterializedWO, error)
+
+	CreateHourSchedule(ctx context.Context, tenantID string, in CreateHourScheduleInput) (HourSchedule, error)
+	GetHourSchedule(ctx context.Context, tenantID, id string) (HourSchedule, error)
+	ListHourSchedules(ctx context.Context, tenantID, vehicleID string) ([]HourSchedule, error)
+	PatchHourSchedule(ctx context.Context, tenantID, id string, in PatchHourScheduleInput) (HourSchedule, error)
+	DeleteHourSchedule(ctx context.Context, tenantID, id string) error
+	// EvaluateHourThresholds materializes WOs for due hour schedules (worker; CX3).
+	EvaluateHourThresholds(ctx context.Context, tenantID, vehicleID string, hours float64) ([]HourThresholdResult, error)
+	TenantHasMaintenanceDepth(ctx context.Context, tenantID string) (bool, error)
 
 	ListLines(ctx context.Context, tenantID, workOrderID string) ([]Line, error)
 	AddLine(ctx context.Context, tenantID, workOrderID string, in CreateLineInput) (Line, error)

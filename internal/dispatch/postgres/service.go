@@ -776,6 +776,27 @@ func (s *Service) CanAssign(ctx context.Context, tenantID, vehicleID, driverID s
 			})
 		}
 	}
+	var engHours float64
+	_ = s.Repo.Pool.QueryRow(ctx, `
+		SELECT COALESCE(
+			(SELECT current_hours FROM construction_assets WHERE tenant_id=$1 AND vehicle_id=$2),
+			(SELECT engine_hours FROM vehicle_current_state WHERE tenant_id=$1 AND vehicle_id=$2),
+			0)`, tenantID, vehicleID).Scan(&engHours)
+	if engHours > 0 {
+		var overdueH int
+		_ = s.Repo.Pool.QueryRow(ctx, `
+			SELECT count(*) FROM work_orders
+			WHERE tenant_id=$1 AND (vehicle_id=$2 OR vehicle=$3 OR vehicle=$2)
+			  AND status NOT IN ('completed','cancelled')
+			  AND deleted_at IS NULL
+			  AND engine_hours_due > 0 AND engine_hours_due <= $4`,
+			tenantID, vehicleID, plate, engHours).Scan(&overdueH)
+		if overdueH > 0 {
+			blockers = append(blockers, dispatch.Blocker{
+				Code: "engine_hours_service_due", Message: "vehicle engine hours past scheduled service due", Severity: "warn",
+			})
+		}
+	}
 	var dvirBlocks int
 	_ = s.Repo.Pool.QueryRow(ctx, `
 		SELECT count(*) FROM dvir_submissions

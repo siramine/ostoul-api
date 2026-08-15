@@ -198,6 +198,27 @@ func (s *isolatingMaintenance) DeleteTemplate(context.Context, string, string) e
 func (s *isolatingMaintenance) MaterializeTemplate(context.Context, string, string, maintenance.MaterializeInput) (maintenance.MaterializedWO, error) {
 	return maintenance.MaterializedWO{}, nil
 }
+func (s *isolatingMaintenance) CreateHourSchedule(context.Context, string, maintenance.CreateHourScheduleInput) (maintenance.HourSchedule, error) {
+	return maintenance.HourSchedule{}, nil
+}
+func (s *isolatingMaintenance) GetHourSchedule(context.Context, string, string) (maintenance.HourSchedule, error) {
+	return maintenance.HourSchedule{}, apperr.NotFound("hour schedule")
+}
+func (s *isolatingMaintenance) ListHourSchedules(context.Context, string, string) ([]maintenance.HourSchedule, error) {
+	return nil, nil
+}
+func (s *isolatingMaintenance) PatchHourSchedule(context.Context, string, string, maintenance.PatchHourScheduleInput) (maintenance.HourSchedule, error) {
+	return maintenance.HourSchedule{}, apperr.NotFound("hour schedule")
+}
+func (s *isolatingMaintenance) DeleteHourSchedule(context.Context, string, string) error {
+	return apperr.NotFound("hour schedule")
+}
+func (s *isolatingMaintenance) EvaluateHourThresholds(context.Context, string, string, float64) ([]maintenance.HourThresholdResult, error) {
+	return nil, nil
+}
+func (s *isolatingMaintenance) TenantHasMaintenanceDepth(context.Context, string) (bool, error) {
+	return true, nil
+}
 func (s *isolatingMaintenance) ListLines(context.Context, string, string) ([]maintenance.Line, error) {
 	return nil, nil
 }

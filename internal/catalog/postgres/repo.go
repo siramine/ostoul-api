@@ -221,12 +221,14 @@ func (r *CatalogRepo) ListWorkOrders(ctx context.Context, tenantID string) ([]ca
 }
 
 const workOrderColumns = `id, tenant_id, vehicle, type, priority, due, assignee, status, cost,
-	COALESCE(odometer_due,0), COALESCE(meter_interval_km,0), COALESCE(blocks_dispatch,false), deleted_at`
+	COALESCE(odometer_due,0), COALESCE(meter_interval_km,0),
+	COALESCE(engine_hours_due,0), COALESCE(meter_interval_hours,0),
+	COALESCE(blocks_dispatch,false), deleted_at`
 
 func scanWorkOrder(scan func(dest ...any) error) (catalog.WorkOrder, error) {
 	var w catalog.WorkOrder
 	err := scan(&w.ID, &w.TenantID, &w.Vehicle, &w.Type, &w.Priority, &w.Due, &w.Assignee, &w.Status, &w.Cost,
-		&w.OdometerDue, &w.MeterIntervalKm, &w.BlocksDispatch, &w.DeletedAt)
+		&w.OdometerDue, &w.MeterIntervalKm, &w.EngineHoursDue, &w.MeterIntervalHours, &w.BlocksDispatch, &w.DeletedAt)
 	if err != nil {
 		return catalog.WorkOrder{}, err
 	}

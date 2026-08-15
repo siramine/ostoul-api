@@ -219,7 +219,12 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET | `/construction/assets` | implemented | List construction assets; entitlement `construction` (O13 CX1) |
 | GET/PATCH | `/construction/assets/{vehicleId}` | implemented | Asset hour-meter metadata; entitlement `construction` (O13 CX1) |
 | GET | `/construction/hours` | implemented | Daily engine-hour ledger; entitlement `construction` (O13 CX1) |
-| GET | `/construction/reports/utilization` | implemented | Per-vehicle hour totals; entitlement `construction` (O13 CX1) |
+| GET | `/construction/reports/utilization` | implemented | Per-vehicle hour totals; optional `siteId`; entitlement `construction` (O13 CX1/CX2) |
+| GET/POST | `/construction/worksites` | implemented | Worksite CRUD list/create; entitlement `construction` (O13 CX2) |
+| GET/PATCH | `/construction/worksites/{id}` | implemented | Worksite get/patch; entitlement `construction` (O13 CX2) |
+| GET/POST | `/construction/assignments` | implemented | Asset↔worksite assignments; entitlement `construction` (O13 CX2) |
+| GET | `/construction/movement-events` | implemented | After-hours / unauthorized-exit cases; entitlement `construction` (O13 CX2) |
+| POST | `/construction/movement-events/{id}/ack` | implemented | Ack movement event; entitlement `construction` (O13 CX2) |
 | GET | `/onboarding` | implemented | Guided checklist; entitlement `onboarding` |
 | POST | `/onboarding/steps/{id}/complete` | implemented | |
 | POST | `/onboarding/steps/{id}/dismiss` | implemented | Optional steps only |
@@ -251,7 +256,12 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET | `/construction/assets` | implemented | List construction assets; entitlement `construction` (O13 CX1) |
 | GET/PATCH | `/construction/assets/{vehicleId}` | implemented | Hour-meter metadata; entitlement `construction` (O13 CX1) |
 | GET | `/construction/hours` | implemented | Daily engine-hour ledger (`can`\|`estimated`\|`mixed`); entitlement `construction` (O13 CX1) |
-| GET | `/construction/reports/utilization` | implemented | Per-vehicle delta hours for range; entitlement `construction` (O13 CX1) |
+| GET | `/construction/reports/utilization` | implemented | Per-vehicle delta hours for range; optional `siteId`; entitlement `construction` (O13 CX1/CX2) |
+| GET/POST | `/construction/worksites` | implemented | Worksite list/create; entitlement `construction` (O13 CX2) |
+| GET/PATCH | `/construction/worksites/{id}` | implemented | Worksite get/patch; entitlement `construction` (O13 CX2) |
+| GET/POST | `/construction/assignments` | implemented | Asset↔worksite assignments; entitlement `construction` (O13 CX2) |
+| GET | `/construction/movement-events` | implemented | After-hours / unauthorized-exit cases; entitlement `construction` (O13 CX2) |
+| POST | `/construction/movement-events/{id}/ack` | implemented | Ack movement event; entitlement `construction` (O13 CX2) |
 | GET | `/fuel/imports/template` | implemented | Morocco fuel-card CSV template |
 | GET/POST | `/fuel/imports` | implemented | List / multipart CSV import (`dryRun`, `mappingId`) |
 | GET | `/fuel/imports/{id}` | implemented | Import detail |
@@ -381,9 +391,11 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET/PATCH/DELETE | `/roles/{id}` | implemented | |
 | GET/POST | `/maintenance/vendors` | implemented | Entitlement `maintenance_depth` (Pro+) |
 | PATCH/DELETE | `/maintenance/vendors/{id}` | implemented | |
-| GET/POST | `/maintenance/templates` | implemented | Recurring service templates |
+| GET/POST | `/maintenance/templates` | implemented | Recurring service templates (`intervalDays` / `intervalKm` / `intervalHours`) |
 | PATCH/DELETE | `/maintenance/templates/{id}` | implemented | |
-| POST | `/maintenance/templates/{id}/materialize` | implemented | Creates work order |
+| POST | `/maintenance/templates/{id}/materialize` | implemented | Creates work order; sets `engineHoursDue` when template has `intervalHours` |
+| GET/POST | `/maintenance/hour-schedules` | implemented | Vehicle↔template hour thresholds (O13 CX3); entitlement `maintenance_depth` |
+| PATCH/DELETE | `/maintenance/hour-schedules/{id}` | implemented | |
 | GET/POST | `/maintenance/work-orders/{id}/lines` | implemented | Parts/labour lines |
 | DELETE | `/maintenance/work-orders/{id}/lines/{lineId}` | implemented | |
 | POST | `/maintenance/work-orders/{id}/submit-approval\|approve\|reject` | implemented | Approval states |

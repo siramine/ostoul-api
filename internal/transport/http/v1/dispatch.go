@@ -760,13 +760,15 @@ func (h *Handler) scheduleVehicleService(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var body struct {
-		Type            string  `json:"type"`
-		Priority        string  `json:"priority"`
-		Due             string  `json:"dueAt"`
-		Assignee        string  `json:"assignee"`
-		OdometerDue     float64 `json:"odometerDue"`
-		MeterIntervalKm float64 `json:"meterIntervalKm"`
-		BlocksDispatch  bool    `json:"blocksDispatch"`
+		Type               string  `json:"type"`
+		Priority           string  `json:"priority"`
+		Due                string  `json:"dueAt"`
+		Assignee           string  `json:"assignee"`
+		OdometerDue        float64 `json:"odometerDue"`
+		MeterIntervalKm    float64 `json:"meterIntervalKm"`
+		EngineHoursDue     float64 `json:"engineHoursDue"`
+		MeterIntervalHours float64 `json:"meterIntervalHours"`
+		BlocksDispatch     bool    `json:"blocksDispatch"`
 	}
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		httpx.WriteError(w, err)
@@ -779,15 +781,17 @@ func (h *Handler) scheduleVehicleService(w http.ResponseWriter, r *http.Request)
 		body.Priority = "Medium"
 	}
 	wo, err := h.deps.Catalog.CreateWorkOrder(r.Context(), tid, catalog.WorkOrder{
-		Vehicle:         v.Plate,
-		Type:            body.Type,
-		Priority:        body.Priority,
-		Due:             body.Due,
-		Assignee:        body.Assignee,
-		Status:          "scheduled",
-		OdometerDue:     body.OdometerDue,
-		MeterIntervalKm: body.MeterIntervalKm,
-		BlocksDispatch:  body.BlocksDispatch,
+		Vehicle:            v.Plate,
+		Type:               body.Type,
+		Priority:           body.Priority,
+		Due:                body.Due,
+		Assignee:           body.Assignee,
+		Status:             "scheduled",
+		OdometerDue:        body.OdometerDue,
+		MeterIntervalKm:    body.MeterIntervalKm,
+		EngineHoursDue:     body.EngineHoursDue,
+		MeterIntervalHours: body.MeterIntervalHours,
+		BlocksDispatch:     body.BlocksDispatch,
 	})
 	if err != nil {
 		httpx.WriteError(w, err)

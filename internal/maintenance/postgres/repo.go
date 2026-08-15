@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/ostoul/ostoul-api/internal/billing"
 	"github.com/ostoul/ostoul-api/internal/maintenance"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 	"github.com/ostoul/ostoul-api/pkg/ids"
@@ -158,15 +159,15 @@ func (s *Service) CreateTemplate(ctx context.Context, tenantID string, in mainte
 	now := time.Now().UTC()
 	t := maintenance.Template{
 		ID: ids.New("mtp"), TenantID: tenantID, Name: name, ServiceType: st, Priority: pr,
-		IntervalDays: days, IntervalKm: in.IntervalKm, DefaultVendorID: vendorID,
+		IntervalDays: days, IntervalKm: in.IntervalKm, IntervalHours: in.IntervalHours, DefaultVendorID: vendorID,
 		Notes: strings.TrimSpace(in.Notes), Active: active, CreatedAt: now, UpdatedAt: now,
 	}
 	_, err := s.Pool.Exec(ctx, `
 		INSERT INTO maintenance_templates (
-			id, tenant_id, name, service_type, priority, interval_days, interval_km,
+			id, tenant_id, name, service_type, priority, interval_days, interval_km, interval_hours,
 			default_vendor_id, notes, active, created_at, updated_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-		t.ID, tenantID, t.Name, t.ServiceType, t.Priority, t.IntervalDays, t.IntervalKm,
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+		t.ID, tenantID, t.Name, t.ServiceType, t.Priority, t.IntervalDays, t.IntervalKm, t.IntervalHours,
 		t.DefaultVendorID, t.Notes, t.Active, now, now)
 	if err != nil {
 		return maintenance.Template{}, err
@@ -176,11 +177,11 @@ func (s *Service) CreateTemplate(ctx context.Context, tenantID string, in mainte
 
 func (s *Service) GetTemplate(ctx context.Context, tenantID, id string) (maintenance.Template, error) {
 	row := s.Pool.QueryRow(ctx, `
-		SELECT id, tenant_id, name, service_type, priority, interval_days, interval_km,
+		SELECT id, tenant_id, name, service_type, priority, interval_days, interval_km, COALESCE(interval_hours,0),
 			default_vendor_id, notes, active, created_at, updated_at
 		FROM maintenance_templates WHERE id=$1 AND tenant_id=$2`, id, tenantID)
 	var t maintenance.Template
-	err := row.Scan(&t.ID, &t.TenantID, &t.Name, &t.ServiceType, &t.Priority, &t.IntervalDays, &t.IntervalKm,
+	err := row.Scan(&t.ID, &t.TenantID, &t.Name, &t.ServiceType, &t.Priority, &t.IntervalDays, &t.IntervalKm, &t.IntervalHours,
 		&t.DefaultVendorID, &t.Notes, &t.Active, &t.CreatedAt, &t.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return maintenance.Template{}, apperr.NotFound("template")
@@ -190,7 +191,7 @@ func (s *Service) GetTemplate(ctx context.Context, tenantID, id string) (mainten
 
 func (s *Service) ListTemplates(ctx context.Context, tenantID string) ([]maintenance.Template, error) {
 	rows, err := s.Pool.Query(ctx, `
-		SELECT id, tenant_id, name, service_type, priority, interval_days, interval_km,
+		SELECT id, tenant_id, name, service_type, priority, interval_days, interval_km, COALESCE(interval_hours,0),
 			default_vendor_id, notes, active, created_at, updated_at
 		FROM maintenance_templates WHERE tenant_id=$1 ORDER BY name LIMIT 200`, tenantID)
 	if err != nil {
@@ -200,7 +201,7 @@ func (s *Service) ListTemplates(ctx context.Context, tenantID string) ([]mainten
 	out := make([]maintenance.Template, 0)
 	for rows.Next() {
 		var t maintenance.Template
-		if err := rows.Scan(&t.ID, &t.TenantID, &t.Name, &t.ServiceType, &t.Priority, &t.IntervalDays, &t.IntervalKm,
+		if err := rows.Scan(&t.ID, &t.TenantID, &t.Name, &t.ServiceType, &t.Priority, &t.IntervalDays, &t.IntervalKm, &t.IntervalHours,
 			&t.DefaultVendorID, &t.Notes, &t.Active, &t.CreatedAt, &t.UpdatedAt); err != nil {
 			return nil, err
 		}
@@ -233,6 +234,9 @@ func (s *Service) PatchTemplate(ctx context.Context, tenantID, id string, in mai
 	if in.IntervalKm != nil {
 		t.IntervalKm = *in.IntervalKm
 	}
+	if in.IntervalHours != nil {
+		t.IntervalHours = *in.IntervalHours
+	}
 	if in.DefaultVendorID != nil {
 		vid := strings.TrimSpace(*in.DefaultVendorID)
 		if vid != "" {
@@ -250,10 +254,10 @@ func (s *Service) PatchTemplate(ctx context.Context, tenantID, id string, in mai
 	}
 	t.UpdatedAt = time.Now().UTC()
 	_, err = s.Pool.Exec(ctx, `
-		UPDATE maintenance_templates SET name=$3, service_type=$4, priority=$5, interval_days=$6, interval_km=$7,
-			default_vendor_id=$8, notes=$9, active=$10, updated_at=$11
+		UPDATE maintenance_templates SET name=$3, service_type=$4, priority=$5, interval_days=$6, interval_km=$7, interval_hours=$8,
+			default_vendor_id=$9, notes=$10, active=$11, updated_at=$12
 		WHERE id=$1 AND tenant_id=$2`,
-		id, tenantID, t.Name, t.ServiceType, t.Priority, t.IntervalDays, t.IntervalKm,
+		id, tenantID, t.Name, t.ServiceType, t.Priority, t.IntervalDays, t.IntervalKm, t.IntervalHours,
 		t.DefaultVendorID, t.Notes, t.Active, t.UpdatedAt)
 	return t, err
 }
@@ -282,24 +286,315 @@ func (s *Service) MaterializeTemplate(ctx context.Context, tenantID, templateID 
 	if due == "" {
 		due = time.Now().UTC().AddDate(0, 0, t.IntervalDays).Format("2006-01-02")
 	}
+	vehicleID := strings.TrimSpace(in.VehicleID)
+	engineDue := 0.0
+	meterHours := 0.0
+	if t.IntervalHours > 0 {
+		meterHours = t.IntervalHours
+		if in.EngineHours != nil {
+			engineDue = *in.EngineHours
+		} else if vehicleID != "" {
+			if h, ok, err := s.currentEngineHours(ctx, tenantID, vehicleID); err != nil {
+				return maintenance.MaterializedWO{}, err
+			} else if ok {
+				engineDue = h
+			}
+		}
+	}
 	woID := ids.New("wo")
 	_, err = s.Pool.Exec(ctx, `
 		INSERT INTO work_orders (
 			id, tenant_id, vehicle, type, priority, due, assignee, status, cost,
-			odometer_due, meter_interval_km, blocks_dispatch,
+			odometer_due, meter_interval_km, engine_hours_due, meter_interval_hours, blocks_dispatch,
 			vendor_id, template_id, approval_status, vehicle_id
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,'scheduled','',$8,$9,false,$10,$11,$12,$13)`,
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,'scheduled','',$8,$9,$10,$11,false,$12,$13,$14,$15)`,
 		woID, tenantID, plate, t.ServiceType, t.Priority, due, strings.TrimSpace(in.Assignee),
-		0.0, t.IntervalKm, t.DefaultVendorID, t.ID, maintenance.ApprovalDraft, strings.TrimSpace(in.VehicleID))
+		0.0, t.IntervalKm, engineDue, meterHours, t.DefaultVendorID, t.ID, maintenance.ApprovalDraft, vehicleID)
 	if err != nil {
 		return maintenance.MaterializedWO{}, err
 	}
 	return maintenance.MaterializedWO{
-		ID: woID, TenantID: tenantID, Vehicle: plate, VehicleID: strings.TrimSpace(in.VehicleID),
+		ID: woID, TenantID: tenantID, Vehicle: plate, VehicleID: vehicleID,
 		Type: t.ServiceType, Priority: t.Priority, Due: due, Assignee: strings.TrimSpace(in.Assignee),
 		Status: "scheduled", VendorID: t.DefaultVendorID, TemplateID: t.ID,
 		ApprovalStatus: maintenance.ApprovalDraft, MeterIntervalKm: t.IntervalKm,
+		EngineHoursDue: engineDue, MeterIntervalHours: meterHours,
 	}, nil
+}
+
+func (s *Service) currentEngineHours(ctx context.Context, tenantID, vehicleID string) (float64, bool, error) {
+	var h *float64
+	err := s.Pool.QueryRow(ctx, `
+		SELECT current_hours FROM construction_assets
+		WHERE tenant_id=$1 AND vehicle_id=$2`, tenantID, vehicleID).Scan(&h)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = s.Pool.QueryRow(ctx, `
+			SELECT engine_hours FROM vehicle_current_state
+			WHERE tenant_id=$1 AND vehicle_id=$2`, tenantID, vehicleID).Scan(&h)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, false, nil
+		}
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	if h == nil {
+		return 0, false, nil
+	}
+	return *h, true, nil
+}
+
+func (s *Service) TenantHasMaintenanceDepth(ctx context.Context, tenantID string) (bool, error) {
+	var plan string
+	err := s.Pool.QueryRow(ctx, `SELECT plan FROM tenants WHERE id=$1`, tenantID).Scan(&plan)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return billing.HasEntitlement(plan, billing.EntitlementMaintenanceDepth), nil
+}
+
+func (s *Service) CreateHourSchedule(ctx context.Context, tenantID string, in maintenance.CreateHourScheduleInput) (maintenance.HourSchedule, error) {
+	vehicleID := strings.TrimSpace(in.VehicleID)
+	templateID := strings.TrimSpace(in.TemplateID)
+	if vehicleID == "" {
+		return maintenance.HourSchedule{}, apperr.Validation("vehicleId required")
+	}
+	if templateID == "" {
+		return maintenance.HourSchedule{}, apperr.Validation("templateId required")
+	}
+	t, err := s.GetTemplate(ctx, tenantID, templateID)
+	if err != nil {
+		return maintenance.HourSchedule{}, err
+	}
+	if t.IntervalHours <= 0 {
+		return maintenance.HourSchedule{}, apperr.Validation("template must have intervalHours > 0")
+	}
+	var plate string
+	err = s.Pool.QueryRow(ctx, `
+		SELECT plate FROM vehicles WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`,
+		vehicleID, tenantID).Scan(&plate)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return maintenance.HourSchedule{}, apperr.NotFound("vehicle")
+	}
+	if err != nil {
+		return maintenance.HourSchedule{}, err
+	}
+	nextDue := 0.0
+	if in.NextDueHours != nil {
+		nextDue = *in.NextDueHours
+	} else if h, ok, err := s.currentEngineHours(ctx, tenantID, vehicleID); err != nil {
+		return maintenance.HourSchedule{}, err
+	} else if ok {
+		nextDue = h + t.IntervalHours
+	} else {
+		nextDue = t.IntervalHours
+	}
+	if nextDue < 0 {
+		return maintenance.HourSchedule{}, apperr.Validation("nextDueHours must be >= 0")
+	}
+	active := true
+	if in.Active != nil {
+		active = *in.Active
+	}
+	now := time.Now().UTC()
+	hs := maintenance.HourSchedule{
+		ID: ids.New("mhs"), TenantID: tenantID, VehicleID: vehicleID, TemplateID: templateID,
+		NextDueHours: nextDue, Active: active, CreatedAt: now, UpdatedAt: now,
+		Plate: plate, TemplateName: t.Name, IntervalHours: t.IntervalHours,
+	}
+	_, err = s.Pool.Exec(ctx, `
+		INSERT INTO maintenance_hour_schedules (
+			id, tenant_id, vehicle_id, template_id, next_due_hours, last_service_hours,
+			last_work_order_id, active, created_at, updated_at
+		) VALUES ($1,$2,$3,$4,$5,0,'',$6,$7,$7)`,
+		hs.ID, tenantID, vehicleID, templateID, nextDue, active, now)
+	if err != nil {
+		if unique(err) {
+			return maintenance.HourSchedule{}, apperr.Conflict("hour schedule already exists for vehicle+template")
+		}
+		return maintenance.HourSchedule{}, err
+	}
+	return hs, nil
+}
+
+func (s *Service) GetHourSchedule(ctx context.Context, tenantID, id string) (maintenance.HourSchedule, error) {
+	row := s.Pool.QueryRow(ctx, hourScheduleSelect+` WHERE s.id=$1 AND s.tenant_id=$2`, id, tenantID)
+	hs, err := scanHourSchedule(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return maintenance.HourSchedule{}, apperr.NotFound("hour schedule")
+	}
+	return hs, err
+}
+
+const hourScheduleSelect = `
+	SELECT s.id, s.tenant_id, s.vehicle_id, s.template_id, s.next_due_hours, s.last_service_hours,
+	       s.last_work_order_id, s.active, s.created_at, s.updated_at,
+	       COALESCE(v.plate, ''), COALESCE(t.name, ''), COALESCE(t.interval_hours, 0)
+	FROM maintenance_hour_schedules s
+	LEFT JOIN vehicles v ON v.id = s.vehicle_id AND v.tenant_id = s.tenant_id
+	LEFT JOIN maintenance_templates t ON t.id = s.template_id AND t.tenant_id = s.tenant_id`
+
+func scanHourSchedule(row pgx.Row) (maintenance.HourSchedule, error) {
+	var hs maintenance.HourSchedule
+	err := row.Scan(
+		&hs.ID, &hs.TenantID, &hs.VehicleID, &hs.TemplateID, &hs.NextDueHours, &hs.LastServiceHours,
+		&hs.LastWorkOrderID, &hs.Active, &hs.CreatedAt, &hs.UpdatedAt,
+		&hs.Plate, &hs.TemplateName, &hs.IntervalHours,
+	)
+	return hs, err
+}
+
+func (s *Service) ListHourSchedules(ctx context.Context, tenantID, vehicleID string) ([]maintenance.HourSchedule, error) {
+	q := hourScheduleSelect + ` WHERE s.tenant_id=$1`
+	args := []any{tenantID}
+	if strings.TrimSpace(vehicleID) != "" {
+		q += ` AND s.vehicle_id=$2`
+		args = append(args, strings.TrimSpace(vehicleID))
+	}
+	q += ` ORDER BY s.next_due_hours, s.created_at LIMIT 500`
+	rows, err := s.Pool.Query(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]maintenance.HourSchedule, 0)
+	for rows.Next() {
+		hs, err := scanHourSchedule(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, hs)
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) PatchHourSchedule(ctx context.Context, tenantID, id string, in maintenance.PatchHourScheduleInput) (maintenance.HourSchedule, error) {
+	hs, err := s.GetHourSchedule(ctx, tenantID, id)
+	if err != nil {
+		return maintenance.HourSchedule{}, err
+	}
+	if in.NextDueHours != nil {
+		if *in.NextDueHours < 0 {
+			return maintenance.HourSchedule{}, apperr.Validation("nextDueHours must be >= 0")
+		}
+		hs.NextDueHours = *in.NextDueHours
+	}
+	if in.Active != nil {
+		hs.Active = *in.Active
+	}
+	hs.UpdatedAt = time.Now().UTC()
+	_, err = s.Pool.Exec(ctx, `
+		UPDATE maintenance_hour_schedules
+		SET next_due_hours=$3, active=$4, updated_at=$5
+		WHERE id=$1 AND tenant_id=$2`,
+		id, tenantID, hs.NextDueHours, hs.Active, hs.UpdatedAt)
+	if err != nil {
+		return maintenance.HourSchedule{}, err
+	}
+	return s.GetHourSchedule(ctx, tenantID, id)
+}
+
+func (s *Service) DeleteHourSchedule(ctx context.Context, tenantID, id string) error {
+	tag, err := s.Pool.Exec(ctx, `DELETE FROM maintenance_hour_schedules WHERE id=$1 AND tenant_id=$2`, id, tenantID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("hour schedule")
+	}
+	return nil
+}
+
+// EvaluateHourThresholds materializes one WO per due schedule (idempotent while open WO exists).
+func (s *Service) EvaluateHourThresholds(ctx context.Context, tenantID, vehicleID string, hours float64) ([]maintenance.HourThresholdResult, error) {
+	if hours < 0 || vehicleID == "" {
+		return nil, nil
+	}
+	ok, err := s.TenantHasMaintenanceDepth(ctx, tenantID)
+	if err != nil || !ok {
+		return nil, err
+	}
+	rows, err := s.Pool.Query(ctx, `
+		SELECT s.id, s.template_id, s.next_due_hours, COALESCE(t.interval_hours, 0), COALESCE(v.plate, '')
+		FROM maintenance_hour_schedules s
+		JOIN maintenance_templates t ON t.id = s.template_id AND t.tenant_id = s.tenant_id AND t.active = true
+		LEFT JOIN vehicles v ON v.id = s.vehicle_id AND v.tenant_id = s.tenant_id
+		WHERE s.tenant_id=$1 AND s.vehicle_id=$2 AND s.active = true
+		  AND t.interval_hours > 0 AND s.next_due_hours <= $3
+		ORDER BY s.next_due_hours
+		LIMIT 20`, tenantID, vehicleID, hours)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	type dueRow struct {
+		id, templateID, plate string
+		nextDue, interval     float64
+	}
+	var dues []dueRow
+	for rows.Next() {
+		var d dueRow
+		if err := rows.Scan(&d.id, &d.templateID, &d.nextDue, &d.interval, &d.plate); err != nil {
+			return nil, err
+		}
+		dues = append(dues, d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	out := make([]maintenance.HourThresholdResult, 0)
+	for _, d := range dues {
+		if d.plate == "" {
+			continue
+		}
+		var open int
+		err := s.Pool.QueryRow(ctx, `
+			SELECT count(*) FROM work_orders
+			WHERE tenant_id=$1 AND template_id=$2 AND vehicle_id=$3
+			  AND status NOT IN ('completed','cancelled')
+			  AND deleted_at IS NULL`,
+			tenantID, d.templateID, vehicleID).Scan(&open)
+		if err != nil {
+			return out, err
+		}
+		if open > 0 {
+			continue
+		}
+		dueHours := d.nextDue
+		if dueHours <= 0 {
+			dueHours = hours
+		}
+		wo, err := s.MaterializeTemplate(ctx, tenantID, d.templateID, maintenance.MaterializeInput{
+			VehiclePlate: d.plate,
+			VehicleID:    vehicleID,
+			Due:          time.Now().UTC().Format("2006-01-02"),
+			EngineHours:  &dueHours,
+		})
+		if err != nil {
+			return out, err
+		}
+		// Advance next due from threshold (not live hours) so one overdue cycle produces one WO.
+		next := maintenance.AdvanceNextDueHours(dueHours, d.interval, hours)
+		now := time.Now().UTC()
+		_, err = s.Pool.Exec(ctx, `
+			UPDATE maintenance_hour_schedules
+			SET last_service_hours=$3, next_due_hours=$4, last_work_order_id=$5, updated_at=$6
+			WHERE id=$1 AND tenant_id=$2`,
+			d.id, tenantID, hours, next, wo.ID, now)
+		if err != nil {
+			return out, err
+		}
+		out = append(out, maintenance.HourThresholdResult{
+			ScheduleID: d.id, WorkOrderID: wo.ID, TemplateID: d.templateID,
+			VehicleID: vehicleID, DueHours: dueHours, Hours: hours, WorkOrder: wo,
+		})
+	}
+	return out, nil
 }
 
 func (s *Service) requireWO(ctx context.Context, tenantID, id string) error {

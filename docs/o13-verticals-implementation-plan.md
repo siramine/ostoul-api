@@ -1,8 +1,8 @@
 # O13 — Next Verticals Implementation Plan
 
-**Status:** CX1 **done** (2026-08-15) — next: **CX2** worksites / after-hours, or **FS1**  
+**Status:** CX3 **done** (2026-08-15) — next: **sell construction MVP**, **CX4** (attachments, only if sold), or **FS1**  
 **Created:** 2026-08-13  
-**Updated:** 2026-08-14  
+**Updated:** 2026-08-15  
 **Prior verticals:** [o12-verticals-implementation-plan.md](o12-verticals-implementation-plan.md) (rental + school + immobilize — shipped)  
 **Competitive refs:** [§10.1 Cold-chain](competitive-assessment.md#101-cold-chain-monitoring), [§10.4 Construction](competitive-assessment.md#104-construction-and-heavy-equipment), [§10.8 Waste](competitive-assessment.md#108-waste-collection-and-municipal-fleets), dispatch / POD / tracking links (core + O6–O8)  
 **Related:** [fuel-probes.md](features/fuel-probes.md) (W7 pattern to extend), [entitlement-matrix.md](api/entitlement-matrix.md), [events.md](events.md)
@@ -12,7 +12,7 @@
 ```text
 F0 (shared docs + entitlements)           ← done
   → CC0–CC4 (sensor + cold-chain complete) ← done
-  → CX1–CX2 (construction hours + worksite) ← CX1 done; NEXT CX2
+  → CX1–CX3 (construction hours + worksite + hour maint) ← done; NEXT sell or FS1
   → FS1–FS2 (field-service SKU on dispatch)
   → WM1–WM3 (waste routes + evidence)
 ```
@@ -294,7 +294,7 @@ Screens: live multi-channel strip on vehicle detail; excursion drawer with graph
 
 **Competitive:** §10.4  
 **Depends on:** F0 (CC0 optional but useful for engine-hours attrs)  
-**Sellable when:** CX1–CX2 done (CX3 maintenance hook nice-to-have)
+**Sellable when:** CX1–CX2 done (CX3 maintenance hook done)
 
 ### 5.1 Domain model
 
@@ -323,9 +323,9 @@ erDiagram
 
 | Wave | ID | Scope | Effort | Depends | **What’s next when done** |
 |------|----|-------|--------|---------|---------------------------|
-| **CX1** | Hours + utilization | VCS `engine_hours`, ledger job, utilization API/UI | M | F0 (+ CC0 attrs ideal) | **done** → **CX2** |
-| **CX2** | Worksites + movement | Site geofences, assignments, after-hours rules, alerts | L | CX1, geofences | → **CX3** or sell |
-| **CX3** | Maintenance by hours | Hook `maintenance_depth` templates to hour thresholds | M | CX1, maintenance | → polish |
+| **CX1** | Hours + utilization | VCS `engine_hours`, ledger job, utilization API/UI | M | F0 (+ CC0 attrs ideal) | **done** |
+| **CX2** | Worksites + movement | Site geofences, assignments, after-hours rules, alerts | L | CX1, geofences | **done** |
+| **CX3** | Maintenance by hours | Hook `maintenance_depth` templates to hour thresholds | M | CX1, maintenance | **done** → sell or CX4 |
 | **CX4** | Attachments / low-freq | Trailer/attachment tracking, sparse device intervals | M | CX2 | Defer if not sold |
 
 ### 5.3 APIs (sketch)
@@ -366,7 +366,7 @@ Reuse map + geofence editors (map-first). Vehicle detail shows hour meter + site
 ### 5.6 Acceptance (MVP = CX1+CX2)
 
 - [x] Engine hours visible and non-decreasing on CAN vehicles; estimated path labeled honestly (CX1)
-- [ ] Worksite assignment + after-hours movement creates alert (CX2)
+- [x] Worksite assignment + after-hours movement creates alert (CX2)
 - [x] Utilization report: working hours from ledger deltas (idle/off-site in CX2)
 - [x] Starter → 403 on `/construction/*`
 
@@ -375,9 +375,9 @@ Reuse map + geofence editors (map-first). Vehicle detail shows hour meter + site
 | If you just finished… | Do next | Blocked until |
 |-----------------------|---------|---------------|
 | F0 | **CX1** hours | **done** |
-| CX1 | **CX2** worksites | — |
-| CX2 | **Sell construction MVP** or **CX3** hour-based WO | Maintenance depth entitlement customers |
-| CX3 | CX4 only if attachment SKU sold | Hardware SKU clarity |
+| CX1 | **CX2** worksites | **done** |
+| CX2 | **CX3** hour-based WO | **done** |
+| CX3 | **Sell construction MVP** or CX4 if attachment SKU sold | Hardware SKU clarity for CX4 |
 | CX2/CX3 done | Prefer **FS1** next (faster $) or **WM1** | — |
 
 ---
@@ -648,7 +648,7 @@ Use this as the standing order when unsure:
 |-------|--------------|-----------|---------|
 | Shared | **F0 done** | — | — |
 | Cold-chain | **CC4 done** | polish / PDF later | — |
-| Construction | **CX1 done** | CX2 | — |
+| Construction | **CX1–CX3 done** | sell MVP or CX4 / FS1 | — |
 | Waste | — | WM1 | Prefer after FS2 |
 | Field service | — | FS1 | — |
 
@@ -658,7 +658,7 @@ Use this as the standing order when unsure:
 
 - [ ] All four entitlements enforced and documented in the matrix  
 - [x] Cold-chain: live channels + excursions + series + compliance export (CSV) + calibrations  
-- [ ] Construction: hours + worksites + after-hours alerts + utilization  
+- [x] Construction: hours + worksites + after-hours alerts + utilization (+ CX3 hour-based maintenance)  
 - [ ] Waste: routes + runs + miss detection + completion report  
 - [ ] Field service: presets + board + proof pack (+ optional SLA)  
 - [ ] Events catalog updated from planned → produced  

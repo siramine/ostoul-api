@@ -321,10 +321,10 @@ func (r *CatalogRepo) CreateWorkOrder(ctx context.Context, w catalog.WorkOrder) 
 	}
 	_, err := r.Pool.Exec(ctx, `
 		INSERT INTO work_orders (id, tenant_id, vehicle, type, priority, due, assignee, status, cost,
-			odometer_due, meter_interval_km, blocks_dispatch)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+			odometer_due, meter_interval_km, engine_hours_due, meter_interval_hours, blocks_dispatch)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
 		w.ID, w.TenantID, w.Vehicle, w.Type, w.Priority, w.Due, w.Assignee, w.Status, w.Cost,
-		w.OdometerDue, w.MeterIntervalKm, w.BlocksDispatch)
+		w.OdometerDue, w.MeterIntervalKm, w.EngineHoursDue, w.MeterIntervalHours, w.BlocksDispatch)
 	return w, err
 }
 
@@ -342,10 +342,10 @@ func (r *CatalogRepo) GetWorkOrder(ctx context.Context, tenantID, id string) (ca
 func (r *CatalogRepo) UpdateWorkOrder(ctx context.Context, w catalog.WorkOrder) (catalog.WorkOrder, error) {
 	tag, err := r.Pool.Exec(ctx, `
 		UPDATE work_orders SET vehicle=$3, type=$4, priority=$5, due=$6, assignee=$7, status=$8, cost=$9,
-			odometer_due=$10, meter_interval_km=$11, blocks_dispatch=$12
+			odometer_due=$10, meter_interval_km=$11, engine_hours_due=$12, meter_interval_hours=$13, blocks_dispatch=$14
 		WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`,
 		w.ID, w.TenantID, w.Vehicle, w.Type, w.Priority, w.Due, w.Assignee, w.Status, w.Cost,
-		w.OdometerDue, w.MeterIntervalKm, w.BlocksDispatch)
+		w.OdometerDue, w.MeterIntervalKm, w.EngineHoursDue, w.MeterIntervalHours, w.BlocksDispatch)
 	if err != nil {
 		return catalog.WorkOrder{}, err
 	}

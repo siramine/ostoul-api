@@ -133,9 +133,9 @@ Listed for design lock. **Do not** add `internal/eventbus` constants until the f
 
 | Type | Producer | Intended consumers | Payload (sketch) | Status |
 |------|----------|--------------------|------------------|--------|
-| `construction.hours_updated` | construction-hours worker | maintenance hooks | `vehicleId`, `hours`, `source`, `delta` | produced |
-| `construction.after_hours_movement` | construction-site worker | alerts, notifications | `vehicleId`, `siteId?`, `at` | planned |
-| `construction.unauthorized_exit` | construction-site worker | alerts | `vehicleId`, `siteId`, `geofenceId` | planned |
+| `construction.hours_updated` | construction-hours worker | maintenance hooks (`construction-maintenance`) | `vehicleId`, `hours`, `source`, `delta` | produced + consumed (CX3) |
+| `construction.after_hours_movement` | construction-site worker | alerts, notifications | `vehicleId`, `siteId`, `at` | produced |
+| `construction.unauthorized_exit` | construction-site worker | alerts | `vehicleId`, `siteId`, `geofenceId` | produced |
 | `construction.excessive_idle` | construction-site / alerts | alerts | `vehicleId`, `idleSec` | planned |
 
 ### Waste
