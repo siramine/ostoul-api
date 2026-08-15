@@ -433,6 +433,58 @@ func TestListWasteMisses_ProEmpty(t *testing.T) {
 	}
 }
 
+func TestServiceWasteRunStop_DriverOK(t *testing.T) {
+	h := NewHandler(Dependencies{
+		Env:     "test",
+		Billing: wasteBilling{plan: "professional"},
+		Waste:   &wasteStubDriverRun{driverID: "drv_1"},
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/waste/runs/wrn_1/stops/wsp_1/service", strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetPathValue("id", "wrn_1")
+	req.SetPathValue("stopId", "wsp_1")
+	ctx := auth.WithPrincipal(req.Context(), auth.Principal{
+		UserID: "u_drv", TenantID: "t1", Roles: []string{auth.RoleDriver}, DriverID: "drv_1",
+	})
+	rec := httptest.NewRecorder()
+	h.serviceWasteRunStop(rec, req.WithContext(ctx))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestServiceWasteRunStop_DriverWrongRun403(t *testing.T) {
+	h := NewHandler(Dependencies{
+		Env:     "test",
+		Billing: wasteBilling{plan: "professional"},
+		Waste:   &wasteStubDriverRun{driverID: "drv_other"},
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/waste/runs/wrn_1/stops/wsp_1/service", strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetPathValue("id", "wrn_1")
+	req.SetPathValue("stopId", "wsp_1")
+	ctx := auth.WithPrincipal(req.Context(), auth.Principal{
+		UserID: "u_drv", TenantID: "t1", Roles: []string{auth.RoleDriver}, DriverID: "drv_1",
+	})
+	rec := httptest.NewRecorder()
+	h.serviceWasteRunStop(rec, req.WithContext(ctx))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+	}
+}
+
+type wasteStubDriverRun struct {
+	wasteStub
+	driverID string
+}
+
+func (s *wasteStubDriverRun) GetRun(_ context.Context, tenantID, id string) (waste.Run, error) {
+	return waste.Run{
+		ID: id, TenantID: tenantID, RouteID: "wrt_1", Status: waste.RunInProgress,
+		RunDate: "2026-08-15", DriverID: s.driverID,
+	}, nil
+}
+
 func TestServiceWasteRunStop_Starter403(t *testing.T) {
 	h := NewHandler(Dependencies{
 		Env:     "test",

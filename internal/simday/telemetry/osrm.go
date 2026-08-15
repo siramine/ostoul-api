@@ -1,4 +1,4 @@
-package main
+package telemetry
 
 import (
 	"context"
@@ -9,38 +9,32 @@ import (
 	"github.com/ostoul/ostoul-api/internal/routing"
 )
 
-// Morocco hubs used as OD waypoints for road-following simulation.
-var moroccoHubs = []latLng{
-	{33.5731, -7.5898}, // Casablanca
-	{34.0209, -6.8416}, // Rabat
-	{33.8935, -5.5473}, // Meknes
-	{34.0181, -5.0078}, // Fès
-	{31.6295, -7.9811}, // Marrakech
-	{30.4278, -9.5981}, // Agadir
-	{35.7595, -5.8340}, // Tangier
-	{34.2610, -6.5802}, // Kénitra
-	{32.2940, -9.2340}, // Safi
-	{35.1681, -2.9287}, // Nador
-	{34.6814, -1.9086}, // Oujda
-	{31.5085, -9.7595}, // Essaouira
-	{33.5951, -7.6188}, // Casablanca — Maarif
-	{33.5883, -7.6114}, // Casablanca — Anfa
-	{33.9547, -6.8560}, // Salé
-	{34.0331, -6.8350}, // Temara
-}
-
-type latLng struct {
-	Lat float64
-	Lng float64
+// Morocco hubs used as OD waypoints for background road-following.
+var moroccoHubs = []LatLng{
+	{33.5731, -7.5898},
+	{34.0209, -6.8416},
+	{33.8935, -5.5473},
+	{34.0181, -5.0078},
+	{31.6295, -7.9811},
+	{30.4278, -9.5981},
+	{35.7595, -5.8340},
+	{34.2610, -6.5802},
+	{32.2940, -9.2340},
+	{35.1681, -2.9287},
+	{34.6814, -1.9086},
+	{31.5085, -9.7595},
+	{33.5951, -7.6188},
+	{33.5883, -7.6114},
+	{33.9547, -6.8560},
+	{34.0331, -6.8350},
 }
 
 type routePath struct {
-	points []latLng
+	points []LatLng
 	idx    int
 	frac   float64
 }
 
-// osrmRouter is a thin simulate wrapper around the shared routing client.
 type osrmRouter struct {
 	client  routing.Client
 	profile string
@@ -54,7 +48,7 @@ func newOSRMRouter(base string, timeout time.Duration, profile string) *osrmRout
 	return &osrmRouter{client: c, profile: c.DefaultProfile()}
 }
 
-func (r *osrmRouter) route(ctx context.Context, from, to latLng) (*routePath, float64, error) {
+func (r *osrmRouter) route(ctx context.Context, from, to LatLng) (*routePath, float64, error) {
 	res, err := r.client.Route(ctx, r.profile, []routing.LatLng{
 		{Lat: from.Lat, Lng: from.Lng},
 		{Lat: to.Lat, Lng: to.Lng},
@@ -65,9 +59,9 @@ func (r *osrmRouter) route(ctx context.Context, from, to latLng) (*routePath, fl
 	if len(res.Geometry) < 2 {
 		return nil, 0, fmt.Errorf("osrm empty geometry")
 	}
-	pts := make([]latLng, len(res.Geometry))
+	pts := make([]LatLng, len(res.Geometry))
 	for i, p := range res.Geometry {
-		pts[i] = latLng{Lat: p.Lat, Lng: p.Lng}
+		pts[i] = LatLng{Lat: p.Lat, Lng: p.Lng}
 	}
 	avgKmh := 50.0
 	if res.DurationS > 1 {
@@ -77,7 +71,7 @@ func (r *osrmRouter) route(ctx context.Context, from, to latLng) (*routePath, fl
 	return &routePath{points: pts}, avgKmh, nil
 }
 
-func (d *simDevice) ensureRoute(ctx context.Context, router *osrmRouter, now time.Time) {
+func (d *Device) ensureRoute(ctx context.Context, router *osrmRouter, now time.Time) {
 	if router == nil {
 		return
 	}
@@ -87,7 +81,7 @@ func (d *simDevice) ensureRoute(ctx context.Context, router *osrmRouter, now tim
 	if now.Before(d.routeFailUntil) {
 		return
 	}
-	from := latLng{Lat: d.Lat, Lng: d.Lng}
+	from := LatLng{Lat: d.Lat, Lng: d.Lng}
 	to := pickDestination(d, from)
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
@@ -104,7 +98,10 @@ func (d *simDevice) ensureRoute(ctx context.Context, router *osrmRouter, now tim
 	}
 }
 
-func pickDestination(d *simDevice, from latLng) latLng {
+func pickDestination(d *Device, from LatLng) LatLng {
+	if m := d.snapshotMission(); m != nil && m.WaypointIdx < len(m.Waypoints) {
+		return m.Waypoints[m.WaypointIdx]
+	}
 	h := fnv32(fmt.Sprintf("%s:%s:%d", d.VehicleID, d.OstoulDeviceID, d.PosSeq))
 	n := len(moroccoHubs)
 	for i := 0; i < n; i++ {
@@ -113,14 +110,13 @@ func pickDestination(d *simDevice, from latLng) latLng {
 			return cand
 		}
 	}
-	// Local loop: offset ~8–25 km then let OSRM snap to roads.
 	br := float64((h >> 8) % 360)
 	dist := 8 + float64((h>>16)%18)
 	lat, lng := destination(from.Lat, from.Lng, br, dist)
-	return latLng{Lat: lat, Lng: lng}
+	return LatLng{Lat: lat, Lng: lng}
 }
 
-func (d *simDevice) stepAlongRoute(distKm float64) bool {
+func (d *Device) stepAlongRoute(distKm float64) bool {
 	if d.route == nil || len(d.route.points) < 2 {
 		return false
 	}
@@ -157,7 +153,7 @@ func (d *simDevice) stepAlongRoute(distKm float64) bool {
 	return moved
 }
 
-func haversineKm(a, b latLng) float64 {
+func haversineKm(a, b LatLng) float64 {
 	const r = 6371.0
 	dLat := (b.Lat - a.Lat) * math.Pi / 180
 	dLng := (b.Lng - a.Lng) * math.Pi / 180
@@ -168,7 +164,7 @@ func haversineKm(a, b latLng) float64 {
 	return 2 * r * math.Asin(math.Min(1, math.Sqrt(h)))
 }
 
-func bearingDeg(a, b latLng) float64 {
+func bearingDeg(a, b LatLng) float64 {
 	lat1 := a.Lat * math.Pi / 180
 	lat2 := b.Lat * math.Pi / 180
 	dLng := (b.Lng - a.Lng) * math.Pi / 180

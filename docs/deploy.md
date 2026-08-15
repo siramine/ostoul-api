@@ -94,11 +94,13 @@ Topics must exist before traffic (compose `kafka-init` or equivalent; local uses
 - **`prod`** (default) — `api`, `ingest`, `ingest-http`, `worker`, `migrate`, `bootstrap` — **no** `ostoul-simulate`
 - **`dev`** — same plus `ostoul-simulate` (compose profile `sim` only)
 
-Local host sim: `make simulate` / `make simulate-heavy` (`go run ./cmd/simulate`).
+**Full-ops day (preferred):** `make simday` — wipe+seed world fixtures, OsmAnd→Traccar, HTTP packs as real users. See [features/simday.md](features/simday.md).
+
+Telemetry-only / load: `make simulate` / `make simulate-heavy` (`go run ./cmd/simulate`). World seed alone: `make seed`.
 
 ### 2.5 OSRM road routing (optional)
 
-Morocco MLD graph used by API/worker (`internal/routing`) and `cmd/simulate`. Empty `OSTOUL_OSRM_URL` disables routing (instant rollback to haversine / crow-flies). Browser never talks to OSRM.
+Morocco MLD graph used by API/worker (`internal/routing`), `cmd/simday`, and `cmd/simulate`. Empty `OSTOUL_OSRM_URL` disables routing (instant rollback to haversine / crow-flies). Browser never talks to OSRM.
 
 ```bash
 # Build graph once (slow; needs data/osm/morocco-*.osm.pbf)
@@ -116,7 +118,8 @@ OSTOUL_OSRM_URL=http://localhost:50000
 # OSTOUL_OSRM_TIMEOUT=2s
 # OSTOUL_OSRM_PROFILE=driving
 
-# Simulate (compat): prefer OSTOUL_SIM_OSRM_URL, else falls back to OSTOUL_OSRM_URL
+# Simday / simulate (compat): prefer OSTOUL_SIM_OSRM_URL, else falls back to OSTOUL_OSRM_URL
+OSTOUL_SIM_OSRM_URL=http://localhost:50000 make simday
 OSTOUL_SIM_OSRM_URL=http://localhost:50000 make simulate
 # compose sim + osrm: OSTOUL_OSRM_URL=http://osrm:5000 (or OSTOUL_SIM_OSRM_URL)
 ```

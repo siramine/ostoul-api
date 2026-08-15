@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ostoul/ostoul-api/internal/auth"
 	"github.com/ostoul/ostoul-api/internal/billing"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
 	"github.com/ostoul/ostoul-api/internal/platform/storage"
@@ -25,6 +26,28 @@ func (h *Handler) wasteSvc(w http.ResponseWriter) waste.Service {
 		return nil
 	}
 	return h.deps.Waste
+}
+
+// assertWasteDriverRunAccess lets dispatchers/admins mutate any run; Drivers only their assigned run.
+func (h *Handler) assertWasteDriverRunAccess(r *http.Request, run waste.Run) error {
+	p, ok := auth.FromContext(r.Context())
+	if !ok {
+		return apperr.Unauthorized("")
+	}
+	if auth.HasPermission(p.Roles, auth.PermWrite) {
+		return nil
+	}
+	drv := strings.TrimSpace(p.DriverID)
+	if drv == "" {
+		drv = strings.TrimSpace(h.actorDriverID(r))
+	}
+	if drv == "" {
+		return apperr.Forbidden("driver profile required")
+	}
+	if run.DriverID != "" && run.DriverID != drv {
+		return apperr.Forbidden("run not assigned to this driver")
+	}
+	return nil
 }
 
 func (h *Handler) listWasteContracts(w http.ResponseWriter, r *http.Request) {
@@ -534,6 +557,15 @@ func (h *Handler) serviceWasteRunStop(w http.ResponseWriter, r *http.Request) {
 	}
 	runID := r.PathValue("id")
 	stopID := r.PathValue("stopId")
+	run, err := svc.GetRun(r.Context(), tid, runID)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if err := h.assertWasteDriverRunAccess(r, run); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
 	var in waste.ServiceStopInput
 	ct := strings.ToLower(r.Header.Get("Content-Type"))
 	if strings.Contains(ct, "multipart/form-data") {
@@ -706,6 +738,16 @@ func (h *Handler) skipWasteRunStop(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	runID := r.PathValue("id")
+	run, err := svc.GetRun(r.Context(), tid, runID)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if err := h.assertWasteDriverRunAccess(r, run); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
 	var in waste.SkipStopInput
 	if r.ContentLength != 0 {
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
@@ -713,12 +755,12 @@ func (h *Handler) skipWasteRunStop(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	out, err := svc.SkipStop(r.Context(), tid, r.PathValue("id"), r.PathValue("stopId"), in)
+	out, err := svc.SkipStop(r.Context(), tid, runID, r.PathValue("stopId"), in)
 	if err != nil {
 		httpx.WriteError(w, err)
 		return
 	}
-	h.recordAudit(r, tid, "waste.stop.skip", r.PathValue("id")+":"+r.PathValue("stopId"))
+	h.recordAudit(r, tid, "waste.stop.skip", runID+":"+r.PathValue("stopId"))
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 

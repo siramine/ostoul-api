@@ -1,4 +1,4 @@
-package main
+package telemetry
 
 import (
 	"math"
@@ -6,9 +6,9 @@ import (
 )
 
 func TestStepAlongRoute(t *testing.T) {
-	d := &simDevice{Lat: 33.57, Lng: -7.59, Heading: 0}
+	d := &Device{Lat: 33.57, Lng: -7.59, Heading: 0}
 	d.route = &routePath{
-		points: []latLng{
+		points: []LatLng{
 			{33.5700, -7.5900},
 			{33.5710, -7.5900},
 			{33.5720, -7.5890},
@@ -25,7 +25,6 @@ func TestStepAlongRoute(t *testing.T) {
 	if math.Abs(d.Lat-33.57) < 1e-6 && math.Abs(d.Lng+7.59) < 1e-6 {
 		t.Fatal("position should leave start")
 	}
-	// Finish the route.
 	_ = d.stepAlongRoute(total)
 	if d.route != nil {
 		t.Fatal("route should clear at end")
@@ -33,8 +32,8 @@ func TestStepAlongRoute(t *testing.T) {
 }
 
 func TestHaversineCasablancaRabat(t *testing.T) {
-	casa := latLng{33.5731, -7.5898}
-	rabat := latLng{34.0209, -6.8416}
+	casa := LatLng{33.5731, -7.5898}
+	rabat := LatLng{34.0209, -6.8416}
 	km := haversineKm(casa, rabat)
 	if km < 70 || km > 110 {
 		t.Fatalf("unexpected distance %.1f km", km)

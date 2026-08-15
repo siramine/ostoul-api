@@ -1,4 +1,4 @@
-.PHONY: run run-api run-ingest run-ingest-http run-worker test tidy lint compose-up compose-down compose-logs compose-sim compose-sim-heavy compose-sim-stress compose-prod-config compose-osrm fmt vet migrate seed seed-heavy bootstrap purge-dev-seed simulate simulate-heavy dlq reset-telemetry prune-telemetry test-integration check-boundaries smoke-traccar smoke-security smoke-pilot load-acceptance backup-restore-drill staging-a10 osrm-build osrm-build-truck osrm-build-bus osrm-up osrm-down
+.PHONY: run run-api run-ingest run-ingest-http run-worker test tidy lint compose-up compose-down compose-logs compose-sim compose-sim-heavy compose-sim-stress compose-prod-config compose-osrm fmt vet migrate seed seed-heavy bootstrap purge-dev-seed simulate simulate-heavy simday simday-waste dlq reset-telemetry prune-telemetry test-integration check-boundaries smoke-traccar smoke-security smoke-pilot load-acceptance backup-restore-drill staging-a10 osrm-build osrm-build-truck osrm-build-bus osrm-up osrm-down
 
 run: run-api
 
@@ -43,6 +43,20 @@ ifeq ($(OS),Windows_NT)
 	powershell -Command "$$env:OSTOUL_SIM_HEAVY='1'; $$env:OSTOUL_SIM_INTERVAL='5s'; go run ./cmd/simulate"
 else
 	OSTOUL_SIM_HEAVY=1 OSTOUL_SIM_INTERVAL=5s go run ./cmd/simulate
+endif
+
+# Full-ops day: wipe+seed world fixtures, OsmAnd→Traccar, HTTP packs as real users.
+# Requires: compose-up (api, ingest-http, worker, traccar, postgres). Watch ostoul-web.
+# Packs: OSTOUL_SIMDAY_PACKS=dispatch,waste,cold,school,chaos (default all).
+# Optional: OSTOUL_API_URL, OSTOUL_SIMDAY_DURATION, OSTOUL_SIM_OSRM_URL / OSTOUL_OSRM_URL.
+simday:
+	go run ./cmd/simday
+
+simday-waste:
+ifeq ($(OS),Windows_NT)
+	powershell -Command "$$env:OSTOUL_SIMDAY_PACKS='waste,chaos'; go run ./cmd/simday"
+else
+	OSTOUL_SIMDAY_PACKS=waste,chaos go run ./cmd/simday
 endif
 
 # Build OSRM MLD graph from data/osm/morocco-*.osm.pbf (Docker; ~10–30+ min, multi-GB disk).

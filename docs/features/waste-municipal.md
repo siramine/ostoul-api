@@ -51,7 +51,7 @@ See parent plan §6. Gate: entitlement `waste`.
 
 **WM2 shipped:** `waste_runs`, `waste_run_stops`; generate by weekday mask; start/complete + progress; events `waste.run_started` / `waste.run_completed`; web Today’s runs.
 
-**WM3 shipped:** `waste_stop_events`, `waste_misses`; `POST …/service` (driver confirm) + dwell ≥45s via `waste-progress` worker (`geofence.entered` / `position.received`); `POST …/skip`; complete / end-of-window miss sweep + alerts `waste_stop_missed` / `waste_route_incomplete`; events `waste.stop_serviced` / `waste.stop_missed` / `waste.route_incomplete`; web service/skip on progress + Misses list.
+**WM3 shipped:** `waste_stop_events`, `waste_misses`; `POST …/service` (driver confirm via `withDriverWrite`, assigned run only) + dwell ≥45s via `waste-progress` worker (`geofence.entered` / `position.received`); `POST …/skip`; complete / end-of-window miss sweep + alerts `waste_stop_missed` / `waste_route_incomplete`; events `waste.stop_serviced` / `waste.stop_missed` / `waste.route_incomplete`; web service/skip on progress + Misses list.
 
 **WM4 shipped:** optional multipart `photo` on `POST …/service` → `evidence_object_key` on `waste_stop_events`; `GET …/evidence`; `GET /waste/reports/completion?contractId=&from=&to=` (JSON / CSV / PDF); web Completion reports + optional photo on Today’s runs.
 
