@@ -152,9 +152,9 @@ Listed for design lock. **Do not** add `internal/eventbus` constants until the f
 
 | Type | Producer | Intended consumers | Payload (sketch) | Status |
 |------|----------|--------------------|------------------|--------|
-| `fieldservice.job_created` | fieldservice API | analytics | `jobId`, `presetId?` | planned |
-| `fieldservice.sla_breached` | fieldservice-sla worker | alerts, notifications | `jobId`, `slaDueAt` | planned |
-| `fieldservice.sla_rescued` | fieldservice API / worker | reports | `jobId`, `completedAt` | planned |
+| `fieldservice.job_created` | fieldservice API | analytics | `jobId`, `presetId?` | produced (FS1) |
+| `fieldservice.sla_breached` | fieldservice-sla worker | alerts, notifications | `jobId`, `slaDueAt` | produced (FS3) |
+| `fieldservice.sla_rescued` | fieldservice-sla worker | reports | `jobId`, `completedAt` | produced (FS3) |
 
 ## Dead-letter handling
 

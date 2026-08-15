@@ -45,16 +45,16 @@ const (
 	TypeRentalRegionViolated     Type = "rental.region_violated"
 	TypeRentalStolenDeclared     Type = "rental.stolen_declared"
 
-	TypeSchoolRunStarted       Type = "school.run_started"
-	TypeSchoolRunCompleted     Type = "school.run_completed"
-	TypeSchoolStopArrived      Type = "school.stop_arrived"
-	TypeSchoolStopDeparted     Type = "school.stop_departed"
-	TypeSchoolStudentBoarded   Type = "school.student_boarded"
-	TypeSchoolStudentAlighted  Type = "school.student_alighted"
-	TypeSchoolMissedPickup     Type = "school.missed_pickup"
-	TypeSchoolArrivalImminent  Type = "school.arrival_imminent"
-	TypeSchoolRouteDeviated    Type = "school.route_deviated"
-	TypeSchoolSOS              Type = "school.sos"
+	TypeSchoolRunStarted      Type = "school.run_started"
+	TypeSchoolRunCompleted    Type = "school.run_completed"
+	TypeSchoolStopArrived     Type = "school.stop_arrived"
+	TypeSchoolStopDeparted    Type = "school.stop_departed"
+	TypeSchoolStudentBoarded  Type = "school.student_boarded"
+	TypeSchoolStudentAlighted Type = "school.student_alighted"
+	TypeSchoolMissedPickup    Type = "school.missed_pickup"
+	TypeSchoolArrivalImminent Type = "school.arrival_imminent"
+	TypeSchoolRouteDeviated   Type = "school.route_deviated"
+	TypeSchoolSOS             Type = "school.sos"
 
 	TypeImmobilizeRequested        Type = "immobilize.requested"
 	TypeImmobilizeApproved         Type = "immobilize.approved"
@@ -66,15 +66,19 @@ const (
 	TypeDriverScoreUpdated    Type = "driver.score.updated"
 	TypeDriverCoachingCreated Type = "driver.coaching.created"
 
-	TypeColdchainExcursionStarted    Type = "coldchain.excursion_started"
-	TypeColdchainExcursionEnded      Type = "coldchain.excursion_ended"
-	TypeColdchainSensorDisconnected  Type = "coldchain.sensor_disconnected"
-	TypeColdchainDoorOpen            Type = "coldchain.door_open"
-	TypeColdchainCalibrationDue      Type = "coldchain.calibration_due"
+	TypeColdchainExcursionStarted   Type = "coldchain.excursion_started"
+	TypeColdchainExcursionEnded     Type = "coldchain.excursion_ended"
+	TypeColdchainSensorDisconnected Type = "coldchain.sensor_disconnected"
+	TypeColdchainDoorOpen           Type = "coldchain.door_open"
+	TypeColdchainCalibrationDue     Type = "coldchain.calibration_due"
 
 	TypeConstructionHoursUpdated       Type = "construction.hours_updated"
 	TypeConstructionAfterHoursMovement Type = "construction.after_hours_movement"
 	TypeConstructionUnauthorizedExit   Type = "construction.unauthorized_exit"
+
+	TypeFieldServiceJobCreated  Type = "fieldservice.job_created"
+	TypeFieldServiceSLABreached Type = "fieldservice.sla_breached"
+	TypeFieldServiceSLARescued  Type = "fieldservice.sla_rescued"
 )
 
 // Envelope is the transport-independent event contract.

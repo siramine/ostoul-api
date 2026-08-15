@@ -1,6 +1,6 @@
 # O13 — Next Verticals Implementation Plan
 
-**Status:** CX3 **done** (2026-08-15) — next: **sell construction MVP**, **CX4** (attachments, only if sold), or **FS1**  
+**Status:** FS1–FS3 **done** (2026-08-15) — field-service sellable with SLA clocks; next polish / FS4 or WM1 / CX4  
 **Created:** 2026-08-13  
 **Updated:** 2026-08-15  
 **Prior verticals:** [o12-verticals-implementation-plan.md](o12-verticals-implementation-plan.md) (rental + school + immobilize — shipped)  
@@ -12,9 +12,9 @@
 ```text
 F0 (shared docs + entitlements)           ← done
   → CC0–CC4 (sensor + cold-chain complete) ← done
-  → CX1–CX3 (construction hours + worksite + hour maint) ← done; NEXT sell or FS1
-  → FS1–FS2 (field-service SKU on dispatch)
-  → WM1–WM3 (waste routes + evidence)
+  → CX1–CX3 (construction hours + worksite + hour maint) ← done
+  → FS1–FS3 (field-service + SLA) ← done; NEXT sell / WM1 / FS4 if offline gap
+  → WM1–WM3 (waste) when municipal prospect
 ```
 
 Tracks are **independent after F0**. Parallelize only when capacity allows.
@@ -484,7 +484,7 @@ Driver surface: reuse ops PWA / driver jobs patterns where possible (`POST …/s
 
 **Competitive:** core dispatch positioning (not §10.x vertical); packaging gap  
 **Depends on:** F0; existing `dispatch`, `dispatch_ops`, `tracking_links`, POD, branches  
-**Sellable when:** FS1–FS2 done (FS3 SLA polish optional)
+**Sellable when:** FS1–FS3 done
 
 ### 7.1 Design rule
 
@@ -519,9 +519,9 @@ erDiagram
 
 | Wave | ID | Scope | Effort | Depends | **What’s next when done** |
 |------|----|-------|--------|---------|---------------------------|
-| **FS1** | Presets + ext fields | Presets CRUD, job_ext on create, nav “Field service” board | M | F0, dispatch | → **FS2** |
-| **FS2** | Customer pack | Branded tracking defaults, proof pack zip/PDF, dispatcher board filters | M | FS1, tracking_links, branding | → **FS3** or sell |
-| **FS3** | SLA clocks | Due timers, breach alerts, weekly SLA report | M | FS1 | → polish |
+| **FS1** | Presets + ext fields | Presets CRUD, job_ext on create, nav “Field service” board | M | F0, dispatch | **done** → **FS2** |
+| **FS2** | Customer pack | Branded tracking defaults, proof pack zip/PDF, dispatcher board filters | M | FS1, tracking_links, branding | **done** → **FS3** |
+| **FS3** | SLA clocks | Due timers, breach alerts, weekly SLA report | M | FS1 | **done** → polish / FS4 |
 | **FS4** | Driver offline pack | Tie-in ops PWA offline queue for POD (already W9) | S | FS2, ops-pwa | Only if field techs need it |
 
 ### 7.3 APIs (sketch)
@@ -555,12 +555,13 @@ Existing `/jobs*`, `/jobs/{id}/tracking-links`, POD routes remain canonical for 
 
 Deep-link into existing Job detail; do not duplicate full job CRUD screens.
 
-### 7.6 Acceptance (MVP = FS1+FS2)
+### 7.6 Acceptance (MVP = FS1+FS2; FS3 = SLA depth)
 
-- [ ] Create job from preset with service window + customer ref
-- [ ] Board filters by SLA state; tracking link works with branding
-- [ ] Proof pack downloads POD + photos for one job
-- [ ] Starter → 403 on `/field-service/*`; core jobs still work with `dispatch` only
+- [x] Create job from preset with service window + customer ref (FS1)
+- [x] Board filters by SLA state; tracking link works with branding (FS2 branding; FS1 basic sla filter)
+- [x] Proof pack downloads POD + photos for one job (FS2)
+- [x] Starter → 403 on `/field-service/*`; core jobs still work with `dispatch` only
+- [x] SLA breach once + rescue events; alerts on breach; `GET /field-service/reports/sla` (FS3)
 
 ### 7.7 Path D checklist — “where am I?”
 
@@ -568,9 +569,9 @@ Deep-link into existing Job detail; do not duplicate full job CRUD screens.
 |-----------------------|---------|---------------|
 | F0 | **FS1** presets | — |
 | FS1 | **FS2** customer pack | Org branding entitlement for demos |
-| FS2 | **Sell field-service SKU** or **FS3** SLA | — |
-| FS3 | FS4 only if offline POD gaps reported | Ops PWA adoption |
-| FS2 done | Good time to start **WM1** (shared evidence lessons) | — |
+| FS2 | **FS3** SLA | — |
+| FS3 | **Sell field-service SKU** or FS4 if offline POD gaps | Ops PWA adoption |
+| FS2/FS3 done | Good time to start **WM1** (shared evidence lessons) | — |
 
 ---
 
@@ -648,9 +649,9 @@ Use this as the standing order when unsure:
 |-------|--------------|-----------|---------|
 | Shared | **F0 done** | — | — |
 | Cold-chain | **CC4 done** | polish / PDF later | — |
-| Construction | **CX1–CX3 done** | sell MVP or CX4 / FS1 | — |
+| Construction | **CX1–CX3 done** | sell MVP or CX4 | — |
 | Waste | — | WM1 | Prefer after FS2 |
-| Field service | — | FS1 | — |
+| Field service | **FS1–FS3 done** | FS4 if offline gap / sell | — |
 
 ---
 
@@ -660,7 +661,7 @@ Use this as the standing order when unsure:
 - [x] Cold-chain: live channels + excursions + series + compliance export (CSV) + calibrations  
 - [x] Construction: hours + worksites + after-hours alerts + utilization (+ CX3 hour-based maintenance)  
 - [ ] Waste: routes + runs + miss detection + completion report  
-- [ ] Field service: presets + board + proof pack (+ optional SLA)  
+- [x] Field service: presets + board + proof pack + SLA clocks/report — **FS1–FS3 done**  
 - [ ] Events catalog updated from planned → produced  
 - [ ] Scorecard rows added in [OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md](OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md)  
 - [ ] Honest marketing: no claim of video, route optimization, or HOS

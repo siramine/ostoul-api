@@ -60,7 +60,7 @@ Locked default **D12:** enforce sold add-ons **and** core `fleet` / `alerts` / `
 | `cold_chain` | `/cold-chain/*`, `POST /jobs/{id}/cold-chain-profile`, `GET /jobs/{id}/cold-chain` | `requireColdChain` |
 | `construction` | `/construction/*` | `requireConstruction` |
 | `waste` | `/waste/*` (O13 — routes land with WM1) | `requireWaste` (planned) |
-| `field_service` | `/field-service/*` (O13 — routes land with FS1; core `/jobs*` stay on `dispatch`) | `requireFieldService` (planned) |
+| `field_service` | `/field-service/*` (O13 FS1–FS3 — presets, jobs-from-preset, board, tracking-link defaults, proof-pack, SLA report; core `/jobs*` stay on `dispatch`) | `requireFieldService` |
 
 ## Intentionally ungated (not sold flags)
 

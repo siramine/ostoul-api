@@ -33,6 +33,7 @@ import (
 	membus "github.com/ostoul/ostoul-api/internal/eventbus/memory"
 	exportspg "github.com/ostoul/ostoul-api/internal/exports/postgres"
 	exportworker "github.com/ostoul/ostoul-api/internal/exports/worker"
+	fieldservicepg "github.com/ostoul/ostoul-api/internal/fieldservice/postgres"
 	"github.com/ostoul/ostoul-api/internal/flags"
 	flagspg "github.com/ostoul/ostoul-api/internal/flags/postgres"
 	fleetspg "github.com/ostoul/ostoul-api/internal/fleets/postgres"
@@ -313,6 +314,12 @@ func main() {
 			Pool: pool, Bus: outBus, Alerts: &alertspg.AlertRepo{Pool: pool},
 		}
 		constructionSvc := &constructionpg.Service{Pool: pool, Bus: outBus}
+		trackingLinksSvc := &trackinglinkspg.Service{
+			Pool: pool, Routing: router, GeometryCacheTTL: cfg.OSRM.GeometryTTL,
+		}
+		fieldServiceSvc := &fieldservicepg.Service{
+			Pool: pool, Bus: outBus, Jobs: dispatchSvc, Links: trackingLinksSvc, Storage: blobStore,
+		}
 		complianceFilingsSvc := &compliancefilingpg.Service{
 			Pool:     pool,
 			Exports:  exportRepo,
@@ -340,9 +347,7 @@ func main() {
 			Geofences:     &geopg.GeofenceService{Repo: &geopg.GeofenceRepo{Pool: pool}},
 			Analytics:     &analyticspg.AnalyticsService{Pool: pool},
 			Reliability:   &reliabilitypg.Service{Pool: pool},
-			TrackingLinks: &trackinglinkspg.Service{
-				Pool: pool, Routing: router, GeometryCacheTTL: cfg.OSRM.GeometryTTL,
-			},
+			TrackingLinks: trackingLinksSvc,
 			Onboarding:    &onboardingpg.Service{Pool: pool},
 			Reports:       reportsSvc,
 			FuelAnalytics: &fuelanalyticspg.Service{
@@ -357,6 +362,7 @@ func main() {
 			Immobilize:            immobilizeSvc,
 			ColdChain:             coldChainSvc,
 			Construction:          constructionSvc,
+			FieldService:          fieldServiceSvc,
 			Pipeline:              pipeline,
 			Branches:              branchesSvc,
 			Roles:                 rolesSvc,

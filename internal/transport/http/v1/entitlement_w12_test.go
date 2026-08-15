@@ -148,6 +148,7 @@ func TestSoldAddonStarterVsProDenial(t *testing.T) {
 		{"school_transport", http.MethodGet, "/api/v1/school/students", "pro"},
 		{"cold_chain", http.MethodGet, "/api/v1/cold-chain/live?vehicleId=veh_probe", "pro"},
 		{"construction", http.MethodGet, "/api/v1/construction/hours", "pro"},
+		{"field_service", http.MethodGet, "/api/v1/field-service/presets", "pro"},
 		{"ota", http.MethodGet, "/api/v1/ota/campaigns", "ent"},
 		{"gdpr", http.MethodGet, "/api/v1/gdpr/requests", "ent"},
 		{"sso", http.MethodGet, "/api/v1/sso/connections", "ent"},

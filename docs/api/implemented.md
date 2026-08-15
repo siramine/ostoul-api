@@ -213,8 +213,9 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | POST | `/jobs/{id}/tracking-links` | implemented | Create public tracking link; entitlement `tracking_links` |
 | GET | `/jobs/{id}/tracking-links` | implemented | List tracking links |
 | POST | `/tracking-links/{id}/revoke` | implemented | Revoke tracking link |
-| GET | `/public/track/{token}` | implemented | Public job tracking (no auth); optional snapped `routeGeometry` when OSRM on (free-flow; TTL-cached like job route; omit on OSRM off/failure — never 5xx) |
+| GET | `/public/track/{token}` | implemented | Public job tracking (no auth); optional branding (logo/header/footer); optional snapped `routeGeometry` when OSRM on (free-flow; TTL-cached like job route; omit on OSRM off/failure — never 5xx) |
 | GET | `/public/track/{token}/pod/{kind}` | implemented | Public POD photo\|signature |
+| GET | `/public/track/{token}/logo` | implemented | Public org logo for active tracking token (FS2 branding) |
 | GET | `/cold-chain/reports/compliance` | implemented | CSV excursion + calibration export; entitlement `cold_chain` (O13 CC4) |
 | GET | `/construction/assets` | implemented | List construction assets; entitlement `construction` (O13 CX1) |
 | GET/PATCH | `/construction/assets/{vehicleId}` | implemented | Asset hour-meter metadata; entitlement `construction` (O13 CX1) |
@@ -225,6 +226,13 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET/POST | `/construction/assignments` | implemented | Asset↔worksite assignments; entitlement `construction` (O13 CX2) |
 | GET | `/construction/movement-events` | implemented | After-hours / unauthorized-exit cases; entitlement `construction` (O13 CX2) |
 | POST | `/construction/movement-events/{id}/ack` | implemented | Ack movement event; entitlement `construction` (O13 CX2) |
+| GET/POST | `/field-service/presets` | implemented | Preset list/create; entitlement `field_service` (O13 FS1) |
+| GET/PATCH | `/field-service/presets/{id}` | implemented | Preset get/patch; entitlement `field_service` (O13 FS1) |
+| POST | `/field-service/jobs` | implemented | Create core job + `field_service_job_ext` from preset; entitlement `field_service` (O13 FS1) |
+| GET | `/field-service/board` | implemented | Board by date/branchId/status/priority; optional sla filter; entitlement `field_service` (O13 FS1–FS2) |
+| POST | `/field-service/jobs/{id}/tracking-link` | implemented | Customer tracking link with FS defaults; entitlement `field_service` (O13 FS2) |
+| GET | `/field-service/jobs/{id}/proof-pack` | implemented | ZIP (or `format=pdf`) POD + photos; entitlement `field_service` (O13 FS2) |
+| GET | `/field-service/reports/sla` | implemented | SLA outcomes `?from=&to=`; entitlement `field_service` (O13 FS3) |
 | GET | `/onboarding` | implemented | Guided checklist; entitlement `onboarding` |
 | POST | `/onboarding/steps/{id}/complete` | implemented | |
 | POST | `/onboarding/steps/{id}/dismiss` | implemented | Optional steps only |
@@ -262,6 +270,13 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET/POST | `/construction/assignments` | implemented | Asset↔worksite assignments; entitlement `construction` (O13 CX2) |
 | GET | `/construction/movement-events` | implemented | After-hours / unauthorized-exit cases; entitlement `construction` (O13 CX2) |
 | POST | `/construction/movement-events/{id}/ack` | implemented | Ack movement event; entitlement `construction` (O13 CX2) |
+| GET/POST | `/field-service/presets` | implemented | Preset list/create; entitlement `field_service` (O13 FS1) |
+| GET/PATCH | `/field-service/presets/{id}` | implemented | Preset get/patch; entitlement `field_service` (O13 FS1) |
+| POST | `/field-service/jobs` | implemented | Create core job + job_ext from preset; entitlement `field_service` (O13 FS1) |
+| GET | `/field-service/board` | implemented | Board by date/branchId/status/priority; optional sla filter; entitlement `field_service` (O13 FS1–FS2) |
+| POST | `/field-service/jobs/{id}/tracking-link` | implemented | Customer tracking link with FS defaults; entitlement `field_service` (O13 FS2) |
+| GET | `/field-service/jobs/{id}/proof-pack` | implemented | ZIP (or `format=pdf`) POD + photos; entitlement `field_service` (O13 FS2) |
+| GET | `/field-service/reports/sla` | implemented | SLA outcomes `?from=&to=`; entitlement `field_service` (O13 FS3) |
 | GET | `/fuel/imports/template` | implemented | Morocco fuel-card CSV template |
 | GET/POST | `/fuel/imports` | implemented | List / multipart CSV import (`dryRun`, `mappingId`) |
 | GET | `/fuel/imports/{id}` | implemented | Import detail |

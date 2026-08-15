@@ -66,6 +66,15 @@ type PublicVehicleApprox struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+// PublicBranding is org white-label fields for the customer tracking portal (FS2 / D10).
+type PublicBranding struct {
+	ReportHeader string `json:"reportHeader,omitempty"`
+	ReportFooter string `json:"reportFooter,omitempty"`
+	HasLogo      bool   `json:"hasLogo,omitempty"`
+	// LogoURL is a token-scoped public path when HasLogo is true.
+	LogoURL string `json:"logoUrl,omitempty"`
+}
+
 // PublicView is the unauthenticated tracking page payload.
 type PublicView struct {
 	TenantName   string               `json:"tenantName"`
@@ -79,6 +88,7 @@ type PublicView struct {
 	Vehicle      *PublicVehicleApprox `json:"vehicle,omitempty"`
 	PODAvailable bool                 `json:"podAvailable"`
 	ExpiresAt    time.Time            `json:"expiresAt"`
+	Branding     *PublicBranding      `json:"branding,omitempty"`
 
 	// RouteGeometry is OSRM free-flow [[lng,lat],…] snapped to LocationPrecisionM (R2 public).
 	// Omitted when routing off, Match/Route failure, or fewer than 2 waypoints.
@@ -96,6 +106,8 @@ type Service interface {
 	Revoke(ctx context.Context, tenantID, linkID string) (Link, error)
 	PublicView(ctx context.Context, rawToken string) (PublicView, error)
 	PublicPOD(ctx context.Context, rawToken, stopSeqKind string) (objectKey string, contentType string, err error)
+	// PublicLogo returns the org logo object key for an active tracking token (empty key = no logo).
+	PublicLogo(ctx context.Context, rawToken string) (objectKey string, err error)
 }
 
 // HashToken returns hex SHA-256 of the raw token.

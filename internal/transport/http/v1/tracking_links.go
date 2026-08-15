@@ -176,6 +176,38 @@ func (h *Handler) publicTrackPOD(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.Copy(w, obj.Body)
 }
 
+func (h *Handler) publicTrackLogo(w http.ResponseWriter, r *http.Request) {
+	if h.deps.TrackingLinks == nil || h.deps.Storage == nil {
+		httpx.WriteError(w, apperr.NotFound("tracking link"))
+		return
+	}
+	token := r.PathValue("token")
+	if h.deps.PublicTrackLimiter != nil && !h.deps.PublicTrackLimiter.Allow(clientIP(r)+":logo:"+token) {
+		httpx.WriteJSON(w, http.StatusTooManyRequests, apperr.Envelope{
+			Error: apperr.New(apperr.CodeUnavailable, "rate limit exceeded", true),
+		})
+		return
+	}
+	key, err := h.deps.TrackingLinks.PublicLogo(r.Context(), token)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	obj, err := h.deps.Storage.Get(r.Context(), key)
+	if err != nil {
+		httpx.WriteError(w, apperr.NotFound("tracking link"))
+		return
+	}
+	defer obj.Body.Close()
+	ct := obj.ContentType
+	if ct == "" {
+		ct = "image/png"
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Cache-Control", "private, max-age=60")
+	_, _ = io.Copy(w, obj.Body)
+}
+
 func clientIP(r *http.Request) string {
 	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
 		parts := strings.Split(xff, ",")

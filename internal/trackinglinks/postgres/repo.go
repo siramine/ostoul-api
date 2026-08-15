@@ -151,12 +151,17 @@ func (s *Service) PublicView(ctx context.Context, rawToken string) (trackinglink
 	_ = s.recordView(ctx, link)
 
 	var tenantName, reference, customerName, status, vehicleID string
+	var reportHeader, reportFooter, logoKey string
 	err = s.Pool.QueryRow(ctx, `
-		SELECT t.name, j.reference, j.customer_name, j.status, COALESCE(j.vehicle_id, '')
+		SELECT t.name, j.reference, j.customer_name, j.status, COALESCE(j.vehicle_id, ''),
+		       COALESCE(t.report_header, ''), COALESCE(t.report_footer, ''), COALESCE(t.logo_storage_key, '')
 		FROM tracking_links tl
 		JOIN jobs j ON j.id = tl.job_id AND j.tenant_id = tl.tenant_id
 		JOIN tenants t ON t.id = tl.tenant_id
-		WHERE tl.id=$1`, link.ID).Scan(&tenantName, &reference, &customerName, &status, &vehicleID)
+		WHERE tl.id=$1`, link.ID).Scan(
+		&tenantName, &reference, &customerName, &status, &vehicleID,
+		&reportHeader, &reportFooter, &logoKey,
+	)
 	if err != nil {
 		return trackinglinks.PublicView{}, publicNotFound()
 	}
@@ -181,6 +186,17 @@ func (s *Service) PublicView(ctx context.Context, rawToken string) (trackinglink
 		Stops:        make([]trackinglinks.PublicStop, 0),
 		ExpiresAt:    link.ExpiresAt,
 		PODAvailable: false,
+	}
+	if reportHeader != "" || reportFooter != "" || logoKey != "" {
+		brand := &trackinglinks.PublicBranding{
+			ReportHeader: reportHeader,
+			ReportFooter: reportFooter,
+			HasLogo:      logoKey != "",
+		}
+		if brand.HasLogo {
+			brand.LogoURL = "/api/v1/public/track/" + rawToken + "/logo"
+		}
+		view.Branding = brand
 	}
 	remainingStops := make([]routing.LatLng, 0)
 	var earliest, latest *time.Time
@@ -282,6 +298,23 @@ func (s *Service) attachPublicRoute(
 	view.RouteGeometry = geom
 	view.RouteSource = "osrm"
 	view.FreeFlow = true
+}
+
+func (s *Service) PublicLogo(ctx context.Context, rawToken string) (string, error) {
+	link, err := s.resolveActive(ctx, rawToken)
+	if err != nil {
+		return "", err
+	}
+	var key string
+	err = s.Pool.QueryRow(ctx, `
+		SELECT COALESCE(logo_storage_key, '') FROM tenants WHERE id=$1`, link.TenantID).Scan(&key)
+	if err != nil {
+		return "", publicNotFound()
+	}
+	if key == "" {
+		return "", publicNotFound()
+	}
+	return key, nil
 }
 
 func (s *Service) PublicPOD(ctx context.Context, rawToken, kind string) (string, string, error) {

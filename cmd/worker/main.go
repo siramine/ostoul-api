@@ -24,6 +24,8 @@ import (
 	driversafetyworker "github.com/ostoul/ostoul-api/internal/driversafety/worker"
 	"github.com/ostoul/ostoul-api/internal/eventbus"
 	kafkabus "github.com/ostoul/ostoul-api/internal/eventbus/kafka"
+	fieldservicepg "github.com/ostoul/ostoul-api/internal/fieldservice/postgres"
+	fsworker "github.com/ostoul/ostoul-api/internal/fieldservice/worker"
 	"github.com/ostoul/ostoul-api/internal/geofences"
 	geopg "github.com/ostoul/ostoul-api/internal/geofences/postgres"
 	geoworker "github.com/ostoul/ostoul-api/internal/geofences/worker"
@@ -154,6 +156,10 @@ func main() {
 	}
 	rentalOverdueW := &rentalworker.OverdueWorker{
 		Pool: pool, Rental: rentalSvc, Alerts: &alertspg.AlertRepo{Pool: pool}, Bus: publishBus, Log: log,
+	}
+	fieldServiceSvc := &fieldservicepg.Service{Pool: pool, Bus: publishBus}
+	fieldServiceSLAW := &fsworker.SLAWorker{
+		Pool: pool, FS: fieldServiceSvc, Alerts: &alertspg.AlertRepo{Pool: pool}, Bus: publishBus, Log: log,
 	}
 	driverSafetySvc := &driversafetypg.Service{Pool: pool, Bus: publishBus}
 	driverSafetyW := &driversafetyworker.ScoringWorker{Pool: pool, Svc: driverSafetySvc, Log: log}
@@ -299,6 +305,13 @@ func main() {
 			fn: rentalLimitsW.Handle,
 		},
 		{
+			name: fsworker.ConsumerFieldServiceSLA,
+			accept: map[eventbus.Type]struct{}{
+				eventbus.TypeJobStatusChanged: {},
+			},
+			fn: fieldServiceSLAW.Handle,
+		},
+		{
 			name: coldchainworker.ConsumerColdChain,
 			accept: map[eventbus.Type]struct{}{
 				eventbus.TypePositionReceived: {},
@@ -401,6 +414,7 @@ func main() {
 
 	go vehicleStateW.RunStaleLoop(ctx, 30*time.Second)
 	go rentalOverdueW.Run(ctx, 60*time.Second)
+	go fieldServiceSLAW.Run(ctx, 60*time.Second)
 	go driverSafetyW.RunNightlyReconcile(ctx, time.Hour)
 
 	<-ctx.Done()

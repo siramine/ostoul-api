@@ -6,7 +6,7 @@ Every product capability starts as a document in `docs/features/`.
 
 **O12 feature docs (F0):** [vehicle-rental.md](vehicle-rental.md), [school-transport.md](school-transport.md), [remote-immobilization.md](remote-immobilization.md), [school-mobile-apps.md](school-mobile-apps.md).
 
-**O13 feature docs (F0 done; cold-chain CC0–CC4 done; construction CX1–CX3 done):** [cold-chain.md](cold-chain.md), [construction-equipment.md](construction-equipment.md), [waste-municipal.md](waste-municipal.md), [field-service.md](field-service.md) — see [O13 plan](../o13-verticals-implementation-plan.md).
+**O13 feature docs (F0 done; cold-chain CC0–CC4 done; construction CX1–CX3 done; field-service FS1–FS3 done):** [cold-chain.md](cold-chain.md), [construction-equipment.md](construction-equipment.md), [waste-municipal.md](waste-municipal.md), [field-service.md](field-service.md) — see [O13 plan](../o13-verticals-implementation-plan.md).
 
 **OSRM (R0–R6 + R3b — persist matched trip geometry on finalize):** [osrm-routing.md](osrm-routing.md) — see [OSRM integration plan](../osrm-integration-plan.md) (keep OSRM, no Valhalla).
 

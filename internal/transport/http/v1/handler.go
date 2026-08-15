@@ -24,6 +24,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/drivercompliance"
 	"github.com/ostoul/ostoul-api/internal/driversafety"
 	"github.com/ostoul/ostoul-api/internal/exports"
+	"github.com/ostoul/ostoul-api/internal/fieldservice"
 	"github.com/ostoul/ostoul-api/internal/flags"
 	"github.com/ostoul/ostoul-api/internal/fleets"
 	"github.com/ostoul/ostoul-api/internal/fuelanalytics"
@@ -107,6 +108,7 @@ type Dependencies struct {
 	Immobilize    immobilize.Service
 	ColdChain     coldchain.Service
 	Construction  construction.Service
+	FieldService  fieldservice.Service
 	// Pipeline accepts normalized telemetry (Traccar + school phone GPS). Optional in tests.
 	Pipeline           *ingestion.Pipeline
 	Branches           branches.Service
@@ -336,6 +338,7 @@ func (h *Handler) routes() {
 	h.mux.Handle("POST /api/v1/tracking-links/{id}/revoke", h.withWrite(h.revokeTrackingLink))
 	h.mux.HandleFunc("GET /api/v1/public/track/{token}", h.publicTrack)
 	h.mux.HandleFunc("GET /api/v1/public/track/{token}/pod/{kind}", h.publicTrackPOD)
+	h.mux.HandleFunc("GET /api/v1/public/track/{token}/logo", h.publicTrackLogo)
 	h.mux.HandleFunc("GET /api/v1/public/school/share/{token}", h.publicSchoolShare)
 	h.mux.Handle("GET /api/v1/onboarding", h.withAuth(h.getOnboarding))
 	h.mux.Handle("POST /api/v1/onboarding/steps/{id}/complete", h.withWrite(h.completeOnboardingStep))
@@ -384,6 +387,17 @@ func (h *Handler) routes() {
 	h.mux.Handle("POST /api/v1/construction/assignments", h.withWrite(h.createConstructionAssignment))
 	h.mux.Handle("GET /api/v1/construction/movement-events", h.withAuth(h.listConstructionMovementEvents))
 	h.mux.Handle("POST /api/v1/construction/movement-events/{id}/ack", h.withWrite(h.ackConstructionMovementEvent))
+
+	h.mux.Handle("GET /api/v1/field-service/presets", h.withAuth(h.listFieldServicePresets))
+	h.mux.Handle("POST /api/v1/field-service/presets", h.withWrite(h.createFieldServicePreset))
+	h.mux.Handle("GET /api/v1/field-service/presets/{id}", h.withAuth(h.getFieldServicePreset))
+	h.mux.Handle("PATCH /api/v1/field-service/presets/{id}", h.withWrite(h.patchFieldServicePreset))
+	h.mux.Handle("POST /api/v1/field-service/jobs", h.withWrite(h.createFieldServiceJob))
+	h.mux.Handle("GET /api/v1/field-service/board", h.withAuth(h.fieldServiceBoard))
+	h.mux.Handle("POST /api/v1/field-service/jobs/{id}/tracking-link", h.withWrite(h.createFieldServiceTrackingLink))
+	h.mux.Handle("GET /api/v1/field-service/jobs/{id}/proof-pack", h.withAuth(h.fieldServiceProofPack))
+	h.mux.Handle("GET /api/v1/field-service/reports/sla", h.withAuth(h.fieldServiceSLAReport))
+
 	h.mux.Handle("GET /api/v1/fuel/imports/template", h.withAuth(h.getFuelImportTemplate))
 	h.mux.Handle("GET /api/v1/fuel/imports", h.withAuth(h.listFuelImports))
 	h.mux.Handle("POST /api/v1/fuel/imports", h.withWrite(h.createFuelImport))
