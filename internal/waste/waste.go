@@ -1,4 +1,4 @@
-// Package waste is O13 waste / municipal collection (WM1–WM3).
+// Package waste is O13 waste / municipal collection (WM1–WM4).
 package waste
 
 import (
@@ -129,8 +129,9 @@ type RunStop struct {
 	Status        string     `json:"status"`
 	ServicedAt    *time.Time `json:"servicedAt,omitempty"`
 	SkippedAt     *time.Time `json:"skippedAt,omitempty"`
-	VerifyMethod  string     `json:"verifyMethod,omitempty"`
-	EnteredAt     *time.Time `json:"enteredAt,omitempty"`
+	VerifyMethod      string     `json:"verifyMethod,omitempty"`
+	EnteredAt         *time.Time `json:"enteredAt,omitempty"`
+	EvidenceObjectKey string     `json:"evidenceObjectKey,omitempty"`
 }
 
 // Miss is a pending stop flagged after run complete or end-of-window.
@@ -263,6 +264,47 @@ type ServiceStopInput struct {
 	Lat    *float64 `json:"lat"`
 	Lng    *float64 `json:"lng"`
 	Notes  string   `json:"notes"`
+	// EvidenceObjectKey is set by HTTP after optional photo upload (WM4).
+	EvidenceObjectKey string `json:"evidenceObjectKey,omitempty"`
+}
+
+// CompletionReportOpts filters contract completion by run_date window.
+type CompletionReportOpts struct {
+	ContractID string
+	From       string // YYYY-MM-DD inclusive
+	To         string // YYYY-MM-DD inclusive
+}
+
+// CompletionReportRow is one stop outcome in a contract completion window.
+type CompletionReportRow struct {
+	RunID             string `json:"runId"`
+	RunDate           string `json:"runDate"`
+	RouteID           string `json:"routeId"`
+	RouteName         string `json:"routeName,omitempty"`
+	StopID            string `json:"stopId"`
+	StopName          string `json:"stopName,omitempty"`
+	Seq               int    `json:"seq"`
+	Status            string `json:"status"`
+	VerifyMethod      string `json:"verifyMethod,omitempty"`
+	EvidenceObjectKey string `json:"evidenceObjectKey,omitempty"`
+	MissReason        string `json:"missReason,omitempty"`
+}
+
+// CompletionReport aggregates serviced / skipped / missed stops for a contract.
+type CompletionReport struct {
+	ContractID   string                `json:"contractId"`
+	ContractName string                `json:"contractName,omitempty"`
+	Municipality string                `json:"municipality,omitempty"`
+	From         string                `json:"from"`
+	To           string                `json:"to"`
+	Runs         int                   `json:"runs"`
+	StopsTotal   int                   `json:"stopsTotal"`
+	Serviced     int                   `json:"serviced"`
+	Skipped      int                   `json:"skipped"`
+	Missed       int                   `json:"missed"`
+	Pending      int                   `json:"pending"`
+	WithEvidence int                   `json:"withEvidence"`
+	Items        []CompletionReportRow `json:"items"`
 }
 
 type SkipStopInput struct {
@@ -350,7 +392,7 @@ func NormalizeVerifyMethod(v string) string {
 	}
 }
 
-// Service is the waste registry + run-day + verify/misses surface (WM1–WM3).
+// Service is the waste registry + run-day + verify/misses + reports surface (WM1–WM4).
 type Service interface {
 	ListContracts(ctx context.Context, tenantID string) ([]Contract, error)
 	GetContract(ctx context.Context, tenantID, id string) (Contract, error)
@@ -380,6 +422,8 @@ type Service interface {
 	ServiceStop(ctx context.Context, tenantID, runID, stopID string, in ServiceStopInput) (RunStop, error)
 	SkipStop(ctx context.Context, tenantID, runID, stopID string, in SkipStopInput) (RunStop, error)
 	ListMisses(ctx context.Context, tenantID string, f MissListFilter) ([]Miss, error)
+	StopEvidenceObjectKey(ctx context.Context, tenantID, runID, stopID string) (string, error)
+	CompletionReport(ctx context.Context, tenantID string, opts CompletionReportOpts) (CompletionReport, error)
 
 	// Worker / progress helpers
 	TenantHasWaste(ctx context.Context, tenantID string) (bool, error)

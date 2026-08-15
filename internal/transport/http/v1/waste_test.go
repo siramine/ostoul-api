@@ -196,6 +196,7 @@ func (s *wasteStub) ServiceStop(_ context.Context, tenantID, runID, stopID strin
 	}
 	return waste.RunStop{
 		RunID: runID, StopID: stopID, TenantID: tenantID, Status: waste.StopServiced, VerifyMethod: method,
+		EvidenceObjectKey: in.EvidenceObjectKey,
 	}, nil
 }
 func (s *wasteStub) SkipStop(_ context.Context, tenantID, runID, stopID string, _ waste.SkipStopInput) (waste.RunStop, error) {
@@ -203,6 +204,34 @@ func (s *wasteStub) SkipStop(_ context.Context, tenantID, runID, stopID string, 
 }
 func (s *wasteStub) ListMisses(context.Context, string, waste.MissListFilter) ([]waste.Miss, error) {
 	return []waste.Miss{}, nil
+}
+func (s *wasteStub) StopEvidenceObjectKey(_ context.Context, _, runID, stopID string) (string, error) {
+	if runID == "" || stopID == "" {
+		return "", apperr.NotFound("waste stop evidence")
+	}
+	return "t1/waste/" + runID + "_" + stopID + "/evidence/photo.jpg", nil
+}
+func (s *wasteStub) CompletionReport(_ context.Context, _ string, opts waste.CompletionReportOpts) (waste.CompletionReport, error) {
+	if strings.TrimSpace(opts.ContractID) == "" {
+		return waste.CompletionReport{}, apperr.Validation("contractId required")
+	}
+	return waste.CompletionReport{
+		ContractID: opts.ContractID, ContractName: "City A", Municipality: "City A",
+		From: opts.From, To: opts.To,
+		Runs: 1, StopsTotal: 2, Serviced: 1, Missed: 1, WithEvidence: 1,
+		Items: []waste.CompletionReportRow{
+			{
+				RunID: "wrn_1", RunDate: opts.From, RouteID: "wrt_1", RouteName: "R1",
+				StopID: "wsp_1", StopName: "Bin 1", Seq: 0, Status: waste.StopServiced,
+				VerifyMethod: waste.VerifyDriverConfirm, EvidenceObjectKey: "k",
+			},
+			{
+				RunID: "wrn_1", RunDate: opts.From, RouteID: "wrt_1", RouteName: "R1",
+				StopID: "wsp_2", StopName: "Bin 2", Seq: 1, Status: "missed",
+				MissReason: waste.MissReasonPendingAtComplete,
+			},
+		},
+	}, nil
 }
 func (s *wasteStub) TenantHasWaste(context.Context, string) (bool, error) { return true, nil }
 func (s *wasteStub) ListActiveRunStopsByVehicle(context.Context, string, string) ([]waste.RunStop, error) {
@@ -418,6 +447,83 @@ func TestServiceWasteRunStop_Starter403(t *testing.T) {
 	})
 	rec := httptest.NewRecorder()
 	h.serviceWasteRunStop(rec, req.WithContext(ctx))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestWasteCompletionReport_ProJSON(t *testing.T) {
+	h := NewHandler(Dependencies{
+		Env:     "test",
+		Billing: wasteBilling{plan: "professional"},
+		Waste:   &wasteStub{},
+	})
+	req := authedWasteReq(http.MethodGet, "/api/v1/waste/reports/completion?contractId=wct_1&from=2026-08-01&to=2026-08-15", "")
+	rec := httptest.NewRecorder()
+	h.wasteCompletionReport(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+	}
+	var out waste.CompletionReport
+	if err := json.NewDecoder(rec.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	if out.ContractID != "wct_1" || out.Serviced != 1 || out.Missed != 1 || out.WithEvidence != 1 {
+		t.Fatalf("report=%+v", out)
+	}
+}
+
+func TestWasteCompletionReport_CSV(t *testing.T) {
+	h := NewHandler(Dependencies{
+		Env:     "test",
+		Billing: wasteBilling{plan: "professional"},
+		Waste:   &wasteStub{},
+	})
+	req := authedWasteReq(http.MethodGet, "/api/v1/waste/reports/completion?contractId=wct_1&from=2026-08-01&to=2026-08-15&format=csv", "")
+	rec := httptest.NewRecorder()
+	h.wasteCompletionReport(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+	}
+	ct := rec.Header().Get("Content-Type")
+	if !strings.Contains(ct, "text/csv") {
+		t.Fatalf("content-type %q", ct)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "contractId") || !strings.Contains(body, "Bin 1") {
+		t.Fatalf("csv body %s", body)
+	}
+}
+
+func TestWasteCompletionReport_PDF(t *testing.T) {
+	h := NewHandler(Dependencies{
+		Env:     "test",
+		Billing: wasteBilling{plan: "professional"},
+		Waste:   &wasteStub{},
+	})
+	req := authedWasteReq(http.MethodGet, "/api/v1/waste/reports/completion?contractId=wct_1&from=2026-08-01&to=2026-08-15&format=pdf", "")
+	rec := httptest.NewRecorder()
+	h.wasteCompletionReport(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Header().Get("Content-Type"), "application/pdf") {
+		t.Fatalf("content-type %q", rec.Header().Get("Content-Type"))
+	}
+	if !bytes.HasPrefix(rec.Body.Bytes(), []byte("%PDF")) {
+		t.Fatalf("not a pdf")
+	}
+}
+
+func TestWasteCompletionReport_Starter403(t *testing.T) {
+	h := NewHandler(Dependencies{
+		Env:     "test",
+		Billing: wasteBilling{plan: "starter"},
+		Waste:   &wasteStub{},
+	})
+	req := authedWasteReq(http.MethodGet, "/api/v1/waste/reports/completion?contractId=wct_1&from=2026-08-01&to=2026-08-15", "")
+	rec := httptest.NewRecorder()
+	h.wasteCompletionReport(rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
 	}

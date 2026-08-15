@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | in_progress (WM1–WM3 done) |
+| **Status** | implemented (WM1–WM4 done) |
 | **Owner** | platform |
 | **Created** | 2026-08-13 |
 | **Updated** | 2026-08-15 |
@@ -36,8 +36,8 @@ Municipal / waste fleets need planned collection routes, run-day completion, mis
 |------|-------|------|
 | **WM1** | Contracts, routes, stops (map-first) — **done** 2026-08-15 | → WM2 |
 | **WM2** | Run generate/assign + progress board — **done** 2026-08-15 | → WM3 |
-| **WM3** | Dwell/confirm verify + miss detection — **done** 2026-08-15 | → WM4 or sell |
-| **WM4** | Evidence + contract PDF/CSV | → polish |
+| **WM3** | Dwell/confirm verify + miss detection — **done** 2026-08-15 | → WM4 |
+| **WM4** | Evidence + contract PDF/CSV — **done** 2026-08-15 | → polish |
 
 ## Dependencies
 
@@ -53,10 +53,12 @@ See parent plan §6. Gate: entitlement `waste`.
 
 **WM3 shipped:** `waste_stop_events`, `waste_misses`; `POST …/service` (driver confirm) + dwell ≥45s via `waste-progress` worker (`geofence.entered` / `position.received`); `POST …/skip`; complete / end-of-window miss sweep + alerts `waste_stop_missed` / `waste_route_incomplete`; events `waste.stop_serviced` / `waste.stop_missed` / `waste.route_incomplete`; web service/skip on progress + Misses list.
 
-## Exit (MVP = WM1–WM3)
+**WM4 shipped:** optional multipart `photo` on `POST …/service` → `evidence_object_key` on `waste_stop_events`; `GET …/evidence`; `GET /waste/reports/completion?contractId=&from=&to=` (JSON / CSV / PDF); web Completion reports + optional photo on Today’s runs.
+
+## Exit (MVP = WM1–WM3; WM4 = evidence/reports)
 
 - [x] Map route with ordered stops (WM1)
 - [x] Generate run for a weekday (WM2)
 - [x] Dwell or confirm marks stop serviced; incomplete run creates misses (WM3)
-- [ ] Completion report counts serviced vs missed by contract (WM4 / sell)
+- [x] Completion report counts serviced vs missed by contract (WM4)
 - [x] Starter → 403 on `/waste/*`

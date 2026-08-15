@@ -9830,7 +9830,7 @@ paths:
     post:
       operationId: serviceWasteRunStop
       tags: [Waste]
-      summary: Mark a run stop serviced (driver confirm or dwell verify)
+      summary: Mark a run stop serviced (driver confirm or dwell verify; optional photo evidence)
       x-ostoul-status: implemented
       parameters:
         - $ref: '#/components/parameters/IdPath'
@@ -9849,6 +9849,16 @@ paths:
                 lat: { type: number }
                 lng: { type: number }
                 notes: { type: string }
+                evidenceObjectKey: { type: string, description: Set by server after multipart upload; clients should prefer multipart }
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                method: { type: string, enum: [driver_confirm, dwell], default: driver_confirm }
+                lat: { type: number }
+                lng: { type: number }
+                notes: { type: string }
+                photo: { type: string, format: binary, description: Optional evidence photo (WM4) }
       responses:
         '200':
           description: Serviced stop
@@ -9856,6 +9866,27 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WasteRunStop'
+
+  /waste/runs/{id}/stops/{stopId}/evidence:
+    get:
+      operationId: getWasteStopEvidence
+      tags: [Waste]
+      summary: Download stop service evidence photo
+      x-ostoul-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+        - name: stopId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Evidence blob
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /waste/runs/{id}/stops/{stopId}/skip:
     post:
@@ -9917,6 +9948,42 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/WasteMiss'
+
+  /waste/reports/completion:
+    get:
+      operationId: wasteCompletionReport
+      tags: [Waste]
+      summary: Contract completion report (JSON, CSV, or PDF)
+      x-ostoul-status: implemented
+      parameters:
+        - name: contractId
+          in: query
+          required: true
+          schema: { type: string }
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date }
+          description: Inclusive run_date start (YYYY-MM-DD)
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date }
+          description: Inclusive run_date end (YYYY-MM-DD)
+        - name: format
+          in: query
+          schema: { type: string, enum: [json, csv, pdf], default: json }
+      responses:
+        '200':
+          description: Completion report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WasteCompletionReport'
+            text/csv:
+              schema: { type: string }
+            application/pdf:
+              schema: { type: string, format: binary }
 
 components:
   securitySchemes:
@@ -12572,6 +12639,7 @@ components:
         skippedAt: { type: string, format: date-time }
         verifyMethod: { type: string }
         enteredAt: { type: string, format: date-time }
+        evidenceObjectKey: { type: string }
 
     WasteMiss:
       type: object
@@ -12591,6 +12659,42 @@ components:
         vehicleId: { type: string }
         alertId: { type: string }
         createdAt: { type: string, format: date-time }
+
+    WasteCompletionReport:
+      type: object
+      required: [contractId, from, to, runs, stopsTotal, serviced, skipped, missed, pending, withEvidence, items]
+      properties:
+        contractId: { type: string }
+        contractName: { type: string }
+        municipality: { type: string }
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        runs: { type: integer }
+        stopsTotal: { type: integer }
+        serviced: { type: integer }
+        skipped: { type: integer }
+        missed: { type: integer }
+        pending: { type: integer }
+        withEvidence: { type: integer }
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WasteCompletionReportRow'
+
+    WasteCompletionReportRow:
+      type: object
+      properties:
+        runId: { type: string }
+        runDate: { type: string, format: date }
+        routeId: { type: string }
+        routeName: { type: string }
+        stopId: { type: string }
+        stopName: { type: string }
+        seq: { type: integer }
+        status: { type: string }
+        verifyMethod: { type: string }
+        evidenceObjectKey: { type: string }
+        missReason: { type: string }
 
     SchoolAssignment:
       type: object

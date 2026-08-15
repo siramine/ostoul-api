@@ -1,6 +1,6 @@
 # O13 — Next Verticals Implementation Plan
 
-**Status:** WM1–WM3 **done** (2026-08-15) — waste registry + run-day + verify/misses; next WM4 evidence/reports or sell polish  
+**Status:** WM1–WM4 **done** (2026-08-15) — waste registry + run-day + verify/misses + evidence/completion reports; next sell polish or CX4/FS4 if deal needs  
 **Created:** 2026-08-13  
 **Updated:** 2026-08-15  
 **Prior verticals:** [o12-verticals-implementation-plan.md](o12-verticals-implementation-plan.md) (rental + school + immobilize — shipped)  
@@ -14,7 +14,7 @@ F0 (shared docs + entitlements)           ← done
   → CC0–CC4 (sensor + cold-chain complete) ← done
   → CX1–CX3 (construction hours + worksite + hour maint) ← done
   → FS1–FS3 (field-service + SLA) ← done
-  → WM1–WM3 (waste registry + run-day + verify/misses) ← done; NEXT WM4 or sell
+  → WM1–WM4 (waste registry + run-day + verify/misses + evidence/reports) ← done; NEXT sell or CX4/FS4
 ```
 
 Tracks are **independent after F0**. Parallelize only when capacity allows.
@@ -422,7 +422,7 @@ erDiagram
 | **WM1** | Registry | Contracts, routes, stops (map-first) — **done** 2026-08-15 | L | F0 | → **WM2** |
 | **WM2** | Run-day | Generate runs, assign, live progress board — **done** 2026-08-15 | L | WM1 | → **WM3** |
 | **WM3** | Verify + misses | Dwell/confirm verification, miss detection, alerts — **done** 2026-08-15 | L | WM2, geofences | → **WM4** or sell |
-| **WM4** | Evidence + reports | Photos/POD-like evidence, contract completion PDF/CSV | M | WM3 | → polish |
+| **WM4** | Evidence + reports | Photos/POD-like evidence, contract completion PDF/CSV — **done** 2026-08-15 | M | WM3 | → polish |
 
 ### 6.3 APIs (sketch)
 
@@ -468,7 +468,7 @@ Driver surface: reuse ops PWA / driver jobs patterns where possible (`POST …/s
 - [x] Build route with ordered map stops (WM1)
 - [x] Generate run for a weekday (WM2)
 - [x] Dwell or confirm marks stop serviced; incomplete run creates misses (WM3)
-- [ ] Completion report counts serviced vs missed by contract
+- [x] Completion report counts serviced vs missed by contract (WM4)
 - [x] Starter → 403 on `/waste/*`
 
 ### 6.7 Path C checklist — “where am I?”
@@ -481,7 +481,7 @@ Driver surface: reuse ops PWA / driver jobs patterns where possible (`POST …/s
 | WM3 | **Sell municipal MVP** or **WM4** evidence | Sample contract report from first city |
 | WM4 | Stop — do not start video route cams | — |
 
-**Progress:** WM1–WM3 complete — registry + generate/start/complete + dwell/confirm verify + misses/alerts + Today’s runs + Misses board. Next **WM4** or sell.
+**Progress:** WM1–WM4 complete — registry + generate/start/complete + dwell/confirm verify + misses/alerts + optional stop photo evidence + Completion reports (JSON/CSV/PDF) + Today’s runs + Misses board. Next sell or CX4/FS4 if deal needs.
 
 ---
 
@@ -655,7 +655,7 @@ Use this as the standing order when unsure:
 | Shared | **F0 done** | — | — |
 | Cold-chain | **CC4 done** | polish / PDF later | — |
 | Construction | **CX1–CX3 done** | sell MVP or CX4 | — |
-| Waste | WM3 | WM4 or sell | Evidence/reports optional |
+| Waste | **WM4 done** | sell polish | — |
 | Field service | **FS1–FS3 done** | FS4 if offline gap / sell | — |
 
 ---
@@ -665,7 +665,7 @@ Use this as the standing order when unsure:
 - [ ] All four entitlements enforced and documented in the matrix  
 - [x] Cold-chain: live channels + excursions + series + compliance export (CSV) + calibrations  
 - [x] Construction: hours + worksites + after-hours alerts + utilization (+ CX3 hour-based maintenance)  
-- [ ] Waste: routes + runs + miss detection + completion report  
+- [x] Waste: routes + runs + miss detection + completion report (WM1–WM4)  
 - [x] Field service: presets + board + proof pack + SLA clocks/report — **FS1–FS3 done**  
 - [ ] Events catalog updated from planned → produced  
 - [ ] Scorecard rows added in [OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md](OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md)  

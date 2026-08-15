@@ -246,9 +246,11 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | POST | `/waste/runs/{id}/start` | implemented | scheduled → in_progress; event `waste.run_started`; entitlement `waste` (O13 WM2) |
 | POST | `/waste/runs/{id}/complete` | implemented | in_progress → completed; pending → `waste_misses` + alerts; events `waste.run_completed` / `waste.stop_missed` / `waste.route_incomplete`; entitlement `waste` (O13 WM2–WM3) |
 | GET | `/waste/runs/{id}/progress` | implemented | Stop snapshot + pending/serviced/skipped counts; entitlement `waste` (O13 WM2) |
-| POST | `/waste/runs/{id}/stops/{stopId}/service` | implemented | Driver confirm (default) or dwell verify → serviced; event `waste.stop_serviced`; entitlement `waste` (O13 WM3) |
+| POST | `/waste/runs/{id}/stops/{stopId}/service` | implemented | Driver confirm (default) or dwell verify → serviced; optional multipart `photo` evidence; event `waste.stop_serviced`; entitlement `waste` (O13 WM3–WM4) |
 | POST | `/waste/runs/{id}/stops/{stopId}/skip` | implemented | Intentional skip (not a miss); entitlement `waste` (O13 WM3) |
 | GET | `/waste/misses` | implemented | List misses `?date=&routeId=&runId=&contractId=`; entitlement `waste` (O13 WM3) |
+| GET | `/waste/runs/{id}/stops/{stopId}/evidence` | implemented | Download serviced-stop evidence photo; entitlement `waste` (O13 WM4) |
+| GET | `/waste/reports/completion` | implemented | Contract completion JSON/CSV/PDF `?contractId=&from=&to=&format=`; entitlement `waste` (O13 WM4) |
 | GET | `/onboarding` | implemented | Guided checklist; entitlement `onboarding` |
 | POST | `/onboarding/steps/{id}/complete` | implemented | |
 | POST | `/onboarding/steps/{id}/dismiss` | implemented | Optional steps only |
@@ -307,6 +309,8 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET | `/waste/runs/{id}/progress` | implemented | Progress board; entitlement `waste` (O13 WM2) |
 | POST | `/waste/runs/{id}/stops/{stopId}/service\|skip` | implemented | Confirm/dwell service or skip; entitlement `waste` (O13 WM3) |
 | GET | `/waste/misses` | implemented | Missed stops list; entitlement `waste` (O13 WM3) |
+| GET | `/waste/runs/{id}/stops/{stopId}/evidence` | implemented | Stop evidence blob; entitlement `waste` (O13 WM4) |
+| GET | `/waste/reports/completion` | implemented | Contract completion report JSON/CSV/PDF; entitlement `waste` (O13 WM4) |
 | GET | `/fuel/imports/template` | implemented | Morocco fuel-card CSV template |
 | GET/POST | `/fuel/imports` | implemented | List / multipart CSV import (`dryRun`, `mappingId`) |
 | GET | `/fuel/imports/{id}` | implemented | Import detail |

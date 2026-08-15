@@ -73,12 +73,13 @@ func (s *Service) ServiceStop(ctx context.Context, tenantID, runID, stopID strin
 	if err != nil {
 		return waste.RunStop{}, err
 	}
-	if err := s.insertStopEvent(ctx, tenantID, runID, stopID, waste.EventServiced, method, run.VehicleID, in.Lat, in.Lng, strings.TrimSpace(in.Notes)); err != nil {
+	if err := s.insertStopEvent(ctx, tenantID, runID, stopID, waste.EventServiced, method, run.VehicleID, in.Lat, in.Lng, strings.TrimSpace(in.Notes), strings.TrimSpace(in.EvidenceObjectKey)); err != nil {
 		return waste.RunStop{}, err
 	}
 	s.publish(ctx, eventbus.TypeWasteStopServiced, tenantID, "waste.stop_serviced:"+runID+":"+stopID, map[string]any{
 		"runId": runID, "stopId": stopID, "routeId": run.RouteID,
 		"vehicleId": run.VehicleID, "verifyMethod": method,
+		"hasEvidence": strings.TrimSpace(in.EvidenceObjectKey) != "",
 	})
 	return s.loadRunStop(ctx, tenantID, runID, stopID)
 }
@@ -110,7 +111,7 @@ func (s *Service) SkipStop(ctx context.Context, tenantID, runID, stopID string, 
 	if err != nil {
 		return waste.RunStop{}, err
 	}
-	if err := s.insertStopEvent(ctx, tenantID, runID, stopID, waste.EventSkipped, "", run.VehicleID, nil, nil, strings.TrimSpace(in.Notes)); err != nil {
+	if err := s.insertStopEvent(ctx, tenantID, runID, stopID, waste.EventSkipped, "", run.VehicleID, nil, nil, strings.TrimSpace(in.Notes), ""); err != nil {
 		return waste.RunStop{}, err
 	}
 	return s.loadRunStop(ctx, tenantID, runID, stopID)
@@ -183,7 +184,7 @@ func (s *Service) ListActiveRunStopsByVehicle(ctx context.Context, tenantID, veh
 	}
 	rows, err := s.Pool.Query(ctx, `
 		SELECT rs.run_id, rs.stop_id, rs.tenant_id, rs.seq, rs.name, rs.geofence_id, rs.lat, rs.lng, rs.radius_m,
-		       rs.status, rs.serviced_at, rs.skipped_at, rs.verify_method, rs.entered_at
+		       rs.status, rs.serviced_at, rs.skipped_at, rs.verify_method, rs.entered_at, ''::text
 		FROM waste_run_stops rs
 		INNER JOIN waste_runs r ON r.id = rs.run_id AND r.tenant_id = rs.tenant_id
 		WHERE rs.tenant_id=$1 AND r.vehicle_id=$2 AND r.status=$3 AND rs.status=$4
@@ -220,7 +221,7 @@ func (s *Service) MarkStopEntered(ctx context.Context, tenantID, runID, stopID s
 	if tag.RowsAffected() == 0 {
 		return nil
 	}
-	return s.insertStopEvent(ctx, tenantID, runID, stopID, waste.EventArrived, "", vehicleID, lat, lng, "")
+	return s.insertStopEvent(ctx, tenantID, runID, stopID, waste.EventArrived, "", vehicleID, lat, lng, "", "")
 }
 
 func (s *Service) ClearStopEntered(ctx context.Context, tenantID, runID, stopID string) error {
@@ -412,22 +413,45 @@ func (s *Service) createMissesForPending(ctx context.Context, run waste.Run, rea
 	return created, nil
 }
 
-func (s *Service) insertStopEvent(ctx context.Context, tenantID, runID, stopID, eventType, verifyMethod, vehicleID string, lat, lng *float64, notes string) error {
+func (s *Service) insertStopEvent(ctx context.Context, tenantID, runID, stopID, eventType, verifyMethod, vehicleID string, lat, lng *float64, notes, evidenceKey string) error {
 	_, err := s.Pool.Exec(ctx, `
 		INSERT INTO waste_stop_events (
-			id, tenant_id, run_id, stop_id, event_type, verify_method, vehicle_id, lat, lng, notes, created_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-		ids.New("wse"), tenantID, runID, stopID, eventType, verifyMethod, vehicleID, lat, lng, notes, time.Now().UTC(),
+			id, tenant_id, run_id, stop_id, event_type, verify_method, vehicle_id, lat, lng, evidence_object_key, notes, created_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+		ids.New("wse"), tenantID, runID, stopID, eventType, verifyMethod, vehicleID, lat, lng, evidenceKey, notes, time.Now().UTC(),
 	)
 	return err
 }
 
+func (s *Service) StopEvidenceObjectKey(ctx context.Context, tenantID, runID, stopID string) (string, error) {
+	if _, err := s.loadRunStop(ctx, tenantID, runID, stopID); err != nil {
+		return "", err
+	}
+	var key string
+	err := s.Pool.QueryRow(ctx, `
+		SELECT COALESCE(evidence_object_key, '') FROM waste_stop_events
+		WHERE tenant_id=$1 AND run_id=$2 AND stop_id=$3 AND event_type=$4 AND evidence_object_key <> ''
+		ORDER BY created_at DESC LIMIT 1`,
+		tenantID, runID, stopID, waste.EventServiced,
+	).Scan(&key)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", apperr.NotFound("waste stop evidence")
+	}
+	return key, err
+}
+
 func (s *Service) loadRunStop(ctx context.Context, tenantID, runID, stopID string) (waste.RunStop, error) {
 	row := s.Pool.QueryRow(ctx, `
-		SELECT run_id, stop_id, tenant_id, seq, name, geofence_id, lat, lng, radius_m, status, serviced_at, skipped_at,
-		       verify_method, entered_at
-		FROM waste_run_stops WHERE tenant_id=$1 AND run_id=$2 AND stop_id=$3`,
-		tenantID, runID, stopID)
+		SELECT rs.run_id, rs.stop_id, rs.tenant_id, rs.seq, rs.name, rs.geofence_id, rs.lat, rs.lng, rs.radius_m, rs.status, rs.serviced_at, rs.skipped_at,
+		       rs.verify_method, rs.entered_at,
+		       COALESCE((
+		         SELECT e.evidence_object_key FROM waste_stop_events e
+		         WHERE e.tenant_id=rs.tenant_id AND e.run_id=rs.run_id AND e.stop_id=rs.stop_id
+		           AND e.event_type=$4 AND e.evidence_object_key <> ''
+		         ORDER BY e.created_at DESC LIMIT 1
+		       ), '')
+		FROM waste_run_stops rs WHERE rs.tenant_id=$1 AND rs.run_id=$2 AND rs.stop_id=$3`,
+		tenantID, runID, stopID, waste.EventServiced)
 	st, err := scanRunStop(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return waste.RunStop{}, apperr.NotFound("waste run stop")

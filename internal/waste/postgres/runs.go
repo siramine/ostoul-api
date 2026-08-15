@@ -344,10 +344,16 @@ func (s *Service) GetRunProgress(ctx context.Context, tenantID, id string) (wast
 		return waste.RunProgress{}, err
 	}
 	rows, err := s.Pool.Query(ctx, `
-		SELECT run_id, stop_id, tenant_id, seq, name, geofence_id, lat, lng, radius_m, status, serviced_at, skipped_at,
-		       verify_method, entered_at
-		FROM waste_run_stops WHERE tenant_id=$1 AND run_id=$2
-		ORDER BY seq ASC, name ASC`, tenantID, id)
+		SELECT rs.run_id, rs.stop_id, rs.tenant_id, rs.seq, rs.name, rs.geofence_id, rs.lat, rs.lng, rs.radius_m, rs.status, rs.serviced_at, rs.skipped_at,
+		       rs.verify_method, rs.entered_at,
+		       COALESCE((
+		         SELECT e.evidence_object_key FROM waste_stop_events e
+		         WHERE e.tenant_id=rs.tenant_id AND e.run_id=rs.run_id AND e.stop_id=rs.stop_id
+		           AND e.event_type=$3 AND e.evidence_object_key <> ''
+		         ORDER BY e.created_at DESC LIMIT 1
+		       ), '')
+		FROM waste_run_stops rs WHERE rs.tenant_id=$1 AND rs.run_id=$2
+		ORDER BY rs.seq ASC, rs.name ASC`, tenantID, id, waste.EventServiced)
 	if err != nil {
 		return waste.RunProgress{}, err
 	}
@@ -425,7 +431,7 @@ func scanRunStop(row scannable) (waste.RunStop, error) {
 	err := row.Scan(
 		&st.RunID, &st.StopID, &st.TenantID, &st.Seq, &st.Name, &st.GeofenceID,
 		&st.Lat, &st.Lng, &st.RadiusM, &st.Status, &st.ServicedAt, &st.SkippedAt,
-		&st.VerifyMethod, &st.EnteredAt,
+		&st.VerifyMethod, &st.EnteredAt, &st.EvidenceObjectKey,
 	)
 	return st, err
 }

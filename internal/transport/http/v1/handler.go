@@ -421,8 +421,10 @@ func (h *Handler) routes() {
 	h.mux.Handle("POST /api/v1/waste/runs/{id}/complete", h.withWrite(h.completeWasteRun))
 	h.mux.Handle("GET /api/v1/waste/runs/{id}/progress", h.withAuth(h.wasteRunProgress))
 	h.mux.Handle("POST /api/v1/waste/runs/{id}/stops/{stopId}/service", h.withWrite(h.serviceWasteRunStop))
+	h.mux.Handle("GET /api/v1/waste/runs/{id}/stops/{stopId}/evidence", h.withAuth(h.getWasteStopEvidence))
 	h.mux.Handle("POST /api/v1/waste/runs/{id}/stops/{stopId}/skip", h.withWrite(h.skipWasteRunStop))
 	h.mux.Handle("GET /api/v1/waste/misses", h.withAuth(h.listWasteMisses))
+	h.mux.Handle("GET /api/v1/waste/reports/completion", h.withAuth(h.wasteCompletionReport))
 
 	h.mux.Handle("GET /api/v1/fuel/imports/template", h.withAuth(h.getFuelImportTemplate))
 	h.mux.Handle("GET /api/v1/fuel/imports", h.withAuth(h.listFuelImports))
