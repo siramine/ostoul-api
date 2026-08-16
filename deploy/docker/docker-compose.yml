@@ -54,7 +54,12 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_NUM_PARTITIONS: 24
       KAFKA_HEAP_OPTS: "-Xmx1g -Xms1g"
-      KAFKA_LOG_RETENTION_HOURS: "24"
+      # Must match the volume mount. Image defaults to /tmp/kafka-logs (ephemeral).
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      # Broker fallback for unconfigured topics. Ostoul topics get stricter
+      # per-topic time and per-partition byte limits in kafka-init below.
+      KAFKA_LOG_RETENTION_HOURS: "${KAFKA_LOG_RETENTION_HOURS:-24}"
+      KAFKA_LOG_RETENTION_BYTES: "${KAFKA_LOG_RETENTION_BYTES:-1073741824}"
       KAFKA_LOG_SEGMENT_BYTES: "104857600"
       CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
     volumes:
@@ -75,9 +80,17 @@ services:
         condition: service_healthy
     restart: "no"
     entrypoint: ["/bin/bash", "-c"]
+    environment:
+      # retention.bytes is per partition, not a whole-topic or broker cap.
+      KAFKA_EVENTS_RETENTION_MS: "${KAFKA_EVENTS_RETENTION_MS:-86400000}"
+      KAFKA_EVENTS_RETENTION_BYTES: "${KAFKA_EVENTS_RETENTION_BYTES:-1073741824}"
+      KAFKA_RAW_RETENTION_MS: "${KAFKA_RAW_RETENTION_MS:-43200000}"
+      KAFKA_RAW_RETENTION_BYTES: "${KAFKA_RAW_RETENTION_BYTES:-1073741824}"
+      KAFKA_DLQ_RETENTION_MS: "${KAFKA_DLQ_RETENTION_MS:-604800000}"
+      KAFKA_DLQ_RETENTION_BYTES: "${KAFKA_DLQ_RETENTION_BYTES:-536870912}"
     command:
       - |
-        set -e
+        set -euo pipefail
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists \
           --topic ostoul.events --partitions 24 --replication-factor 1
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists \
@@ -92,7 +105,18 @@ services:
           --topic ostoul.events.dlq --partitions 6 || true
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --alter \
           --topic ostoul.positions.raw --partitions 24 || true
-        echo "kafka topics ready"
+        /opt/kafka/bin/kafka-configs.sh --bootstrap-server kafka:29092 \
+          --entity-type topics --entity-name ostoul.events --alter \
+          --add-config "cleanup.policy=delete,retention.ms=$${KAFKA_EVENTS_RETENTION_MS},retention.bytes=$${KAFKA_EVENTS_RETENTION_BYTES}"
+        /opt/kafka/bin/kafka-configs.sh --bootstrap-server kafka:29092 \
+          --entity-type topics --entity-name ostoul.positions.raw --alter \
+          --add-config "cleanup.policy=delete,retention.ms=$${KAFKA_RAW_RETENTION_MS},retention.bytes=$${KAFKA_RAW_RETENTION_BYTES}"
+        for topic in ostoul.events.dlq ostoul.positions.raw.dlq; do
+          /opt/kafka/bin/kafka-configs.sh --bootstrap-server kafka:29092 \
+            --entity-type topics --entity-name "$${topic}" --alter \
+            --add-config "cleanup.policy=delete,retention.ms=$${KAFKA_DLQ_RETENTION_MS},retention.bytes=$${KAFKA_DLQ_RETENTION_BYTES}"
+        done
+        echo "kafka topics ready with bounded retention"
 
   # Optional browser UI for Kafka topics (not started by default).
   #   docker compose -f deploy/docker/docker-compose.yml --profile kafka-ui up -d kafka-ui
@@ -110,7 +134,7 @@ services:
         condition: service_healthy
 
   traccar:
-    image: traccar/traccar:latest
+    image: traccar/traccar:6.6
     ports:
       - "8082:8082"
       - "5000-5150:5000-5150"
@@ -364,6 +388,30 @@ services:
       - "4318:4318"
     environment:
       COLLECTOR_OTLP_ENABLED: "true"
+
+  # Hourly ops prune (P0-1). Not started by default — profile "ops".
+  #   docker compose -f deploy/docker/docker-compose.yml --profile ops run --rm prune-telemetry
+  # Or: make prune-telemetry (host go run). See docs/deploy.md §9.2.
+  prune-telemetry:
+    profiles: ["ops"]
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.api
+      target: prod
+    command: ["ostoul-prune-telemetry"]
+    environment:
+      OSTOUL_ENV: development
+      OSTOUL_LOG_LEVEL: info
+      OSTOUL_STORE: postgres
+      OSTOUL_DATABASE_URL: postgres://ostoul:ostoul@postgres:5432/ostoul?sslmode=disable
+      OSTOUL_RETAIN_POSITIONS: ${OSTOUL_RETAIN_POSITIONS:-90}
+      OSTOUL_RETAIN_PROCESSED_EVENTS: ${OSTOUL_RETAIN_PROCESSED_EVENTS:-72h}
+      OSTOUL_RETAIN_WEBHOOK_AUDIT: ${OSTOUL_RETAIN_WEBHOOK_AUDIT:-24h}
+      OSTOUL_RETAIN_EVENT_OUTBOX: ${OSTOUL_RETAIN_EVENT_OUTBOX:-12h}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
 
   # Morocco road router for API/worker + cmd/simulate (profile osrm).
   # Build once: make osrm-build  (uses data/osm/*.osm.pbf — several minutes)

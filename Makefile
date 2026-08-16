@@ -1,4 +1,4 @@
-.PHONY: run run-api run-ingest run-ingest-http run-worker test tidy lint compose-up compose-down compose-logs compose-sim compose-sim-heavy compose-sim-stress compose-prod-config compose-osrm fmt vet migrate seed seed-heavy bootstrap purge-dev-seed simulate simulate-heavy simday simday-waste dlq reset-telemetry prune-telemetry test-integration check-boundaries smoke-traccar smoke-security smoke-pilot load-acceptance backup-restore-drill staging-a10 osrm-build osrm-build-truck osrm-build-bus osrm-up osrm-down
+.PHONY: run run-api run-ingest run-ingest-http run-worker test tidy lint compose-up compose-down compose-logs compose-sim compose-sim-heavy compose-sim-stress compose-prod-config compose-osrm fmt vet migrate seed seed-heavy bootstrap purge-dev-seed simulate simulate-heavy simday simday-waste dlq reset-telemetry prune-telemetry traccar-clear-history test-integration check-boundaries smoke-traccar smoke-security smoke-pilot load-acceptance backup-restore-drill staging-a10 osrm-build osrm-build-truck osrm-build-bus osrm-up osrm-down
 
 run: run-api
 
@@ -25,9 +25,15 @@ reset-telemetry:
 	go run ./cmd/reset-telemetry
 
 # Delete aged positions / processed_events / webhook audit / published outbox in batches.
-# Override retention with OSTOUL_RETAIN_POSITIONS (days or Go duration), etc.
+# Defaults: outbox 12h, processed_events 72h, audit 24h, positions 90d (override via OSTOUL_RETAIN_*).
+# Compose one-shot: docker compose -f deploy/docker/docker-compose.yml --profile ops run --rm prune-telemetry
 prune-telemetry:
 	go run ./cmd/prune-telemetry
+
+# Bound Traccar H2 history (P0-3). Stops Traccar briefly. See docs/deploy.md §9.4.
+# TRACCAR_HISTORY_DAYS=2 TRACCAR_DRY_RUN=1 make traccar-clear-history
+traccar-clear-history:
+	bash scripts/traccar-clear-history.sh
 
 # Live GPS simulator: OsmAnd → Traccar (same path as real OBD trackers).
 # Pair with `make seed` (50 vehicles). Requires Postgres + Traccar :5055 + Traccar→API webhook.
@@ -217,8 +223,9 @@ else
 	OSTOUL_SIM_HEAVY=1 OSTOUL_SIM_INTERVAL=1s OSTOUL_SIM_WORKERS=128 docker compose --env-file .env -f deploy/docker/docker-compose.yml --profile sim up -d --build --force-recreate simulate
 endif
 
-# 15m steady-state gate after seed-heavy + compose-sim-heavy (override with OSTOUL_LOAD_WINDOW_SEC).
-# Optional Kafka interruption: OSTOUL_LOAD_KAFKA_PAUSE=1
+# 15m steady-state gate after seed-heavy + compose-sim-heavy.
+# Default target 100/s (500@5s). For 1,500@5s: OSTOUL_LOAD_TARGET_RATE=300
+# Override window: OSTOUL_LOAD_WINDOW_SEC. Optional Kafka interruption: OSTOUL_LOAD_KAFKA_PAUSE=1
 # Staging notes: docs/features/scale-500.md; A10 is not closed until this passes on staging.
 load-acceptance:
 ifeq ($(OS),Windows_NT)

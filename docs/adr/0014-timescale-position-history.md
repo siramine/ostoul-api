@@ -20,6 +20,8 @@ Live UI continues to read `vehicle_current_state` (not hypertables) for latest f
 3. Enable compression after 7 days and retention drop after 90 days (tunable via Timescale policies).
 4. Application prune (`cmd/prune-telemetry`) remains a safety net for audit/outbox/processed_events.
 
+**Amendment (2026-08-16, P1-1):** compression policy moved from **7 days** to **3 days** via migration `000095_positions_compress_sooner.sql`. Horizon chosen in the plan’s 2–3d band and beyond Traccar history retain (default 2d) so late fixes / backfill rarely write into compressed chunks. Retention drop remains **90 days**.
+
 ## Consequences
 
 ### Positive

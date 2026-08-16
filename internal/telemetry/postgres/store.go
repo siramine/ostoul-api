@@ -151,6 +151,37 @@ func (s *Store) InsertBatchWithEvents(ctx context.Context, positions []telemetry
 				s.Metrics.Observe("ostoul_position_pipeline_delay", lag, nil)
 			}
 		}
+		// Gate §5.4 path counters (hot/warm ready for P2/P3; today all emits are hot).
+		if adder, ok := s.Metrics.(interface {
+			Add(name string, n int64, labels map[string]string)
+		}); ok {
+			received := int64(len(prepared))
+			persisted := int64(len(newPositions))
+			duplicate := received - persisted
+			adder.Add("ostoul_positions_received_total", received, nil)
+			adder.Add("ostoul_positions_persisted_total", persisted, nil)
+			if duplicate > 0 {
+				adder.Add("ostoul_positions_skipped_total", duplicate, map[string]string{"reason": "duplicate"})
+			}
+			hotEvents := int64(len(newEvents))
+			adder.Add("ostoul_position_events_emitted_total", hotEvents, map[string]string{"path": "hot"})
+			// warm stays at 0 until coalesced emit path exists (P3).
+		} else if incer, ok := s.Metrics.(interface {
+			Inc(name string, labels map[string]string)
+		}); ok {
+			for range prepared {
+				incer.Inc("ostoul_positions_received_total", nil)
+			}
+			for range newPositions {
+				incer.Inc("ostoul_positions_persisted_total", nil)
+			}
+			for i := 0; i < len(prepared)-len(newPositions); i++ {
+				incer.Inc("ostoul_positions_skipped_total", map[string]string{"reason": "duplicate"})
+			}
+			for range newEvents {
+				incer.Inc("ostoul_position_events_emitted_total", map[string]string{"path": "hot"})
+			}
+		}
 	}
 	return nil
 }

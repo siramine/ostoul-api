@@ -2,16 +2,17 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | draft (audit only — **no code changes yet**) |
+| **Status** | P0-0–P0-3 + §5.4 gate prerequisites + **P1-1** + **P1-3** + **P4 analytics_position_day drop** implemented; **local Compose evidence 2026-08-16** (migrations applied, Kafka retention/`log.dirs` verified, prune one-shot, compress 3d, indexes dropped); host cron / VPS still pending; **P1-2 blocked** on legal-hold decision |
 | **Date** | 2026-08-15 |
-| **Updated** | 2026-08-15 — review corrections: per-partition Kafka caps, write-vs-retained model, actual idempotency fan-out, executable gates, and exhausted-disk recovery |
+| **Updated** | 2026-08-16 — local verify P0/P1-1/P1-3; `000097` drop unused `analytics_position_day`; P1-3 `000096`; P1-1 `000095`; P0s + gate prereqs |
 | **Trigger** | Disk exhaustion after ~1,500-vehicle simulation (Postgres largest, then Kafka, then Traccar) |
-| **Scope** | Inspect actual codebase, migrations, Compose, retention jobs; propose prioritized fixes **without regressing Ostoul product features** |
+| **Scope** | Inspect actual codebase, migrations, Compose, retention jobs; implement P0 + gate prerequisites and prioritize later fixes **without regressing Ostoul product features** |
 | **Scale targets** | 1,500 now → 5,000 soon → 10,000+ later @ ≤1 GPS report / 5s |
 
 **Legend**
 
 - **Confirmed** — verified in migrations, Compose, or Go source in this repo.
+- **Implemented** — present in repo configuration/docs; still requires deployment evidence where noted.
 - **Recommendation** — proposed change; not implemented.
 - **External** — Traccar/Kafka defaults or vendor behavior not owned by Ostoul schema; inferred from Compose wiring + public Traccar docs.
 - **Feature-safe** — allowed only if §0.1 constraints and §5.4 acceptance gates pass.
@@ -23,7 +24,7 @@
 Ostoul already has the right *shape* for scale (Traccar → Kafka raw → Timescale `positions` + `vehicle_current_state` + transactional outbox → `ostoul.events` → workers). Disk exhaustion at 1,500 vehicles is explained by **volume × duplication × weak ops retention**, not by a missing live-state table:
 
 1. **Postgres** stores each new fix in `positions`, mirrors latest into `vehicle_current_state`, and duplicates a full `position.received` envelope (including `attributes`) in `event_outbox` for days unless pruned. Twelve workers subscribe, but only **three claim idempotency on every fix** (trips, geofences, alerts); ETA is throttled and the other claims are conditional/bucketed.
-2. **Kafka (prod Compose)** retains **7 days** of both raw webhooks and domain events with **no `retention.bytes` cap** — Kafka is acting as a historical buffer, not a short stream.
+2. **Kafka (baseline finding)** retained **7 days** of both raw webhooks and domain events with **no `retention.bytes` cap**. P0-2 now configures raw **12h**, events **24h**, DLQs **7d**, and per-partition byte budgets; the live broker still needs rollout verification.
 3. **Traccar** persists its own position/event history on `ostoul_traccar` with **no cleanup configured** in Ostoul Compose/`traccar.xml`, while ADR-0001 already declares Ostoul the system of record.
 
 Fastest storage wins (ops-only, low feature risk): stop the simulation, measure the real volumes, cut Kafka inventory (esp. `ostoul.positions.raw`), schedule `prune-telemetry`, compress Timescale earlier, and bound Traccar history aggressively.
@@ -104,14 +105,14 @@ Alternate paths (confirmed):
 
 | # | Store | What is written | Lifetime (current) | Confirmed? |
 |---|-------|-----------------|--------------------|------------|
-| 1 | **Traccar DB** (`ostoul_traccar` volume) | Vendor position + events | **Unbounded** — no Ostoul retention config | Confirmed volume + forward; retention External |
-| 2 | **Kafka `ostoul.positions.raw`** | Raw webhook JSON body | Dev **24h** / Prod **168h** broker default | Confirmed Compose |
-| 3 | **`traccar_webhook_audit`** | Sampled raw body (default 1%; errors always) | App prune default **1d** (if scheduled) | Confirmed |
+| 1 | **Traccar DB** (`ostoul_traccar` volume) | Vendor position + events | App clear-history default **2d** (if scheduled); else unbounded | Implemented P0-3 script; host timer pending |
+| 2 | **Kafka `ostoul.positions.raw`** | Raw webhook JSON body | **12h**, 1 GiB/partition (24 GiB nominal topic budget) | Implemented P0-2; live verify pending |
+| 3 | **`traccar_webhook_audit`** | Sampled raw body (default 1%; errors always) | App prune default **24h** (if scheduled) | Implemented P0-1 defaults; host timer pending |
 | 4 | **`positions`** | Normalized history (SoR trail) | Timescale drop **90d** + app prune default **90d** | Confirmed `000030` + prune CLI |
 | 5 | **`vehicle_current_state`** | Latest lat/lng/speed/attrs (+ typed sensors) | ~1 row/vehicle (overwrite) | Confirmed |
-| 6 | **`event_outbox`** | Full Envelope JSON (`position.received` + attrs) | Published rows kept **3d** by prune (if scheduled); else forever | Confirmed |
-| 7 | **Kafka `ostoul.events`** | Same envelope after relay | Dev 24h / Prod 168h | Confirmed |
-| 8 | **`processed_events`** | `(consumer_name, idempotency_key)` × N consumers | App prune default **3d** (if scheduled) | Confirmed |
+| 6 | **`event_outbox`** | Full Envelope JSON (`position.received` + attrs) | Published rows kept **12h** by prune (if scheduled); else forever | Implemented P0-1 defaults; host timer pending |
+| 7 | **Kafka `ostoul.events`** | Same envelope after relay | **24h**, 1 GiB/partition (24 GiB nominal topic budget) | Implemented P0-2; live verify pending |
+| 8 | **`processed_events`** | `(consumer_name, idempotency_key)` × N consumers | App prune default **72h** (if scheduled; ≥ events 24h + lag) | Implemented P0-1 defaults; host timer pending |
 | 9 | **Derived sparse** | `trips`, `geofence_events`, `alerts.lat/lng`, vertical tables | Product retention (not GPS-tick volume) | Confirmed |
 | 10 | **NOTIFY** | `ostoul_position` on VCS change | Ephemeral | Confirmed `000029`/`000031` |
 
@@ -134,7 +135,7 @@ Alternate paths (confirmed):
 | `vehicle_current_state` | Live map SoR for “latest” | O(vehicles) — not O(ticks) |
 | `trips` | Trip summaries | O(trips), not O(ticks) |
 | `analytics_distance_day` | Daily distance | From `trip.ended` only |
-| `analytics_position_day` | Intended position sample rollup | **Table exists; unused writer** |
+| `analytics_position_day` | Intended position sample rollup | **Dropped unused (`000097`)** |
 | `device_diagnostic_events` | Presence/diag timeline | Sparse |
 | `audit_entries` | API mutation audit | Not GPS; **no prune job** |
 | `event_dlq` | Durable DLQ | Failure path |
@@ -150,9 +151,9 @@ Alternate paths (confirmed):
 
 1. `positions_tenant_recorded_idx (tenant_id, recorded_at DESC)`
 2. `positions_vehicle_recorded_idx (tenant_id, vehicle_id, recorded_at DESC)` — primary history / trip route path
-3. `positions_tenant_device_recorded_idx (tenant_id, device_id, recorded_at DESC)` — added for old `ListLatest` DISTINCT ON device (`000017`)
+3. ~~`positions_tenant_device_recorded_idx (tenant_id, device_id, recorded_at DESC)`~~ — **Dropped P1-3** (`000096`); was for old `ListLatest` DISTINCT ON device (`000017`). Live `ListLatest` uses VCS; no remaining Go history path filters `positions` by `device_id`
 
-**Confirmed:** the production API wires live `ListLatest` to **`vehicle_current_state`**, not `positions` (`cmd/api/main.go` → `internal/vehicles/postgres/state.go`). `internal/telemetry/postgres/store.go` also has a VCS-backed implementation. Index (3) is therefore **weakly justified** for the live path; it may still help rare device-scoped history queries — measure before drop.
+**Confirmed:** the production API wires live `ListLatest` to **`vehicle_current_state`**, not `positions` (`cmd/api/main.go` → `internal/vehicles/postgres/state.go`). `internal/telemetry/postgres/store.go` also has a VCS-backed implementation.
 
 **Timescale policies (`000030`) — confirmed applied in migration SQL:**
 
@@ -160,7 +161,7 @@ Alternate paths (confirmed):
 |--------|-------|
 | Hypertable | `recorded_at` |
 | Compression | enabled; `compress_orderby = recorded_at DESC`; `compress_segmentby = tenant_id,vehicle_id` |
-| `add_compression_policy` | **7 days** |
+| `add_compression_policy` | **3 days** (`000095`; was 7d in `000030`) |
 | `add_retention_policy` | **90 days** |
 
 ### 2.3 Outbox / processed_events / current state
@@ -169,8 +170,8 @@ Alternate paths (confirmed):
 
 Indexes:
 
-- `event_outbox_unpublished_idx (created_at) WHERE published_at IS NULL` (`000002`)
-- `event_outbox_claimable_idx (created_at) WHERE published_at IS NULL` (`000014`) — **Confirmed duplicate** of the unpublished partial index
+- `event_outbox_unpublished_idx (created_at) WHERE published_at IS NULL` (`000002`) — claim/relay path
+- ~~`event_outbox_claimable_idx`~~ — **Dropped P1-3** (`000096`); was a duplicate of unpublished (`000014`)
 - `event_outbox_tenant_created_idx (tenant_id, created_at)`
 
 **Outbox payload for GPS** (`internal/ingestion/pipeline.go`): full Envelope including `attributes` map — duplicates JSON already on `positions.attributes`.
@@ -183,15 +184,15 @@ Indexes:
 
 | Mechanism | Default | Scheduled? |
 |-----------|---------|------------|
-| Timescale compress | 7d | **Yes** (DB background job from `000030`) |
+| Timescale compress | **3d** | **Yes** (DB background job; `000095` replaced `000030`’s 7d) |
 | Timescale drop positions | 90d by `recorded_at` chunk | **Yes** (DB policy) |
-| `cmd/prune-telemetry` positions | per-tenant / env default 90d by **`received_at`** | **No Compose cron** — Makefile only; go-live §7.1 still unchecked |
-| Prune `processed_events` | 3d | Same CLI — **not auto** |
-| Prune `traccar_webhook_audit` | 1d | Same |
-| Prune published `event_outbox` | 3d | Same |
+| `cmd/prune-telemetry` positions | per-tenant / env default 90d by **`received_at`** | **Implemented P0-1** — Compose profile `ops` one-shot; install hourly host cron/systemd (deploy §9.2); VPS timer still pending |
+| Prune `processed_events` | **72h** | Same — must stay ≥ `ostoul.events` 24h + lag |
+| Prune `traccar_webhook_audit` | **24h** | Same |
+| Prune published `event_outbox` | **12h** | Same (unpublished kept) |
 | Legal hold / per-tenant days | `tenant_retention_settings` | Honored by prune CLI only |
 
-**Confirmed ops gap:** `docs/go-live-plan.md` §7.1: `[ ] Schedule make prune-telemetry`. Without that job, published outbox + processed_events grow without bound even though Timescale drops old `positions`.
+**Ops scheduling (P0-1):** repo ships Compose `prune-telemetry` + shortened defaults + age indexes (`000094`). Host must still install the hourly timer; without it, published outbox + processed_events grow without bound even though Timescale drops old `positions`.
 
 **Confirmed current compliance gap:** Timescale retention is global 90d on `recorded_at`; app prune uses `received_at` and allows 7–365 days plus legal hold. Legal-hold tenants are skipped by the CLI but **not** by Timescale’s drop policy. Retention drops whole time chunks and cannot exempt one tenant’s rows in the current shared hypertable.
 
@@ -223,7 +224,7 @@ Assumptions: Traccar attrs ~200 B JSON; position id like `traccar:{deviceId}:{id
 | `positions` heap | ~200–350 B | Fixed floats + texts + attrs |
 | 3 B-tree indexes | ~2–3× heap contribution | Uncompressed chunks |
 | **Subtotal uncompressed positions** | **~500–900 B** | Measure with §6 SQL |
-| After Timescale compression (7d+) | often **5–10×** smaller on numeric GPS; JSONB less so | Effective ~50–200 B/row lean attrs |
+| After Timescale compression (3d+) | often **5–10×** smaller on numeric GPS; JSONB less so | Effective ~50–200 B/row lean attrs |
 | `event_outbox` row | ~400–900 B | Full Envelope + attrs |
 | Kafka `ostoul.positions.raw` | ~0.5–2 KB | Raw Traccar JSON |
 | Kafka `ostoul.events` | ~0.4–1 KB | Envelope |
@@ -259,38 +260,40 @@ Compression + shorter retention + parked sampling change the disk curve dramatic
 
 ### 3.2 Retention / cleanup (confirmed Compose)
 
-| Env | `KAFKA_LOG_RETENTION_HOURS` | `KAFKA_LOG_SEGMENT_BYTES` | `retention.bytes` | Cleanup policy |
-|-----|----------------------------|---------------------------|-------------------|----------------|
-| Local `docker-compose.yml` | **24** | 100 MiB | **not set** | broker default `delete` |
-| Prod `docker-compose.prod.yml` | **168 (7 days)** | 100 MiB | **not set** | broker default `delete` |
+Both Compose files now set a **24h / 1 GiB-per-partition broker fallback** for unconfigured delete-policy topics and keep 100 MiB segments. `kafka-init` idempotently creates topics, then alters existing/new topics to these explicit overrides:
 
-Topic-create scripts set partitions/replication only — **no per-topic retention overrides**.
+| Topic | `retention.ms` | `retention.bytes` (per partition) | Partitions | Nominal topic budget |
+|-------|----------------|-----------------------------------|------------|----------------------|
+| `ostoul.positions.raw` | 43,200,000 (**12h**) | 1,073,741,824 (**1 GiB**) | 24 | 24 GiB |
+| `ostoul.events` | 86,400,000 (**24h**) | 1,073,741,824 (**1 GiB**) | 24 | 24 GiB |
+| `ostoul.positions.raw.dlq` | 604,800,000 (**7d**) | 536,870,912 (**512 MiB**) | 6 | 3 GiB |
+| `ostoul.events.dlq` | 604,800,000 (**7d**) | 536,870,912 (**512 MiB**) | 6 | 3 GiB |
 
-**Doc drift (confirmed):** `docs/go-live-plan.md` §7.1 says Compose Kafka is 24h “set intentionally for prod”, but **prod Compose is 168h**.
+The earlier go-live doc drift (24h stated while prod Compose used 168h) is fixed. Live-host application and reclaimed log-dir bytes remain deployment checks, not repo-only claims.
 
-### 3.3 Why Kafka disk grows
+### 3.3 Why Kafka disk grew before P0-2 (and remaining caveats)
 
 1. **Every fix is stored twice** in Kafka (raw body + domain envelope) for the full retention window.
-2. Prod retention **7 days** × 300 pos/s ≈ **181M messages/topic** over the window (order-of-magnitude), each hundreds of bytes to a few KB.
-3. **No `retention.bytes` / disk quota** — time retention alone cannot protect a small NVMe during backlog or sim bursts.
+2. The previous prod retention was **7 days** × 300 pos/s ≈ **181M messages/topic** over the window (order-of-magnitude), each hundreds of bytes to a few KB.
+3. The previous config had **no `retention.bytes` guardrail**. P0-2 bounds each known topic by time and partition bytes.
 4. Single-node KRaft (`replication-factor 1`) still keeps a full local copy of every segment.
-5. Consumer lag does not shrink disk until segments age out; under sustained insert, segment rotation still fills disk until retention deletes.
+5. Consumer lag does not shrink disk until segments become eligible; deletion remains asynchronous and segment-granular, so active segments and safety headroom sit above the nominal P0-2 budget.
 
-### 3.4 Recommended Kafka posture (Recommendation)
+### 3.4 Implemented Kafka posture (P0-2)
 
 Treat Kafka as a **short-lived stream**, not history:
 
-| Topic | Suggested retention | Total topic budget example | Configure per partition |
-|-------|---------------------|----------------------------|-------------------------|
-| `ostoul.positions.raw` (24 partitions) | **6–24h** (prefer 12h) | **20–50 GiB total** | roughly **0.8–2.1 GiB/partition** |
-| `ostoul.events` (24 partitions) | **24–48h** | **20–50 GiB total** | roughly **0.8–2.1 GiB/partition** |
-| DLQs (6 partitions each) | **7d** or until ops drained | choose from measured failure rate | total budget ÷ **6** |
+| Topic class | Implemented retention | Total nominal budget | Per partition |
+|-------------|-----------------------|----------------------|---------------|
+| `ostoul.positions.raw` (24 partitions) | **12h** | **24 GiB** | **1 GiB** |
+| `ostoul.events` (24 partitions) | **24h** | **24 GiB** | **1 GiB** |
+| DLQs (6 partitions each) | **7d** | **3 GiB each** | **512 MiB** |
 
-**Kafka cap semantics:** topic `retention.bytes` and broker `log.retention.bytes` are enforced **per partition**, not per topic or broker. A configured value of 20–50 GiB on a 24-partition topic permits roughly **480 GiB–1.2 TiB** for that topic. Deletion is asynchronous and segment-granular; the active segment is retained. Therefore these are inventory targets, not strict filesystem caps. Budget:
+**Kafka cap semantics:** topic `retention.bytes` and broker `log.retention.bytes` are enforced **per partition**, not per topic or broker. The implemented 1 GiB value on a 24-partition topic permits roughly **24 GiB** for that topic. Deletion is asynchronous and segment-granular; the active segment is retained. Therefore these are inventory targets, not strict filesystem caps. Budget:
 
 `sum(partition cap × partition count) + active segments + DLQs + internal topics + safety headroom`
 
-Prefer per-topic settings via `kafka-configs --alter`; use the broker value only as a default for new/unconfigured topics.
+P0-2 uses per-topic `kafka-configs --alter` settings and the broker value only as a fallback for new/unconfigured topics. Values are environment-overridable, but operators must recalculate the whole-cluster budget from live partition counts before increasing them.
 
 History SoR remains Postgres/Timescale (and optional cold archive later).
 
@@ -306,9 +309,9 @@ Compose (`deploy/docker/docker-compose.yml` / `.prod.yml`) configures Traccar th
 - `DATABASE_REGISTER_UNKNOWN` (true local / false prod)
 - Volume `ostoul_traccar:/opt/traccar/data`
 - **No** database URL override → **default embedded H2** under the data volume (External/default Traccar behavior)
-- **No** history cleanup keys, cron, or clear-history script in this repo
+- **Implemented P0-3:** both Compose files pin `traccar/traccar:6.6`; `scripts/traccar-clear-history.sh` purges history (H2 stop+batch delete; optional MySQL online mode)
 
-`deploy/docker/traccar.xml` is an optional reference for non-env deployments and is **not mounted by Compose**. Production pins `traccar:6.6`; local currently uses `latest`, so clear-history behavior must be validated on 6.6 and local should be pinned for parity.
+`deploy/docker/traccar.xml` is an optional reference for non-env deployments and is **not mounted by Compose**. Local and prod both pin **6.6**.
 
 ### 4.2 What Traccar stores (External + Compose evidence)
 
@@ -328,18 +331,18 @@ Modern Traccar removed built-in `database.positionsHistoryDays` / `database.hist
 
 | Proposal | Status vs codebase | Feature-safe verdict |
 |----------|--------------------|----------------------|
-| **Timescale compression after 1–3 days** | Today **7 days** (`000030`) | **Yes after lateness/backfill measurement** — move to **2–3d** only if old inserts are operationally acceptable. |
+| **Timescale compression after 1–3 days** | **Implemented P1-1** — **3 days** via `000095` (was 7d in `000030`); live job + chunk re-measure pending | **Yes** — 3d chosen beyond Traccar history retain (default 2d); re-check lateness on target host |
 | **Raw telemetry retention 30–90 days** | Timescale **90d**, while tenant settings allow 7–365d/legal hold | **Blocked on retention-model fix** — **45d** only after §2.4; **30d** only with archive or explicit product/compliance sign-off. |
-| **Aggressive outbox cleanup after publish** | Prune **3d**; not scheduled | **Yes** — schedule + **12–24h** published retain. Unpublished kept. |
-| **Kafka as short-lived stream** | Prod **7d**, no byte cap | **Yes** — raw **12–24h**, events **24–48h**, **per-partition** byte budgets. Not product history. |
-| **Traccar retention 1–3 days** | **None configured** | **Yes** — bounds retained inventory; purge alone does not reduce write generation and may not shrink H2 files. |
+| **Aggressive outbox cleanup after publish** | **Implemented P0-1** — published retain **12h**; hourly Compose `ops` one-shot + host cron docs; live timer pending | **Yes** — unpublished kept; `processed_events` default **72h**. |
+| **Kafka as short-lived stream** | **Implemented P0-2** — raw 12h, events 24h, DLQs 7d, per-partition byte budgets; live rollout check pending | **Yes** — Kafka is not product history; monitor consumer recovery margin and disk. |
+| **Traccar retention 1–3 days** | **Implemented P0-3** — pin 6.6; H2 clear-history script + daily cron docs; MySQL online mode available; host timer pending | **Yes** — bounds retained inventory; purge alone does not reduce write generation and may not shrink H2 files. |
 | **`vehicle_current_state` for realtime** | **Already implemented** | **Required (F1)** — never regress. |
 | **Adaptive GPS persistence while parked/idling** | **Not implemented** | **Yes with F1–F2** — skip **history/outbox** only when parked; **never** skip VCS; **never** thin moving segments. |
 | **Long-term trip summaries instead of raw GPS** | `trips` + geometry | **Yes with F5** — hybrid; UI must not imply raw beyond window. |
 | **Optional Parquet/S3 cold archive** | S3 for uploads only | **Yes** — enables shorter hot raw without feature lie. |
 | **Bypass transactional outbox for raw GPS** | Every position uses outbox | **Yes only after** reliable fan-out to **hot** consumers (trips/geofences/safety) proven under load. |
 | **Device parked interval (5s moving / 60–120s idle)** | Configure API exists | **Yes with F2–F4** — default idle **60–120s** (not 300s). Moving stays **5s**. |
-| **Bound Traccar inventory / continuous purge** | No cleanup | **Yes** — feature-safe if Bridge healthy; does not cut write generation and may not shrink DB files. |
+| **Bound Traccar inventory / continuous purge** | **Implemented P0-3** (2d default; host cron pending) | **Yes** — feature-safe if Bridge healthy; does not cut write generation and may not shrink DB files. |
 | **Drop / minute-retain `positions.raw`** | ADR-0013 | Short retain is inventory-only; full drop requires target-rate load + post-failure recovery gates. |
 | **Hot vs warm consumers + claim-on-change** | 12 subscribers; 3 unconditional claimers; several existing buckets | **Yes with F2–F4** — trips+geofences+safety hot; warm paths only where state-machine SLOs pass. |
 | **Coalesce `position.received` emission** | Emit every persist | **Yes with F2–F4** — never coalesce away hot consumers or required waste-dwell ticks; use separate dense hot and coalesced warm feeds. |
@@ -432,9 +435,9 @@ P2 adaptive skip occurs after Traccar/raw Kafka, so those layers still write eve
 
 | Gate | Current state | Required work |
 |------|---------------|---------------|
-| Throughput | `make load-acceptance` exists but hard-codes **100/s** (~500 vehicles) | Parameterize target rate; use **≥300/s** for 1,500 vehicles at 5s |
-| Feature scenarios | Simday drives scenarios and supports visual observation | Add assertions against trips, geofence events, alerts, cold-chain/fuel, waste, and school outputs |
-| Hot/warm telemetry metrics | **Not implemented** | Add persisted/skipped/hot/warm counters before P2/P3 promotion |
+| Throughput | `OSTOUL_LOAD_TARGET_RATE` (default 100; use **300** for 1,500×5s) | Implemented; run at 300 on staging |
+| Feature scenarios | `simday.Accept` DB assertions after packs (settle + exit non-zero) | Implemented; needs live simday PASS evidence |
+| Hot/warm telemetry metrics | `ostoul_positions_{received,persisted,skipped}_total` + `ostoul_position_events_emitted_total{path}` | Implemented (today all emits are `hot`; warm=0 until P3) |
 | Live-state freshness | VCS timestamp is queryable | Test skipped-history path; distinguish VCS polling freshness from NOTIFY/SSE freshness |
 
 Until the required work exists, a manual observation is **not** a passing automated gate.
@@ -644,9 +647,9 @@ docker compose -f deploy/docker/docker-compose.yml exec traccar \
 #   SELECT min(fixtime), max(fixtime) FROM tc_positions;
 ```
 
-Compose configures Traccar through environment variables; `deploy/docker/traccar.xml` is an optional reference and is **not mounted**. Production pins Traccar 6.6 while local currently uses `latest`; validate any clear-history procedure against 6.6 and pin local for parity before automation.
+Compose configures Traccar through environment variables; `deploy/docker/traccar.xml` is an optional reference and is **not mounted**. Local and prod pin Traccar **6.6**. Use `scripts/traccar-clear-history.sh` (deploy §9.4): stop → batched H2 DELETE keeping current `positionId` → optional COMPACT → start. Prefer MySQL/Postgres for online deletes at scale.
 
-Official clear-history patterns are external/vendor guidance. Adapt to **1–3 days**, never delete a device’s current `positionId`, and measure whether the chosen H2/MySQL/Postgres maintenance actually returns filesystem space.
+Official clear-history patterns are external/vendor guidance. Default retain **2 days** (1–3 allowed); never delete a device’s current `positionId`; measure whether H2 maintenance actually returns filesystem space.
 
 ---
 
@@ -660,13 +663,14 @@ Priority order balances **storage impact × risk × effort**, then **§0.1 featu
 
 | | |
 |--|--|
+| **Status** | **Implemented in repo (2026-08-16); target-host execution pending** |
 | **Issue** | The trigger is an already-exhausted host; normal pruning may require WAL/free pages and does not necessarily shrink PostgreSQL relation files |
-| **Evidence** | §5.2 inventory model; current prune uses batched `DELETE`; no emergency reclaim runbook exists |
+| **Evidence** | §5.2 inventory model; current prune uses 5,000-row transactions but loops to completion, so it is not an overall one-batch emergency command |
 | **Expected impact** | Restores safe operating headroom and prevents measurements against newly created/incorrect Docker volumes |
-| **Proposed change** | Stop sim/producers, capture §6 measurements, free or add disk outside Postgres first where possible (expired Kafka segments, disposable sim data, volume expansion), then prune in controlled batches. Treat `VACUUM FULL`/reindex as planned maintenance only with lock and temporary-space budget |
+| **Implemented change** | `docs/deploy.md` §9.3 now stops writers first, captures actual mounts/inventory, creates external headroom, applies P0-2, and defers database rewrites; `scripts/telemetry-storage-diagnose.sh` is read-only and refuses to diagnose missing/stopped data services |
 | **Risks** | Large deletes generate WAL; Kafka deletion is asynchronous; guessed volume names can create empty volumes; `VACUUM FULL` can worsen a full-disk incident |
-| **Steps** | 1) Stop sim 2) Confirm actual mounts 3) Record filesystem + table/topic sizes 4) Create headroom/expand volume 5) Apply Kafka retention and verify segment deletion 6) Run bounded prune 7) vacuum/analyze and inspect dead tuples 8) decide separately whether physical rewrite is needed |
-| **Files** | New incident runbook in `docs/deploy.md`; optional `scripts/telemetry-storage-diagnose.*` |
+| **Live steps** | 1) Stop writers 2) Run read-only baseline to off-volume output 3) Create headroom/expand volume 4) Apply/verify P0-2 5) Complete P0-1 plan/index checks before large prune 6) normal vacuum/analyze after deletion 7) decide separately whether physical rewrite is needed |
+| **Files** | `docs/deploy.md`; `scripts/telemetry-storage-diagnose.sh` |
 
 ---
 
@@ -674,13 +678,14 @@ Priority order balances **storage impact × risk × effort**, then **§0.1 featu
 
 | | |
 |--|--|
-| **Issue** | Published `event_outbox` + `processed_events` + webhook audit grow without bound; go-live checklist still open |
-| **Evidence** | `cmd/prune-telemetry/main.go`; Makefile target only; no Compose cron; `docs/go-live-plan.md` §7.1 unchecked |
+| **Status** | **Implemented in repo (2026-08-16); local Compose prune one-shot OK; host hourly timer + VPS still pending** |
+| **Issue (baseline)** | Published `event_outbox` + `processed_events` + webhook audit grow without bound; go-live checklist still open |
+| **Evidence (baseline)** | `cmd/prune-telemetry/main.go`; Makefile target only; no Compose cron; `docs/go-live-plan.md` §7.1 unchecked |
 | **Expected impact** | High on Postgres after multi-day sims (outbox ≈ positions write amp). At 1,500×5s, outbox alone can be tens of GB if retained for days |
-| **Proposed change** | Add an **hourly** scheduled one-shot (Compose profile / systemd timer / cron); use explicit durations such as `OSTOUL_RETAIN_EVENT_OUTBOX=12h`, `OSTOUL_RETAIN_PROCESSED_EVENTS=72h`, audit `24h` |
-| **Risks** | `processed_events` must outlive `ostoul.events` retention + maximum lag/recovery/replay window or old messages can execute side effects again. Published prune loses inspection history. Current delete predicates lack dedicated age indexes and may repeatedly scan large tables; adding B-tree indexes also adds hot-path write amp, so compare B-tree/BRIN/partitioning with `EXPLAIN` |
-| **Steps** | 1) Complete P0-0 + §6.5 2) Apply P0-2 so Kafka replay window is known 3) `EXPLAIN` prune predicates and add measured index/partition fix 4) Run bounded prune 5) Add hourly timer + alert on failure/age 6) vacuum/analyze 7) document + close go-live checkbox |
-| **Files** | `deploy/docker/docker-compose*.yml` (optional prune service), `.env.example`, `.env.production.example`, `docs/deploy.md`, `docs/go-live-plan.md` |
+| **Implemented change** | Defaults `OSTOUL_RETAIN_EVENT_OUTBOX=12h`, `OSTOUL_RETAIN_PROCESSED_EVENTS=72h` (≥ events 24h + lag), audit `24h`; Compose profile `ops` one-shot; Dockerfile ships `ostoul-prune-telemetry`; B-tree age indexes in `000094` (BRIN ignored for `LIMIT` age deletes in local EXPLAIN; B-tree used Index Scan + Limit); diagnose `EXPLAIN`; deploy §9.2 hourly cron + age alert stubs |
+| **Risks** | `processed_events` must outlive `ostoul.events` retention + maximum lag/recovery/replay window or old messages can execute side effects again. Published prune loses inspection history. Age B-trees add write amp on claim/publish paths; re-check with `EXPLAIN` after large sims |
+| **Live steps remaining** | 1) ~~Apply `000094`~~ (local applied) 2) ~~`EXPLAIN` / prune one-shot~~ (local: deleted=0 — clean retain windows) 3) Install hourly host cron/systemd with failure alert 4) Confirm go-live §7.1 VPS checkbox |
+| **Files** | `cmd/prune-telemetry`, `migrations/000094_*.sql`, `deploy/docker/Dockerfile.api`, `deploy/docker/docker-compose*.yml`, `.env*.example`, `docs/deploy.md`, `docs/go-live-plan.md`, `deploy/prometheus/alerts.yml`, `scripts/telemetry-storage-diagnose.sh` |
 
 ---
 
@@ -688,13 +693,14 @@ Priority order balances **storage impact × risk × effort**, then **§0.1 featu
 
 | | |
 |--|--|
-| **Issue** | Prod Kafka retains **7 days** of raw+events with no byte cap → second-largest disk consumer |
-| **Evidence** | `docker-compose.prod.yml` `KAFKA_LOG_RETENTION_HOURS=168`; kafka-init creates topics without retention overrides; go-live doc incorrectly implies 24h for prod |
+| **Status** | **Implemented in repo (2026-08-16); local Compose verified 2026-08-16 (`KAFKA_LOG_DIRS=/var/lib/kafka/data`, kafka-init retention OK); VPS recreate/verify if still needed** |
+| **Issue (baseline)** | Prod Kafka retained **7 days** of raw+events with no byte cap → second-largest disk consumer |
+| **Evidence (baseline)** | `docker-compose.prod.yml` used `KAFKA_LOG_RETENTION_HOURS=168`; kafka-init created topics without retention overrides; go-live docs incorrectly implied 24h |
 | **Expected impact** | **Very high** on Kafka volume (often 5–7× reduction if moving 168h→24h) |
-| **Proposed change** | Per-topic: raw **12h**, events **24–48h**, DLQ **7d**; configure `retention.bytes` as **per-partition** budget (§3.4), not a topic-total or broker-disk cap |
-| **Risks** | Shorter window for lag recovery / forensic replay; active segments and asynchronous deletion exceed the nominal cap; size for max expected outage (Traccar `FORWARD_RETRY_LIMIT=3000` already bounds forward queue) |
-| **Steps** | 1) §6.6 measure 2) Choose total topic budgets + reserve disk headroom 3) divide each budget by partition count 4) `kafka-configs --alter --add-config retention.ms=...,retention.bytes=...` on live topics 5) verify applied config and log-dir bytes on **29092** 6) update Compose/broker defaults for new clusters 7) fix docs |
-| **Files** | `deploy/docker/docker-compose.yml`, `docker-compose.prod.yml`, kafka-init scripts, `docs/deploy.md`, `docs/go-live-plan.md` |
+| **Implemented change** | Both Compose files use a 24h / 1 GiB-per-partition broker fallback; kafka-init enforces raw **12h / 1 GiB**, events **24h / 1 GiB**, DLQs **7d / 512 MiB**, all per partition (§3.4). **Also:** set `KAFKA_LOG_DIRS=/var/lib/kafka/data` so logs persist on `ostoul_kafka` (image default `/tmp/kafka-logs` left the named volume empty during the 2026-08-16 500-vehicle sim) |
+| **Risks** | Shorter window for lag recovery / forensic replay; active segments and asynchronous deletion exceed the nominal cap; size for max expected outage (Traccar `FORWARD_RETRY_LIMIT=3000` already bounds forward queue). Changing `log.dirs` recreates broker metadata under the new path — run `kafka-init` after recreate |
+| **Live steps remaining** | Local: `log.dirs` on named volume + topic configs confirmed (raw 12h/1GiB, events 24h/1GiB). VPS: 1) §6.6 baseline if not done 2) recreate Kafka if still on `/tmp` 3) `kafka-init` 4) diagnose verify 5) wait for segment cleanup |
+| **Files** | `deploy/docker/docker-compose.yml`, `docker-compose.prod.yml`, `.env.example`, `.env.production.example`, `docs/deploy.md`, `docs/go-live-plan.md`, `scripts/telemetry-storage-diagnose.sh` |
 
 ---
 
@@ -702,13 +708,14 @@ Priority order balances **storage impact × risk × effort**, then **§0.1 featu
 
 | | |
 |--|--|
-| **Issue** | Traccar stores full position history with no Ostoul cleanup → third disk consumer; redundant with Ostoul SoR |
-| **Evidence** | Compose volume `ostoul_traccar`; no clear-history in repo; ADR-0001 ingestion-only; `traccar.xml` is not mounted |
+| **Status** | **Implemented in repo (2026-08-16); local H2 inventory OK (92k pos / 1.5k events / 500 devices; 0 deletable >2d); host daily timer still pending** |
+| **Issue (baseline)** | Traccar stores full position history with no Ostoul cleanup → third disk consumer; redundant with Ostoul SoR |
+| **Evidence (baseline)** | Compose volume `ostoul_traccar`; no clear-history in repo; ADR-0001 ingestion-only; `traccar.xml` is not mounted; local used `latest` |
 | **Expected impact** | **High on retained inventory**, not bytes written/day |
-| **Proposed change** | Validate against pinned Traccar 6.6. Prefer dedicated MySQL/Postgres for online batched `DELETE` (1–3d). If staying on H2: scheduled stop + tested H2 purge/compaction (ops-heavy). Keep device config rows and current `positionId` |
-| **Risks** | Deleting current rows; H2 downtime/file bloat; purge adds I/O and may not return filesystem space; forward must stay healthy so Ostoul remains SoR |
-| **Steps** | 1) Pin local Traccar to prod version 2) measure volume 3) choose DB backend 4) test purge + physical reclaim on a copy 5) add clear-history script + timer 6) document |
-| **Files** | `deploy/docker/docker-compose*.yml`, new `scripts/traccar-clear-history.*`, `docs/deploy.md` |
+| **Implemented change** | Pin local+prod to `traccar/traccar:6.6`; `scripts/traccar-clear-history.sh` (H2 stop → batched DELETE keeping current `positionId` → optional `SHUTDOWN COMPACT` → start; MySQL online mode); default **`TRACCAR_HISTORY_DAYS=2`**; deploy §9.4 + go-live §7.1b |
+| **Risks** | H2 downtime during purge; compact I/O; file may not shrink without COMPACT; must not delete current device `positionId`; forward must stay healthy so Ostoul remains SoR |
+| **Live steps remaining** | 1) Recreate Traccar on 6.6 if needed 2) `TRACCAR_DRY_RUN=1` inventory 3) quiet-window purge 4) optional COMPACT when file bloat dominates 5) install daily cron 6) consider MySQL backend before 1,500+ sustained load |
+| **Files** | `deploy/docker/docker-compose*.yml`, `scripts/traccar-clear-history.sh`, `docs/deploy.md`, `docs/go-live-plan.md`, `.env*.example` |
 
 ---
 
@@ -716,13 +723,14 @@ Priority order balances **storage impact × risk × effort**, then **§0.1 featu
 
 | | |
 |--|--|
+| **Status** | **Implemented + local verified (2026-08-16); `policy_compression` compress_after=3 days** |
 | **Issue** | Seven days of uncompressed chunks dominate Postgres at 300+ pos/s |
 | **Evidence** | `migrations/000030_positions_hypertable.sql` `INTERVAL '7 days'` |
 | **Expected impact** | **High** on Postgres warm storage (often multi‑× on numeric columns) |
-| **Proposed change** | New migration: `remove_compression_policy` + `add_compression_policy(..., INTERVAL '2 days')` (or 3d); optionally compress older uncompressed chunks once |
-| **Risks** | Compressed chunks slower for wide ad-hoc scans; Traccar/API backfill or late fixes older than 2d can target compressed chunks; trip playback usually recent |
-| **Steps** | 1) §6.4 baseline + measure recorded/received lateness 2) choose horizon beyond normal backfill window 3) migration 4) `compress_chunk(...)` older chunks in bounded batches 5) re-measure |
-| **Files** | new `migrations/000XXX_positions_compress_sooner.sql`, `docs/adr/0014-*.md` (amend note), `docs/deploy.md` |
+| **Implemented change** | Migration `000095`: `remove_compression_policy` + `add_compression_policy(..., INTERVAL '3 days')`. Horizon **3d** (within 2–3d band, beyond Traccar default 2d history). ADR-0014 amendment + deploy §9.2 verify / optional bounded `compress_chunk` note. Policy job compresses newly eligible chunks; no unbounded compress in the migration |
+| **Risks** | Compressed chunks slower for wide ad-hoc scans; Traccar/API backfill or late fixes older than 3d can target compressed chunks; trip playback usually recent |
+| **Live steps remaining** | Local: `000095` applied + job config confirmed. Optional quiet-window bounded `compress_chunk` on hosts with old uncompressed chunks; re-measure sizes |
+| **Files** | `migrations/000095_positions_compress_sooner.sql`, `docs/adr/0014-timescale-position-history.md`, `docs/deploy.md`, `docs/features/scale-500.md` |
 
 ---
 
@@ -744,13 +752,14 @@ Priority order balances **storage impact × risk × effort**, then **§0.1 featu
 
 | | |
 |--|--|
+| **Status** | **Implemented + local applied (2026-08-16); claimable + device indexes gone** |
 | **Issue** | Duplicate partial indexes waste space/WAL; device index may be unused |
 | **Evidence** | `event_outbox_unpublished_idx` ≡ `event_outbox_claimable_idx`; `ListLatest` uses VCS |
 | **Expected impact** | **Medium** on outbox; smaller on positions |
-| **Proposed change** | Drop `event_outbox_claimable_idx` (keep one); `pg_stat_user_indexes` then consider drop `positions_tenant_device_recorded_idx` |
-| **Risks** | Rare query regressions on device history |
-| **Steps** | Check `idx_scan` → migration DROP INDEX |
-| **Files** | new migration, optional store query audit |
+| **Implemented change** | Migration `000096`: drop `event_outbox_claimable_idx` (keep `event_outbox_unpublished_idx`); drop `positions_tenant_device_recorded_idx` after Go query audit (no remaining `positions` history path filters by `device_id`; History/LatestByVehicle use vehicle index; live ListLatest is VCS) |
+| **Risks** | Rare custom device-history queries would fall back to other indexes/seq scans — none found in repo |
+| **Live steps remaining** | Local applied. VPS: apply `000096` if not yet; optional claim-latency spot-check under load |
+| **Files** | `migrations/000096_drop_duplicate_telemetry_indexes.sql`, `docs/deploy.md`, this plan |
 
 ---
 
@@ -936,18 +945,18 @@ P0/P1 barely change daily write volume. P3-2 and short-retain P3-3 bound invento
 | Managed Timescale / dedicated Postgres volume | Avoid co-tenancy with Kafka+Traccar on one disk |
 | Time-partition `processed_events` / measured age index strategy | Makes pruning predictable; per-consumer TTL must still exceed each replay window |
 | Sensor hypertable only if attrs force it | O13 already buckets from `positions.attributes` |
-| Drop unused `analytics_position_day` or wire it | Avoid schema confusion |
+| Drop unused `analytics_position_day` or wire it | **Done (`000097`)** — unused table dropped; distance rollups remain |
 
 ---
 
 ## 8. Suggested rollout for the next sim
 
-1. **P0-0:** stop the sim, confirm actual mounts, measure §6, and create safe disk headroom. Do not start with `VACUUM FULL`.
-2. **P0-2:** set Kafka time retention + per-partition budgets on existing topics; verify on port 29092 and wait for segment cleanup.
-3. **P0-1:** align `processed_events` with the now-known replay window, prove prune plans/indexes, run bounded cleanup, then schedule hourly.
-4. **P0-3:** validate Traccar 6.6 cleanup on a copy; bound history and measure logical inventory separately from H2 filesystem size.
-5. **Gate prerequisites:** parameterize load acceptance to **300/s**, implement hot/warm metrics, and add automated simday assertions.
-6. **P1:** compress earlier after lateness measurement; resolve legal-hold/global retention before 45d; slim attrs only after per-worker fallback tests.
+1. **P0-0 (repo implemented):** stop the sim/writers, run the read-only diagnostic against actual mounts, and create safe disk headroom. Do not start with `VACUUM FULL`.
+2. **P0-2 (repo implemented):** run `kafka-init` to apply time retention + per-partition budgets on existing topics; verify on port 29092 and wait for segment cleanup.
+3. **P0-1 (repo implemented):** apply `000094`, confirm prune `EXPLAIN` plans, run bounded cleanup + vacuum, then install the hourly host timer with failure/age alerts.
+4. **P0-3 (repo implemented):** recreate Traccar on 6.6 if needed, dry-run inventory, purge in a quiet window, install daily cron; treat logical rows and `du` separately (COMPACT optional).
+5. **Gate prerequisites (repo implemented):** `OSTOUL_LOAD_TARGET_RATE=300` for 1,500×5s; path counters on ingest; `simday.Accept` after packs. Still need live PASS evidence at target rate.
+6. **P1-1 (repo implemented):** apply `000095`, confirm compression job ≈ 3d, optional bounded catch-up `compress_chunk`. **P1-3 (repo implemented):** apply `000096` (drop duplicate outbox + unused device index). Remaining P1: resolve legal-hold/global retention before 45d (P1-2); slim attrs only after per-worker fallback tests (P1-4).
 7. Run a bounded 1,500-vehicle sim + complete §5.4 gates. Expect retained inventory down; measure write generation separately.
 8. **P2-1** behind a default-off flag: new VCS-only path, moving history dense, harsh/fuel/waste assertions pass.
 9. **P3:** bound duplicate inventory → shrink raw retain → measured hot/warm split → device idle rates → optional true raw bypass → warm-only coalesce.
@@ -960,20 +969,27 @@ P0/P1 barely change daily write volume. P3-2 and short-retain P3-3 bound invento
 | Finding | Confidence |
 |---------|------------|
 | Path Device→Traccar→raw Kafka→Bridge→positions+VCS+outbox→events→workers | Confirmed |
-| Timescale hypertable + compress 7d + retain 90d in `000030` | Confirmed |
-| `prune-telemetry` exists but is **not** auto-scheduled in Compose | Confirmed |
-| Prod Kafka retention **168h**; no `retention.bytes` | Confirmed |
-| Traccar forward configured; **no** history retention in Ostoul configs | Confirmed |
+| Timescale hypertable + compress **3d** (`000095`; was 7d in `000030`) + retain 90d | Implemented; **local job verified** compress_after=3 days |
+| Duplicate `event_outbox_claimable_idx` + unused `positions_tenant_device_recorded_idx` dropped (`000096`) | Implemented; **local applied** |
+| Unused `analytics_position_day` dropped (`000097`) | Implemented; **local applied** |
+| `prune-telemetry` Compose `ops` one-shot + shortened defaults (12h/72h/24h) + age indexes | Implemented; **local one-shot OK**; host timer pending |
+| Baseline prod Kafka was **168h** with no byte cap; P0-2 repo config is raw 12h/events 24h/DLQ 7d with per-partition caps | Implemented; **local kafka-init verified** |
+| Compose mounted `ostoul_kafka` but unset `KAFKA_LOG_DIRS` → broker wrote `/tmp/kafka-logs` (ephemeral); fixed to `/var/lib/kafka/data` | Implemented; **local `/var/lib/kafka/data` in use** (~654 MiB) |
+| `pg_total_relation_size('positions')` under-reports hypertables; use `hypertable_detailed_size` / `chunks_detailed_size` (diagnose clarifies) | Ops measurement note (not a storage defect) |
+| Mild worker lag under 500×5s load | Observed; not a P0 storage work item |
+| **Trips `distance_km = 0` under lag:** claim then `IsStaleVsCurrentState` no-op skips haversine catch-up (core product; not OSRM). Future fix: always accumulate distance for active trips; stale only for start/complete — [trip-alert.md](features/trip-alert.md), [scale-500.md](features/scale-500.md) | Confirmed 2026-08-16; **deferred product fix** |
+| Traccar forward configured; history cleared via `traccar-clear-history.sh` (default 2d) | Implemented; **local inventory** 92k pos / 0 deletable>2d; host timer pending |
+| P0-0 read-only actual-mount diagnostic + exhausted-host runbook | Implemented; target-host run pending |
 | `vehicle_current_state` dual-write; live `ListLatest` uses VCS | Confirmed |
 | `position.received` outbox payload includes attributes | Confirmed |
 | 12 workers accept `position.received`; 3 claim every fix; others are throttled/conditional/no-claim | Confirmed |
-| Trips/geofences/alerts create baseline idempotency amp; trips may claim then no-op | Confirmed |
+| Trips/geofences/alerts create baseline idempotency amp; trips may claim then no-op (trips no-op zeroes live distance — see above) | Confirmed |
 | Duplicate `event_outbox_*` partial indexes | Confirmed |
 | Device configure API exists (path for parked interval) | Confirmed |
 | Adaptive parked sampling / GPS outbox bypass / Parquet archive / coalesce / consumer split | **Not present** (recommendations) |
 | VCS-only update when intentionally skipping `positions` | **Not present** (required for F1/P2) |
-| Hot/warm counters and automated feature assertions in §5.4 | **Not present** (gate prerequisites) |
-| `load-acceptance` validates 100/s, not the 300/s 1,500-vehicle target | Confirmed gap |
+| Hot/warm counters and automated feature assertions in §5.4 | Implemented (warm path unused until P3; simday Accept live PASS pending) |
+| `load-acceptance` supports `OSTOUL_LOAD_TARGET_RATE` (default 100; use 300 for 1,500×5s) | Implemented |
 | Global Timescale policy can override 365d/legal-hold tenant settings | Confirmed current gap |
 | Feature-safety constraints F1–F8 + §5.4 gates | **Plan requirement** (partly unimplemented) |
 | Exact bytes/row on the exhausted host | **Measure** with §6 (estimates only above) |

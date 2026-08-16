@@ -3,6 +3,8 @@
 <!--
   Optional Traccar config for non-env deployments.
   Compose prefers CONFIG_USE_ENVIRONMENT_VARIABLES overrides instead.
+  History retention is NOT configured here (removed upstream); use
+  scripts/traccar-clear-history.sh (docs/deploy.md §9.4).
 -->
 <properties>
   <entry key='forward.type'>json</entry>

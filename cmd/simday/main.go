@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -148,5 +149,29 @@ func main() {
 		log.Info("simday duration elapsed")
 	}
 	telCancel()
+
+	// Automated §5.4 simday acceptance (DB assertions after worker settle).
+	// Set OSTOUL_SIMDAY_ACCEPT=0 to skip (visual-only runs).
+	if telemetry.EnvBool("OSTOUL_SIMDAY_ACCEPT", true) {
+		settle := telemetry.DurationEnv("OSTOUL_SIMDAY_SETTLE", 45*time.Second)
+		log.Info("simday: acceptance checks", "settle", settle.String())
+		checks, err := simday.Accept(ctx, pool, simday.AcceptOpts{
+			TenantID: simfixture.TenantID,
+			Since:    day.Started,
+			Packs:    packs,
+			Settle:   settle,
+		})
+		if err != nil {
+			log.Error("simday accept query failed", "err", err)
+			os.Exit(1)
+		}
+		fmt.Print(simday.FormatChecks(checks))
+		if failed := simday.FailedNames(checks); len(failed) > 0 {
+			log.Error("simday acceptance FAILED", "failed", failed)
+			os.Exit(1)
+		}
+		log.Info("simday acceptance PASS")
+	}
+
 	log.Info("simday complete")
 }

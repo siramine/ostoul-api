@@ -31,7 +31,8 @@ make compose-up
 make seed-heavy            # 500 vehicles
 make compose-sim-heavy     # or: make simulate-heavy
 # wait until sim is steady, then:
-make load-acceptance       # 15m gate (OSTOUL_LOAD_WINDOW_SEC to override)
+make load-acceptance       # 15m gate (OSTOUL_LOAD_WINDOW_SEC / OSTOUL_LOAD_TARGET_RATE)
+# OSTOUL_LOAD_TARGET_RATE=300 make load-acceptance   # 1,500 vehicles @ 5s
 # optional mid-run Kafka pause+recover:
 # OSTOUL_LOAD_KAFKA_PAUSE=1 make load-acceptance
 ```
@@ -42,7 +43,8 @@ Metrics ports: ingest-http `:2113`, outbox ingest `:2114`, worker `:2115`.
 
 | Metric / check | Pass |
 |----------------|------|
-| Raw process rate (`ostoul_raw_webhook_processed_total{status=ok}`) | ≥ **100/s** |
+| Raw process rate (`ostoul_raw_webhook_processed_total{status=ok}`) | ≥ **100/s** (default). Set `OSTOUL_LOAD_TARGET_RATE=300` for the **1,500×5s** profile |
+| Path counters (`ostoul_positions_received_total` / `_persisted_total` / `_skipped_total` / `ostoul_position_events_emitted_total{path}`) | Present on ingest-http after traffic (gate §5.4) |
 | Process / DLQ / enqueue errors | **0** over window |
 | `ostoul_raw_webhook_consumer_lag` | steady-state **&lt; 500** |
 | Enqueue avg (`ostoul_traccar_webhook_enqueue_duration`) | **&lt; 200ms** (p99 proxy) |
@@ -116,13 +118,17 @@ Errors/DLQ remained **0** on the 500@5s gates. Position NOTIFY diet: mig `000031
 ## Stack changes
 
 - Postgres image → `timescale/timescaledb:2.17.2-pg16`
-- Migration `000030_positions_hypertable.sql` — hypertable, compress 7d, retain 90d
+- Migration `000030_positions_hypertable.sql` — hypertable, compress (was 7d), retain 90d; `000095` compresses after **3d**
 - Service `ingest-http` + topics `ostoul.positions.raw` / `ostoul.positions.raw.dlq`
 - Traccar `FORWARD_URL` → ingest-http; retry limit sized for ~100/s × outage budget
 - Compose Postgres: `synchronous_commit=on` (matches prod durability for load gates)
 - Position NOTIFY diet (mig `000031`): wake only on lat/lng/motion/presence change
 - Stress past 100/s: `make compose-sim-stress` (500 devices @ 1s)
 - Compose Kafka: heap **1g**, `mem_limit` **2g** (lag recovery headroom)
+
+## Known product gap — trips at 0 km under load
+
+At **500@5s**, ingress and live map can look healthy while **`ostoul-trips` lag** grows and the UI shows active trips with **`distance_km = 0`**. Root cause is trips worker **claim-then-stale-no-op** vs VCS (not OSRM). Positions still move; distance never catch-up. Treat as a **core correctness** follow-up before trusting trip KPIs at scale — see [trip-alert.md](trip-alert.md) § Future fix.
 
 ## Ops notes
 

@@ -58,7 +58,6 @@ func main() {
 			event_dlq,
 			traccar_webhook_audit,
 			analytics_distance_day,
-			analytics_position_day,
 			notifications,
 			webhook_deliveries
 		RESTART IDENTITY CASCADE`)

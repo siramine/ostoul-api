@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# Load acceptance for 500 devices @ 5s (~100 pos/s)
+# Load acceptance gate.
+# Default: 500 devices @ 5s (~100 pos/s). For 1,500 @ 5s use:
+#   OSTOUL_LOAD_TARGET_RATE=300 make load-acceptance
 # Usage: make load-acceptance
 set -euo pipefail
 
 WINDOW_SEC="${OSTOUL_LOAD_WINDOW_SEC:-900}"
+TARGET_RATE="${OSTOUL_LOAD_TARGET_RATE:-100}"
 INGEST_METRICS="${OSTOUL_INGEST_HTTP_METRICS:-http://localhost:2113/metrics}"
 OUTBOX_METRICS="${OSTOUL_INGEST_METRICS:-http://localhost:2114/metrics}"
 WORKER_METRICS="${OSTOUL_WORKER_METRICS:-http://localhost:2115/metrics}"
@@ -32,7 +35,7 @@ gauge_max() {
   '
 }
 
-echo "load-acceptance: sampling metrics for ${WINDOW_SEC}s from ${INGEST_METRICS}"
+echo "load-acceptance: target_rate>=${TARGET_RATE}/s window=${WINDOW_SEC}s from ${INGEST_METRICS}"
 t0=$(fetch "$INGEST_METRICS")
 ok0=$(counter "$t0" "ostoul_raw_webhook_processed_total" 'status="ok"')
 err0=$(counter "$t0" "ostoul_raw_webhook_processed_total" 'status="error"')
@@ -83,7 +86,7 @@ echo "processed_ok=${ok_delta} rate=${rate}/s enqueue_avg_ms=${enq_avg_ms} lag=$
 echo "errors=${err_delta} dlq=${dlq_delta} enqueue_errors=${enq_err_delta}"
 
 failed=0
-awk -v r="$rate" 'BEGIN{ exit !(r+0 < 100) }' && { echo "FAIL: rate ${rate} < 100/s"; failed=1; }
+awk -v r="$rate" -v t="$TARGET_RATE" 'BEGIN{ exit !(r+0 < t+0) }' && { echo "FAIL: rate ${rate} < ${TARGET_RATE}/s"; failed=1; }
 (( err_delta > 0 || dlq_delta > 0 || enq_err_delta > 0 )) && { echo "FAIL: non-zero process/dlq/enqueue errors"; failed=1; }
 (( lag > 500 )) && { echo "FAIL: raw lag ${lag} > 500"; failed=1; }
 awk -v m="$enq_avg_ms" 'BEGIN{ exit !(m+0 > 200) }' && { echo "FAIL: enqueue avg ${enq_avg_ms}ms > 200ms"; failed=1; }
@@ -101,5 +104,16 @@ if (( delay_cnt_delta > 0 )); then
   awk -v m="$delay_avg_ms" 'BEGIN{ exit !(m+0 > 5000) }' && { echo "FAIL: pipeline delay avg ${delay_avg_ms}ms > 5000ms"; failed=1; }
 fi
 
+# Path counters (§5.4) — require presence when any positions were processed.
+recv1=$(counter "$t1" "ostoul_positions_received_total")
+pers1=$(counter "$t1" "ostoul_positions_persisted_total")
+hot1=$(counter "$t1" "ostoul_position_events_emitted_total" 'path="hot"')
+echo "positions_received=${recv1} persisted=${pers1} events_hot=${hot1}"
+if (( ok_delta > 0 )); then
+  awk -v r="$recv1" 'BEGIN{ exit !(r+0 <= 0) }' && { echo "FAIL: ostoul_positions_received_total missing/zero after traffic"; failed=1; }
+  awk -v p="$pers1" 'BEGIN{ exit !(p+0 <= 0) }' && { echo "FAIL: ostoul_positions_persisted_total missing/zero after traffic"; failed=1; }
+  awk -v h="$hot1" 'BEGIN{ exit !(h+0 <= 0) }' && { echo "FAIL: ostoul_position_events_emitted_total{path=hot} missing/zero after traffic"; failed=1; }
+fi
+
 if (( failed )); then exit 1; fi
-echo "PASS: load-acceptance gates met"
+echo "PASS: load-acceptance gates met (target_rate>=${TARGET_RATE}/s)"

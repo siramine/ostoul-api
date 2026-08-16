@@ -109,6 +109,7 @@ See parent plan §§6–9.
 - Return-to-depot: missing branch coords / no live position → 400; empty `OSTOUL_OSRM_URL` → haversine (still `freeFlow: true`)
 - Trip finalize Match failure → complete still succeeds with GPS-only `distance_km`
 - Stored match replay does not require OSRM
+- Active trips showing **0 km** under load are **not** an OSRM-off symptom (haversine accumulates while active; Match is complete-only). See [trip-alert.md](trip-alert.md) § Future fix (stale skip + trips lag).
 
 ## Rollout plan
 

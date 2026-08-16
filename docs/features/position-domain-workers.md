@@ -5,7 +5,7 @@
 | **Status** | implemented |
 | **Owner** | platform |
 | **Created** | 2026-07-26 |
-| **Updated** | 2026-08-04 |
+| **Updated** | 2026-08-16 |
 | **Related ADRs** | ADR-0002, ADR-0005 |
 
 ## Goal / problem statement
@@ -53,6 +53,11 @@ Derive trips, geofence crossings, and overspeed alerts from `position.received`.
 
 - Idempotent replays
 - Missing vehicle on device
+- **Stale-vs-VCS early return after claim:** trips (and any worker that mutates from older fixes) can no-op under lag. For trips this zeroes `distance_km` on live trips even when GPS moved — see [trip-alert.md](trip-alert.md) § Future fix. Do not confuse with OSRM Match (complete-only).
+
+## Future fix (trips distance under lag)
+
+Product-critical: split stale handling so **distance catch-up always runs** for active trips; reserve `IsStaleVsCurrentState` for start/end. Optional path recompute from `positions` on finalize. Tracked in trip-alert + scale-500; not a telemetry-storage P0.
 
 ## Rollout plan
 

@@ -12,13 +12,14 @@ RUN CGO_ENABLED=0 GOOS=linux go build -o /out/ostoul-api ./cmd/api \
  && CGO_ENABLED=0 GOOS=linux go build -o /out/ostoul-worker ./cmd/worker \
  && CGO_ENABLED=0 GOOS=linux go build -o /out/ostoul-migrate ./cmd/migrate \
  && CGO_ENABLED=0 GOOS=linux go build -o /out/ostoul-bootstrap ./cmd/bootstrap \
+ && CGO_ENABLED=0 GOOS=linux go build -o /out/ostoul-prune-telemetry ./cmd/prune-telemetry \
  && CGO_ENABLED=0 GOOS=linux go build -o /out/ostoul-simulate ./cmd/simulate
 
 # Dev runtime: includes ostoul-simulate for compose profile "sim".
 FROM alpine:3.20 AS dev
 RUN apk add --no-cache ca-certificates tzdata
 WORKDIR /app
-COPY --from=build /out/ostoul-api /out/ostoul-ingest /out/ostoul-ingest-http /out/ostoul-worker /out/ostoul-migrate /out/ostoul-bootstrap /out/ostoul-simulate /usr/local/bin/
+COPY --from=build /out/ostoul-api /out/ostoul-ingest /out/ostoul-ingest-http /out/ostoul-worker /out/ostoul-migrate /out/ostoul-bootstrap /out/ostoul-prune-telemetry /out/ostoul-simulate /usr/local/bin/
 COPY migrations /app/migrations
 ENV OSTOUL_MIGRATIONS_DIR=/app/migrations
 EXPOSE 8080
@@ -28,7 +29,7 @@ CMD ["ostoul-api"]
 FROM alpine:3.20 AS prod
 RUN apk add --no-cache ca-certificates tzdata wget
 WORKDIR /app
-COPY --from=build /out/ostoul-api /out/ostoul-ingest /out/ostoul-ingest-http /out/ostoul-worker /out/ostoul-migrate /out/ostoul-bootstrap /usr/local/bin/
+COPY --from=build /out/ostoul-api /out/ostoul-ingest /out/ostoul-ingest-http /out/ostoul-worker /out/ostoul-migrate /out/ostoul-bootstrap /out/ostoul-prune-telemetry /usr/local/bin/
 COPY migrations /app/migrations
 ENV OSTOUL_MIGRATIONS_DIR=/app/migrations
 EXPOSE 8080

@@ -3,7 +3,7 @@
 # private metrics network (:2112 api, :2113 ingest-http, :2114 ingest, :2115 worker).
 # These are starting points — tune forEach and thresholds after staging scrape works.
 #
-# Related: docs/features/scale-500.md · docs/go-live-plan.md §8 · docs/deploy.md §14
+# Related: docs/features/scale-500.md · docs/go-live-plan.md §8 · docs/deploy.md §9.3/§13
 
 groups:
   - name: ostoul-readiness
@@ -91,4 +91,25 @@ groups:
           severity: warning
         annotations:
           summary: "Docker filesystem <15% free (Timescale + Kafka risk)"
-          runbook: "docs/deploy.md §9 — prune, expand disk, check Kafka retention"
+          runbook: "docs/deploy.md §9.3 — stop writers, baseline actual mounts, create headroom/apply Kafka retention before any prune"
+
+      # Prefer host cron/systemd OnFailure for prune-telemetry non-zero exits.
+      # Optional gauge via postgres_exporter custom query: hours since newest
+      # eligible ops row should stay near retain; alert if max age exceeds retain+6h.
+      - alert: OstoulProcessedEventsTooOld
+        expr: ostoul_ops_table_max_age_hours{table="processed_events"} > 78
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "processed_events older than retain+6h (prune stalled?)"
+          runbook: "docs/deploy.md §9.2 — run prune-telemetry; check cron/systemd logs"
+
+      - alert: OstoulPublishedOutboxTooOld
+        expr: ostoul_ops_table_max_age_hours{table="event_outbox"} > 18
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "published event_outbox older than retain+6h (prune stalled?)"
+          runbook: "docs/deploy.md §9.2 — run prune-telemetry; check cron/systemd logs"

@@ -427,7 +427,7 @@ Full checklist: [go-live-plan.md](go-live-plan.md) §11.1. Security: §11.4. Sca
 
 ---
 
-## 9. Backups and retention
+## 9. Backups, retention, and emergency storage recovery
 
 ### 9.1 Logical dump (cron)
 
@@ -468,8 +468,148 @@ See go-live-plan §7.1 for the same checklist.
 
 ### 9.2 Retention
 
-- Positions hypertable: **90 days** (migration `000030`) — adjust if contracts differ
-- Schedule `cmd/prune-telemetry` / Compose one-shot weekly for outbox / processed_events / webhook audit (see `.env.example` `OSTOUL_RETAIN_*`)
+- Positions hypertable: **90 days** retention drop (migration `000030`); compression after **3 days** (migration `000095`, was 7d in `000030`) — adjust if contracts differ
+- After applying `000095`, confirm with `SELECT * FROM timescaledb_information.jobs WHERE proc_name = 'policy_compression';` (config should show `compress_after` ≈ 3 days). The policy job compresses newly eligible chunks on its schedule; for an immediate catch-up of already-old uncompressed chunks, run bounded `SELECT compress_chunk(i)` batches in a quiet window (do not wrap unbounded compression in a migration).
+- **Ops tables (P0-1):** schedule `prune-telemetry` **hourly**. Compose exposes a one-shot under profile `ops` (binary `ostoul-prune-telemetry`). Defaults:
+
+| Table | Env | Default | Why |
+|-------|-----|---------|-----|
+| `event_outbox` (published only) | `OSTOUL_RETAIN_EVENT_OUTBOX` | **12h** | Bound inspection history after relay |
+| `processed_events` | `OSTOUL_RETAIN_PROCESSED_EVENTS` | **72h** | Must outlive `ostoul.events` (**24h**) + lag/recovery/replay margin |
+| `traccar_webhook_audit` | `OSTOUL_RETAIN_WEBHOOK_AUDIT` | **24h** | Sampled webhook debug |
+| `positions` | `OSTOUL_RETAIN_POSITIONS` / per-tenant | **90d** | Safety net alongside Timescale drop |
+
+Age indexes for the prune predicates are in migration `000094` (B-tree on `processed_at` / published `published_at` / audit `received_at`; chosen after local EXPLAIN showed BRIN unused for `LIMIT` age deletes). Re-check plans after a large backlog with the diagnose script’s P0-1 `EXPLAIN` section before the first big cleanup. Migration `000096` (P1-3) drops the duplicate `event_outbox_claimable_idx` and the unused `positions_tenant_device_recorded_idx` (live ListLatest is VCS).
+
+**Install (production VPS):**
+
+```bash
+COMPOSE="docker compose --env-file /opt/ostoul/.env -f /opt/ostoul/api/deploy/docker/docker-compose.prod.yml"
+
+# One-shot (also used by cron). Rebuild api image once so ostoul-prune-telemetry is present.
+$COMPOSE --profile ops run --rm prune-telemetry
+
+# Hourly cron (alert on non-zero exit / missing log lines). Example:
+# 5 * * * * cd /opt/ostoul/api && docker compose --env-file /opt/ostoul/.env \
+#   -f deploy/docker/docker-compose.prod.yml --profile ops run --rm prune-telemetry \
+#   >>/var/log/ostoul-prune-telemetry.log 2>&1
+```
+
+After a large backlog prune: `VACUUM (ANALYZE) processed_events; VACUUM (ANALYZE) event_outbox; VACUUM (ANALYZE) traccar_webhook_audit;` — this makes space reusable inside relations; it usually does not return files to the OS (see §9.3).
+
+- Kafka is a short-lived transport, not history. `kafka-init` applies these overrides to both new **and existing** topics:
+
+| Topic | Time retention | `retention.bytes` per partition | Partitions | Nominal topic budget |
+|-------|----------------|---------------------------------|------------|----------------------|
+| `ostoul.positions.raw` | 12h | 1 GiB | 24 | 24 GiB |
+| `ostoul.events` | 24h | 1 GiB | 24 | 24 GiB |
+| `ostoul.positions.raw.dlq` | 7d | 512 MiB | 6 | 3 GiB |
+| `ostoul.events.dlq` | 7d | 512 MiB | 6 | 3 GiB |
+
+`retention.bytes` is a **per-partition** limit. Kafka deletes whole inactive segments asynchronously, so 54 GiB is an inventory budget, not a filesystem hard cap; add active segments, internal topics, and free-disk headroom. The broker fallback is 24h / 1 GiB per partition for unconfigured delete-policy topics. Override the `KAFKA_*_RETENTION_*` values in `/opt/ostoul/.env` only after recalculating the total from the deployed partition counts.
+
+Apply and verify on an existing stack (port `29092` works inside both local and production networks):
+
+```bash
+COMPOSE="docker compose --env-file /opt/ostoul/.env -f /opt/ostoul/api/deploy/docker/docker-compose.prod.yml"
+
+# Idempotent: creates missing topics and alters retention on all four existing topics.
+$COMPOSE run --rm kafka-init
+
+for topic in ostoul.positions.raw ostoul.events ostoul.positions.raw.dlq ostoul.events.dlq; do
+  $COMPOSE exec -T kafka /opt/kafka/bin/kafka-configs.sh \
+    --bootstrap-server kafka:29092 --entity-type topics --entity-name "$topic" --describe
+done
+
+$COMPOSE exec -T kafka /opt/kafka/bin/kafka-log-dirs.sh \
+  --bootstrap-server kafka:29092 --describe \
+  --topic-list ostoul.positions.raw,ostoul.events,ostoul.positions.raw.dlq,ostoul.events.dlq
+```
+
+The topic overrides apply without a broker restart. Recreate Kafka in a maintenance window if the broker fallback environment changed and must also take effect. Consumer lag must fit inside the applicable time/byte window; alert before it consumes that recovery margin.
+
+Broker log directories must land on the named volume. Both Compose files set `KAFKA_LOG_DIRS=/var/lib/kafka/data` (matching `ostoul_kafka`). The `apache/kafka` image otherwise defaults to `/tmp/kafka-logs`, so topic data is lost on recreate and `du` on the mount stays near-empty. Changing `KAFKA_LOG_DIRS` requires a broker recreate (fresh local metadata under the new path); then re-run `kafka-init`. Confirm with the diagnose script’s “Kafka effective log.dirs” section: mount usage should grow with traffic, and `/tmp/kafka-logs` should stay empty or tiny.
+
+### 9.3 Emergency telemetry disk recovery (P0-0)
+
+Use this sequence when the host or a Docker data filesystem is close to full. It prioritizes trustworthy measurements and free headroom over aggressive database maintenance.
+
+1. **Declare a maintenance window and stop writers.** At critical free space, block external device ingress at the edge (and stop the local simulator), then stop Ostoul writers. Keep PostgreSQL, Kafka, and Traccar running only long enough for the read-only baseline:
+
+   ```bash
+   COMPOSE="docker compose --env-file /opt/ostoul/.env -f /opt/ostoul/api/deploy/docker/docker-compose.prod.yml"
+   $COMPOSE stop api ingest-http ingest worker
+   # Local sim only: docker compose -f deploy/docker/docker-compose.yml stop simulate
+   ```
+
+2. **Capture a read-only baseline through the actual service mounts.** Do not guess volume names: attaching a missing name creates a new empty volume. The script prints aggregates and configuration, not row payloads or secrets, and makes no service/data/config changes. Redirect it to a filesystem with headroom or capture the terminal remotely:
+
+   ```bash
+   df -h
+   cd /opt/ostoul/api
+   COMPOSE_FILE=deploy/docker/docker-compose.prod.yml \
+     COMPOSE_ENV_FILE=/opt/ostoul/.env \
+     bash scripts/telemetry-storage-diagnose.sh \
+     > /mnt/incident/telemetry-storage-before.txt
+   $COMPOSE stop traccar
+   ```
+
+3. **Create headroom outside PostgreSQL first.** Prefer provider volume expansion. Otherwise remove only explicitly identified, recoverable files (for example, an off-host-verified old backup or disposable simulation artifact). Never run an unreviewed `docker system prune`, remove a named data volume, or attach guessed volumes during the incident.
+
+4. **Apply P0-2 to existing Kafka topics.** Run `$COMPOSE run --rm kafka-init`, verify all four topic configs, then watch `kafka-log-dirs` and host free space. Deletion waits for segment roll/retention checks and is not immediate. If Kafka cannot alter configs because the filesystem is already exhausted, expand/free external space first.
+
+5. **Treat PostgreSQL cleanup as a separate, measured operation.** Prefer the scheduled hourly `prune-telemetry` job once headroom exists. The command uses 5,000-row transactions but loops until all eligible rows are gone; on a large backlog it can still generate substantial WAL. Do not run it as an emergency one-batch command. Confirm P0-1 age indexes (`000094`) and `EXPLAIN` plans via the diagnose script, then prune under observation. A normal `VACUUM (ANALYZE)` after deletion makes space reusable inside relations but usually does not return relation files to the OS. For Traccar volume bloat, use `scripts/traccar-clear-history.sh` (§9.4) in a quiet window — preferably after writers are already stopped.
+
+6. **Do not start with `VACUUM FULL` or `REINDEX`.** Both can require large temporary space; `VACUUM FULL` rewrites and exclusively locks the table. Use a physical rewrite only in a planned maintenance window with a measured temporary-space and lock budget.
+
+7. **Verify before recovery.** Re-run the diagnostic to a second file, compare filesystem/topic/relation inventory, then start consumers before reopening device ingress:
+
+   ```bash
+   $COMPOSE start ingest-http ingest worker api
+   $COMPOSE start traccar
+   $COMPOSE ps
+   ```
+
+Record the before/after reports, exact deleted artifacts, topic configs, lowest free-space watermark, and operator in the incident log. Retention bounds future inventory; it does not reduce telemetry bytes written per day.
+
+### 9.4 Traccar history retention (P0-3)
+
+Ostoul is the system of record ([ADR-0001](adr/0001-traccar-as-ingestion-only.md)). Traccar’s embedded DB is only a short forward/debug buffer. Modern Traccar has **no** built-in `database.positionsHistoryDays`; operators must purge externally ([Traccar clear history](https://www.traccar.org/clear-history/)).
+
+**Repo posture**
+
+| Item | Value |
+|------|--------|
+| Image | `traccar/traccar:6.6` (local + prod) |
+| Default DB | Embedded **H2** under `ostoul_traccar` → `/opt/traccar/data` |
+| Retain | **`TRACCAR_HISTORY_DAYS=2`** (use 1–3) |
+| Script | `scripts/traccar-clear-history.sh` / `make traccar-clear-history` |
+
+**H2 (current Compose)** — requires a brief Traccar stop (exclusive DB lock). Keeps each device’s current `positionId`. Optional `TRACCAR_COMPACT=1` runs `SHUTDOWN COMPACT` (slow; best-effort file reclaim). Measure **logical row counts** and **`du` of `/opt/traccar/data`** separately: DELETE alone often does not shrink `.mv.db`.
+
+```bash
+# Inventory only (stops/starts Traccar briefly)
+TRACCAR_DRY_RUN=1 bash scripts/traccar-clear-history.sh
+
+# Daily purge (example cron — schedule in a quiet window)
+# 15 3 * * * cd /opt/ostoul/api && COMPOSE_FILE=deploy/docker/docker-compose.prod.yml \
+#   COMPOSE_ENV_FILE=/opt/ostoul/.env TRACCAR_HISTORY_DAYS=2 \
+#   bash scripts/traccar-clear-history.sh >>/var/log/ostoul-traccar-clear.log 2>&1
+
+# Occasional compact when the data volume is large and you have a maintenance window:
+# TRACCAR_COMPACT=1 bash scripts/traccar-clear-history.sh
+```
+
+**MySQL/Postgres (preferred for production at scale)** — online batched DELETE without stopping Traccar (same pattern as Traccar’s official MySQL script). Point Traccar `DATABASE_DRIVER` / `DATABASE_URL` at a dedicated DB, then:
+
+```bash
+TRACCAR_BACKEND=mysql \
+TRACCAR_MYSQL_HOST=traccar-mysql TRACCAR_MYSQL_DB=traccar \
+TRACCAR_MYSQL_USER=traccar TRACCAR_MYSQL_PASSWORD=… \
+TRACCAR_HISTORY_DAYS=2 bash scripts/traccar-clear-history.sh
+```
+
+Do not run H2 compact or volume wipes while devices are actively depending on Traccar forward without confirming Ostoul ingest is healthy.
 
 ---
 

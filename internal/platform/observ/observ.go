@@ -81,9 +81,14 @@ func (r *Registry) key(name string, labels map[string]string) string {
 	return strings.Join(parts, "|")
 }
 
-// Inc increments a counter.
+// Inc increments a counter by 1.
 func (r *Registry) Inc(name string, labels map[string]string) {
-	if r == nil {
+	r.Add(name, 1, labels)
+}
+
+// Add increments a counter by n (no-op if n ≤ 0).
+func (r *Registry) Add(name string, n int64, labels map[string]string) {
+	if r == nil || n <= 0 {
 		return
 	}
 	k := r.key(name, labels)
@@ -94,7 +99,7 @@ func (r *Registry) Inc(name string, labels map[string]string) {
 		r.counters[k] = c
 	}
 	r.mu.Unlock()
-	c.Add(1)
+	c.Add(n)
 }
 
 // Set records a gauge value.

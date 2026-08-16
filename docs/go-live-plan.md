@@ -267,10 +267,15 @@ Gaps to close:
 
 - [x] Automated backups (snapshots + logical) with tested restore — **script + local compose drill recorded** in [deploy.md](deploy.md) §9; keep provider weekly snapshots + cron on VPS.
 - [ ] Retention: positions hypertable retains **90d** (mig `000030`) — confirm product/compliance needs; adjust if contracts differ.
-- [ ] Schedule `make prune-telemetry` / `cmd/prune-telemetry` (or cron Job) for:
-  - processed events, webhook audit, event outbox (see `.env.example` `OSTOUL_RETAIN_*`)
-- [ ] Monitor disk: hypertables + Kafka log retention (`KAFKA_LOG_RETENTION_HOURS` in compose is 24h — set intentionally for prod).
+- [x] Repo schedule path for `prune-telemetry`: Compose profile `ops` one-shot + hourly cron/systemd in [deploy.md](deploy.md) §9.2; defaults published outbox **12h**, `processed_events` **72h** (≥ `ostoul.events` 24h + lag), webhook audit **24h**; age indexes in mig `000094`.
+- [ ] On the target VPS, install the hourly host timer/cron, confirm one successful run, and alert on non-zero exit or ops-table age past retain + 6h (see `deploy/prometheus/alerts.yml`).
+- [ ] Monitor disk: hypertables + Kafka topic bytes/free space. Compose now uses a 24h / 1 GiB-per-partition broker fallback; topic-specific limits are in §7.3.
 - [x] `synchronous_commit=on` (compose already uses prod-like durability for load gates).
+
+### 7.1b Traccar history (P0-3)
+
+- [x] Repo: pin `traccar/traccar:6.6` (local + prod); `scripts/traccar-clear-history.sh` for H2 stop/purge/(optional compact) and MySQL online mode; default retain **2 days**; docs in [deploy.md](deploy.md) §9.4.
+- [ ] On the target VPS, run a dry-run inventory, then a real purge in a quiet window; install daily cron; record logical rows vs `du` before/after (DELETE ≠ file shrink on H2 without COMPACT).
 
 **Backup / restore drill (staging — document result in deploy log):**
 
@@ -299,11 +304,13 @@ Record: dump path, restore duration, who signed off, any migration drift notes. 
 
 ### 7.3 Kafka
 
+- [x] Repo config bounds existing/new topics through `kafka-init`: raw **12h / 1 GiB per partition**, events **24h / 1 GiB per partition**, each DLQ **7d / 512 MiB per partition**. At 24/24/6/6 partitions the nominal topic inventory budget is **54 GiB**, plus active/internal segments and headroom.
+- [ ] On the target VPS, run `kafka-init`, capture `kafka-configs --describe` for all four topics and `kafka-log-dirs` on **`kafka:29092`**, then confirm aged segments are reclaimed. Repo configuration alone does not prove the live broker was updated.
 - [ ] Disk alerts on broker.
 - [ ] DLQ operator path known: Admin API `GET/POST /api/v1/admin/dlq` and `cmd/dlq` (`list|replay|discard`) — document who may replay.
 - [ ] Replication: single-node KRaft is OK for Tier A only; Tier B+ needs multi-broker or managed Kafka.
 
-**Exit:** Backup + restore drill completed once (local compose recorded 2026-08-08; re-run on staging VPS before cutover); prune job scheduled; retention numbers written into `docs/deploy.md`.
+**Exit:** Backup + restore drill completed once (local compose recorded 2026-08-08; re-run on staging VPS before cutover); P0-0 baseline captured; live Kafka retention verified; prune job scheduled; retention numbers written into `docs/deploy.md`.
 
 ---
 

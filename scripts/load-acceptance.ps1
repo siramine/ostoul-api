@@ -1,13 +1,17 @@
-# Load acceptance for 500 devices @ 5s (~100 pos/s)
+# Load acceptance gate.
+# Default: 500 devices @ 5s (~100 pos/s). For 1,500 @ 5s use:
+#   $env:OSTOUL_LOAD_TARGET_RATE='300'; make load-acceptance
 # Usage (after stack + seed-heavy + compose-sim-heavy have been running):
 #   make load-acceptance
 # Optional:
 #   OSTOUL_LOAD_WINDOW_SEC=900   # steady-state window (default 900 = 15m)
+#   OSTOUL_LOAD_TARGET_RATE=100  # min unique process rate (300 for 1,500×5s)
 #   OSTOUL_LOAD_KAFKA_PAUSE=1    # pause kafka 30s mid-run then require recovery
 
 $ErrorActionPreference = "Stop"
 
 $windowSec = if ($env:OSTOUL_LOAD_WINDOW_SEC) { [int]$env:OSTOUL_LOAD_WINDOW_SEC } else { 900 }
+$targetRate = if ($env:OSTOUL_LOAD_TARGET_RATE) { [double]$env:OSTOUL_LOAD_TARGET_RATE } else { 100 }
 $ingestMetrics = if ($env:OSTOUL_INGEST_HTTP_METRICS) { $env:OSTOUL_INGEST_HTTP_METRICS } else { "http://localhost:2113/metrics" }
 $outboxMetrics = if ($env:OSTOUL_INGEST_METRICS) { $env:OSTOUL_INGEST_METRICS } else { "http://localhost:2114/metrics" }
 $workerMetrics = if ($env:OSTOUL_WORKER_METRICS) { $env:OSTOUL_WORKER_METRICS } else { "http://localhost:2115/metrics" }
@@ -61,7 +65,7 @@ function Get-GaugeMax([string]$text, [string]$name) {
   return $max
 }
 
-Write-Host "load-acceptance: sampling metrics for ${windowSec}s from $ingestMetrics"
+Write-Host "load-acceptance: target_rate>=${targetRate}/s window=${windowSec}s from $ingestMetrics"
 
 $t0Ingest = Get-Metrics $ingestMetrics
 $ok0 = Get-Counter $t0Ingest "ostoul_raw_webhook_processed_total" 'status="ok"'
@@ -113,8 +117,8 @@ Write-Host ("processed_ok={0:N0} rate={1:N1}/s enqueue_avg_ms={2:N1} lag={3} out
 Write-Host ("errors={0} dlq={1} enqueue_errors={2}" -f $errDelta, $dlqDelta, $enqErrDelta)
 
 $failed = $false
-if ($rate -lt 100) {
-  Write-Host "FAIL: unique process rate $rate < 100/s"
+if ($rate -lt $targetRate) {
+  Write-Host "FAIL: unique process rate $rate < ${targetRate}/s"
   $failed = $true
 }
 if ($errDelta -gt 0 -or $dlqDelta -gt 0 -or $enqErrDelta -gt 0) {
@@ -153,8 +157,27 @@ if ($delayCntDelta -gt 0) {
   }
 }
 
+$recv1 = Get-Counter $t1Ingest "ostoul_positions_received_total"
+$pers1 = Get-Counter $t1Ingest "ostoul_positions_persisted_total"
+$hot1 = Get-Counter $t1Ingest "ostoul_position_events_emitted_total" 'path="hot"'
+Write-Host ("positions_received={0} persisted={1} events_hot={2}" -f $recv1, $pers1, $hot1)
+if ($okDelta -gt 0) {
+  if ($recv1 -le 0) {
+    Write-Host "FAIL: ostoul_positions_received_total missing/zero after traffic"
+    $failed = $true
+  }
+  if ($pers1 -le 0) {
+    Write-Host "FAIL: ostoul_positions_persisted_total missing/zero after traffic"
+    $failed = $true
+  }
+  if ($hot1 -le 0) {
+    Write-Host "FAIL: ostoul_position_events_emitted_total{path=hot} missing/zero after traffic"
+    $failed = $true
+  }
+}
+
 if ($failed) {
   exit 1
 }
-Write-Host "PASS: load-acceptance gates met"
+Write-Host "PASS: load-acceptance gates met (target_rate>=${targetRate}/s)"
 exit 0

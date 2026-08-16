@@ -36,8 +36,11 @@ func main() {
 	}
 	defer pool.Close()
 
-	defaultPositionDays := durationEnvDays("OSTOUL_RETAIN_POSITIONS", 90)
+	defaultPositionDays := durationEnv("OSTOUL_RETAIN_POSITIONS", 90*24*time.Hour)
 
+	// Ops-table defaults (P0-1): published outbox is short-lived inspection
+	// history; processed_events must outlive ostoul.events (24h) plus lag /
+	// recovery margin — keep ≥72h when events retain 24h.
 	globalJobs := []struct {
 		name   string
 		retain time.Duration
@@ -45,7 +48,7 @@ func main() {
 	}{
 		{
 			name:   "processed_events",
-			retain: durationEnvDays("OSTOUL_RETAIN_PROCESSED_EVENTS", 3),
+			retain: durationEnv("OSTOUL_RETAIN_PROCESSED_EVENTS", 72*time.Hour),
 			sql: `
 				DELETE FROM processed_events
 				WHERE ctid IN (
@@ -56,7 +59,7 @@ func main() {
 		},
 		{
 			name:   "traccar_webhook_audit",
-			retain: durationEnvDays("OSTOUL_RETAIN_WEBHOOK_AUDIT", 1),
+			retain: durationEnv("OSTOUL_RETAIN_WEBHOOK_AUDIT", 24*time.Hour),
 			sql: `
 				DELETE FROM traccar_webhook_audit
 				WHERE ctid IN (
@@ -67,7 +70,7 @@ func main() {
 		},
 		{
 			name:   "event_outbox",
-			retain: durationEnvDays("OSTOUL_RETAIN_EVENT_OUTBOX", 3),
+			retain: durationEnv("OSTOUL_RETAIN_EVENT_OUTBOX", 12*time.Hour),
 			sql: `
 				DELETE FROM event_outbox
 				WHERE ctid IN (
@@ -184,10 +187,12 @@ func prunePositionsByTenant(ctx context.Context, pool *pgxpool.Pool, defaultReta
 	return total, nil
 }
 
-func durationEnvDays(key string, defaultDays int) time.Duration {
+// durationEnv parses OSTOUL_RETAIN_* as a Go duration (e.g. 12h, 72h) or as
+// an integer number of days. Empty / invalid values fall back to defaultVal.
+func durationEnv(key string, defaultVal time.Duration) time.Duration {
 	v := strings.TrimSpace(os.Getenv(key))
 	if v == "" {
-		return time.Duration(defaultDays) * 24 * time.Hour
+		return defaultVal
 	}
 	if d, err := time.ParseDuration(v); err == nil {
 		return d
@@ -195,5 +200,5 @@ func durationEnvDays(key string, defaultDays int) time.Duration {
 	if n, err := strconv.Atoi(v); err == nil && n > 0 {
 		return time.Duration(n) * 24 * time.Hour
 	}
-	return time.Duration(defaultDays) * 24 * time.Hour
+	return defaultVal
 }
