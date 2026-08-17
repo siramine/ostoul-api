@@ -2,7 +2,7 @@
 
 **Status:** in progress (MVP implemented)  
 **Created:** 2026-08-16  
-**Updated:** 2026-08-17  
+**Updated:** 2026-08-17 (cross-tenant network score follow-up)  
 **Parent vertical:** [features/vehicle-rental.md](features/vehicle-rental.md) (O12 R1–R5 shipped)  
 **Related:** [o12-verticals-implementation-plan.md](o12-verticals-implementation-plan.md), [api/implemented.md](api/implemented.md), [events.md](events.md)
 
@@ -42,7 +42,7 @@ After a rental ends, operators need a durable **return condition record** (milea
 ### Out of scope (MVP)
 
 - Peer marketplace / renter login / renter reviewing the fleet
-- Cross-tenant public reputation scores
+- Cross-tenant public reputation scores (see §17 — not a flag flip; identity + consent required)
 - Stripe / billing impact from ratings
 - Automatic blacklist from low scores
 - Editing reviews after submit (immutable except admin hide/unhide)
@@ -57,6 +57,8 @@ After a rental ends, operators need a durable **return condition record** (milea
 - Checkout multi-photo parity polish
 - PDF/CSV export of renter dossier
 - Platform-wide (super-admin) moderation across tenants
+- **Cross-tenant network score** (opt-in hashed matching + shared averages only) — §17
+- Full shared renter dossier (comments/photos/reviewer identity across tenants) — §17.4, later than network score
 
 ---
 
@@ -117,6 +119,7 @@ Migrations: `000058_rental_registry.sql`, `000059_rental_checkout_return_damage.
 | D10 | Events | Add `rental.renter_reviewed` and `rental.renter_review_flagged` (constants only when producer ships) |
 | D11 | ID prefixes | Reviews `rrv_…`; flags `rrf_…` |
 | D12 | Entitlement | Existing `rental` (Professional+) — no new entitlement |
+| D13 | Tenant isolation | Reviews, flags, photos, and customer aggregates stay **tenant-scoped**. Cross-tenant reads are out of MVP. Any later network score is opt-in, aggregate-only, and must not leak comments, photos, or reviewing-agency identity (§17) |
 
 ---
 
@@ -488,6 +491,8 @@ Wave RH4  Flags + admin visibility + flags list UI
 
 **Parallelism:** RH2 (return photos) can overlap late RH1 once return ALTER migration exists.
 
+**Post-MVP:** Wave **RH5** (opt-in network score) is specified in §17. Do not start it from this order until product/legal confirm N1–N5.
+
 ---
 
 ## 13. MVP vs optional future (checklist)
@@ -510,7 +515,8 @@ Wave RH4  Flags + admin visibility + flags list UI
 - [ ] Edit/delete review by author within grace period
 - [ ] Auto-blacklist suggestions from low `avg_overall`
 - [ ] Renter-facing dispute portal
-- [ ] Cross-tenant reputation (explicitly not default)
+- [ ] Cross-tenant **network score** (opt-in, hashed match, averages only) — §17
+- [ ] Full shared renter dossier across tenants — §17.4 (not default)
 - [ ] PDF renter dossier export
 - [ ] Review photos
 - [ ] PATCH return for non-photo fields
@@ -528,6 +534,8 @@ Wave RH4  Flags + admin visibility + flags list UI
 | FormModal single-file limit | Sequential uploads returning keys; defer multi-File FormValues change |
 | Photo orphans if return never submitted | Periodic cleanup job later; or require return in same session after uploads |
 | Hidden reviews still in averages | Always filter `visibility=visible` in aggregate SQL |
+| Cross-tenant “same customer” is actually two CRM rows | Do not fake a network score from name/email; wait for hashed ID/license match (§17) |
+| Sharing comments across agencies without consent | RH5 is averages-only; full dossier is a later product (§17.4) |
 
 ---
 
@@ -544,3 +552,107 @@ Wave RH4  Flags + admin visibility + flags list UI
 ## 16. Non-goals reminder
 
 This feature **extends** the shipped vehicle-rental vertical. It does **not** replace `rental_returns` / `rental_damage_reports`, invent marketplace bookings, or add a renter mobile app.
+
+---
+
+## 17. Post-MVP: cross-tenant network reputation
+
+**Status:** planned follow-up, **not** in MVP. Product/legal sign-off required before RH5.
+
+Today every review query filters `tenant_id`. The same person at two agencies is two `rental_customers` rows with two scores. Sharing “how this customer is” with **all Ostoul clients** is a **medium** change: not a rewrite of RH1–RH4, and **not** a toggle.
+
+### 17.1 Why it is not small
+
+| Blocker | Today | What a network score needs |
+|---------|-------|----------------------------|
+| Identity | No global person. Email, phone, `national_id`, and `license_no` are free text **per tenant** (no unique constraint across tenants). | A **match key** (hashed national ID and/or license) or an explicit global renter identity |
+| Isolation | JWT + `tenant_id` on every rental table | A new **read path** that is allowed to see aggregates from other tenants without leaking PII, comments, or photos |
+| Aggregates | Denormalized on `rental_customers` (tenant-local) | A **global profile** (or hashed-key table) updated on review insert/hide; keep tenant-local reviews as source of truth |
+| Privacy / legal | Reviews are one company’s ops notes | Reputation data shared with competitors: consent, opt-in, dispute, defamation, GDPR |
+| UI | “Your reviews” on the customer | Split **your reviews** vs **Ostoul network (N agencies)** |
+
+Engineering without a match key would be guesswork (same name ≠ same person). Engineering without consent would be a product/legal defect even if the SQL is easy.
+
+### 17.2 Recommended first slice (RH5): opt-in network score only
+
+**In scope**
+
+- Tenant setting: **join the Ostoul renter network** (default off).
+- Match on a **hashed** key from `national_id` and/or `license_no` (normalize then HMAC/hash; never store the raw ID in the network table).
+- Shared **counts + category/overall averages** only.
+- Customer history shows a second stats block: network score + participating-agency count (not agency names).
+- Recalc on visible review insert/hide, same transaction discipline as local aggregates.
+
+**Out of RH5**
+
+- Comments, return photos, damage notes, reviewer `created_by`, reviewing tenant name
+- Automatic merge of CRM rows across tenants
+- Super-admin “see all reviews for this person”
+- Using network score to auto-blacklist
+
+**Effort (order of magnitude):** a few days to about a week of API + UI after matching + consent rules are locked — plus legal review. New tables + matching + opt-in, not a one-file change.
+
+### 17.3 Sketch (do not implement until approved)
+
+```text
+rental_network_identities (
+  match_hash     TEXT PK,           -- HMAC(normalized national_id or license)
+  review_count   INT NOT NULL DEFAULT 0
+  avg_*          NUMERIC(3,2)
+  agency_count   INT NOT NULL DEFAULT 0   -- distinct tenants that contributed
+  updated_at     TIMESTAMPTZ
+)
+
+tenants / settings:
+  renter_network_opt_in BOOLEAN NOT NULL DEFAULT false
+```
+
+Rules:
+
+- Only tenants with `renter_network_opt_in` contribute and may **read** network aggregates.
+- Skip publish when the match fields are empty or too weak (short/placeholder IDs).
+- Hidden reviews do not count toward the network score (same as local).
+- History API: `stats` stays tenant-local; add `networkStats` (null if tenant opted out or no hash).
+- Trust tests: tenant A must not receive tenant B comments/photos; opted-out tenant must not read or write network rows.
+
+Suggested API delta (illustrative):
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/customers/{id}/history` | Add `networkStats` when opted in and hash exists |
+| PATCH | existing tenant/settings | `renterNetworkOptIn` (Admin) |
+
+No new entitlement. Keep `rental` + existing RBAC.
+
+### 17.4 Later than RH5: full shared dossier
+
+Other agencies see comments, damage, photos, or who reviewed. Treat as a **separate product**, not a small follow-up:
+
+- Explicit renter and/or agency consent beyond opt-in-to-averages
+- Dispute / takedown across tenants
+- Redaction of PII in comments
+- Platform (super-admin) moderation
+- Higher defamation and GDPR risk
+
+Do **not** ship this as the first cross-tenant step.
+
+### 17.5 Locked defaults for any network work
+
+| # | Topic | Default |
+|---|--------|---------|
+| N1 | Default | Network **off**; local history unchanged |
+| N2 | Payload | Averages + counts only in RH5 |
+| N3 | Matching | Hash of normalized national ID and/or license; no email/phone as primary key (too collision-prone / PII-heavy) |
+| N4 | Isolation | Source reviews stay in `rental_renter_reviews` with `tenant_id`; network table holds aggregates only |
+| N5 | UI | Label clearly: “Your agency” vs “Ostoul network” so operators do not treat a 1-review local score as platform-wide |
+
+### 17.6 Wave (when product says go)
+
+```text
+Wave RH5  Tenant opt-in + hashed match + network aggregate table
+          Recalc on review insert/hide
+          history.networkStats + web second stats block
+          Trust tests: no comment/photo leak; opt-out isolation
+```
+
+Do not start RH5 until N1–N5 and legal/consent copy are confirmed.

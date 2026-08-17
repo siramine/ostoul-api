@@ -30,7 +30,7 @@ UI copy: **Review renter**, not “rate guest”.
 
 ## Locked defaults
 
-See parent plan D1–D12. Summary: extend `internal/rental`; one review per agreement; reviews only when `returned`/`closed`; photos via storage object keys (max 8); aggregates on `rental_customers`; hidden reviews excluded from averages and from non-admin reads.
+See parent plan D1–D13. Summary: extend `internal/rental`; one review per agreement; reviews only when `returned`/`closed`; photos via storage object keys (max 8); aggregates on `rental_customers`; hidden reviews excluded from averages and from non-admin reads; **tenant-scoped** (cross-tenant network score is post-MVP, plan §17).
 
 ## API (entitlement `rental`)
 
@@ -58,4 +58,4 @@ See parent plan D1–D12. Summary: extend `internal/rental`; one review per agre
 
 ## Out of scope (MVP)
 
-Renter login / renter reviewing the fleet, cross-tenant reputation, auto-blacklist, review edits (except admin hide), separate media table.
+Renter login / renter reviewing the fleet, auto-blacklist, review edits (except admin hide), separate media table. Cross-tenant reputation is **out of MVP**; the recommended follow-up is an opt-in network score (averages only) — see parent plan §17.
