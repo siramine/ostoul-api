@@ -33,6 +33,7 @@ Rental fleets need agreements, availability, checkout/return, mileage & geofence
 - Customer attribution on alerts/trips/positions by agreement time window (join, not rewrite telemetry)
 - Admin UI nav group **Rental** in ostoul-web
 - Audit on mutating Admin/Dispatcher actions
+- Renter history & return-condition photos / reviews — [renter-history.md](renter-history.md)
 
 ### Out of scope
 

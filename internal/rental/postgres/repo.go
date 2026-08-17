@@ -25,6 +25,8 @@ type Service struct {
 	Alerts   *alertspg.AlertRepo
 }
 
+var _ rental.Service = (*Service)(nil)
+
 func (s *Service) CreateCustomer(ctx context.Context, tenantID string, in rental.CreateCustomerInput) (rental.Customer, error) {
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
@@ -53,7 +55,7 @@ func (s *Service) GetCustomer(ctx context.Context, tenantID, id string) (rental.
 
 func (s *Service) ListCustomers(ctx context.Context, tenantID string, f rental.CustomerListFilter) ([]rental.Customer, error) {
 	limit := clamp(f.Limit)
-	q := `SELECT id, tenant_id, name, email, phone, national_id, license_no, docs_notes, blacklisted, notes, created_at, updated_at
+	q := `SELECT ` + customerSelect + `
 		FROM rental_customers WHERE tenant_id=$1`
 	args := []any{tenantID}
 	n := 2
@@ -627,11 +629,15 @@ func (s *Service) CloseAgreement(ctx context.Context, tenantID, id string) (rent
 		return rental.Agreement{}, err
 	}
 	defer tx.Rollback(ctx)
+	fromStatus := a.Status
 	a.Status = rental.StatusClosed
 	a.UpdatedAt = time.Now().UTC()
 	_, err = tx.Exec(ctx, `UPDATE rental_agreements SET status=$1, updated_at=$2 WHERE id=$3 AND tenant_id=$4`,
 		a.Status, a.UpdatedAt, id, tenantID)
 	if err != nil {
+		return rental.Agreement{}, err
+	}
+	if err := incrementCompletedCountTx(ctx, tx, tenantID, a.CustomerID, fromStatus, a.Status); err != nil {
 		return rental.Agreement{}, err
 	}
 	_, err = tx.Exec(ctx, `DELETE FROM rental_vehicle_blocks WHERE tenant_id=$1 AND agreement_id=$2`, tenantID, id)
@@ -912,7 +918,7 @@ func (s *Service) requireVehicle(ctx context.Context, tenantID, id string) error
 
 func (s *Service) loadCustomer(ctx context.Context, tenantID, id string) (rental.Customer, error) {
 	row := s.Pool.QueryRow(ctx, `
-		SELECT id, tenant_id, name, email, phone, national_id, license_no, docs_notes, blacklisted, notes, created_at, updated_at
+		SELECT ` + customerSelect + `
 		FROM rental_customers WHERE id=$1 AND tenant_id=$2`, id, tenantID)
 	c, err := scanCustomer(row)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -958,7 +964,9 @@ type scannable interface{ Scan(dest ...any) error }
 func scanCustomer(row scannable) (rental.Customer, error) {
 	var c rental.Customer
 	err := row.Scan(&c.ID, &c.TenantID, &c.Name, &c.Email, &c.Phone, &c.NationalID, &c.LicenseNo, &c.DocsNotes,
-		&c.Blacklisted, &c.Notes, &c.CreatedAt, &c.UpdatedAt)
+		&c.Blacklisted, &c.Notes, &c.ReviewCount, &c.CompletedAgreementCount,
+		&c.AvgPunctuality, &c.AvgCleanliness, &c.AvgCommunication, &c.AvgVehicleRespect, &c.AvgOverall,
+		&c.RatingUpdatedAt, &c.CreatedAt, &c.UpdatedAt)
 	return c, err
 }
 
@@ -1085,6 +1093,13 @@ func (s *Service) ReturnAgreement(ctx context.Context, tenantID, id, actorID str
 		returnedAt = in.ReturnedAt.UTC()
 	}
 	photos := normalizeKeys(in.PhotoKeys)
+	if len(photos) > rental.MaxReturnPhotos {
+		return rental.Return{}, apperr.Validation("too many return photos", apperr.FieldIssue{Field: "photoKeys", Issue: "max 8"})
+	}
+	damageStatus := rental.NormalizeDamageStatus(in.DamageStatus)
+	if damageStatus == "" {
+		return rental.Return{}, apperr.Validation("damageStatus must be none, minor, or major", apperr.FieldIssue{Field: "damageStatus", Issue: "invalid"})
+	}
 	checklist := in.Checklist
 	if checklist == nil {
 		checklist = map[string]any{}
@@ -1093,8 +1108,9 @@ func (s *Service) ReturnAgreement(ctx context.Context, tenantID, id, actorID str
 	checkJSON, _ := json.Marshal(checklist)
 	ret := rental.Return{
 		ID: ids.New("rrt"), TenantID: tenantID, AgreementID: id, ReturnedAt: returnedAt,
-		OdoKm: in.OdoKm, FuelLevel: strings.TrimSpace(in.FuelLevel), PhotoKeys: photos,
-		SignatureKey: strings.TrimSpace(in.SignatureKey), Checklist: checklist,
+		OdoKm: in.OdoKm, FuelLevel: strings.TrimSpace(in.FuelLevel),
+		DamageStatus: damageStatus, DamageNotes: strings.TrimSpace(in.DamageNotes),
+		PhotoKeys: photos, SignatureKey: strings.TrimSpace(in.SignatureKey), Checklist: checklist,
 		Notes: strings.TrimSpace(in.Notes), CreatedBy: actorID, CreatedAt: now,
 	}
 	tx, err := s.Pool.Begin(ctx)
@@ -1104,18 +1120,24 @@ func (s *Service) ReturnAgreement(ctx context.Context, tenantID, id, actorID str
 	defer tx.Rollback(ctx)
 	_, err = tx.Exec(ctx, `
 		INSERT INTO rental_returns (
-			id, tenant_id, agreement_id, returned_at, odo_km, fuel_level, photo_keys, signature_key, checklist, notes, created_by, created_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9::jsonb,$10,$11,$12)`,
-		ret.ID, tenantID, id, ret.ReturnedAt, ret.OdoKm, ret.FuelLevel, string(photoJSON), ret.SignatureKey, string(checkJSON), ret.Notes, actorID, now,
+			id, tenant_id, agreement_id, returned_at, odo_km, fuel_level, damage_status, damage_notes,
+			photo_keys, signature_key, checklist, notes, created_by, created_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11::jsonb,$12,$13,$14)`,
+		ret.ID, tenantID, id, ret.ReturnedAt, ret.OdoKm, ret.FuelLevel, ret.DamageStatus, ret.DamageNotes,
+		string(photoJSON), ret.SignatureKey, string(checkJSON), ret.Notes, actorID, now,
 	)
 	if err != nil {
 		return rental.Return{}, err
 	}
+	fromStatus := a.Status
 	a.Status = rental.StatusReturned
 	a.UpdatedAt = now
 	_, err = tx.Exec(ctx, `UPDATE rental_agreements SET status=$1, updated_at=$2 WHERE id=$3 AND tenant_id=$4`,
 		a.Status, a.UpdatedAt, id, tenantID)
 	if err != nil {
+		return rental.Return{}, err
+	}
+	if err := incrementCompletedCountTx(ctx, tx, tenantID, a.CustomerID, fromStatus, a.Status); err != nil {
 		return rental.Return{}, err
 	}
 	_, err = tx.Exec(ctx, `DELETE FROM rental_vehicle_blocks WHERE tenant_id=$1 AND agreement_id=$2`, tenantID, id)
@@ -1135,7 +1157,7 @@ func (s *Service) ReturnAgreement(ctx context.Context, tenantID, id, actorID str
 
 func (s *Service) GetReturn(ctx context.Context, tenantID, agreementID string) (rental.Return, error) {
 	row := s.Pool.QueryRow(ctx, `
-		SELECT id, tenant_id, agreement_id, returned_at, odo_km, fuel_level, photo_keys, signature_key, checklist, notes, created_by, created_at
+		SELECT id, tenant_id, agreement_id, returned_at, odo_km, fuel_level, damage_status, damage_notes, photo_keys, signature_key, checklist, notes, created_by, created_at
 		FROM rental_returns WHERE tenant_id=$1 AND agreement_id=$2`, tenantID, agreementID)
 	ret, err := scanReturn(row)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -1302,7 +1324,7 @@ func scanReturn(row scannable) (rental.Return, error) {
 	var r rental.Return
 	var photoRaw, checkRaw []byte
 	err := row.Scan(&r.ID, &r.TenantID, &r.AgreementID, &r.ReturnedAt, &r.OdoKm, &r.FuelLevel,
-		&photoRaw, &r.SignatureKey, &checkRaw, &r.Notes, &r.CreatedBy, &r.CreatedAt)
+		&r.DamageStatus, &r.DamageNotes, &photoRaw, &r.SignatureKey, &checkRaw, &r.Notes, &r.CreatedBy, &r.CreatedAt)
 	if err != nil {
 		return r, err
 	}

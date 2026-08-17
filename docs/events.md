@@ -60,6 +60,8 @@ All domain events use the `eventbus.Envelope` shape:
 | `rental.geofence_violated` | rental-limits worker | alerts | `agreementId`, `vehicleId`, `geofenceId`, `breachId` |
 | `rental.region_violated` | rental-limits worker | alerts | `agreementId`, `vehicleId`, `lat`, `lng`, `breachId` |
 | `rental.stolen_declared` | rental API | notifications, immobilize suggest | `caseId`, `agreementId`, `vehicleId`, `customerId` |
+| `rental.renter_reviewed` | rental API | analytics later | `reviewId`, `agreementId`, `customerId`, `vehicleId`, `overallScore` |
+| `rental.renter_review_flagged` | rental API | admin moderation | `flagId`, `reviewId`, `reason` |
 | `immobilize.requested` | immobilize API | notifications, audit fan-out | `requestId`, `vehicleId`, `agreementId?`, `reason` |
 | `immobilize.approved` | immobilize API | immobilize worker | `requestId`, `vehicleId`, `approverUserId` |
 | `immobilize.acked` | immobilize worker | notifications, rental | `requestId`, `vehicleId`, `commandId` |
@@ -97,6 +99,8 @@ Listed for design lock. **Do not** add `internal/eventbus` constants until the f
 | `rental.region_violated` | rental-limits (geofence-set) | alerts | `agreementId`, `vehicleId`, `geofenceId` | implemented (R3) |
 | `rental.stolen_declared` | rental API | notifications, immobilize suggest | `caseId`, `agreementId`, `vehicleId` | implemented (R5) |
 | `rental.damage_reported` | rental API | notifications | `agreementId`, `damageReportId` | implemented (R2) |
+| `rental.renter_reviewed` | rental API | analytics later | `reviewId`, `agreementId`, `customerId`, `overallScore` | implemented (RH1) |
+| `rental.renter_review_flagged` | rental API | admin moderation | `flagId`, `reviewId`, `reason` | implemented (RH4) |
 
 ### School
 

@@ -621,6 +621,8 @@ func (h *Handler) returnRentalAgreement(w http.ResponseWriter, r *http.Request) 
 		ReturnedAt   string         `json:"returnedAt"`
 		OdoKm        *float64       `json:"odoKm"`
 		FuelLevel    string         `json:"fuelLevel"`
+		DamageStatus string         `json:"damageStatus"`
+		DamageNotes  string         `json:"damageNotes"`
 		PhotoKeys    []string       `json:"photoKeys"`
 		SignatureKey string         `json:"signatureKey"`
 		Checklist    map[string]any `json:"checklist"`
@@ -631,8 +633,8 @@ func (h *Handler) returnRentalAgreement(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	in := rental.ReturnInput{
-		OdoKm: raw.OdoKm, FuelLevel: raw.FuelLevel, PhotoKeys: raw.PhotoKeys,
-		SignatureKey: raw.SignatureKey, Checklist: raw.Checklist, Notes: raw.Notes,
+		OdoKm: raw.OdoKm, FuelLevel: raw.FuelLevel, DamageStatus: raw.DamageStatus, DamageNotes: raw.DamageNotes,
+		PhotoKeys: raw.PhotoKeys, SignatureKey: raw.SignatureKey, Checklist: raw.Checklist, Notes: raw.Notes,
 	}
 	if strings.TrimSpace(raw.ReturnedAt) != "" {
 		t, err := time.Parse(time.RFC3339, strings.TrimSpace(raw.ReturnedAt))

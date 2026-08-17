@@ -132,3 +132,30 @@ func TestCeilDaysHours(t *testing.T) {
 		t.Fatal("zero")
 	}
 }
+
+func TestOverallScoreAndCompletedCount(t *testing.T) {
+	if got := rental.OverallScore(5, 4, 5, 3); got != 4.25 {
+		t.Fatalf("overall: got %v want 4.25", got)
+	}
+	if rental.ValidRating(0) || rental.ValidRating(6) || !rental.ValidRating(1) {
+		t.Fatal("valid rating")
+	}
+	if rental.ShouldIncrementCompleted(rental.StatusReturned, rental.StatusClosed) {
+		t.Fatal("returned→closed should not increment")
+	}
+	if !rental.ShouldIncrementCompleted(rental.StatusActive, rental.StatusReturned) {
+		t.Fatal("active→returned should increment")
+	}
+	if !rental.ShouldIncrementCompleted(rental.StatusStolen, rental.StatusClosed) {
+		t.Fatal("stolen→closed should increment")
+	}
+	if rental.NormalizeDamageStatus("") != rental.DamageNone {
+		t.Fatal("empty damage defaults to none")
+	}
+	if rental.NormalizeDamageStatus("MAJOR") != rental.DamageMajor {
+		t.Fatal("major")
+	}
+	if rental.NormalizeDamageStatus("oops") != "" {
+		t.Fatal("invalid damage")
+	}
+}

@@ -40,20 +40,52 @@ const (
 	ChargeDamage   = "damage"
 )
 
+const (
+	DamageNone  = "none"
+	DamageMinor = "minor"
+	DamageMajor = "major"
+)
+
+const (
+	ReviewVisible = "visible"
+	ReviewHidden  = "hidden"
+)
+
+const (
+	FlagOpen      = "open"
+	FlagResolved  = "resolved"
+	FlagDismissed = "dismissed"
+)
+
+const (
+	MaxReturnPhotos  = 8
+	MaxReviewComment = 2000
+	MaxFlagReason    = 200
+	MaxFlagNotes     = 2000
+)
+
 // Customer is a rental renter record.
 type Customer struct {
-	ID          string    `json:"id"`
-	TenantID    string    `json:"tenantId"`
-	Name        string    `json:"name"`
-	Email       string    `json:"email,omitempty"`
-	Phone       string    `json:"phone,omitempty"`
-	NationalID  string    `json:"nationalId,omitempty"`
-	LicenseNo   string    `json:"licenseNo,omitempty"`
-	DocsNotes   string    `json:"docsNotes,omitempty"`
-	Blacklisted bool      `json:"blacklisted"`
-	Notes       string    `json:"notes,omitempty"`
-	CreatedAt   time.Time `json:"createdAt"`
-	UpdatedAt   time.Time `json:"updatedAt"`
+	ID                      string     `json:"id"`
+	TenantID                string     `json:"tenantId"`
+	Name                    string     `json:"name"`
+	Email                   string     `json:"email,omitempty"`
+	Phone                   string     `json:"phone,omitempty"`
+	NationalID              string     `json:"nationalId,omitempty"`
+	LicenseNo               string     `json:"licenseNo,omitempty"`
+	DocsNotes               string     `json:"docsNotes,omitempty"`
+	Blacklisted             bool       `json:"blacklisted"`
+	Notes                   string     `json:"notes,omitempty"`
+	ReviewCount             int        `json:"reviewCount"`
+	CompletedAgreementCount int        `json:"completedAgreementCount"`
+	AvgPunctuality          *float64   `json:"avgPunctuality,omitempty"`
+	AvgCleanliness          *float64   `json:"avgCleanliness,omitempty"`
+	AvgCommunication        *float64   `json:"avgCommunication,omitempty"`
+	AvgVehicleRespect       *float64   `json:"avgVehicleRespect,omitempty"`
+	AvgOverall              *float64   `json:"avgOverall,omitempty"`
+	RatingUpdatedAt         *time.Time `json:"ratingUpdatedAt,omitempty"`
+	CreatedAt               time.Time  `json:"createdAt"`
+	UpdatedAt               time.Time  `json:"updatedAt"`
 }
 
 // RatePlan prices a rental agreement.
@@ -122,18 +154,18 @@ type OverdueAgreement struct {
 
 // VehicleBlock reserves a vehicle window for availability.
 type VehicleBlock struct {
-	ID               string    `json:"id"`
-	TenantID         string    `json:"tenantId"`
-	VehicleID        string    `json:"vehicleId"`
-	AgreementID      string    `json:"agreementId,omitempty"`
-	Kind             string    `json:"kind"`
-	StartAt          time.Time `json:"startAt"`
-	EndAt            time.Time `json:"endAt"`
-	Notes            string    `json:"notes,omitempty"`
-	CreatedAt        time.Time `json:"createdAt"`
-	CustomerID       string    `json:"customerId,omitempty"`
-	CustomerName     string    `json:"customerName,omitempty"`
-	AgreementStatus  string    `json:"agreementStatus,omitempty"`
+	ID              string    `json:"id"`
+	TenantID        string    `json:"tenantId"`
+	VehicleID       string    `json:"vehicleId"`
+	AgreementID     string    `json:"agreementId,omitempty"`
+	Kind            string    `json:"kind"`
+	StartAt         time.Time `json:"startAt"`
+	EndAt           time.Time `json:"endAt"`
+	Notes           string    `json:"notes,omitempty"`
+	CreatedAt       time.Time `json:"createdAt"`
+	CustomerID      string    `json:"customerId,omitempty"`
+	CustomerName    string    `json:"customerName,omitempty"`
+	AgreementStatus string    `json:"agreementStatus,omitempty"`
 }
 
 type CreateBlockInput struct {
@@ -305,6 +337,8 @@ type Return struct {
 	ReturnedAt   time.Time      `json:"returnedAt"`
 	OdoKm        *float64       `json:"odoKm,omitempty"`
 	FuelLevel    string         `json:"fuelLevel,omitempty"`
+	DamageStatus string         `json:"damageStatus,omitempty"`
+	DamageNotes  string         `json:"damageNotes,omitempty"`
 	PhotoKeys    []string       `json:"photoKeys,omitempty"`
 	SignatureKey string         `json:"signatureKey,omitempty"`
 	Checklist    map[string]any `json:"checklist,omitempty"`
@@ -401,6 +435,8 @@ type ReturnInput struct {
 	ReturnedAt   *time.Time     `json:"returnedAt"`
 	OdoKm        *float64       `json:"odoKm"`
 	FuelLevel    string         `json:"fuelLevel"`
+	DamageStatus string         `json:"damageStatus"`
+	DamageNotes  string         `json:"damageNotes"`
 	PhotoKeys    []string       `json:"photoKeys"`
 	SignatureKey string         `json:"signatureKey"`
 	Checklist    map[string]any `json:"checklist"`
@@ -418,6 +454,87 @@ type CreateDamageInput struct {
 	Currency   string           `json:"currency"`
 	Notes      string           `json:"notes"`
 	ReportedAt *time.Time       `json:"reportedAt"`
+}
+
+// RenterReview is an operator rating of a renter after a completed agreement.
+type RenterReview struct {
+	ID             string    `json:"id"`
+	TenantID       string    `json:"tenantId"`
+	AgreementID    string    `json:"agreementId"`
+	CustomerID     string    `json:"customerId"`
+	VehicleID      string    `json:"vehicleId,omitempty"`
+	Punctuality    int       `json:"punctuality"`
+	Cleanliness    int       `json:"cleanliness"`
+	Communication  int       `json:"communication"`
+	VehicleRespect int       `json:"vehicleRespect"`
+	Comment        string    `json:"comment,omitempty"`
+	OverallScore   float64   `json:"overallScore"`
+	CreatedBy      string    `json:"createdBy,omitempty"`
+	Visibility     string    `json:"visibility"`
+	CreatedAt      time.Time `json:"createdAt"`
+}
+
+type CreateRenterReviewInput struct {
+	Punctuality    int    `json:"punctuality"`
+	Cleanliness    int    `json:"cleanliness"`
+	Communication  int    `json:"communication"`
+	VehicleRespect int    `json:"vehicleRespect"`
+	Comment        string `json:"comment"`
+}
+
+type CustomerStats struct {
+	ReviewCount             int      `json:"reviewCount"`
+	CompletedAgreementCount int      `json:"completedAgreementCount"`
+	AvgPunctuality          *float64 `json:"avgPunctuality,omitempty"`
+	AvgCleanliness          *float64 `json:"avgCleanliness,omitempty"`
+	AvgCommunication        *float64 `json:"avgCommunication,omitempty"`
+	AvgVehicleRespect       *float64 `json:"avgVehicleRespect,omitempty"`
+	AvgOverall              *float64 `json:"avgOverall,omitempty"`
+}
+
+type HistoryAgreement struct {
+	ID        string     `json:"id"`
+	Status    string     `json:"status"`
+	VehicleID string     `json:"vehicleId,omitempty"`
+	StartAt   *time.Time `json:"startAt,omitempty"`
+	EndAt     *time.Time `json:"endAt,omitempty"`
+	HasReturn bool       `json:"hasReturn"`
+	HasReview bool       `json:"hasReview"`
+}
+
+type CustomerHistory struct {
+	Customer         Customer           `json:"customer"`
+	Stats            CustomerStats      `json:"stats"`
+	RecentAgreements []HistoryAgreement `json:"recentAgreements"`
+	RecentReviews    []RenterReview     `json:"recentReviews"`
+}
+
+type ReviewFlag struct {
+	ID         string     `json:"id"`
+	TenantID   string     `json:"tenantId"`
+	ReviewID   string     `json:"reviewId"`
+	Reason     string     `json:"reason"`
+	Notes      string     `json:"notes,omitempty"`
+	Status     string     `json:"status"`
+	CreatedBy  string     `json:"createdBy,omitempty"`
+	ResolvedBy string     `json:"resolvedBy,omitempty"`
+	ResolvedAt *time.Time `json:"resolvedAt,omitempty"`
+	CreatedAt  time.Time  `json:"createdAt"`
+}
+
+type FlagRenterReviewInput struct {
+	Reason string `json:"reason"`
+	Notes  string `json:"notes"`
+}
+
+type ResolveReviewFlagInput struct {
+	Status string `json:"status"` // resolved | dismissed
+	Notes  string `json:"notes"`
+}
+
+type ReviewFlagListFilter struct {
+	Status string
+	Limit  int
 }
 
 // UsageCharge is a draft billing line (CSV/export only — D8, no Stripe).
@@ -503,6 +620,7 @@ type Service interface {
 	GetCheckout(ctx context.Context, tenantID, agreementID string) (Checkout, error)
 	ReturnAgreement(ctx context.Context, tenantID, id, actorID string, in ReturnInput) (Return, error)
 	GetReturn(ctx context.Context, tenantID, agreementID string) (Return, error)
+	AppendReturnPhoto(ctx context.Context, tenantID, agreementID, key string) (Return, error)
 	ExtendAgreement(ctx context.Context, tenantID, id string, in ExtendInput) (Agreement, error)
 	CreateDamageReport(ctx context.Context, tenantID, agreementID, actorID string, in CreateDamageInput) (DamageReport, error)
 	ListDamageReports(ctx context.Context, tenantID, agreementID string) ([]DamageReport, error)
@@ -521,6 +639,15 @@ type Service interface {
 	GetStolenCase(ctx context.Context, tenantID, caseID string) (StolenCase, error)
 	ListStolenCases(ctx context.Context, tenantID string, f StolenListFilter) ([]StolenCase, error)
 	LinkStolenImmobilizeRequest(ctx context.Context, tenantID, caseID, immobilizeRequestID string) (StolenCase, error)
+
+	CreateRenterReview(ctx context.Context, tenantID, agreementID, actorID string, in CreateRenterReviewInput) (RenterReview, error)
+	GetRenterReview(ctx context.Context, tenantID, agreementID string) (RenterReview, error)
+	GetCustomerHistory(ctx context.Context, tenantID, customerID string, includeHidden bool) (CustomerHistory, error)
+	ListCustomerReviews(ctx context.Context, tenantID, customerID string, includeHidden bool, limit int) ([]RenterReview, error)
+	FlagRenterReview(ctx context.Context, tenantID, reviewID, actorID string, in FlagRenterReviewInput) (ReviewFlag, error)
+	ListReviewFlags(ctx context.Context, tenantID string, f ReviewFlagListFilter) ([]ReviewFlag, error)
+	ResolveReviewFlag(ctx context.Context, tenantID, flagID, actorID string, in ResolveReviewFlagInput) (ReviewFlag, error)
+	SetReviewVisibility(ctx context.Context, tenantID, reviewID, actorID, visibility string) (RenterReview, error)
 
 	// Attribution joins (read-time; do not rewrite telemetry).
 	FindAttributionByVehicle(ctx context.Context, tenantID, vehicleID string, asOf time.Time) (Attribution, bool, error)
@@ -598,6 +725,52 @@ func CanTransition(from, to string) bool {
 		return to == StatusClosed || to == StatusActive
 	default:
 		return false
+	}
+}
+
+// IsCompletedStatus reports whether the agreement has finished (returned or closed).
+func IsCompletedStatus(status string) bool {
+	return status == StatusReturned || status == StatusClosed
+}
+
+// ShouldIncrementCompleted is true when first entering a completed state.
+func ShouldIncrementCompleted(from, to string) bool {
+	return !IsCompletedStatus(from) && IsCompletedStatus(to)
+}
+
+// ValidRating reports whether n is in 1..5.
+func ValidRating(n int) bool {
+	return n >= 1 && n <= 5
+}
+
+// OverallScore is the arithmetic mean of the four category ratings, 2 decimal places.
+func OverallScore(punctuality, cleanliness, communication, vehicleRespect int) float64 {
+	avg := float64(punctuality+cleanliness+communication+vehicleRespect) / 4
+	return math.Round(avg*100) / 100
+}
+
+// NormalizeDamageStatus returns none/minor/major, or empty if invalid.
+func NormalizeDamageStatus(s string) string {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "", DamageNone:
+		return DamageNone
+	case DamageMinor, DamageMajor:
+		return strings.ToLower(strings.TrimSpace(s))
+	default:
+		return ""
+	}
+}
+
+// StatsFromCustomer copies denormalized rating fields onto CustomerStats.
+func StatsFromCustomer(c Customer) CustomerStats {
+	return CustomerStats{
+		ReviewCount:             c.ReviewCount,
+		CompletedAgreementCount: c.CompletedAgreementCount,
+		AvgPunctuality:          c.AvgPunctuality,
+		AvgCleanliness:          c.AvgCleanliness,
+		AvgCommunication:        c.AvgCommunication,
+		AvgVehicleRespect:       c.AvgVehicleRespect,
+		AvgOverall:              c.AvgOverall,
 	}
 }
 

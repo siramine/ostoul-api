@@ -154,6 +154,9 @@ func (s *Service) ResolveStolen(ctx context.Context, tenantID, caseID, actorID s
 	if err != nil {
 		return rental.StolenCase{}, err
 	}
+	if err := incrementCompletedCountTx(ctx, tx, tenantID, c.CustomerID, rental.StatusStolen, nextStatus); err != nil {
+		return rental.StolenCase{}, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return rental.StolenCase{}, err
 	}

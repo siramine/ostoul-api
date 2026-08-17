@@ -353,8 +353,18 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | POST | `/rental/agreements/{id}/reserve\|activate\|cancel\|close` | implemented | Reserve creates vehicle block; conflict → 409 |
 | POST | `/rental/agreements/{id}/checkout` | implemented | R2; reserved/active → active; emits `rental.checked_out` |
 | GET | `/rental/agreements/{id}/checkout` | implemented | |
-| POST | `/rental/agreements/{id}/return` | implemented | active → returned; emits `rental.returned` |
+| POST | `/rental/agreements/{id}/return` | implemented | active → returned; `damageStatus`/`damageNotes`; emits `rental.returned` |
 | GET | `/rental/agreements/{id}/return` | implemented | |
+| POST | `/rental/agreements/{id}/return/photos` | implemented | Multipart `file`; returns `{key}` before return or appends (max 8) |
+| GET | `/rental/agreements/{id}/return/photos/{idx}` | implemented | Stream return photo by index |
+| POST | `/rental/agreements/{id}/renter-review` | implemented | Once per returned/closed agreement; emits `rental.renter_reviewed` |
+| GET | `/rental/agreements/{id}/renter-review` | implemented | Hidden reviews 404 for non-admin |
+| GET | `/rental/customers/{id}/history` | implemented | Aggregates + recent agreements/reviews |
+| GET | `/rental/customers/{id}/reviews` | implemented | Paginated via `limit` |
+| POST | `/rental/renter-reviews/{id}/flags` | implemented | Write; emits `rental.renter_review_flagged` |
+| GET | `/rental/renter-reviews/flags` | implemented | Admin; `?status=` |
+| POST | `/rental/renter-reviews/flags/{id}/resolve` | implemented | Admin |
+| POST | `/rental/renter-reviews/{id}/visibility` | implemented | Admin hide/unhide |
 | POST | `/rental/agreements/{id}/extend` | implemented | Extend endAt + block; conflict → 409 |
 | GET/POST | `/rental/agreements/{id}/damage` | implemented | Checklist + cost lines; emits `rental.damage_reported` |
 | GET | `/rental/agreements/{id}/breaches` | implemented | R3 limit breaches (mileage / geofence / region / overdue) |

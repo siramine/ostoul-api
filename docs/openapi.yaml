@@ -4936,6 +4936,8 @@ paths:
                 returnedAt: { type: string, format: date-time }
                 odoKm: { type: number }
                 fuelLevel: { type: string }
+                damageStatus: { type: string, enum: [none, minor, major] }
+                damageNotes: { type: string }
                 photoKeys: { type: array, items: { type: string } }
                 signatureKey: { type: string }
                 checklist: { type: object, additionalProperties: true }
@@ -4947,6 +4949,209 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RentalReturn'
+
+  /rental/agreements/{id}/return/photos:
+    post:
+      operationId: uploadRentalReturnPhoto
+      tags: [Rental]
+      summary: Upload a return-condition photo
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '201':
+          description: Storage key (and updated return when one exists)
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /rental/agreements/{id}/return/photos/{idx}:
+    get:
+      operationId: getRentalReturnPhoto
+      tags: [Rental]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: idx
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Image bytes
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /rental/agreements/{id}/renter-review:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getRentalRenterReview
+      tags: [Rental]
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Review
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalRenterReview'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: createRentalRenterReview
+      tags: [Rental]
+      summary: Review renter after return or close (once)
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [punctuality, cleanliness, communication, vehicleRespect]
+              properties:
+                punctuality: { type: integer, minimum: 1, maximum: 5 }
+                cleanliness: { type: integer, minimum: 1, maximum: 5 }
+                communication: { type: integer, minimum: 1, maximum: 5 }
+                vehicleRespect: { type: integer, minimum: 1, maximum: 5 }
+                comment: { type: string }
+      responses:
+        '201':
+          description: Review created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalRenterReview'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /rental/customers/{id}/history:
+    get:
+      operationId: getRentalCustomerHistory
+      tags: [Rental]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Renter history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalCustomerHistory'
+  /rental/customers/{id}/reviews:
+    get:
+      operationId: listRentalCustomerReviews
+      tags: [Rental]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Reviews
+  /rental/renter-reviews/flags:
+    get:
+      operationId: listRentalReviewFlags
+      tags: [Rental]
+      summary: Admin moderation queue
+      x-ostoul-status: implemented
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Flags
+  /rental/renter-reviews/{id}/flags:
+    post:
+      operationId: flagRentalRenterReview
+      tags: [Rental]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string }
+                notes: { type: string }
+      responses:
+        '201':
+          description: Flag created
+  /rental/renter-reviews/flags/{id}/resolve:
+    post:
+      operationId: resolveRentalReviewFlag
+      tags: [Rental]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string, enum: [resolved, dismissed] }
+                notes: { type: string }
+      responses:
+        '200':
+          description: Flag resolved
+  /rental/renter-reviews/{id}/visibility:
+    post:
+      operationId: setRentalRenterReviewVisibility
+      tags: [Rental]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [visibility]
+              properties:
+                visibility: { type: string, enum: [visible, hidden] }
+      responses:
+        '200':
+          description: Review visibility updated
 
   /rental/agreements/{id}/extend:
     post:
@@ -12452,6 +12657,13 @@ components:
         docsNotes: { type: string }
         blacklisted: { type: boolean }
         notes: { type: string }
+        reviewCount: { type: integer }
+        completedAgreementCount: { type: integer }
+        avgPunctuality: { type: number }
+        avgCleanliness: { type: number }
+        avgCommunication: { type: number }
+        avgVehicleRespect: { type: number }
+        avgOverall: { type: number }
 
     SchoolStudent:
       type: object
@@ -13312,10 +13524,61 @@ components:
         returnedAt: { type: string, format: date-time }
         odoKm: { type: number }
         fuelLevel: { type: string }
+        damageStatus: { type: string, enum: [none, minor, major] }
+        damageNotes: { type: string }
         photoKeys: { type: array, items: { type: string } }
         signatureKey: { type: string }
         checklist: { type: object, additionalProperties: true }
         notes: { type: string }
+
+    RentalRenterReview:
+      type: object
+      required: [id, tenantId, agreementId, customerId, punctuality, cleanliness, communication, vehicleRespect, overallScore, visibility]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        agreementId: { type: string }
+        customerId: { type: string }
+        vehicleId: { type: string }
+        punctuality: { type: integer }
+        cleanliness: { type: integer }
+        communication: { type: integer }
+        vehicleRespect: { type: integer }
+        comment: { type: string }
+        overallScore: { type: number }
+        createdBy: { type: string }
+        visibility: { type: string, enum: [visible, hidden] }
+        createdAt: { type: string, format: date-time }
+
+    RentalCustomerHistory:
+      type: object
+      properties:
+        customer:
+          $ref: '#/components/schemas/RentalCustomer'
+        stats:
+          type: object
+          properties:
+            reviewCount: { type: integer }
+            completedAgreementCount: { type: integer }
+            avgPunctuality: { type: number }
+            avgCleanliness: { type: number }
+            avgCommunication: { type: number }
+            avgVehicleRespect: { type: number }
+            avgOverall: { type: number }
+        recentAgreements:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              status: { type: string }
+              vehicleId: { type: string }
+              hasReturn: { type: boolean }
+              hasReview: { type: boolean }
+        recentReviews:
+          type: array
+          items:
+            $ref: '#/components/schemas/RentalRenterReview'
 
     RentalDamageReport:
       type: object

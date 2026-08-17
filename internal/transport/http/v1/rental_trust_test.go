@@ -19,10 +19,13 @@ import (
 )
 
 type memRental struct {
-	mu         sync.Mutex
-	customers  map[string]map[string]rental.Customer
-	ratePlans  map[string]map[string]rental.RatePlan
-	agreements map[string]map[string]rental.Agreement
+	mu           sync.Mutex
+	customers    map[string]map[string]rental.Customer
+	ratePlans    map[string]map[string]rental.RatePlan
+	agreements   map[string]map[string]rental.Agreement
+	reviews      map[string]map[string]rental.RenterReview
+	reviewsByAgr map[string]map[string]string
+	flags        map[string]map[string]rental.ReviewFlag
 }
 
 func newMemRental() *memRental {
@@ -202,6 +205,9 @@ func (m *memRental) ReturnAgreement(context.Context, string, string, string, ren
 func (m *memRental) GetReturn(context.Context, string, string) (rental.Return, error) {
 	return rental.Return{}, apperr.NotFound("return")
 }
+func (m *memRental) AppendReturnPhoto(context.Context, string, string, string) (rental.Return, error) {
+	return rental.Return{}, apperr.NotFound("return")
+}
 func (m *memRental) ExtendAgreement(context.Context, string, string, rental.ExtendInput) (rental.Agreement, error) {
 	return rental.Agreement{}, apperr.Unavailable("not implemented")
 }
@@ -253,6 +259,205 @@ func (m *memRental) FindAttributionByVehicle(context.Context, string, string, ti
 func (m *memRental) FindAttributionByVehicles(context.Context, string, []rental.AttributionKey) (map[string]rental.Attribution, error) {
 	return map[string]rental.Attribution{}, nil
 }
+
+func (m *memRental) ensureReviews() {
+	if m.reviews == nil {
+		m.reviews = map[string]map[string]rental.RenterReview{}
+	}
+	if m.reviewsByAgr == nil {
+		m.reviewsByAgr = map[string]map[string]string{}
+	}
+	if m.flags == nil {
+		m.flags = map[string]map[string]rental.ReviewFlag{}
+	}
+}
+
+func (m *memRental) CreateRenterReview(_ context.Context, tenantID, agreementID, actorID string, in rental.CreateRenterReviewInput) (rental.RenterReview, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ensure(tenantID)
+	m.ensureReviews()
+	if !rental.ValidRating(in.Punctuality) || !rental.ValidRating(in.Cleanliness) ||
+		!rental.ValidRating(in.Communication) || !rental.ValidRating(in.VehicleRespect) {
+		return rental.RenterReview{}, apperr.Validation("rating must be 1–5")
+	}
+	a, ok := m.agreements[tenantID][agreementID]
+	if !ok {
+		return rental.RenterReview{}, apperr.NotFound("rental agreement")
+	}
+	if !rental.IsCompletedStatus(a.Status) {
+		return rental.RenterReview{}, apperr.Conflict("review allowed only after return or close")
+	}
+	if m.reviewsByAgr[tenantID] == nil {
+		m.reviewsByAgr[tenantID] = map[string]string{}
+	}
+	if _, exists := m.reviewsByAgr[tenantID][agreementID]; exists {
+		return rental.RenterReview{}, apperr.Conflict("review already exists")
+	}
+	rev := rental.RenterReview{
+		ID: ids.New("rrv"), TenantID: tenantID, AgreementID: agreementID,
+		CustomerID: a.CustomerID, VehicleID: a.VehicleID,
+		Punctuality: in.Punctuality, Cleanliness: in.Cleanliness,
+		Communication: in.Communication, VehicleRespect: in.VehicleRespect,
+		Comment:      strings.TrimSpace(in.Comment),
+		OverallScore: rental.OverallScore(in.Punctuality, in.Cleanliness, in.Communication, in.VehicleRespect),
+		CreatedBy:    actorID, Visibility: rental.ReviewVisible, CreatedAt: time.Now().UTC(),
+	}
+	if m.reviews[tenantID] == nil {
+		m.reviews[tenantID] = map[string]rental.RenterReview{}
+	}
+	m.reviews[tenantID][rev.ID] = rev
+	m.reviewsByAgr[tenantID][agreementID] = rev.ID
+	m.recomputeCustomerLocked(tenantID, a.CustomerID)
+	return rev, nil
+}
+
+func (m *memRental) GetRenterReview(_ context.Context, tenantID, agreementID string) (rental.RenterReview, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ensureReviews()
+	id, ok := m.reviewsByAgr[tenantID][agreementID]
+	if !ok {
+		return rental.RenterReview{}, apperr.NotFound("rental_renter_review")
+	}
+	return m.reviews[tenantID][id], nil
+}
+
+func (m *memRental) GetCustomerHistory(ctx context.Context, tenantID, customerID string, includeHidden bool) (rental.CustomerHistory, error) {
+	c, err := m.GetCustomer(ctx, tenantID, customerID)
+	if err != nil {
+		return rental.CustomerHistory{}, err
+	}
+	reviews, err := m.ListCustomerReviews(ctx, tenantID, customerID, includeHidden, 50)
+	if err != nil {
+		return rental.CustomerHistory{}, err
+	}
+	return rental.CustomerHistory{Customer: c, Stats: rental.StatsFromCustomer(c), RecentReviews: reviews}, nil
+}
+
+func (m *memRental) ListCustomerReviews(_ context.Context, tenantID, customerID string, includeHidden bool, _ int) ([]rental.RenterReview, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ensureReviews()
+	out := make([]rental.RenterReview, 0)
+	for _, rev := range m.reviews[tenantID] {
+		if rev.CustomerID != customerID {
+			continue
+		}
+		if !includeHidden && rev.Visibility == rental.ReviewHidden {
+			continue
+		}
+		out = append(out, rev)
+	}
+	return out, nil
+}
+
+func (m *memRental) FlagRenterReview(_ context.Context, tenantID, reviewID, actorID string, in rental.FlagRenterReviewInput) (rental.ReviewFlag, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ensureReviews()
+	if strings.TrimSpace(in.Reason) == "" {
+		return rental.ReviewFlag{}, apperr.Validation("reason required")
+	}
+	if _, ok := m.reviews[tenantID][reviewID]; !ok {
+		return rental.ReviewFlag{}, apperr.NotFound("rental_renter_review")
+	}
+	if m.flags[tenantID] == nil {
+		m.flags[tenantID] = map[string]rental.ReviewFlag{}
+	}
+	f := rental.ReviewFlag{
+		ID: ids.New("rrf"), TenantID: tenantID, ReviewID: reviewID,
+		Reason: strings.TrimSpace(in.Reason), Notes: strings.TrimSpace(in.Notes),
+		Status: rental.FlagOpen, CreatedBy: actorID, CreatedAt: time.Now().UTC(),
+	}
+	m.flags[tenantID][f.ID] = f
+	return f, nil
+}
+
+func (m *memRental) ListReviewFlags(_ context.Context, tenantID string, f rental.ReviewFlagListFilter) ([]rental.ReviewFlag, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ensureReviews()
+	out := make([]rental.ReviewFlag, 0)
+	for _, item := range m.flags[tenantID] {
+		if f.Status != "" && item.Status != f.Status {
+			continue
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+func (m *memRental) ResolveReviewFlag(_ context.Context, tenantID, flagID, actorID string, in rental.ResolveReviewFlagInput) (rental.ReviewFlag, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ensureReviews()
+	item, ok := m.flags[tenantID][flagID]
+	if !ok {
+		return rental.ReviewFlag{}, apperr.NotFound("rental_renter_review_flag")
+	}
+	st := strings.TrimSpace(in.Status)
+	if st == "" {
+		st = rental.FlagResolved
+	}
+	item.Status = st
+	item.ResolvedBy = actorID
+	now := time.Now().UTC()
+	item.ResolvedAt = &now
+	m.flags[tenantID][flagID] = item
+	return item, nil
+}
+
+func (m *memRental) SetReviewVisibility(_ context.Context, tenantID, reviewID, _ string, visibility string) (rental.RenterReview, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ensureReviews()
+	rev, ok := m.reviews[tenantID][reviewID]
+	if !ok {
+		return rental.RenterReview{}, apperr.NotFound("rental_renter_review")
+	}
+	if visibility != rental.ReviewVisible && visibility != rental.ReviewHidden {
+		return rental.RenterReview{}, apperr.Validation("visibility must be visible or hidden")
+	}
+	rev.Visibility = visibility
+	m.reviews[tenantID][reviewID] = rev
+	m.recomputeCustomerLocked(tenantID, rev.CustomerID)
+	return rev, nil
+}
+
+func (m *memRental) recomputeCustomerLocked(tenantID, customerID string) {
+	c, ok := m.customers[tenantID][customerID]
+	if !ok {
+		return
+	}
+	var n, sumP, sumC, sumCo, sumV int
+	var sumO float64
+	for _, rev := range m.reviews[tenantID] {
+		if rev.CustomerID != customerID || rev.Visibility != rental.ReviewVisible {
+			continue
+		}
+		n++
+		sumP += rev.Punctuality
+		sumC += rev.Cleanliness
+		sumCo += rev.Communication
+		sumV += rev.VehicleRespect
+		sumO += rev.OverallScore
+	}
+	c.ReviewCount = n
+	if n == 0 {
+		c.AvgPunctuality, c.AvgCleanliness, c.AvgCommunication, c.AvgVehicleRespect, c.AvgOverall = nil, nil, nil, nil, nil
+	} else {
+		p := float64(sumP) / float64(n)
+		cl := float64(sumC) / float64(n)
+		co := float64(sumCo) / float64(n)
+		v := float64(sumV) / float64(n)
+		o := sumO / float64(n)
+		c.AvgPunctuality, c.AvgCleanliness, c.AvgCommunication, c.AvgVehicleRespect, c.AvgOverall = &p, &cl, &co, &v, &o
+	}
+	m.customers[tenantID][customerID] = c
+}
+
+var _ rental.Service = (*memRental)(nil)
 
 type memImmobilize struct {
 	mu       sync.Mutex
@@ -462,6 +667,161 @@ func TestRentalTrustGates(t *testing.T) {
 		hEnt.ServeHTTP(rec, req)
 		if rec.Code != http.StatusNotFound {
 			t.Fatalf("expected 404, got %d body %s", rec.Code, rec.Body.String())
+		}
+	})
+}
+
+func TestRenterReviewTrustGates(t *testing.T) {
+	jwt := auth.NewJWTManager("rental-review-secret", time.Hour)
+	tokPro, err := jwt.Sign(auth.Principal{
+		UserID: "user_a", TenantID: "org_a", Email: "a@example.com", Roles: []string{"Admin"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokViewer, err := jwt.Sign(auth.Principal{
+		UserID: "user_v", TenantID: "org_a", Email: "v@example.com", Roles: []string{"Viewer"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokWriter, err := jwt.Sign(auth.Principal{
+		UserID: "user_d", TenantID: "org_a", Email: "d@example.com", Roles: []string{"Dispatcher"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	membership := memMembership{roles: map[string]map[string]string{
+		"user_a": {"org_a": "Admin"},
+		"user_v": {"org_a": "Viewer"},
+		"user_d": {"org_a": "Dispatcher"},
+	}}
+	svc := newMemRental()
+	svc.ensure("org_a")
+	svc.customers["org_a"]["rcu_1"] = rental.Customer{ID: "rcu_1", TenantID: "org_a", Name: "Alice"}
+	svc.agreements["org_a"]["rag_draft"] = rental.Agreement{
+		ID: "rag_draft", TenantID: "org_a", CustomerID: "rcu_1", Status: rental.StatusDraft,
+	}
+	svc.agreements["org_a"]["rag_done"] = rental.Agreement{
+		ID: "rag_done", TenantID: "org_a", CustomerID: "rcu_1", VehicleID: "veh_1", Status: rental.StatusReturned,
+	}
+	h := v1.NewHandler(v1.Dependencies{
+		Auth: jwt, Membership: membership,
+		Billing: planBilling{planByTenant: map[string]string{"org_a": "professional"}},
+		Rental:  svc,
+	})
+	body := `{"punctuality":5,"cleanliness":4,"communication":5,"vehicleRespect":3,"comment":"ok"}`
+
+	t.Run("draft agreement conflict", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/rental/agreements/rag_draft/renter-review", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+tokPro.AccessToken)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("expected 409, got %d body %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("viewer cannot create", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/rental/agreements/rag_done/renter-review", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+tokViewer.AccessToken)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("expected 403, got %d body %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	var created rental.RenterReview
+	t.Run("create once", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/rental/agreements/rag_done/renter-review", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+tokPro.AccessToken)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("expected 201, got %d body %s", rec.Code, rec.Body.String())
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+			t.Fatal(err)
+		}
+		if created.OverallScore != 4.25 {
+			t.Fatalf("overallScore: got %v want 4.25", created.OverallScore)
+		}
+	})
+
+	t.Run("duplicate conflict", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/rental/agreements/rag_done/renter-review", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+tokPro.AccessToken)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("expected 409, got %d body %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("history visible", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/rental/customers/rcu_1/history", nil)
+		req.Header.Set("Authorization", "Bearer "+tokViewer.AccessToken)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d body %s", rec.Code, rec.Body.String())
+		}
+		var hist rental.CustomerHistory
+		if err := json.Unmarshal(rec.Body.Bytes(), &hist); err != nil {
+			t.Fatal(err)
+		}
+		if hist.Stats.ReviewCount != 1 {
+			t.Fatalf("reviewCount: got %d want 1", hist.Stats.ReviewCount)
+		}
+	})
+
+	t.Run("dispatcher can flag, not hide", func(t *testing.T) {
+		flagBody := `{"reason":"inaccurate"}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/rental/renter-reviews/"+created.ID+"/flags", strings.NewReader(flagBody))
+		req.Header.Set("Authorization", "Bearer "+tokWriter.AccessToken)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("flag: expected 201, got %d body %s", rec.Code, rec.Body.String())
+		}
+		req = httptest.NewRequest(http.MethodPost, "/api/v1/rental/renter-reviews/"+created.ID+"/visibility", strings.NewReader(`{"visibility":"hidden"}`))
+		req.Header.Set("Authorization", "Bearer "+tokWriter.AccessToken)
+		req.Header.Set("Content-Type", "application/json")
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("hide: expected 403, got %d body %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("admin hide", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/rental/renter-reviews/"+created.ID+"/visibility", strings.NewReader(`{"visibility":"hidden"}`))
+		req.Header.Set("Authorization", "Bearer "+tokPro.AccessToken)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d body %s", rec.Code, rec.Body.String())
+		}
+		req = httptest.NewRequest(http.MethodGet, "/api/v1/rental/agreements/rag_done/renter-review", nil)
+		req.Header.Set("Authorization", "Bearer "+tokViewer.AccessToken)
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("hidden from viewer: expected 404, got %d", rec.Code)
+		}
+		req = httptest.NewRequest(http.MethodGet, "/api/v1/rental/agreements/rag_done/renter-review", nil)
+		req.Header.Set("Authorization", "Bearer "+tokPro.AccessToken)
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("admin can read hidden: expected 200, got %d", rec.Code)
 		}
 	})
 }
