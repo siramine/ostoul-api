@@ -2,7 +2,7 @@
 
 Living backlog for **ostoul-api** + **ostoul-web**. One source of truth; update statuses in place as work lands.
 
-Related: [architecture](architecture.md) · [events](events.md) · [features](features/) · [openapi](openapi.yaml) · [implementation-plan](implementation-plan.md) · [go-live plan](go-live-plan.md) · [go-live feature gaps](go-live-feature-gaps.md) · [commercial expansion](commercial-expansion-plan.md) · **[ops CRUD expansion](ops-crud-commercial-expansion.md)** (high commercial value, no event/sensor engine) · **[incomplete-present closure](incomplete-present-closure-plan.md)** (auth/session, MFA, scoring, fuel probes, PWA, entitlements, …) · **[UI enhancement](ui-enhancement-plan.md)** (nav IA, phone shell, Overview/Jobs honesty, driver persona) · [competitive assessment](competitive-assessment.md) · web `src/lib/api/client.ts`
+Related: [architecture](architecture.md) · [events](events.md) · [features](features/) · [openapi](openapi.yaml) · [implementation-plan](implementation-plan.md) · [go-live plan](go-live-plan.md) · [go-live feature gaps](go-live-feature-gaps.md) · [commercial expansion](commercial-expansion-plan.md) · **[ops CRUD expansion](ops-crud-commercial-expansion.md)** (high commercial value, no event/sensor engine) · **[incomplete-present closure](incomplete-present-closure-plan.md)** (auth/session, MFA, scoring, fuel probes, PWA, entitlements, …) · **[UI enhancement](ui-enhancement-plan.md)** (nav IA, phone shell, Overview/Jobs honesty, driver persona) · **[mobile four apps](mobile-four-apps-implementation-plan.md)** (Fleet · Driver · Guardian · Installer) · [competitive assessment](competitive-assessment.md) · web `src/lib/api/client.ts`
 
 ## How to use
 

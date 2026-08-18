@@ -2,7 +2,7 @@
 
 Every product capability starts as a document in `docs/features/`.
 
-**Planned multi-epic tracks:** [ops-crud-commercial-expansion.md](../ops-crud-commercial-expansion.md) (O1–O11 done — **Event changes: None**; O12 optional registry), [o12-verticals-implementation-plan.md](../o12-verticals-implementation-plan.md) (full rental + school, **includes events**; school driver/parent mobile APIs), [o13-verticals-implementation-plan.md](../o13-verticals-implementation-plan.md) (cold-chain, construction, waste, field-service — **planned**), [osrm-integration-plan.md](../osrm-integration-plan.md) (OSRM road ETAs/paths — **R4 done**), [commercial-expansion-plan.md](../commercial-expansion-plan.md).
+**Planned multi-epic tracks:** [ops-crud-commercial-expansion.md](../ops-crud-commercial-expansion.md) (O1–O11 done — **Event changes: None**; O12 optional registry), [o12-verticals-implementation-plan.md](../o12-verticals-implementation-plan.md) (full rental + school, **includes events**; school driver/parent mobile APIs), [o13-verticals-implementation-plan.md](../o13-verticals-implementation-plan.md) (cold-chain, construction, waste, field-service — **planned**), [osrm-integration-plan.md](../osrm-integration-plan.md) (OSRM road ETAs/paths — **R4 done**), [commercial-expansion-plan.md](../commercial-expansion-plan.md), **[mobile four apps](../mobile-four-apps-implementation-plan.md)** (Fleet Manager · Driver · Guardian · Installer — **approved 2026-08-18**).
 
 **O12 feature docs (F0):** [vehicle-rental.md](vehicle-rental.md), [school-transport.md](school-transport.md), [remote-immobilization.md](remote-immobilization.md), [school-mobile-apps.md](school-mobile-apps.md).
 
