@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ostoul/ostoul-api/internal/simday/telemetry"
+	"github.com/ostoul/ostoul-api/internal/simfixture"
 )
 
 func (d *Day) packDispatch(ctx context.Context) error {
@@ -47,7 +48,7 @@ func (d *Day) packDispatch(ctx context.Context) error {
 	}
 
 	status, err = disp.LogJSON(ctx, "assignJob", "POST", "/api/v1/jobs/"+created.ID+"/assign", map[string]string{
-		"vehicleId": "seed_veh_1",
+		"vehicleId": simfixture.VehDispatch,
 		"driverId":  "seed_drv_1",
 	}, &created)
 	if err != nil || status >= 300 {
@@ -69,7 +70,7 @@ func (d *Day) packDispatch(ctx context.Context) error {
 	for _, st := range created.Stops {
 		waypoints = append(waypoints, telemetry.LatLng{Lat: st.Lat, Lng: st.Lng})
 	}
-	d.Tel.SetMission("seed_veh_1", &telemetry.Mission{Waypoints: waypoints, DwellSec: 25})
+	d.Tel.SetMission(simfixture.VehDispatch, &telemetry.Mission{Waypoints: waypoints, DwellSec: 25})
 
 	// Wait for vehicle to approach first stop, then driver arrive/complete.
 	if err := Sleep(ctx, 45*time.Second); err != nil {
@@ -95,6 +96,6 @@ func (d *Day) packDispatch(ctx context.Context) error {
 	_, _ = drv.LogJSON(ctx, "completeJob", "POST", "/api/v1/jobs/"+created.ID+"/status", map[string]string{
 		"status": "completed",
 	}, nil)
-	d.Tel.ClearMission("seed_veh_1")
+	d.Tel.ClearMission(simfixture.VehDispatch)
 	return nil
 }

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ostoul/ostoul-api/internal/simday/telemetry"
+	"github.com/ostoul/ostoul-api/internal/simfixture"
 )
 
 func (d *Day) packSchool(ctx context.Context) error {
@@ -42,7 +43,7 @@ func (d *Day) packSchool(ctx context.Context) error {
 	runID := run.ID
 	vehID := run.VehicleID
 	if vehID == "" {
-		vehID = "seed_veh_1"
+		vehID = simfixture.VehSchoolMorning
 	}
 
 	status, _ = drv.LogJSON(ctx, "schoolStart", "POST", "/api/v1/school/driver/runs/"+runID+"/start", map[string]any{}, nil)

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ostoul/ostoul-api/internal/simday/telemetry"
+	"github.com/ostoul/ostoul-api/internal/simfixture"
 )
 
 func (d *Day) packCold(ctx context.Context) error {
@@ -30,7 +31,8 @@ func (d *Day) packCold(ctx context.Context) error {
 		"notes":        "simday cold-chain excursion",
 		"branchId":     "seed_br_casa",
 		"stops": []map[string]any{
-			{"kind": "pickup", "address": "Casablanca DC cold dock", "lat": PlaceCasaDC[0], "lng": PlaceCasaDC[1]},
+			{"kind": "pickup", "address": "Kenitra cold depot", "lat": PlaceKenitra[0], "lng": PlaceKenitra[1]},
+			{"kind": "pickup", "address": "Rabat Agdal cross-dock", "lat": PlaceRabat[0], "lng": PlaceRabat[1]},
 			{"kind": "delivery", "address": "Californie cold aisle", "lat": PlaceCalifornie[0], "lng": PlaceCalifornie[1]},
 		},
 	}, &created)
@@ -43,18 +45,22 @@ func (d *Day) packCold(ctx context.Context) error {
 	}, nil)
 
 	_, _ = disp.LogJSON(ctx, "assignCold", "POST", "/api/v1/jobs/"+created.ID+"/assign", map[string]string{
-		"vehicleId": "seed_veh_2",
+		"vehicleId": simfixture.VehColdChilled,
 		"driverId":  "seed_drv_2",
 	}, &created)
 	_, _ = disp.LogJSON(ctx, "startCold", "POST", "/api/v1/jobs/"+created.ID+"/status", map[string]string{
 		"status": "in_progress",
 	}, &created)
 
-	wps := []telemetry.LatLng{{Lat: PlaceCasaDC[0], Lng: PlaceCasaDC[1]}, {Lat: PlaceCalifornie[0], Lng: PlaceCalifornie[1]}}
-	d.Tel.SetMission("seed_veh_2", &telemetry.Mission{Waypoints: wps, DwellSec: 30, Excursion: true})
+	wps := []telemetry.LatLng{
+		{Lat: PlaceKenitra[0], Lng: PlaceKenitra[1]},
+		{Lat: PlaceRabat[0], Lng: PlaceRabat[1]},
+		{Lat: PlaceCalifornie[0], Lng: PlaceCalifornie[1]},
+	}
+	d.Tel.SetMission(simfixture.VehColdChilled, &telemetry.Mission{Waypoints: wps, DwellSec: 30, Excursion: true})
 
 	_ = Sleep(ctx, 90*time.Second)
-	_, _ = disp.LogJSON(ctx, "coldLive", "GET", "/api/v1/cold-chain/live?vehicleId=seed_veh_2", nil, nil)
+	_, _ = disp.LogJSON(ctx, "coldLive", "GET", "/api/v1/cold-chain/live?vehicleId="+simfixture.VehColdChilled, nil, nil)
 	_, _ = disp.LogJSON(ctx, "alerts", "GET", "/api/v1/alerts?limit=20", nil, nil)
 
 	if len(created.Stops) >= 2 {
@@ -71,6 +77,6 @@ func (d *Day) packCold(ctx context.Context) error {
 	_, _ = drv.LogJSON(ctx, "completeColdJob", "POST", "/api/v1/jobs/"+created.ID+"/status", map[string]string{
 		"status": "completed",
 	}, nil)
-	d.Tel.ClearMission("seed_veh_2")
+	d.Tel.ClearMission(simfixture.VehColdChilled)
 	return nil
 }

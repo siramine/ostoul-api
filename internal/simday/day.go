@@ -85,6 +85,7 @@ var (
 	PlaceCalifornie = simfixture.PlaceMarjaneCalifornie
 	PlaceSidi       = simfixture.PlaceSidiMaarouf
 	PlaceRabat      = simfixture.PlaceRabatAgdal
+	PlaceKenitra    = simfixture.PlaceKenitra
 	PlaceAnfa       = simfixture.PlaceAnfa
 	PlaceSchool     = simfixture.PlaceSchoolGate
 	PlaceCasaCentre = simfixture.PlaceCasaCentre

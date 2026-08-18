@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ostoul/ostoul-api/internal/routing"
+	"github.com/ostoul/ostoul-api/internal/simfixture"
 )
 
 // Morocco hubs used as OD waypoints for background road-following.
@@ -102,10 +103,11 @@ func pickDestination(d *Device, from LatLng) LatLng {
 	if m := d.snapshotMission(); m != nil && m.WaypointIdx < len(m.Waypoints) {
 		return m.Waypoints[m.WaypointIdx]
 	}
+	hubs := hubPoolForDevice(d)
 	h := fnv32(fmt.Sprintf("%s:%s:%d", d.VehicleID, d.OstoulDeviceID, d.PosSeq))
-	n := len(moroccoHubs)
+	n := len(hubs)
 	for i := 0; i < n; i++ {
-		cand := moroccoHubs[int(h+uint32(i))%n]
+		cand := hubs[int(h+uint32(i))%n]
 		if haversineKm(from, cand) >= 5 {
 			return cand
 		}
@@ -114,6 +116,15 @@ func pickDestination(d *Device, from LatLng) LatLng {
 	dist := 8 + float64((h>>16)%18)
 	lat, lng := destination(from.Lat, from.Lng, br, dist)
 	return LatLng{Lat: lat, Lng: lng}
+}
+
+func hubPoolForDevice(d *Device) []LatLng {
+	raw := simfixture.HubPoolForVertical(d.Vertical)
+	out := make([]LatLng, len(raw))
+	for i, p := range raw {
+		out[i] = LatLng{Lat: p[0], Lng: p[1]}
+	}
+	return out
 }
 
 func (d *Device) stepAlongRoute(distKm float64) bool {

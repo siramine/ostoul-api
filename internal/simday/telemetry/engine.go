@@ -190,17 +190,19 @@ func loadDevices(ctx context.Context, pool *pgxpool.Pool) ([]*Device, error) {
 		SELECT d.id, COALESCE(d.vehicle_id, ''), COALESCE(v.plate, ''),
 		       COALESCE(v.status, 'moving'),
 		       d.imei, d.serial, COALESCE(m.traccar_device_id, ''),
-		       COALESCE(p.lat, 33.57), COALESCE(p.lng, -7.59),
-		       COALESCE(p.speed_kmh, 0), COALESCE(p.heading, 90), COALESCE(p.altitude_m, 40),
-		       COALESCE(p.ignition, false),
-		       COALESCE((p.attributes->>'fuel')::float8, 50),
+		       COALESCE(p.lat, vcs.lat, 33.57), COALESCE(p.lng, vcs.lng, -7.59),
+		       COALESCE(p.speed_kmh, vcs.speed_kmh, 0), COALESCE(p.heading, vcs.heading, 90),
+		       COALESCE(p.altitude_m, 40),
+		       COALESCE(p.ignition, vcs.ignition, false),
+		       COALESCE((p.attributes->>'fuel')::float8, vcs.fuel_level_pct, 50),
 		       COALESCE((p.attributes->>'odometer')::float8, 50000),
-		       COALESCE((p.attributes->>'temp')::float8, (p.attributes->>'tempC')::float8, (p.attributes->>'temperature')::float8),
-		       COALESCE((p.attributes->>'humidity')::float8, (p.attributes->>'humidity_pct')::float8),
-		       COALESCE((p.attributes->>'engineHours')::float8, (p.attributes->>'engine_hours')::float8)
+		       COALESCE((p.attributes->>'temp')::float8, (p.attributes->>'tempC')::float8, (p.attributes->>'temperature')::float8, vcs.temp_c),
+		       COALESCE((p.attributes->>'humidity')::float8, (p.attributes->>'humidity_pct')::float8, vcs.humidity_pct),
+		       COALESCE((p.attributes->>'engineHours')::float8, (p.attributes->>'engine_hours')::float8, vcs.engine_hours)
 		FROM devices d
 		LEFT JOIN device_mappings m ON m.ostoul_device_id = d.id
 		LEFT JOIN vehicles v ON v.id = d.vehicle_id
+		LEFT JOIN vehicle_current_state vcs ON vcs.vehicle_id = d.vehicle_id
 		LEFT JOIN LATERAL (
 			SELECT lat, lng, speed_kmh, heading, altitude_m, ignition, attributes
 			FROM positions
@@ -233,6 +235,7 @@ func loadDevices(ctx context.Context, pool *pgxpool.Pool) ([]*Device, error) {
 			return nil, err
 		}
 		d.Profile = seedSimProfile(d.VehicleID, d.OstoulDeviceID, status)
+		d.Vertical = simfixture.VerticalOf(d.VehicleID)
 		d.BatteryPct = 55 + float64(i%40)
 		d.Sat = 8 + int(i%5)
 		d.PosSeq = baseSeq + i*1000
@@ -262,7 +265,7 @@ func loadColdChainVehicles(ctx context.Context, pool *pgxpool.Pool) (map[string]
 		WHERE tenant_id = 'org_atlas' AND enabled AND vehicle_id LIKE 'seed_%'`)
 	if err != nil {
 		if strings.Contains(err.Error(), "coldchain_channels") {
-			for _, id := range []string{"seed_veh_2", "seed_veh_8"} {
+			for _, id := range []string{simfixture.VehColdChilled, simfixture.VehColdFrozen} {
 				out[id] = true
 			}
 			return out, nil
@@ -281,8 +284,8 @@ func loadColdChainVehicles(ctx context.Context, pool *pgxpool.Pool) (map[string]
 		return nil, err
 	}
 	if len(out) == 0 {
-		out["seed_veh_2"] = true
-		out["seed_veh_8"] = true
+		out[simfixture.VehColdChilled] = true
+		out[simfixture.VehColdFrozen] = true
 	}
 	return out, nil
 }

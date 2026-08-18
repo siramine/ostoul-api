@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ostoul/ostoul-api/internal/simday/telemetry"
+	"github.com/ostoul/ostoul-api/internal/simfixture"
 )
 
 func (d *Day) packWaste(ctx context.Context) error {
@@ -69,12 +70,12 @@ func (d *Day) packWaste(ctx context.Context) error {
 
 	if runA != "" {
 		_, _ = disp.LogJSON(ctx, "wasteAssignA", "PATCH", "/api/v1/waste/runs/"+runA, map[string]any{
-			"vehicleId": "seed_veh_1",
+			"vehicleId": simfixture.VehWasteA,
 			"driverId":  "seed_drv_1",
 		}, nil)
 		_, _ = disp.LogJSON(ctx, "wasteStartA", "POST", "/api/v1/waste/runs/"+runA+"/start", map[string]any{}, nil)
 
-		d.Tel.SetMission("seed_veh_1", &telemetry.Mission{
+		d.Tel.SetMission(simfixture.VehWasteA, &telemetry.Mission{
 			Waypoints: []telemetry.LatLng{
 				{Lat: PlaceCasaDC[0] + 0.008, Lng: PlaceCasaDC[1] - 0.006},
 				{Lat: PlaceCasaCentre[0] - 0.01, Lng: PlaceCasaCentre[1] - 0.01},
@@ -105,16 +106,23 @@ func (d *Day) packWaste(ctx context.Context) error {
 		}
 		_ = Sleep(ctx, 2*time.Minute)
 		_, _ = disp.LogJSON(ctx, "wasteCompleteA", "POST", "/api/v1/waste/runs/"+runA+"/complete", map[string]any{}, nil)
-		d.Tel.ClearMission("seed_veh_1")
+		d.Tel.ClearMission(simfixture.VehWasteA)
 	}
 
 	// Route B: start, skip one, complete early → misses.
 	if runB != "" {
 		_, _ = disp.LogJSON(ctx, "wasteAssignB", "PATCH", "/api/v1/waste/runs/"+runB, map[string]any{
-			"vehicleId": "seed_veh_7",
+			"vehicleId": simfixture.VehWasteB,
 			"driverId":  "seed_drv_6",
 		}, nil)
 		_, _ = disp.LogJSON(ctx, "wasteStartB", "POST", "/api/v1/waste/runs/"+runB+"/start", map[string]any{}, nil)
+		d.Tel.SetMission(simfixture.VehWasteB, &telemetry.Mission{
+			Waypoints: []telemetry.LatLng{
+				{Lat: PlaceCalifornie[0], Lng: PlaceCalifornie[1]},
+				{Lat: PlaceSidi[0], Lng: PlaceSidi[1]},
+			},
+			DwellSec: 50,
+		})
 		var progress struct {
 			Stops []struct {
 				StopID string `json:"stopId"`
@@ -133,6 +141,7 @@ func (d *Day) packWaste(ctx context.Context) error {
 		}
 		// Complete without servicing remaining → misses.
 		_, _ = disp.LogJSON(ctx, "wasteCompleteB", "POST", "/api/v1/waste/runs/"+runB+"/complete", map[string]any{}, nil)
+		d.Tel.ClearMission(simfixture.VehWasteB)
 	}
 
 	_, _ = disp.LogJSON(ctx, "wasteMisses", "GET", "/api/v1/waste/misses?from="+today+"&to="+today, nil, nil)

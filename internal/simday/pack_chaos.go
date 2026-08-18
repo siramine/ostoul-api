@@ -6,12 +6,13 @@ import (
 	"time"
 
 	"github.com/ostoul/ostoul-api/internal/simday/telemetry"
+	"github.com/ostoul/ostoul-api/internal/simfixture"
 )
 
 func (d *Day) packChaos(ctx context.Context) error {
 	disp := d.Actors.Dispatcher
 
-	// 1) Assign blocked by OOS DVIR on seed_veh_6.
+	// 1) Assign blocked by OOS DVIR on dedicated maintenance vehicle.
 	var job struct {
 		ID string `json:"id"`
 	}
@@ -27,7 +28,7 @@ func (d *Day) packChaos(ctx context.Context) error {
 		return fmt.Errorf("chaos create: status=%d err=%v", status, err)
 	}
 	status, _ = disp.LogJSON(ctx, "chaosAssignBlocked", "POST", "/api/v1/jobs/"+job.ID+"/assign", map[string]string{
-		"vehicleId": "seed_veh_6",
+		"vehicleId": simfixture.VehChaosOOS,
 		"driverId":  "seed_drv_5",
 	}, nil)
 	if status != 409 {
@@ -48,7 +49,7 @@ func (d *Day) packChaos(ctx context.Context) error {
 		"reference":   "SIM-CHAOS-SLA",
 		"customerRef": "SLA-DEMO",
 		"slaDueAt":    slaDue,
-		"vehicleId":   "seed_veh_4",
+		"vehicleId":   simfixture.VehFieldService,
 		"driverId":    "seed_drv_7",
 	}, &fsOut)
 	if err != nil {
@@ -57,12 +58,18 @@ func (d *Day) packChaos(ctx context.Context) error {
 	fsID := fsOut.Job.ID
 	if fsID != "" && status < 300 {
 		_, _ = disp.LogJSON(ctx, "chaosFSAssign", "POST", "/api/v1/jobs/"+fsID+"/assign", map[string]string{
-			"vehicleId": "seed_veh_4",
+			"vehicleId": simfixture.VehFieldService,
 			"driverId":  "seed_drv_7",
 		}, nil)
 		_, _ = disp.LogJSON(ctx, "chaosFSStart", "POST", "/api/v1/jobs/"+fsID+"/status", map[string]string{
 			"status": "in_progress",
 		}, nil)
+		d.Tel.SetMission(simfixture.VehFieldService, &telemetry.Mission{
+			Waypoints: []telemetry.LatLng{
+				{Lat: PlaceRabat[0], Lng: PlaceRabat[1]},
+			},
+			DwellSec: 60,
+		})
 		d.Log.Info("chaos: waiting for SLA breach window", "slaDueAt", slaDue)
 		_ = Sleep(ctx, 75*time.Second)
 		_, _ = disp.LogJSON(ctx, "chaosSLAReport", "GET",
@@ -73,9 +80,9 @@ func (d *Day) packChaos(ctx context.Context) error {
 		}, nil)
 	}
 
-	// 3) Offline gap on seed_veh_5.
-	d.Tel.SetMission("seed_veh_5", &telemetry.Mission{ForceOffline: true})
-	d.Log.Info("chaos: seed_veh_5 forced offline for gap demo")
+	// 3) Offline gap on rental vehicle (Marrakech — far from other verticals).
+	d.Tel.SetMission(simfixture.VehRental, &telemetry.Mission{ForceOffline: true})
+	d.Log.Info("chaos: rental vehicle forced offline for gap demo", "vehicle", simfixture.VehRental)
 	_ = Sleep(ctx, 30*time.Second)
 
 	_, _ = disp.LogJSON(ctx, "exceptions", "GET", "/api/v1/ops/exceptions", nil, nil)

@@ -44,6 +44,7 @@ type Device struct {
 	FuelPct         float64
 	Sat             int
 	PosSeq          int64
+	Vertical        string
 
 	ColdChain   bool
 	TempTarget  float64
@@ -134,14 +135,17 @@ func seedSimProfile(vehicleID, deviceID, status string) string {
 		return st
 	}
 	profiles := map[string]string{
-		"seed_veh_1": "moving",
-		"seed_veh_2": "moving",
-		"seed_veh_3": "idling",
-		"seed_veh_4": "parked",
-		"seed_veh_5": "offline",
-		"seed_veh_6": "maintenance",
-		"seed_veh_7": "critical",
-		"seed_veh_8": "moving",
+		"seed_veh_1":  "moving",      // dispatch
+		"seed_veh_2":  "moving",      // cold-chain chilled
+		"seed_veh_3":  "idling",      // construction
+		"seed_veh_4":  "moving",      // field service
+		"seed_veh_5":  "offline",     // rental + chaos offline
+		"seed_veh_6":  "maintenance", // OOS DVIR
+		"seed_veh_7":  "moving",      // waste route B
+		"seed_veh_8":  "moving",      // cold-chain frozen
+		"seed_veh_9":  "moving",      // school morning
+		"seed_veh_10": "moving",      // school afternoon
+		"seed_veh_11": "moving",      // waste route A
 	}
 	if p, ok := profiles[vehicleID]; ok {
 		return p

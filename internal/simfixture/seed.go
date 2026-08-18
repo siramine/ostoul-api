@@ -10,7 +10,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/ostoul/ostoul-api/internal/bootstrap"
-	"github.com/ostoul/ostoul-api/internal/waste"
 )
 
 const (
@@ -49,15 +48,22 @@ func SeedWorld(ctx context.Context, tx pgx.Tx) error {
 		siteCasa, siteTangier, siteRabat = "seed_site_1", "seed_site_2", "seed_site_3"
 		siteKenitra, siteMarrakech, siteAgadir, siteSidiM = "seed_site_4", "seed_site_5", "seed_site_6", "seed_site_7"
 		drv1, drv2, drv3, drv4, drv5, drv6 = "seed_drv_1", "seed_drv_2", "seed_drv_3", "seed_drv_4", "seed_drv_5", "seed_drv_6"
-		veh1, veh2, veh3, veh4 = "seed_veh_1", "seed_veh_2", "seed_veh_3", "seed_veh_4"
-		veh5, veh6, veh7, veh8 = "seed_veh_5", "seed_veh_6", "seed_veh_7", "seed_veh_8"
 		gfCasa, gfPort, gfYard = "seed_gf_1", "seed_gf_2", "seed_gf_3"
 		modelPrimary, fwPrimary = "FMC130", "03.28.07.Rev.00"
 	)
 
 	plate := map[string]string{
-		veh1: "45219-A-6", veh2: "22841-B-1", veh3: "51120-C-16", veh4: "33450-D-6",
-		veh5: "88710-A-7", veh6: "10234-B-6", veh7: "66102-C-1", veh8: "19002-A-16",
+		VehDispatch:        "45219-A-6",
+		VehColdChilled:     "22841-B-1",
+		VehConstruction:    "51120-C-16",
+		VehFieldService:    "33450-D-6",
+		VehRental:          "88710-A-7",
+		VehChaosOOS:        "10234-B-6",
+		VehWasteB:          "66102-C-1",
+		VehColdFrozen:      "19002-A-16",
+		VehSchoolMorning:   "77201-S-1",
+		VehSchoolAfternoon: "77202-S-2",
+		VehWasteA:          "88301-W-1",
 	}
 
 	if err := must(`
@@ -181,7 +187,7 @@ func SeedWorld(ctx context.Context, tx pgx.Tx) error {
 		($7,$1,'Fatima Zahra Benali','rest',$9,'+212662555020','valid',90,'—',$12,
 			'EMP-1006','active','fz.benali@atlas-transport.ma','B','MA-B-555020','2028-04-05','2022-01-15')`,
 		tenant, drv1, drv2, drv3, drv4, drv5, drv6,
-		plate[veh1], plate[veh2], plate[veh3], plate[veh8], brCasa, brNorth); err != nil {
+		plate[VehDispatch], plate[VehColdChilled], plate[VehConstruction], plate[VehColdFrozen], brCasa, brNorth); err != nil {
 		return err
 	}
 
@@ -207,18 +213,23 @@ func SeedWorld(ctx context.Context, tx pgx.Tx) error {
 		id, plate, model, status, deviceID, serial, imei, driverID, fleetID string
 		lat, lng, speed float64
 	}
+	// Each vehicle is dedicated to one vertical and starts in that vertical's region.
 	vehicles := []veh{
-		{veh1, plate[veh1], "Renault Master", "parked", "seed_dev_1", "OST-8821", "356938035643801", drv1, fleetID, PlaceCasaCentre[0], PlaceCasaCentre[1], 0},
-		{veh2, plate[veh2], "Iveco Daily", "parked", "seed_dev_2", "OST-7710", "356938035643802", drv2, fleetID, PlaceRabatAgdal[0], PlaceRabatAgdal[1], 0},
-		{veh3, plate[veh3], "Mercedes Actros", "parked", "seed_dev_3", "OST-9002", "356938035643803", drv3, fleetNorthID, PlaceTangierMed[0] - 0.01, PlaceTangierMed[1] - 0.02, 0},
-		{veh4, plate[veh4], "Ford Transit", "parked", "seed_dev_4", "OST-4412", "356938035643804", "seed_drv_7", fleetID, PlaceRabatCentre[0], PlaceRabatCentre[1], 0},
-		{veh5, plate[veh5], "Scania R450", "parked", "seed_dev_5", "OST-5501", "356938035643805", "seed_drv_8", fleetID, PlaceMarrakech[0], PlaceMarrakech[1], 0},
-		{veh6, plate[veh6], "Volvo FH", "maintenance", "seed_dev_6", "OST-6608", "356938035643806", drv5, fleetID, PlaceCasaDC[0], PlaceCasaDC[1], 0},
-		{veh7, plate[veh7], "Peugeot Partner", "parked", "seed_dev_7", "OST-7703", "356938035643807", drv6, fleetID, PlaceCasaDC[0] + 0.008, PlaceCasaDC[1] + 0.01, 0},
-		{veh8, plate[veh8], "MAN TGX", "parked", "seed_dev_8", "OST-8809", "356938035643808", drv4, fleetID, PlaceAgadir[0], PlaceAgadir[1], 0},
+		{VehDispatch, plate[VehDispatch], "Renault Master", "parked", "seed_dev_1", "OST-8821", "356938035643801", drv1, fleetID, PlaceCasaDC[0], PlaceCasaDC[1], 0},
+		{VehColdChilled, plate[VehColdChilled], "Iveco Daily Reefer", "parked", "seed_dev_2", "OST-7710", "356938035643802", drv2, fleetID, PlaceKenitra[0], PlaceKenitra[1], 0},
+		{VehConstruction, plate[VehConstruction], "Mercedes Actros", "parked", "seed_dev_3", "OST-9002", "356938035643803", drv3, fleetNorthID, PlaceTangierMed[0] - 0.01, PlaceTangierMed[1] - 0.02, 0},
+		{VehFieldService, plate[VehFieldService], "Ford Transit", "parked", "seed_dev_4", "OST-4412", "356938035643804", "seed_drv_7", fleetID, PlaceRabatCentre[0], PlaceRabatCentre[1], 0},
+		{VehRental, plate[VehRental], "Scania R450", "parked", "seed_dev_5", "OST-5501", "356938035643805", "seed_drv_8", fleetID, PlaceMarrakech[0], PlaceMarrakech[1], 0},
+		{VehChaosOOS, plate[VehChaosOOS], "Volvo FH", "maintenance", "seed_dev_6", "OST-6608", "356938035643806", drv5, fleetID, PlaceCasaDC[0] + 0.012, PlaceCasaDC[1] - 0.008, 0},
+		{VehWasteB, plate[VehWasteB], "Peugeot Partner", "parked", "seed_dev_7", "OST-7703", "356938035643807", drv6, fleetID, PlaceMarjaneCalifornie[0] - 0.006, PlaceMarjaneCalifornie[1] + 0.004, 0},
+		{VehColdFrozen, plate[VehColdFrozen], "MAN TGX Reefer", "parked", "seed_dev_8", "OST-8809", "356938035643808", drv4, fleetID, PlaceAgadir[0], PlaceAgadir[1], 0},
+		{VehSchoolMorning, plate[VehSchoolMorning], "Mercedes Sprinter", "parked", "seed_dev_9", "OST-9901", "356938035643809", drv1, fleetID, PlaceCasaCentre[0], PlaceCasaCentre[1], 0},
+		{VehSchoolAfternoon, plate[VehSchoolAfternoon], "Iveco Daily Bus", "parked", "seed_dev_10", "OST-9902", "356938035643810", drv2, fleetID, PlaceSidiMaarouf[0], PlaceSidiMaarouf[1], 0},
+		{VehWasteA, plate[VehWasteA], "Isuzu NQR", "parked", "seed_dev_11", "OST-9903", "356938035643811", "seed_drv_11", fleetID, PlaceCasaDC[0] + 0.008, PlaceCasaDC[1] - 0.006, 0},
 	}
+	extraHubs := [][2]float64{PlaceCasaCentre, PlaceRabatAgdal, PlaceKenitra, PlaceMarrakech, PlaceAgadir, PlaceTangierCity}
 	for n := len(vehicles) + 1; n <= vehicleCount; n++ {
-		hub := [][2]float64{PlaceCasaCentre, PlaceRabatAgdal, PlaceKenitra, PlaceMarrakech}[(n-1)%4]
+		hub := extraHubs[(n-1)%len(extraHubs)]
 		vehicles = append(vehicles, veh{
 			id: fmt.Sprintf("seed_veh_%d", n), plate: fmt.Sprintf("%05d-A-6", 20000+n),
 			model: "Isuzu NPR", status: "parked", deviceID: fmt.Sprintf("seed_dev_%d", n),
@@ -262,18 +273,18 @@ func SeedWorld(ctx context.Context, tx pgx.Tx) error {
 		}
 		var tempC, humidity *float64
 		var doorOpen *bool
-		if v.id == veh2 {
+		if v.id == VehColdChilled {
 			t, h := 4.0, 62.0
 			d := false
 			tempC, humidity, doorOpen = &t, &h, &d
-		} else if v.id == veh8 {
+		} else if v.id == VehColdFrozen {
 			t, h := -17.5, 38.0
 			d := false
 			tempC, humidity, doorOpen = &t, &h, &d
 		}
 		var engineHours any
 		var engineHoursAt any
-		if v.id == veh3 || v.id == veh5 || v.id == veh6 || v.id == veh8 {
+		if v.id == VehConstruction || v.id == VehRental || v.id == VehChaosOOS || v.id == VehColdFrozen {
 			engineHours = 8200 + float64(i)*37.5
 			engineHoursAt = now
 		}
@@ -388,7 +399,7 @@ func SeedWorld(ctx context.Context, tx pgx.Tx) error {
 	if err := must(`
 		INSERT INTO dvir_submissions (id, tenant_id, vehicle_id, driver_id, template_id, status, notes, blocks_dispatch, submitted_at) VALUES
 		('seed_dvir_oos',$1,$2,$3,'dvir_tpl_demo','failed','Brake issue — OOS',true,$4)`,
-		tenant, veh6, drv5, now.Add(-2*time.Hour)); err != nil {
+		tenant, VehChaosOOS, drv5, now.Add(-2*time.Hour)); err != nil {
 		return err
 	}
 	if err := must(`
@@ -408,96 +419,12 @@ func SeedWorld(ctx context.Context, tx pgx.Tx) error {
 		INSERT INTO compliance_docs (id, tenant_id, entity, entity_type, doc, expiry, status, doc_type_id, verification_status) VALUES
 		('seed_cd_1',$1,$2,'vehicle','Registration','2027-03','valid','seed_cdt_1','verified'),
 		('seed_cd_3',$1,$3,'vehicle','Technical inspection',$4,'expiring','seed_cdt_3','unverified')`,
-		tenant, plate[veh1], plate[veh5], now.Add(5*24*time.Hour).Format("2006-01")); err != nil {
+		tenant, plate[VehDispatch], plate[VehRental], now.Add(5*24*time.Hour).Format("2006-01")); err != nil {
 		return err
 	}
 
-	// Cold-chain channels (no excursions / no linked in-progress job).
-	if err := must(`
-		INSERT INTO coldchain_channels (id, tenant_id, vehicle_id, channel_key, label, unit, enabled, created_at, updated_at) VALUES
-		('seed_cc_ch_temp_2',$1,$2,'temp_c','Cargo temp','°C',true,$4,$4),
-		('seed_cc_ch_hum_2',$1,$2,'humidity_pct','Cargo humidity','%',true,$4,$4),
-		('seed_cc_ch_door_2',$1,$2,'door_open','Rear door','',true,$4,$4),
-		('seed_cc_ch_temp_8',$1,$3,'temp_c','Frozen cargo','°C',true,$4,$4),
-		('seed_cc_ch_hum_8',$1,$3,'humidity_pct','Frozen humidity','%',true,$4,$4),
-		('seed_cc_ch_door_8',$1,$3,'door_open','Rear door','',true,$4,$4)`,
-		tenant, veh2, veh8, now); err != nil {
-		return err
-	}
-	if err := must(`
-		INSERT INTO coldchain_thresholds (
-			id, tenant_id, channel_id, min_value, max_value, duration_sec, severity, active, created_at, updated_at
-		) VALUES
-		('seed_cc_th_temp_2',$1,'seed_cc_ch_temp_2',2,8,60,'warning',true,$2,$2),
-		('seed_cc_th_hum_2',$1,'seed_cc_ch_hum_2',40,80,300,'warning',true,$2,$2),
-		('seed_cc_th_temp_8',$1,'seed_cc_ch_temp_8',-20,-15,120,'critical',true,$2,$2),
-		('seed_cc_th_hum_8',$1,'seed_cc_ch_hum_8',20,60,300,'warning',true,$2,$2)`,
-		tenant, now); err != nil {
-		return err
-	}
-	if err := must(`
-		INSERT INTO coldchain_shipment_profiles (
-			id, tenant_id, name, description, min_temp_c, max_temp_c, min_humidity_pct, max_humidity_pct,
-			duration_sec, job_id, created_at, updated_at
-		) VALUES
-		('seed_csp_chilled',$1,'Chilled pharma','Simday chilled profile',2,8,40,80,60,'',$2,$2),
-		('seed_csp_frozen',$1,'Frozen seafood','Simday frozen profile',-20,-15,20,60,120,'',$2,$2)`,
-		tenant, now); err != nil {
-		return err
-	}
-
-	// Waste registry (runs generated via HTTP during simday).
-	mask := waste.WeekdayWeekdays | waste.WeekdaySat | waste.WeekdaySun
-	if err := must(`
-		INSERT INTO waste_contracts (id, tenant_id, name, municipality, code, reporting_period, sla_notes, starts_on, ends_on, active, notes, created_at, updated_at) VALUES
-		('seed_wctr_1',$1,'Casa Municipal Collection','Casablanca','CAS-MUN-2026','weekly','Miss rate < 5%',$2::date,NULL,true,'Simday contract',$3,$3)`,
-		tenant, now.Format("2006-01-02"), now); err != nil {
-		return err
-	}
-	if err := must(`
-		INSERT INTO waste_routes (id, tenant_id, contract_id, name, code, default_vehicle_id, default_driver_id, weekday_mask, active, notes, created_at, updated_at) VALUES
-		('seed_wrt_1',$1,'seed_wctr_1','Ain Sebaa Loop','CAS-A',$2,$3,$4,true,'Morning municipal',$5,$5),
-		('seed_wrt_2',$1,'seed_wctr_1','Centre Loop','CAS-B',$6,$7,$4,true,'Secondary loop — intentional misses',$5,$5)`,
-		tenant, veh1, drv1, mask, now, veh7, drv6); err != nil {
-		return err
-	}
-	lat1, lng1 := PlaceCasaDC[0]+0.008, PlaceCasaDC[1]-0.006
-	lat2, lng2 := PlaceCasaCentre[0]-0.01, PlaceCasaCentre[1]-0.01
-	lat3, lng3 := PlaceAnfa[0], PlaceAnfa[1]
-	if err := must(`
-		INSERT INTO waste_stops (id, tenant_id, route_id, seq, name, geofence_id, lat, lng, radius_m, notes, created_at, updated_at) VALUES
-		('seed_wst_1',$1,'seed_wrt_1',0,'Ain Sebaa bin cluster','seed_gf_stop_waste_1',$2,$3,60,'',$8,$8),
-		('seed_wst_2',$1,'seed_wrt_1',1,'Maarif residential','seed_gf_stop_waste_2',$4,$5,60,'',$8,$8),
-		('seed_wst_3',$1,'seed_wrt_1',2,'Anfa corner','seed_gf_stop_waste_3',$6,$7,60,'',$8,$8),
-		('seed_wst_4',$1,'seed_wrt_2',0,'Centre stop A','seed_gf_stop_calif',$9,$10,80,'',$8,$8),
-		('seed_wst_5',$1,'seed_wrt_2',1,'Centre stop B','seed_gf_stop_sidi',$11,$12,80,'Will miss',$8,$8)`,
-		tenant, lat1, lng1, lat2, lng2, lat3, lng3, now,
-		PlaceMarjaneCalifornie[0], PlaceMarjaneCalifornie[1],
-		PlaceSidiMaarouf[0], PlaceSidiMaarouf[1],
-	); err != nil {
-		return err
-	}
-
-	// Field-service presets (jobs created via HTTP).
-	if err := must(`
-		INSERT INTO field_service_presets (
-			id, tenant_id, name, industry, customer_name, priority, notes, branch_id,
-			sla_hours, default_window_minutes, stops, active, created_at, updated_at
-		) VALUES
-		('seed_fsp_1',$1,'Last-mile delivery','last_mile','',
-		 'Medium','Simday FS preset',$2,2,120,
-		 '[{"kind":"pickup","address":"Casablanca DC","lat":33.5892,"lng":-7.6328},{"kind":"delivery","address":"Californie","lat":33.5550,"lng":-7.6400}]'::jsonb,
-		 true,$3,$3),
-		('seed_fsp_sla',$1,'Urgent repair','field_service','',
-		 'High','Tiny SLA for breach demo',$2,0,30,
-		 '[{"kind":"service","address":"Rabat Hub","lat":33.9716,"lng":-6.8498}]'::jsonb,
-		 true,$3,$3)`,
-		tenant, brCasa, now); err != nil {
-		return err
-	}
-
-	// School registry (no runs — materialize via HTTP).
-	if err := seedSchoolRegistry(must, tenant, now, veh1, veh2, drv1, drv2); err != nil {
+	// Vertical registries (catalog only — operational state via simday HTTP).
+	if err := seedVerticalRegistries(must, tenant, now); err != nil {
 		return err
 	}
 
@@ -509,101 +436,6 @@ func SeedWorld(ctx context.Context, tx pgx.Tx) error {
 	return nil
 }
 
-func seedSchoolRegistry(must func(string, ...any) error, tenant string, now time.Time, veh1, veh2, drv1, drv2 string) error {
-	casaLat, casaLng := PlaceCasaCentre[0], PlaceCasaCentre[1]
-	califLat, califLng := PlaceMarjaneCalifornie[0], PlaceMarjaneCalifornie[1]
-	anfaLat, anfaLng := PlaceAnfa[0], PlaceAnfa[1]
-	schoolLat, schoolLng := PlaceSchoolGate[0], PlaceSchoolGate[1]
-
-	if err := must(`
-		INSERT INTO school_students (
-			id, tenant_id, first_name, last_name, external_ref, grade, class_name, status,
-			medical_notes, notes, created_at, updated_at
-		) VALUES
-		('seed_sst_1',$1,'Amina','Alaoui','STU-1001','5','5-A','active','Peanut allergy','',$2,$2),
-		('seed_sst_2',$1,'Youssef','Benali','STU-1002','5','5-A','active','','',$2,$2),
-		('seed_sst_3',$1,'Sara','El Amrani','STU-1003','6','6-B','active','','',$2,$2),
-		('seed_sst_4',$1,'Hassan','Idrissi','STU-1004','6','6-B','active','Asthma','',$2,$2)`,
-		tenant, now); err != nil {
-		return err
-	}
-	if err := must(`
-		INSERT INTO school_guardians (
-			id, tenant_id, name, email, phone, notify_email, notify_sms, notify_push,
-			notify_boarded, notify_arrival, notify_missed, quiet_hours_start, quiet_hours_end,
-			notes, last_invited_at, created_at, updated_at
-		) VALUES
-		('seed_sgu_1',$1,'Fatima Alaoui','fatima.alaoui@example.ma','+212661100001',true,false,true,
-		 true,true,true,'','','',$2,$2,$2),
-		('seed_sgu_2',$1,'Karim Benali','karim.benali@example.ma','+212661100002',true,false,true,
-		 true,true,true,'','','',NULL,$2,$2),
-		('seed_sgu_3',$1,'Leila El Amrani','leila.elamrani@example.ma','+212661100003',true,false,true,
-		 true,true,true,'','','',NULL,$2,$2),
-		('seed_sgu_4',$1,'Nadia Idrissi','nadia.idrissi@example.ma','+212661100006',true,false,true,
-		 true,true,true,'','','',NULL,$2,$2)`,
-		tenant, now); err != nil {
-		return err
-	}
-	if err := must(`
-		INSERT INTO school_guardian_links (id, tenant_id, student_id, guardian_id, relationship, primary_contact, created_at) VALUES
-		('seed_sgl_1',$1,'seed_sst_1','seed_sgu_1','mother',true,$2),
-		('seed_sgl_2',$1,'seed_sst_2','seed_sgu_2','father',true,$2),
-		('seed_sgl_3',$1,'seed_sst_3','seed_sgu_3','mother',true,$2),
-		('seed_sgl_4',$1,'seed_sst_4','seed_sgu_4','mother',true,$2)`,
-		tenant, now); err != nil {
-		return err
-	}
-	if err := must(`
-		INSERT INTO school_routes (id, tenant_id, name, code, direction, active, notes, created_at, updated_at) VALUES
-		('seed_srt_1',$1,'Casa Morning A','CMA','outbound',true,'Primary morning',$2,$2),
-		('seed_srt_3',$1,'Casa Afternoon A','CAA','inbound',true,'Afternoon return',$2,$2)`,
-		tenant, now); err != nil {
-		return err
-	}
-	if err := must(`
-		INSERT INTO school_stops (
-			id, tenant_id, route_id, seq, name, site_id, lat, lng, window_start, window_end,
-			geofence_id, radius_m, notes, created_at, updated_at
-		) VALUES
-		('seed_ssp_1',$1,'seed_srt_1',0,'Depot Casa','seed_site_1',$2,$3,'07:15','07:25','',80,'',$9,$9),
-		('seed_ssp_2',$1,'seed_srt_1',1,'Californie Stop','',$4,$5,'07:35','07:45','seed_gf_stop_calif',60,'',$9,$9),
-		('seed_ssp_3',$1,'seed_srt_1',2,'Anfa Corner','',$6,$7,'07:45','07:55','',50,'',$9,$9),
-		('seed_ssp_4',$1,'seed_srt_1',3,'School Gate','',$8,$10,'07:55','08:05','',50,'',$9,$9)`,
-		tenant, casaLat, casaLng, califLat, califLng, anfaLat, anfaLng, schoolLat, now, schoolLng); err != nil {
-		return err
-	}
-	if err := must(`
-		INSERT INTO school_stop_passengers (stop_id, tenant_id, student_id) VALUES
-		('seed_ssp_1',$1,'seed_sst_1'),
-		('seed_ssp_2',$1,'seed_sst_2'),
-		('seed_ssp_2',$1,'seed_sst_3'),
-		('seed_ssp_3',$1,'seed_sst_4')`,
-		tenant); err != nil {
-		return err
-	}
-	effFrom := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-	effTo := effFrom.AddDate(0, 6, 0)
-	if err := must(`
-		INSERT INTO school_route_assignments (
-			id, tenant_id, route_id, vehicle_id, driver_id, status, effective_from, effective_to, notes, created_at, updated_at
-		) VALUES
-		('seed_sra_1',$1,'seed_srt_1',$2,$3,'active',$5,$6,'Morning A',$7,$7),
-		('seed_sra_2',$1,'seed_srt_3',$4,$8,'active',$5,$6,'Afternoon A',$7,$7)`,
-		tenant, veh1, drv1, veh2, effFrom, effTo, now, drv2); err != nil {
-		return err
-	}
-	if err := must(`
-		INSERT INTO school_tenant_settings (
-			tenant_id, position_source, precision_m, share_medical_with_driver, auto_board,
-			corridor_radius_m, arrival_imminent_m, notify_parent_on_deviation, updated_at
-		) VALUES ($1,'hybrid',50,false,false,200,500,true,$2)
-		ON CONFLICT (tenant_id) DO UPDATE SET updated_at = EXCLUDED.updated_at`,
-		tenant, now); err != nil {
-		return err
-	}
-	return nil
-}
-
 func nullableTime(ok bool, t time.Time) any {
 	if !ok {
 		return nil
@@ -611,16 +443,16 @@ func nullableTime(ok bool, t time.Time) any {
 	return t
 }
 
-// SeedCount returns fleet size (default 8, floor 8). OSTOUL_SEED_COUNT still works for heavier worlds.
+// SeedCount returns fleet size (default 11, floor MinSeedVehicles). OSTOUL_SEED_COUNT still works for heavier worlds.
 func SeedCount() int {
-	n := 8
+	n := MinSeedVehicles
 	if v := strings.TrimSpace(os.Getenv("OSTOUL_SEED_COUNT")); v != "" {
 		if parsed, err := strconv.Atoi(v); err == nil {
 			n = parsed
 		}
 	}
-	if n < 8 {
-		n = 8
+	if n < MinSeedVehicles {
+		n = MinSeedVehicles
 	}
 	return n
 }
