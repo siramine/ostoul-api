@@ -3,6 +3,7 @@ package httpx_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
@@ -55,6 +56,9 @@ func TestCORSPreflight(t *testing.T) {
 	}
 	if rec.Header().Get("Access-Control-Allow-Methods") == "" {
 		t.Fatal("expected allow-methods")
+	}
+	if !strings.Contains(rec.Header().Get("Access-Control-Allow-Headers"), "X-Ostoul-App") {
+		t.Fatal("expected X-Ostoul-App in allow-headers")
 	}
 }
 

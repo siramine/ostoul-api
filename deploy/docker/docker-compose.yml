@@ -165,7 +165,7 @@ services:
       OSTOUL_MAPPING_CACHE_TTL: 5m
       OSTOUL_METRICS_ADDR: ":2112"
       OSTOUL_OTEL_ENDPOINT: ${OSTOUL_OTEL_ENDPOINT:-}
-      OSTOUL_WS_ALLOWED_ORIGINS: "http://localhost:5173,http://127.0.0.1:5173"
+      OSTOUL_WS_ALLOWED_ORIGINS: "http://localhost:*,http://127.0.0.1:*"
       # Optional road routing (R0). Host processes use localhost:50000 after make osrm-up.
       OSTOUL_OSRM_URL: ${OSTOUL_OSRM_URL:-}
       OSTOUL_OSRM_TIMEOUT: ${OSTOUL_OSRM_TIMEOUT:-2s}

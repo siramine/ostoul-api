@@ -333,7 +333,8 @@ func Load() (Config, error) {
 		}
 	}
 	if cfg.Env == "development" && len(cfg.WSAllowedOrigins) == 0 {
-		cfg.WSAllowedOrigins = []string{"http://localhost:5173", "http://127.0.0.1:5173"}
+		// ostoul-web :5173 and Expo web (Metro port hops: 8081, 8084, …)
+		cfg.WSAllowedOrigins = []string{"http://localhost:*", "http://127.0.0.1:*"}
 	}
 	if cfg.Env == "production" && len(cfg.WSAllowedOrigins) == 0 {
 		return Config{}, fmt.Errorf("OSTOUL_WS_ALLOWED_ORIGINS must be set in production")

@@ -6,6 +6,7 @@ import (
 )
 
 // OriginAllowed reports whether origin is in the allowlist (exact, case-insensitive).
+// Entries ending in ":*" match any port on that scheme+host (e.g. http://localhost:*).
 // Empty origin is never allowed when the allowlist is non-empty.
 func OriginAllowed(origin string, allowed []string) bool {
 	origin = strings.TrimSpace(origin)
@@ -13,11 +14,31 @@ func OriginAllowed(origin string, allowed []string) bool {
 		return false
 	}
 	for _, o := range allowed {
-		if strings.EqualFold(strings.TrimSpace(o), origin) {
+		o = strings.TrimSpace(o)
+		if o == "" {
+			continue
+		}
+		if strings.EqualFold(o, origin) {
+			return true
+		}
+		if strings.HasSuffix(o, ":*") && originMatchesPortWildcard(o, origin) {
 			return true
 		}
 	}
 	return false
+}
+
+func originMatchesPortWildcard(pattern, origin string) bool {
+	base := strings.TrimSuffix(pattern, ":*")
+	pu, err := url.Parse(base)
+	if err != nil || pu.Scheme == "" || pu.Hostname() == "" {
+		return false
+	}
+	ou, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(pu.Scheme, ou.Scheme) && strings.EqualFold(pu.Hostname(), ou.Hostname())
 }
 
 // OriginHosts extracts host[:port] values from full origin URLs (or bare hosts)

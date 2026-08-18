@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-const corsAllowHeaders = "Authorization, Content-Type, X-Api-Key, X-Org-Id, Idempotency-Key, X-Ostoul-Requested-With"
+const corsAllowHeaders = "Authorization, Content-Type, X-Api-Key, X-Org-Id, Idempotency-Key, X-Ostoul-App, X-Ostoul-Requested-With"
 const corsAllowMethods = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
 
 // CORS wraps next with an origin allowlist. When allowed is empty, no CORS

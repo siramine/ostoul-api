@@ -25,6 +25,25 @@ func TestOriginAllowed(t *testing.T) {
 	}
 }
 
+func TestOriginAllowedPortWildcard(t *testing.T) {
+	allowed := []string{"http://localhost:*", "http://127.0.0.1:*"}
+	if !httpx.OriginAllowed("http://localhost:8084", allowed) {
+		t.Fatal("expected Expo web origin")
+	}
+	if !httpx.OriginAllowed("http://localhost:5173", allowed) {
+		t.Fatal("expected ostoul-web origin")
+	}
+	if !httpx.OriginAllowed("http://127.0.0.1:8081", allowed) {
+		t.Fatal("expected loopback Expo origin")
+	}
+	if httpx.OriginAllowed("https://localhost:8084", allowed) {
+		t.Fatal("scheme must match")
+	}
+	if httpx.OriginAllowed("http://evil.example:8084", allowed) {
+		t.Fatal("host must match")
+	}
+}
+
 func TestOriginHosts(t *testing.T) {
 	hosts := httpx.OriginHosts([]string{
 		"http://localhost:5173",
