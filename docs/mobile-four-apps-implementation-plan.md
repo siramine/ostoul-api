@@ -22,6 +22,7 @@ School **driver** work lives in **Ostoul Driver** (not a fifth store listing). S
 | 2026-08-18 | D20 Driver in-app turn-by-turn IN |
 | 2026-08-18 | **Approved:** remaining §6–§9 IDs accepted as proposed (no flips). Plan status → approved. |
 | 2026-08-18 | Delivery = four repos `ostoul-manager` · `ostoul-driver` · `ostoul-guardian` · `ostoul-installer` (not a mobile monorepo). |
+| 2026-08-18 | Product mark locked: orange Q + cream road on charcoal `#141419`. Store/splash/login use `assets/icon.png` (same file in all four apps). ostoul-web uses `public/ostoul-logo.png`. Do not redraw a compass. |
 
 ---
 
