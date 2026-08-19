@@ -98,3 +98,7 @@ See [`events.md`](events.md).
 - ~~TimescaleDB~~ → ADR-0014 hypertable ([scale-500](features/scale-500.md))
 - ~~True SSE/WS pub/sub~~ → Postgres LISTEN/NOTIFY (I15 / ADR-0012)
 - SCIM `/scim/v2/Users` (implemented — I13)
+
+## Documentation
+
+Product and engineering docs: [README.md](README.md) (index). Shipped routes: [api/implemented.md](api/implemented.md). Forward priority: [competitive-implementation-plan.md](competitive-implementation-plan.md).

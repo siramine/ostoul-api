@@ -4,7 +4,7 @@
 **Created:** 2026-08-18  
 **Updated:** 2026-08-18  
 **Repos:** `ostoul-manager` · `ostoul-driver` · `ostoul-guardian` · `ostoul-installer` (standalone Expo apps) · ostoul-api (contracts, gaps) · ostoul-web stays the desktop system of record  
-**Related:** [school-mobile-apps.md](features/school-mobile-apps.md) · [ops-pwa.md](features/ops-pwa.md) · [device-installation-workflow.md](features/device-installation-workflow.md) · [o12-verticals-implementation-plan.md](o12-verticals-implementation-plan.md) · [o13-verticals-implementation-plan.md](o13-verticals-implementation-plan.md) · [ui-enhancement-plan.md](ui-enhancement-plan.md) · [entitlement-matrix.md](api/entitlement-matrix.md)
+**Related:** [README.md](README.md) (doc index) · [school-mobile-apps.md](features/school-mobile-apps.md) · [ops-pwa.md](features/ops-pwa.md) · [device-installation-workflow.md](features/device-installation-workflow.md) · [o12-verticals-implementation-plan.md](o12-verticals-implementation-plan.md) · [o13-verticals-implementation-plan.md](o13-verticals-implementation-plan.md) · [ui-enhancement-plan.md](ui-enhancement-plan.md) · [entitlement-matrix.md](api/entitlement-matrix.md) · [competitive-implementation-plan.md](competitive-implementation-plan.md)
 
 This plan **does not replace ostoul-web**. Desktop still owns catalog CRUD, map-first route editors, billing, SSO, custom roles, and dense reports. The four apps are **field and glance** clients: one day’s work, one thumb, one honest number.
 

@@ -1,8 +1,14 @@
 # Ostoul Roadmap
 
-Living backlog for **ostoul-api** + **ostoul-web**. One source of truth; update statuses in place as work lands.
+Living backlog for **ostoul-api** + **ostoul-web**.
 
-Related: [architecture](architecture.md) · [events](events.md) · [features](features/) · [openapi](openapi.yaml) · [implementation-plan](implementation-plan.md) · [go-live plan](go-live-plan.md) · [go-live feature gaps](go-live-feature-gaps.md) · [commercial expansion](commercial-expansion-plan.md) · **[competitive implementation plan](competitive-implementation-plan.md)** (vs Samsara/Motive/Geotab — waves, COMP-* backlog, deferrals) · **[ops CRUD expansion](ops-crud-commercial-expansion.md)** (high commercial value, no event/sensor engine) · **[incomplete-present closure](incomplete-present-closure-plan.md)** (auth/session, MFA, scoring, fuel probes, PWA, entitlements, …) · **[UI enhancement](ui-enhancement-plan.md)** (nav IA, phone shell, Overview/Jobs honesty, driver persona) · **[mobile four apps](mobile-four-apps-implementation-plan.md)** (Fleet · Driver · Guardian · Installer) · [competitive assessment](competitive-assessment.md) · web `src/lib/api/client.ts`
+- **This file** owns **iteration status** (I0–I15 tags, deferred list, post-I15 track index). Update in place as work lands.
+- **Forward product priority** (what to build next vs competitors) lives in **[competitive-implementation-plan.md](competitive-implementation-plan.md)** — not here alone.
+- **Doc index (start here):** [README.md](README.md)
+
+When executing a COMP-* item from the competitive plan: spec in `docs/features/`, ship code, update [api/implemented.md](api/implemented.md); add or edit a row here only if you are tracking a new named iteration or changing deferred scope.
+
+Related: [architecture](architecture.md) · [events](events.md) · [features/](features/) · [openapi](openapi.yaml) · [implementation-plan](implementation-plan.md) · [go-live plan](go-live-plan.md) · [go-live feature gaps](go-live-feature-gaps.md) · **[competitive implementation plan](competitive-implementation-plan.md)** · [docs index](README.md) · **[ops CRUD expansion](ops-crud-commercial-expansion.md)** · **[incomplete-present closure](incomplete-present-closure-plan.md)** · **[UI enhancement](ui-enhancement-plan.md)** · **[mobile four apps](mobile-four-apps-implementation-plan.md)** · web `src/lib/api/client.ts`
 
 ## How to use
 
@@ -14,7 +20,7 @@ Related: [architecture](architecture.md) · [events](events.md) · [features](fe
 
 ## Baseline (today)
 
-Core path runs: JWT login (+ SSO discover/start/callback, Enterprise `sso` gated), plan entitlements (`GET /billing/subscription`), Stripe Checkout/Portal when configured (or admin `PATCH /billing/plan`), GDPR export artifacts downloadable, Postgres fleets/vehicles/devices/positions, Traccar webhook → outbox → Kafka → trip/geofence/overspeed/presence/analytics/notifications workers, broad catalog CRUD, web ops screens on live API. Live map uses SSE positions (LISTEN/NOTIFY wake, I15) with poll fallback; History API deep links for vehicle/trip/alert/view. Device configure/reboot hit Traccar when token set. Geofence map draw/edit + enter/exit alerts. Outbound webhooks deliver HTTP + delivery log; API keys authenticate via `X-Api-Key`; exports render downloadable CSV/JSON; OTA campaign device lists and firmware ack lifecycle are real (Traccar custom + commandResult / timeout). In-app notification center + fan-out from overspeed/geofence/trip/alert events; audit log writes on mutating admin/fleet actions; typed alert rules (`overspeed`, `idle_timeout`, `harsh_braking`, `offline`); analytics daily distance rollups. RBAC on handlers (Viewer 403 on mutations); Redis removed from compose; DLQ list/replay/discard CLI + Admin API; `/metrics` + request trace ids; ADR-0008 keeps positions on Postgres; GDPR worker drives requests to completed/held with storage artifacts; Keycloak optional via compose profile `oidc` (ADR-0009); SCIM Users + JIT + JWT denylist (I13). Seed logins (password `password`): `dispatcher@…` / `viewer@…` / `admin@atlas-transport.ma`. Remaining scale stubs: SSE/WS poll-based (no true multiplex). Next work: [implementation-plan.md](implementation-plan.md) (I15 optional).
+Core path runs: JWT login (+ SSO discover/start/callback, Enterprise `sso` gated), plan entitlements (`GET /billing/subscription`), Stripe Checkout/Portal when configured (or admin `PATCH /billing/plan`), GDPR export artifacts downloadable, Postgres fleets/vehicles/devices/positions, Traccar webhook → outbox → Kafka → trip/geofence/overspeed/presence/analytics/notifications workers, broad catalog CRUD, web ops screens on live API. Live map uses SSE positions (LISTEN/NOTIFY wake, I15) with poll fallback; History API deep links for vehicle/trip/alert/view. Device configure/reboot hit Traccar when token set. Geofence map draw/edit + enter/exit alerts. Outbound webhooks deliver HTTP + delivery log; API keys authenticate via `X-Api-Key`; exports render downloadable CSV/JSON; OTA campaign device lists and firmware ack lifecycle are real (Traccar custom + commandResult / timeout). In-app notification center + fan-out from overspeed/geofence/trip/alert events; audit log writes on mutating admin/fleet actions; typed alert rules (`overspeed`, `idle_timeout`, `harsh_braking`, `offline`); analytics daily rollups. RBAC on handlers (Viewer 403 on mutations); Redis removed from compose; DLQ list/replay/discard CLI + Admin API; `/metrics` + request trace ids; ADR-0008 keeps positions on Postgres; GDPR worker drives requests to completed/held with storage artifacts; Keycloak optional via compose profile `oidc` (ADR-0009); SCIM Users + JIT + JWT denylist (I13). Seed logins (password `password`): `dispatcher@…` / `viewer@…` / `admin@atlas-transport.ma`. Remaining scale stubs: SSE/WS poll-based (no true multiplex). **Forward work:** [competitive-implementation-plan.md](competitive-implementation-plan.md) (I9–I15 closed in [implementation-plan.md](implementation-plan.md)).
 
 ## Workstreams
 
@@ -287,9 +293,9 @@ Product iterations **I0–I15** are complete. Engineering/ops cutover (CI, seed 
 | Track | Doc | Event engine? |
 |-------|-----|---------------|
 | Go-live / public SaaS trust | [go-live-plan.md](go-live-plan.md), [go-live-feature-gaps.md](go-live-feature-gaps.md) | No |
-| Prior commercial expansion | [commercial-expansion-plan.md](commercial-expansion-plan.md) | Mostly no (reuses existing signals) |
+| **Competitive platform (forward)** | **[competitive-implementation-plan.md](competitive-implementation-plan.md)** | Mixed |
 | **Ops / enterprise CRUD** (inventory, warranty, support, branches, maintenance depth) | **[ops-crud-commercial-expansion.md](ops-crud-commercial-expansion.md)** | **No — hard rule** |
-| Sensor / scoring / verticals | scoring, probes, immobilize, route opt | Yes / external |
+| Sensor / scoring / verticals (immobilize, route opt, video) | [competitive-implementation-plan.md](competitive-implementation-plan.md) § deferrals | Yes / external |
 | **O13 next verticals** (cold-chain, construction, waste, field-service) | **[o13-verticals-implementation-plan.md](o13-verticals-implementation-plan.md)** | **Yes** (events allowed) |
 | **Web UX** (sidebar IA, phone nav, Overview/Jobs truth, driver chrome) | **[ui-enhancement-plan.md](ui-enhancement-plan.md)** | No |
 

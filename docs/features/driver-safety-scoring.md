@@ -7,7 +7,7 @@
 | **Created** | 2026-08-13 |
 | **Updated** | 2026-08-13 |
 | **Wave** | IPC W4 |
-| **Related** | [alert-rules-webpush](alert-rules-webpush.md) · [trip-alert](trip-alert.md) · [incomplete-present-closure-plan](../incomplete-present-closure-plan.md) (P4, D5) · [commercial-expansion-plan](../commercial-expansion-plan.md) §7.2 |
+| **Related** | [alert-rules-webpush](alert-rules-webpush.md) · [trip-alert](trip-alert.md) · [incomplete-present-closure-plan](../incomplete-present-closure-plan.md) (P4, D5) · [competitive-implementation-plan](../competitive-implementation-plan.md) (W1-07) |
 
 ## Goal / problem statement
 

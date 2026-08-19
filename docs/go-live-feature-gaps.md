@@ -10,6 +10,7 @@ Tier-aware inventory of what is missing or weak for shipping **ostoul-api** + **
 | **This file** | What is missing / weak, with evidence, severity, and blocking tiers |
 | [deploy.md](deploy.md) | Single-VPS prod deploy runbook (config, paid services, cutover) |
 | [roadmap.md](roadmap.md) Deferred | Long-term backlog (non-blocking unless marketed) |
+| [README.md](README.md) | Doc index — start here for agents |
 
 **Primary bar: Tier C — Public SaaS** (self-serve, internet-facing). Gaps are tagged A / B / C. Unless noted, “blocks go-live” means **blocks Tier C**.
 
@@ -19,7 +20,7 @@ Tier-aware inventory of what is missing or weak for shipping **ostoul-api** + **
 | **B** | Real customers, small fleet | A + full CI, CORS/WS allowlist, auth rate limits, monitoring, retention, prod tiles, runbook |
 | **C** | Public SaaS | B + self-serve identity, payment lifecycle, hardened sessions, legal, load/SLO/on-call |
 
-Related: [api/implemented.md](api/implemented.md) · [architecture](architecture.md) · [deploy.md](deploy.md) · [commercial-expansion-plan.md](commercial-expansion-plan.md) · web `README.md`
+Related: [api/implemented.md](api/implemented.md) · [architecture](architecture.md) · [deploy.md](deploy.md) · [competitive-implementation-plan.md](competitive-implementation-plan.md) · [docs index](README.md) · web `README.md`
 
 ---
 

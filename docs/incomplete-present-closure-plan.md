@@ -4,7 +4,7 @@
 **Created:** 2026-08-12  
 **Updated:** 2026-08-13  
 **Repos:** ostoul-api + ostoul-web  
-**Related:** [go-live-feature-gaps.md](go-live-feature-gaps.md) · [roadmap.md](roadmap.md) · [commercial-expansion-plan.md](commercial-expansion-plan.md) · [architecture.md](architecture.md) · [events.md](events.md)
+**Related:** [README.md](README.md) (doc index) · [go-live-feature-gaps.md](go-live-feature-gaps.md) · [roadmap.md](roadmap.md) · [competitive-implementation-plan.md](competitive-implementation-plan.md) · [architecture.md](architecture.md) · [events.md](events.md)
 
 ## 1. Goal
 

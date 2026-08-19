@@ -4,8 +4,8 @@
 **Created:** 2026-08-11  
 **Updated:** 2026-08-12  
 **Supersedes for O12:** registry-only brief in [ops-crud-commercial-expansion.md](ops-crud-commercial-expansion.md) §O12  
-**Competitive refs:** [§10.5 School](competitive-assessment.md#105-school-and-passenger-transport), [§10.6 Rental](competitive-assessment.md#106-vehicle-rental), [§10.2 Immobilization](competitive-assessment.md#102-remote-immobilization)  
-**Assessment:** Vehicle rental + Remote immobilization = **MOSTLY_COMPLETE**; School / passenger = **MOSTLY** after S1–S5 + follow-up ([scorecard](OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md))
+**Feature refs:** [school-transport.md](features/school-transport.md), [vehicle-rental.md](features/vehicle-rental.md), [remote-immobilization.md](features/remote-immobilization.md)  
+**Status:** Vehicle rental + immobilization + school transport shipped — see [api/implemented.md](api/implemented.md)
 
 ### Readiness (pre-coding)
 

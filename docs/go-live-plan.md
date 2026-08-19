@@ -2,11 +2,11 @@
 
 Ordered engineering + ops checklist to take **ostoul-api** + **ostoul-web** from the current local/pilot stack to a production (or private pilot) deployment.
 
-Related: [roadmap](roadmap.md) · [go-live feature gaps](go-live-feature-gaps.md) · [deploy](deploy.md) · [architecture](architecture.md) · [scale-500](features/scale-500.md) · [scale-hard](features/scale-hard.md) · [jwt-oidc-auth](features/jwt-oidc-auth.md) · web `README.md` · compose `deploy/docker/docker-compose.yml`
+Related: [README.md](README.md) (doc index) · [roadmap](roadmap.md) · [go-live feature gaps](go-live-feature-gaps.md) · [deploy](deploy.md) · [architecture](architecture.md) · [scale-500](features/scale-500.md) · [scale-hard](features/scale-hard.md) · [jwt-oidc-auth](features/jwt-oidc-auth.md) · web `README.md` · compose `deploy/docker/docker-compose.yml`
 
 **Status of product code:** roadmap iterations **I0–I15** are `done`. This plan is about **shipping safely**, not building missing product surface. Product-vs-ops gap inventory (primary bar: Tier **C — Public SaaS**): [go-live-feature-gaps.md](go-live-feature-gaps.md).
 
-**Current blockers (as of 2026-08-08):** **Public-SaaS Foundation (Tier C product) largely closed in code** — see [go-live-feature-gaps.md](go-live-feature-gaps.md) and [assessment §18.14](OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md#1814-recommended-next-implementation-milestone). Remaining for **public launch go/no-go**: staging VPS TLS/HSTS + smokes, live Stripe keys/ops, SLO scrape/on-call, optional HttpOnly cookie migration (CSP + 401→login accepted interim). Pilot-Trust **A1–A10** closed on **local compose**; **API + web CI green**.
+**Current blockers (as of 2026-08-08):** **Public-SaaS Foundation (Tier C product) largely closed in code** — see [go-live-feature-gaps.md](go-live-feature-gaps.md). Remaining for **public launch go/no-go**: staging VPS TLS/HSTS + smokes, live Stripe keys/ops, SLO scrape/on-call, optional HttpOnly cookie migration (CSP + 401→login accepted interim). Pilot-Trust **A1–A10** closed on **local compose**; **API + web CI green**. Forward product priority after launch: [competitive-implementation-plan.md](competitive-implementation-plan.md).
 
 ---
 

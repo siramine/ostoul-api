@@ -4,7 +4,7 @@
 **Created:** 2026-08-13  
 **Updated:** 2026-08-15  
 **Prior verticals:** [o12-verticals-implementation-plan.md](o12-verticals-implementation-plan.md) (rental + school + immobilize — shipped)  
-**Competitive refs:** [§10.1 Cold-chain](competitive-assessment.md#101-cold-chain-monitoring), [§10.4 Construction](competitive-assessment.md#104-construction-and-heavy-equipment), [§10.8 Waste](competitive-assessment.md#108-waste-collection-and-municipal-fleets), dispatch / POD / tracking links (core + O6–O8)  
+**Feature refs:** [cold-chain.md](features/cold-chain.md), [construction-equipment.md](features/construction-equipment.md), [waste-municipal.md](features/waste-municipal.md), [field-service.md](features/field-service.md); dispatch / POD / tracking links (core)  
 **Related:** [fuel-probes.md](features/fuel-probes.md) (W7 pattern to extend), [entitlement-matrix.md](api/entitlement-matrix.md), [events.md](events.md)
 
 ### Recommended build order (single team)
@@ -668,7 +668,7 @@ Use this as the standing order when unsure:
 - [x] Waste: routes + runs + miss detection + completion report (WM1–WM4)  
 - [x] Field service: presets + board + proof pack + SLA clocks/report — **FS1–FS3 done**  
 - [ ] Events catalog updated from planned → produced  
-- [ ] Scorecard rows added in [OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md](OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md)  
+- [x] Feature docs linked from [features/README.md](features/README.md)  
 - [ ] Honest marketing: no claim of video, route optimization, or HOS
 
 ---

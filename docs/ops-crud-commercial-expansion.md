@@ -2,7 +2,9 @@
 
 **Status:** Wave 1–4 done (O1–O11); O12 optional (registry stub here)  
 **Created:** 2026-08-09  
-**Goal:** Ship high commercial-value capabilities from the competitive assessment **without** changing the telemetry → outbox → Kafka → worker path.
+**Goal:** Ship high commercial-value CRUD and ops capabilities **without** changing the telemetry → outbox → Kafka → worker path.
+
+**Forward cross-cutting priority:** [competitive-implementation-plan.md](competitive-implementation-plan.md). This file is the **ops CRUD track** (O1–O11 done); not the retired `commercial-expansion-plan.md`.
 
 **O12 full verticals (rental + school, including events):** see [o12-verticals-implementation-plan.md](o12-verticals-implementation-plan.md) — that doc supersedes the registry-only O12 brief below when implementing the complete product.
 
@@ -28,42 +30,27 @@ This plan is for features that are **missing or scaffolded**, implementable as P
 
 | Doc | Use |
 |-----|-----|
-| [competitive-assessment.md](competitive-assessment.md) §§9.5–9.6, 9.11–9.12, **11.x**, 18.10 | Source requirements |
-| [OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md](OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md) | Current MISSING / SCAFFOLDED scores |
-| [commercial-expansion-plan.md](commercial-expansion-plan.md) | Prior commercial phase (reliability, tracking links, i18n, install) — **complement**, do not replace |
-| [go-live-feature-gaps.md](go-live-feature-gaps.md) | Trust/SaaS gaps (billing, legal) — close in parallel if still open |
+| [competitive-implementation-plan.md](competitive-implementation-plan.md) | Forward platform priority (hardware, maintenance, enterprise) |
+| [api/implemented.md](api/implemented.md) | Current shipped routes — source of truth for status |
+| [go-live-feature-gaps.md](go-live-feature-gaps.md) | Trust/SaaS gaps — close in parallel if still open |
 | [go-live-plan.md](go-live-plan.md) | Deploy / pilot gates |
-| [roadmap.md](roadmap.md) | Living backlog; Deferred items |
+| [roadmap.md](roadmap.md) | Living backlog |
 | [architecture.md](architecture.md) | Service boundaries; Traccar = ingest only |
 | [events.md](events.md) | **Must stay unchanged** for epics in this plan |
-| [adr/0002-event-driven-telemetry.md](adr/0002-event-driven-telemetry.md) | Why sensor fan-out is separate |
-| [adr/0004-postgres-as-system-of-record.md](adr/0004-postgres-as-system-of-record.md) | Persistence model |
-| [adr/0003-multi-tenant-row-model.md](adr/0003-multi-tenant-row-model.md) | Every new table: `tenant_id` |
-| [features/fleet-vehicle-crud.md](features/fleet-vehicle-crud.md) | Pattern: CRUD with **Event changes: None** |
-| [features/device-installation-workflow.md](features/device-installation-workflow.md) | Install sessions already event-free |
-| [features/scheduled-executive-reports.md](features/scheduled-executive-reports.md) | Allowed cron/SMTP pattern (no Kafka) |
-| [features/dispatch-jobs.md](features/dispatch-jobs.md) / [dispatch-gates.md](features/dispatch-gates.md) | Existing jobs; this track only adds templates/import/static gates |
-| [features/fuel-logs.md](features/fuel-logs.md) | Manual fuel already exists; do **not** expand probe detection here |
-| [api/implemented.md](api/implemented.md) | Register new routes when shipped |
-| [features/README.md](features/README.md) · [templates/FEATURE.md](templates/FEATURE.md) | One feature doc per epic before/with implementation |
+| [features/](features/) | One feature doc per epic |
 | ostoul-web `src/lib/forms/specs.ts` · `src/data/nav.ts` | FormSpec + nav patterns |
 
-Assessment snapshot (do not re-litigate here):
-
-- Inventory / warranty / support: [assessment §18.4 Hardware](OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md) + package table §18.11  
-- Maintenance / compliance partial: [assessment §9.6 feature](OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md)  
-- Multi-tenant admin partial: [assessment §9.12](OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md)  
-- Verticals MISSING: [assessment §10](OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md) — only **CRUD slices** below
+**Status:** O1–O11 shipped — verify in [api/implemented.md](api/implemented.md). Remaining gaps → [competitive-implementation-plan.md](competitive-implementation-plan.md) Wave 1–2.
 
 ---
 
 ## 3. Hard non-goals (protect the event engine)
 
-Do **not** pull these into this expansion even if the competitive assessment lists them:
+Do **not** pull these into this expansion even if the [competitive plan](competitive-implementation-plan.md) lists them:
 
 | Capability | Why excluded | Track elsewhere |
 |------------|--------------|-----------------|
-| Driver safety scoring engine | Needs alert/trip events | commercial-expansion / Phase B scoring |
+| Driver safety scoring engine | Needs alert/trip events | [driver-safety-scoring.md](features/driver-safety-scoring.md) / competitive plan W1-07 |
 | Cold-chain / temperature | Sensor pipeline + alerts | Vertical P1 |
 | Remote immobilization | Live speed/ignition + command safety | Vertical P1 |
 | Route optimization | External solver | Deferred on roadmap |
@@ -77,7 +64,7 @@ Optional later: a **rental/school registry** MVP (contracts, students) is CRUD-o
 
 ## 4. Recommended commercial order
 
-Package claim (~200 MAD/vehicle style) today fails partly on **warranty**, **technical support**, and **field inventory** — not on map/trips ([assessment §18.11](OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md)).
+Package claim (~200 MAD/vehicle style) — field inventory, warranty, and support are now API-backed; polish and GTM in [competitive-implementation-plan.md](competitive-implementation-plan.md).
 
 | Wave | Epic ID | Epic | Commercial outcome | Effort* |
 |------|---------|------|--------------------|---------|
@@ -94,7 +81,7 @@ Package claim (~200 MAD/vehicle style) today fails partly on **warranty**, **tec
 | **4** | O11 | Soft delete / restore + retention policy UI | Enterprise admin | M |
 | **Optional** | O12 | Rental *or* school **registry** slice only | Vertical wedge without sensors | L |
 
-\*XS–XL per [assessment effort scale](OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md). Estimates are backend+frontend combined order-of-magnitude.
+\*XS–XL effort scale (backend+frontend combined order-of-magnitude).
 
 **Suggested first milestone:** **Field Ops Package** = O1 + O2 + O3 (inventory, warranty, tickets). Highest package-readiness unlock; zero event-bus work.
 
@@ -106,7 +93,7 @@ Each epic gets a `docs/features/<kebab>.md` at implementation time (`Event chang
 
 ### O1 — Hardware & SIM inventory
 
-**Competitive refs:** [§11.2 Inventory](competitive-assessment.md), assessment Hardware/Inventory SCAFFOLDED.
+**Competitive refs:** [competitive-implementation-plan.md](competitive-implementation-plan.md) §8.11 · [hardware-sim-inventory.md](features/hardware-sim-inventory.md)
 
 **Exists today:** devices CRUD, assign/unassign, [device-installation-workflow](features/device-installation-workflow.md), [device-models](data-models/device.md).
 
@@ -122,7 +109,7 @@ Each epic gets a `docs/features/<kebab>.md` at implementation time (`Event chang
 
 ### O2 — Warranty & RMA
 
-**Competitive refs:** [§11.5](competitive-assessment.md), package “Hardware warranty” = No.
+**Competitive refs:** [competitive-implementation-plan.md](competitive-implementation-plan.md) · [warranty-rma.md](features/warranty-rma.md)
 
 **Exists today:** device registry only.
 
@@ -134,7 +121,7 @@ Each epic gets a `docs/features/<kebab>.md` at implementation time (`Event chang
 
 ### O3 — Support tickets & SLA
 
-**Competitive refs:** [§11.4](competitive-assessment.md), assessment Support tickets MISSING; Help currently docs URL ([go-live gaps](go-live-feature-gaps.md)).
+**Competitive refs:** [competitive-implementation-plan.md](competitive-implementation-plan.md) · [support-tickets.md](features/support-tickets.md)
 
 **Exists today:** reliability center (read model), diagnostic timeline (DB-only — [diagnostic-timeline.md](features/diagnostic-timeline.md)).
 
@@ -146,7 +133,7 @@ Each epic gets a `docs/features/<kebab>.md` at implementation time (`Event chang
 
 ### O4 — Branches / depots / subsidiaries
 
-**Competitive refs:** [§9.12](competitive-assessment.md) Organizations / Branches / Depots.
+**Competitive refs:** [competitive-implementation-plan.md](competitive-implementation-plan.md) · [branches-depots.md](features/branches-depots.md)
 
 **Exists today:** fleets, vehicle-groups, sites ([fleet-vehicle-crud](features/fleet-vehicle-crud.md), sites catalog).
 
@@ -158,7 +145,7 @@ Each epic gets a `docs/features/<kebab>.md` at implementation time (`Event chang
 
 ### O5 — Custom roles / fine-grained permissions
 
-**Competitive refs:** [§9.12](competitive-assessment.md) Custom roles / fine-grained permissions.
+**Competitive refs:** [competitive-implementation-plan.md](competitive-implementation-plan.md) · custom roles in [api/implemented.md](api/implemented.md)
 
 **Exists today:** fixed roles in `internal/auth/rbac.go` ([identity-ent](features/identity-ent.md), [jwt-oidc-auth](features/jwt-oidc-auth.md)).
 
@@ -170,7 +157,7 @@ Each epic gets a `docs/features/<kebab>.md` at implementation time (`Event chang
 
 ### O6 — Maintenance & compliance depth
 
-**Competitive refs:** [§9.6](competitive-assessment.md); assessment Maintenance PARTIAL.
+**Competitive refs:** [competitive-implementation-plan.md](competitive-implementation-plan.md) · [maintenance-depth.md](features/maintenance-depth.md)
 
 **Exists today:** work orders, schedule-service, compliance documents upload, DVIR ([dvir-checklists](features/dvir-checklists.md)), Overview due-soon.
 
@@ -182,7 +169,7 @@ Each epic gets a `docs/features/<kebab>.md` at implementation time (`Event chang
 
 ### O7 — Driver profile documents & expiry reminders
 
-**Competitive refs:** [§9.5](competitive-assessment.md) profile fields / documents — **exclude** scoring events list.
+**Competitive refs:** [competitive-implementation-plan.md](competitive-implementation-plan.md) · [driver-profile-docs.md](features/driver-profile-docs.md)
 
 **Exists today:** drivers CRUD + photos; `safetyScore` UI honesty already gated.
 
@@ -194,7 +181,7 @@ Each epic gets a `docs/features/<kebab>.md` at implementation time (`Event chang
 
 ### O8 — Dispatch templates, recurring, bulk import
 
-**Competitive refs:** [§9.11](competitive-assessment.md) Job templates / Recurring / Bulk import.
+**Competitive refs:** [competitive-implementation-plan.md](competitive-implementation-plan.md) · [dispatch-ops.md](features/dispatch-ops.md)
 
 **Exists today:** jobs/stops/POD/tracking ([dispatch-jobs](features/dispatch-jobs.md), [proof-of-delivery](features/proof-of-delivery.md)); onboarding CSV for vehicles/drivers.
 
@@ -206,7 +193,7 @@ Each epic gets a `docs/features/<kebab>.md` at implementation time (`Event chang
 
 ### O9 — Hardware catalogue metadata
 
-**Competitive refs:** [§11.1](competitive-assessment.md).
+**Competitive refs:** [competitive-implementation-plan.md](competitive-implementation-plan.md) · [hardware-catalogue-metadata.md](features/hardware-catalogue-metadata.md)
 
 **Exists today:** `/device-models`, `/firmware`, OTA ([ota-real](features/ota-real.md)).
 
@@ -218,7 +205,7 @@ Each epic gets a `docs/features/<kebab>.md` at implementation time (`Event chang
 
 ### O10 — Org branding & saved views
 
-**Competitive refs:** [§9.8](competitive-assessment.md) branding / saved configurations; [§15](competitive-assessment.md) UX.
+**Competitive refs:** [competitive-implementation-plan.md](competitive-implementation-plan.md) · [org-branding-saved-views.md](features/org-branding-saved-views.md)
 
 **Exists today:** exports, report schedules, i18n en/fr/ar.
 
@@ -230,7 +217,7 @@ Each epic gets a `docs/features/<kebab>.md` at implementation time (`Event chang
 
 ### O11 — Soft delete / restore & retention policy UI
 
-**Competitive refs:** [§9.12](competitive-assessment.md) Soft deletion / Recovery / Data retention; [§8.8](competitive-assessment.md) privacy.
+**Competitive refs:** [competitive-implementation-plan.md](competitive-implementation-plan.md) · [soft-delete-retention.md](features/soft-delete-retention.md)
 
 **Exists today:** GDPR export/erase, prune-telemetry CLI, Timescale retention ([architecture](architecture.md)).
 
@@ -242,7 +229,7 @@ Each epic gets a `docs/features/<kebab>.md` at implementation time (`Event chang
 
 ### O12 — Optional vertical registry (pick one)
 
-**Competitive refs:** [§10.5 School](competitive-assessment.md) / [§10.6 Rental](competitive-assessment.md).
+**Competitive refs:** [o12-verticals-implementation-plan.md](o12-verticals-implementation-plan.md)
 
 **Build (rental):** contracts, rates, checkout/return forms, damage checklist files.  
 **Build (school):** routes, students, guardians, assigned vehicle — **no** boarding events.
@@ -311,8 +298,8 @@ Update status in place: `planned` → `doing` → `done`.
 
 ```text
 go-live / SaaS trust     →  billing, legal, staging   (go-live-*.md)
-commercial-expansion     →  reliability, tracking, i18n, install, fuel analytics  (done/in progress)
-ops-crud-commercial-expansion (this file)  →  inventory, warranty, support, branches, maintenance depth
+competitive-implementation-plan  →  forward platform waves (COMP-*)
+ops-crud-commercial-expansion (this file)  →  inventory, warranty, support, branches, maintenance depth (O1–O11 done)
 event/sensor roadmap     →  scoring, cold-chain, probes, immobilize, route opt
 ```
 

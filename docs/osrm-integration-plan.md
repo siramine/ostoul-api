@@ -5,7 +5,7 @@
 **Updated:** 2026-08-15  
 **Engine decision:** keep **OSRM** (no Valhalla / Google for this track)  
 **Feature doc:** [features/osrm-routing.md](features/osrm-routing.md)  
-**Related:** [job-stops-eta.md](features/job-stops-eta.md), [dispatch-jobs.md](features/dispatch-jobs.md), [traccar-position-ingestion.md](features/traccar-position-ingestion.md), [school-transport.md](features/school-transport.md), [field-service.md](features/field-service.md), [OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md](OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md) (C3), [competitive-assessment.md](competitive-assessment.md) §10.3, [ops/osrm-extract-refresh.md](ops/osrm-extract-refresh.md)
+**Related:** [job-stops-eta.md](features/job-stops-eta.md), [dispatch-jobs.md](features/dispatch-jobs.md), [traccar-position-ingestion.md](features/traccar-position-ingestion.md), [school-transport.md](features/school-transport.md), [field-service.md](features/field-service.md), [competitive-implementation-plan.md](competitive-implementation-plan.md) (dispatch intel), [ops/osrm-extract-refresh.md](ops/osrm-extract-refresh.md)
 
 ### Recommended build order (single team)
 

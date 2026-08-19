@@ -4,9 +4,22 @@
 **Date:** 2026-08-19  
 **Scope:** Non-mobile platform (`ostoul-api`, `ostoul-web`, enterprise/admin surfaces)  
 **Benchmark:** Samsara, Motive, Geotab (2026 public positioning)  
-**Related:** [competitive-assessment.md](competitive-assessment.md) · [OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md](OSTOUL_FEATURE_PROGRESS_ASSESSMENT.md) · [api/implemented.md](api/implemented.md) · [go-live-feature-gaps.md](go-live-feature-gaps.md) · [commercial-expansion-plan.md](commercial-expansion-plan.md) · [roadmap.md](roadmap.md)
+**Doc index:** [README.md](README.md) — how this file relates to [roadmap.md](roadmap.md), [api/implemented.md](api/implemented.md), and retired docs.
+
+**Related:** [api/implemented.md](api/implemented.md) · [go-live-feature-gaps.md](go-live-feature-gaps.md) · [roadmap.md](roadmap.md) · [features/](features/)
 
 Mobile apps (`ostoul-manager`, `ostoul-driver`, `ostoul-guardian`, `ostoul-installer`) are out of scope for this plan except where backend/platform support already exists.
+
+### How to use this document
+
+| Need | Read |
+|------|------|
+| Is route X already shipped? | [api/implemented.md](api/implemented.md) |
+| Mark I* iteration / deferred scope | [roadmap.md](roadmap.md) |
+| Tier C launch blockers | [go-live-feature-gaps.md](go-live-feature-gaps.md) |
+| **What to build next (this doc)** | Waves 1–3, COMP-01–COMP-19, competitor gaps |
+
+When starting COMP-* work: create or update `docs/features/<name>.md`, implement, then update `api/implemented.md`. Do **not** recreate removed files listed in [README.md §Retired](README.md#retired-removed--do-not-recreate).
 
 ---
 
@@ -633,7 +646,7 @@ Each row: **missing → commercial why → pressure → type → complexity → 
 ## 11. Sequencing guardrails
 
 1. **No new marketing claims** until partial systems are honest (see [incomplete-present-closure-plan.md](incomplete-present-closure-plan.md)).
-2. **Extend `ostoul-api` packages** (`reliability`, `dispatch`, `fuelanalytics`, etc.) — avoid catalog god-package sprawl ([commercial-expansion-plan.md](commercial-expansion-plan.md) §3).
+2. **Extend `ostoul-api` packages** (`reliability`, `dispatch`, `fuelanalytics`, etc.) — avoid catalog god-package sprawl ([architecture.md](architecture.md)).
 3. **Entitlement every commercial differentiator** — update [entitlement-matrix.md](api/entitlement-matrix.md) with each wave.
 4. **Feature doc before code** for any COMP-08+ item — use [templates/FEATURE.md](templates/FEATURE.md).
 5. **Mobile excluded** — backend may add endpoints; native UX is separate programs.

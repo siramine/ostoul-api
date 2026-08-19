@@ -1,5 +1,7 @@
 # Implementation Plan — Close Gaps (post-I8 / O6)
 
+**Historical:** I9–I15 iterations are complete. Status lives in [roadmap.md](roadmap.md). Forward priority: [competitive-implementation-plan.md](competitive-implementation-plan.md).
+
 Step-by-step backlog to finish intentional stubs, commercial skeletons, and web wiring holes after I0–I8 and O0–O6.
 
 **Source of truth for status:** [roadmap.md](roadmap.md) (iteration headers).  

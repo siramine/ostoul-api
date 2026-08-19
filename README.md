@@ -108,21 +108,23 @@ Live GPS (OsmAnd → Traccar): `make simulate` after seed, or `make simulate-hea
 
 See `docs/architecture.md`. Key packages: `cmd/{api,ingest,worker,migrate}`, `internal/*`, `docs/`, `migrations/`.
 
-## Docs system
+## Docs
+
+**Start here:** [docs/README.md](docs/README.md) — sources of truth, how docs relate, retired files.  
+**Agents:** [AGENTS.md](AGENTS.md) — quick rules and doc pointers.
+
+Quick links:
 
 | Path | Purpose |
 |------|---------|
-| `docs/roadmap.md` | Multi-iteration product + eng roadmap (API + web) |
-| `docs/go-live-plan.md` | Ordered production / pilot go-live checklist |
-| `docs/architecture.md` | System overview |
-| `docs/features/` | Feature registry |
-| `docs/adr/` | ADRs 0001–0007 |
-| `docs/events.md` | Event catalog |
-| `docs/api/` | Endpoint contracts |
-| `docs/openapi.yaml` | Full UI OpenAPI sketch |
-| `docs/deploy.md` | Single-VPS production deploy runbook |
-| `docs/go-live-plan.md` | Go-live checklist |
-| `docs/go-live-feature-gaps.md` | Tier-aware ship gaps |
+| [docs/competitive-implementation-plan.md](docs/competitive-implementation-plan.md) | Forward competitive roadmap (waves, COMP-* backlog) |
+| [docs/roadmap.md](docs/roadmap.md) | Iteration backlog (API + web) |
+| [docs/api/implemented.md](docs/api/implemented.md) | Shipped routes |
+| [docs/go-live-plan.md](docs/go-live-plan.md) | Production / pilot go-live checklist |
+| [docs/go-live-feature-gaps.md](docs/go-live-feature-gaps.md) | Tier-aware launch blockers |
+| [docs/architecture.md](docs/architecture.md) | System overview |
+| [docs/features/](docs/features/) | Per-feature specs |
+| [docs/openapi.yaml](docs/openapi.yaml) | OpenAPI contract |
 
 New feature: `.\scripts\new-feature.ps1 <name>`
 
