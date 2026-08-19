@@ -279,38 +279,6 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | PATCH | `/cold-chain/calibrations/{id}` | implemented | |
 | GET | `/cold-chain/calibrations/{id}/certificate` | implemented | Download stored certificate |
 | GET | `/cold-chain/reports/compliance` | implemented | JSON preview or `format=csv`; persists export audit + excursion evidence rows on CSV |
-| GET | `/construction/assets` | implemented | List construction assets; entitlement `construction` (O13 CX1) |
-| GET/PATCH | `/construction/assets/{vehicleId}` | implemented | Hour-meter metadata; entitlement `construction` (O13 CX1) |
-| GET | `/construction/hours` | implemented | Daily engine-hour ledger (`can`\|`estimated`\|`mixed`); entitlement `construction` (O13 CX1) |
-| GET | `/construction/reports/utilization` | implemented | Per-vehicle delta hours for range; optional `siteId`; entitlement `construction` (O13 CX1/CX2) |
-| GET/POST | `/construction/worksites` | implemented | Worksite list/create; entitlement `construction` (O13 CX2) |
-| GET/PATCH | `/construction/worksites/{id}` | implemented | Worksite get/patch; entitlement `construction` (O13 CX2) |
-| GET/POST | `/construction/assignments` | implemented | Asset↔worksite assignments; entitlement `construction` (O13 CX2) |
-| GET | `/construction/movement-events` | implemented | After-hours / unauthorized-exit cases; entitlement `construction` (O13 CX2) |
-| POST | `/construction/movement-events/{id}/ack` | implemented | Ack movement event; entitlement `construction` (O13 CX2) |
-| GET/POST | `/field-service/presets` | implemented | Preset list/create; entitlement `field_service` (O13 FS1) |
-| GET/PATCH | `/field-service/presets/{id}` | implemented | Preset get/patch; entitlement `field_service` (O13 FS1) |
-| POST | `/field-service/jobs` | implemented | Create core job + job_ext from preset; entitlement `field_service` (O13 FS1) |
-| GET | `/field-service/board` | implemented | Board by date/branchId/status/priority; optional sla filter; entitlement `field_service` (O13 FS1–FS2) |
-| POST | `/field-service/jobs/{id}/tracking-link` | implemented | Customer tracking link with FS defaults; entitlement `field_service` (O13 FS2) |
-| GET | `/field-service/jobs/{id}/proof-pack` | implemented | ZIP (or `format=pdf`) POD + photos; entitlement `field_service` (O13 FS2) |
-| GET | `/field-service/reports/sla` | implemented | SLA outcomes `?from=&to=`; entitlement `field_service` (O13 FS3) |
-| GET/POST | `/waste/contracts` | implemented | Municipal contracts; entitlement `waste` (O13 WM1) |
-| GET/PATCH | `/waste/contracts/{id}` | implemented | Contract get/patch; entitlement `waste` (O13 WM1) |
-| GET/POST | `/waste/routes` | implemented | Collection routes; entitlement `waste` (O13 WM1) |
-| GET/PATCH | `/waste/routes/{id}` | implemented | Route get/patch; entitlement `waste` (O13 WM1) |
-| GET/POST | `/waste/routes/{id}/stops` | implemented | Ordered stops; entitlement `waste` (O13 WM1) |
-| POST | `/waste/routes/{id}/reorder-stops` | implemented | Reorder stops; entitlement `waste` (O13 WM1) |
-| PATCH/DELETE | `/waste/stops/{id}` | implemented | Stop patch/delete; entitlement `waste` (O13 WM1) |
-| POST | `/waste/runs/generate` | implemented | Generate runs; entitlement `waste` (O13 WM2) |
-| GET | `/waste/runs` | implemented | List runs by date; entitlement `waste` (O13 WM2) |
-| GET/PATCH | `/waste/runs/{id}` | implemented | Get/patch run; entitlement `waste` (O13 WM2) |
-| POST | `/waste/runs/{id}/start\|complete` | implemented | Start/complete (+ miss sweep on complete); entitlement `waste` (O13 WM2–WM3) |
-| GET | `/waste/runs/{id}/progress` | implemented | Progress board; entitlement `waste` (O13 WM2) |
-| POST | `/waste/runs/{id}/stops/{stopId}/service\|skip` | implemented | Confirm/dwell service or skip; entitlement `waste` (O13 WM3) |
-| GET | `/waste/misses` | implemented | Missed stops list; entitlement `waste` (O13 WM3) |
-| GET | `/waste/runs/{id}/stops/{stopId}/evidence` | implemented | Stop evidence blob; entitlement `waste` (O13 WM4) |
-| GET | `/waste/reports/completion` | implemented | Contract completion report JSON/CSV/PDF; entitlement `waste` (O13 WM4) |
 | GET | `/fuel/imports/template` | implemented | Morocco fuel-card CSV template |
 | GET/POST | `/fuel/imports` | implemented | List / multipart CSV import (`dryRun`, `mappingId`) |
 | GET | `/fuel/imports/{id}` | implemented | Import detail |

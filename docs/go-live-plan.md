@@ -32,7 +32,7 @@ Do this first — scope and acceptance criteria differ.
 4. Inventory open Deferred items (roadmap) and mark each **in** or **out** for this go-live:
    - Multi-cluster Kafka / schema registry → **out** (single broker OK for pilot)
    - Admin cross-tenant break-glass → **out** unless multi-tenant ops required
-   - FCM/APNs push → **out** (email/SMS optional via I11)
+   - FCM/APNs push → **out** for this web/API go-live (email/SMS optional via I11). Note: the [mobile four-apps plan](mobile-four-apps-implementation-plan.md) requires push send + generalized `app_id` as an **M0** prerequisite — that work ships on the mobile timeline, not this release branch.
    - Generated OpenAPI clients → **out**
    - Full a11y audit → **out** for Tier A; schedule for Tier C
 

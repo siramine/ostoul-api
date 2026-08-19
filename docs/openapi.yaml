@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Ostoul Fleet Control API
-  version: 0.1.0
+  version: 0.2.0
   summary: Multi-tenant fleet telematics API for Ostoul Fleet Control
   description: |
     Live API contract aligned with Go handlers and the planned Ostoul Fleet Control UI surface.

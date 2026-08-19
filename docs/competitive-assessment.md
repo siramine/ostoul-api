@@ -1,16 +1,6 @@
 # Ostoul Competitive Feature Progress Assessment
 
-## Role
-
-Act as a principal software architect, senior product engineer, QA lead, and fleet-telematics domain specialist.
-
-Your task is to perform a complete, evidence-based assessment of the current Ostoul codebase and determine how close the product is to being commercially competitive with established Moroccan fleet-management platforms.
-
-Do not implement features during this assessment.
-
-Do not modify application code, database schemas, configuration files, tests, documentation, or infrastructure unless explicitly instructed after the assessment is complete.
-
-Your job is to inspect, verify, test where practical, identify gaps, and produce an actionable report.
+Evidence-based assessment of how close the Ostoul codebase is to being commercially competitive with established Moroccan fleet-management platforms (last updated 2026-08).
 
 ---
 

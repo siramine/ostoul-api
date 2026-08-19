@@ -10,6 +10,15 @@ Domain models are owned by Ostoul packages under `internal/`. Postgres is the sy
 | [vehicle.md](vehicle.md) | Vehicles / fleets |
 | [trip.md](trip.md) | Trips |
 | [alert.md](alert.md) | Alerts |
+| [job.md](job.md) | Dispatch jobs / stops / POD |
+| [school.md](school.md) | School transport (runs, students, guardians) |
+| [billing.md](billing.md) | Subscriptions / entitlements |
+| [branch.md](branch.md) | Branches / depots |
+| [rental.md](rental.md) | Vehicle rental agreements |
+| [cold-chain.md](cold-chain.md) | Cold-chain channels / excursions / profiles |
+| [waste.md](waste.md) | Waste contracts / routes / runs |
+| [installation.md](installation.md) | Device install sessions / checklists |
+| [immobilize.md](immobilize.md) | Remote immobilization requests |
 
 ## Rules
 

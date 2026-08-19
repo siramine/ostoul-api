@@ -556,8 +556,8 @@ Code gaps for multi-replica (shared rate limiter, job leases, force S3) are inve
 
 | Role | Contact | Notes |
 |------|---------|-------|
-| Primary on-call | _TBD_ | Fill before Tier B+ |
-| Backup | _TBD_ | |
+| Primary on-call | _(fill name + phone/Signal before Tier B go-live)_ | Required for Tier B+; see go-live-plan §11 |
+| Backup | _(fill name + phone/Signal before Tier B go-live)_ | Must be a different person than Primary |
 | Provider status | VPS / DNS / R2 dashboards | |
 
 Incident starting points: API `/health` + `/ready`, ingest-http `/ready`, Kafka consumer lag metrics (`:2112`–`:2115`), Postgres disk, Traccar forward failures.
