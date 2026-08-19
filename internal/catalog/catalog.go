@@ -437,6 +437,8 @@ type Service interface {
 	RevokeApiKey(ctx context.Context, tenantID, id string) (ApiKey, error)
 
 	ListAudit(ctx context.Context, tenantID string) ([]AuditEntry, error)
+	ListAuditByActions(ctx context.Context, tenantID string, actions []string, limit int) ([]AuditEntry, error)
+	ListImportAudit(ctx context.Context, tenantID string, limit int) ([]AuditEntry, error)
 	InsertAudit(ctx context.Context, tenantID string, e AuditEntry) (AuditEntry, error)
 
 	ListFeatureFlags(ctx context.Context, tenantID string) ([]FeatureFlag, error)

@@ -549,6 +549,60 @@ func (r *CatalogRepo) ListAudit(ctx context.Context, tenantID string) ([]catalog
 	return out, rows.Err()
 }
 
+func (r *CatalogRepo) ListAuditByActions(ctx context.Context, tenantID string, actions []string, limit int) ([]catalog.AuditEntry, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	if len(actions) == 0 {
+		return []catalog.AuditEntry{}, nil
+	}
+	rows, err := r.Pool.Query(ctx, `
+		SELECT id, tenant_id, actor, action, entity, time, ip
+		FROM audit_entries
+		WHERE tenant_id = $1 AND action = ANY($2)
+		ORDER BY occurred_at DESC NULLS LAST, time DESC
+		LIMIT $3`, tenantID, actions, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.AuditEntry
+	for rows.Next() {
+		var a catalog.AuditEntry
+		if err := rows.Scan(&a.ID, &a.TenantID, &a.Actor, &a.Action, &a.Entity, &a.Time, &a.IP); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+func (r *CatalogRepo) ListImportAudit(ctx context.Context, tenantID string, limit int) ([]catalog.AuditEntry, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := r.Pool.Query(ctx, `
+		SELECT id, tenant_id, actor, action, entity, time, ip
+		FROM audit_entries
+		WHERE tenant_id = $1
+		  AND (action = 'job.import' OR action LIKE 'onboarding.import.%')
+		ORDER BY occurred_at DESC NULLS LAST, time DESC
+		LIMIT $2`, tenantID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.AuditEntry
+	for rows.Next() {
+		var a catalog.AuditEntry
+		if err := rows.Scan(&a.ID, &a.TenantID, &a.Actor, &a.Action, &a.Entity, &a.Time, &a.IP); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
 func (r *CatalogRepo) InsertAudit(ctx context.Context, e catalog.AuditEntry) (catalog.AuditEntry, error) {
 	if e.ID == "" {
 		e.ID = ids.New("aud")
@@ -731,6 +785,14 @@ func (s *CatalogService) ListApiKeys(ctx context.Context, tenantID string) ([]ca
 }
 func (s *CatalogService) ListAudit(ctx context.Context, tenantID string) ([]catalog.AuditEntry, error) {
 	return s.Repo.ListAudit(ctx, tenantID)
+}
+
+func (s *CatalogService) ListAuditByActions(ctx context.Context, tenantID string, actions []string, limit int) ([]catalog.AuditEntry, error) {
+	return s.Repo.ListAuditByActions(ctx, tenantID, actions, limit)
+}
+
+func (s *CatalogService) ListImportAudit(ctx context.Context, tenantID string, limit int) ([]catalog.AuditEntry, error) {
+	return s.Repo.ListImportAudit(ctx, tenantID, limit)
 }
 func (s *CatalogService) InsertAudit(ctx context.Context, tenantID string, e catalog.AuditEntry) (catalog.AuditEntry, error) {
 	e.TenantID = tenantID

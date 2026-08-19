@@ -50,6 +50,8 @@ var EntitlementPathGates = []EntitlementPathGate{
 	{Prefix: "/api/v1/overview", Entitlement: billing.EntitlementAnalytics, ProbePath: "/api/v1/overview/stats"},
 	{Prefix: "/api/v1/analytics/hub", Entitlement: billing.EntitlementAnalytics, ProbePath: "/api/v1/analytics/hub/catalog"},
 	{Prefix: "/api/v1/exports", Entitlement: billing.EntitlementExports, ProbePath: "/api/v1/exports/exp_probe"},
+	{Prefix: "/api/v1/integrations/hub", Entitlement: billing.EntitlementAPIKeys, ProbePath: "/api/v1/integrations/hub/summary"},
+	{Prefix: "/api/v1/integrations/api-key-templates", Entitlement: billing.EntitlementAPIKeys, ProbePath: "/api/v1/integrations/api-key-templates"},
 	{Prefix: "/api/v1/api-keys", Entitlement: billing.EntitlementAPIKeys, ProbePath: "/api/v1/api-keys"},
 	{Prefix: "/api/v1/sso/connections", Entitlement: billing.EntitlementSSO, ProbePath: "/api/v1/sso/connections"},
 	{Prefix: "/api/v1/ota/campaigns", Entitlement: billing.EntitlementOTA, ProbePath: "/api/v1/ota/campaigns"},

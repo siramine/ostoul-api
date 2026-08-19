@@ -35,4 +35,8 @@ type Store interface {
 	MarkResult(ctx context.Context, id string, status string, httpStatus int, lastErr string, nextAttemptAt time.Time) error
 	BumpWebhookStats(ctx context.Context, webhookID string, success bool) error
 	ListByWebhook(ctx context.Context, tenantID, webhookID string, limit int) ([]Delivery, error)
+	GetDelivery(ctx context.Context, tenantID, webhookID, deliveryID string) (Delivery, error)
+	RetryDelivery(ctx context.Context, tenantID, webhookID, deliveryID string) (Delivery, error)
+	ListRecentFailed(ctx context.Context, tenantID string, limit int) ([]Delivery, error)
+	CountRecentFailed(ctx context.Context, tenantID string, since time.Time) (int, error)
 }

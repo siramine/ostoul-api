@@ -116,6 +116,11 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET/POST | `/webhooks` | implemented | |
 | GET/PATCH/DELETE | `/webhooks/{id}` | implemented | |
 | GET | `/webhooks/{id}/deliveries` | implemented | Delivery attempts; worker POSTs pending rows |
+| POST | `/webhooks/{id}/deliveries/{deliveryId}/retry` | implemented | Reset failed delivery to pending (COMP-06) |
+| GET | `/integrations/hub/summary` | implemented | Integration hub KPIs; entitlement `api_keys` (COMP-06) |
+| GET | `/integrations/api-key-templates` | implemented | Scoped API key presets (COMP-06) |
+| GET | `/integrations/hub/partner-guide` | implemented | In-product partner onboarding doc (COMP-06) |
+| GET | `/integrations/hub/import-jobs` | implemented | Unified import history (fuel + audit CSV imports) (COMP-06) |
 | GET/POST | `/device-models` | implemented | O9: capability flags, certifications, protocol notes, compatibility rules; depth write needs `hardware_catalog` |
 | PATCH/DELETE | `/device-models/{id}` | implemented | `catalogDepth: true` applies depth fields (entitlement) |
 | GET/POST | `/firmware` | implemented | |

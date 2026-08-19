@@ -31,7 +31,7 @@ Locked default **D12:** enforce sold add-ons **and** core `fleet` / `alerts` / `
 |-------------|----------------|-------------|
 | `analytics` | `/overview/*`, `/analytics/hub/*`, `/analytics/maintenance-costs` | `requireEntitlement` in overview/handlers |
 | `exports` | `/exports` | `requireEntitlement` |
-| `api_keys` | `/api-keys` | `requireEntitlement` |
+| `api_keys` | `/api-keys`, `/integrations/hub/*`, `/integrations/api-key-templates` | `requireEntitlement` |
 | `sso` | `/sso/connections`, SSO login JIT | `requireEntitlement` / identity |
 | `ota` | `/ota/campaigns*` | `requireEntitlement` |
 | `gdpr` | `/gdpr/requests*` | `requireEntitlement` |

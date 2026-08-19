@@ -8928,6 +8928,111 @@ paths:
                         items:
                           $ref: '#/components/schemas/WebhookDelivery'
 
+  /webhooks/{webhookId}/deliveries/{deliveryId}/retry:
+    post:
+      operationId: retryWebhookDelivery
+      x-ostoul-status: implemented
+      tags: [Webhooks]
+      summary: Retry a failed webhook delivery
+      parameters:
+        - name: webhookId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: deliveryId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Delivery re-queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookDelivery'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /integrations/hub/summary:
+    get:
+      operationId: integrationHubSummary
+      x-ostoul-status: implemented
+      tags: [Integrations]
+      summary: Integration hub KPI summary
+      responses:
+        '200':
+          description: Summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntegrationHubSummary'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /integrations/api-key-templates:
+    get:
+      operationId: listApiKeyTemplates
+      x-ostoul-status: implemented
+      tags: [Integrations]
+      summary: Scoped API key presets
+      responses:
+        '200':
+          description: Templates
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [templates]
+                properties:
+                  templates:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ApiKeyTemplate'
+
+  /integrations/hub/partner-guide:
+    get:
+      operationId: integrationPartnerGuide
+      x-ostoul-status: implemented
+      tags: [Integrations]
+      summary: In-product partner onboarding guide
+      responses:
+        '200':
+          description: Guide
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartnerGuide'
+
+  /integrations/hub/import-jobs:
+    get:
+      operationId: integrationImportJobs
+      x-ostoul-status: implemented
+      tags: [Integrations]
+      summary: Unified CSV import history
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+      responses:
+        '200':
+          description: Import jobs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/IntegrationImportJob'
+
   /users:
     get:
       operationId: listUsers
@@ -12783,7 +12888,125 @@ components:
           enum: [pending, success, failed]
         httpStatus:
           type: [integer, 'null']
+        attempts:
+          type: integer
+        lastError:
+          type: string
         attemptedAt:
+          type: string
+          format: date-time
+
+    ApiKeyTemplate:
+      type: object
+      required: [id, titleKey, scopes]
+      properties:
+        id:
+          type: string
+        titleKey:
+          type: string
+        descriptionKey:
+          type: string
+        scopes:
+          type: string
+        recommended:
+          type: boolean
+
+    IntegrationHubSummary:
+      type: object
+      properties:
+        apiKeyCount:
+          type: integer
+        webhookCount:
+          type: integer
+        failedDeliveryCount:
+          type: integer
+        recentFailed:
+          type: array
+          items:
+            $ref: '#/components/schemas/IntegrationFailedDelivery'
+        hasApiKeys:
+          type: boolean
+        hasFuelImportHistory:
+          type: boolean
+        hasOnboardingImports:
+          type: boolean
+        hasDispatchImports:
+          type: boolean
+
+    IntegrationFailedDelivery:
+      type: object
+      required: [id, webhookId, event, attemptedAt]
+      properties:
+        id:
+          type: string
+        webhookId:
+          type: string
+        webhookName:
+          type: string
+        event:
+          type: string
+        httpStatus:
+          type: [integer, 'null']
+        attempts:
+          type: integer
+        lastError:
+          type: string
+        attemptedAt:
+          type: string
+          format: date-time
+
+    PartnerGuide:
+      type: object
+      required: [version, sections]
+      properties:
+        version:
+          type: string
+        sections:
+          type: array
+          items:
+            $ref: '#/components/schemas/PartnerGuideSection'
+
+    PartnerGuideSection:
+      type: object
+      required: [id, titleKey, bodyKey]
+      properties:
+        id:
+          type: string
+        titleKey:
+          type: string
+        bodyKey:
+          type: string
+        items:
+          type: array
+          items:
+            type: string
+
+    IntegrationImportJob:
+      type: object
+      required: [id, kind, status, createdAt]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [fuel_card, onboarding, dispatch_jobs]
+        entity:
+          type: string
+        status:
+          type: string
+        label:
+          type: string
+        actor:
+          type: string
+        rowCount:
+          type: integer
+        errorCount:
+          type: integer
+        entitlement:
+          type: string
+        detailPath:
+          type: string
+        createdAt:
           type: string
           format: date-time
 

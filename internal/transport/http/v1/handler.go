@@ -809,6 +809,12 @@ func (h *Handler) routes() {
 	h.mux.Handle("POST /api/v1/compliance/filings/{id}/archive", h.withWrite(h.archiveComplianceFiling))
 	h.mux.Handle("GET /api/v1/compliance/filings/{id}/download", h.withAuth(h.downloadComplianceFiling))
 
+	h.mux.Handle("GET /api/v1/integrations/hub/summary", h.withAuth(h.integrationHubSummary))
+	h.mux.Handle("GET /api/v1/integrations/api-key-templates", h.withAuth(h.integrationApiKeyTemplates))
+	h.mux.Handle("GET /api/v1/integrations/hub/partner-guide", h.withAuth(h.integrationPartnerGuide))
+	h.mux.Handle("GET /api/v1/integrations/hub/import-jobs", h.withAuth(h.integrationImportJobs))
+	h.mux.Handle("POST /api/v1/webhooks/{id}/deliveries/{deliveryId}/retry", h.withWrite(h.retryWebhookDelivery))
+
 	h.mux.Handle("GET /api/v1/webhooks", h.withAuth(h.listWebhooks))
 	h.mux.Handle("POST /api/v1/webhooks", h.withWrite(h.createWebhook))
 	h.mux.Handle("GET /api/v1/webhooks/{id}", h.withAuth(h.getWebhook))

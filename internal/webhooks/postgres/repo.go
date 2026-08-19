@@ -2,10 +2,13 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ostoul/ostoul-api/internal/webhooks"
+	"github.com/ostoul/ostoul-api/pkg/apperr"
 )
 
 type DeliveryRepo struct {
@@ -146,6 +149,116 @@ func (r *DeliveryRepo) ListByWebhook(ctx context.Context, tenantID, webhookID st
 		// Map internal delivering → pending for API consumers.
 		if d.Status == "delivering" {
 			d.Status = "pending"
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (r *DeliveryRepo) GetDelivery(ctx context.Context, tenantID, webhookID, deliveryID string) (webhooks.Delivery, error) {
+	row := r.Pool.QueryRow(ctx, `
+		SELECT id, tenant_id, webhook_id, event_type, status, http_status, attempts,
+		       COALESCE(last_error, ''), created_at, delivered_at
+		FROM webhook_deliveries
+		WHERE tenant_id = $1 AND webhook_id = $2 AND id = $3`,
+		tenantID, webhookID, deliveryID)
+	return scanDelivery(row)
+}
+
+func (r *DeliveryRepo) RetryDelivery(ctx context.Context, tenantID, webhookID, deliveryID string) (webhooks.Delivery, error) {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE webhook_deliveries
+		SET status = 'pending',
+		    attempts = 0,
+		    http_status = NULL,
+		    last_error = '',
+		    next_attempt_at = now(),
+		    delivered_at = NULL
+		WHERE tenant_id = $1 AND webhook_id = $2 AND id = $3 AND status = 'failed'`,
+		tenantID, webhookID, deliveryID)
+	if err != nil {
+		return webhooks.Delivery{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		if _, getErr := r.GetDelivery(ctx, tenantID, webhookID, deliveryID); getErr != nil {
+			return webhooks.Delivery{}, getErr
+		}
+		return webhooks.Delivery{}, apperr.Conflict("delivery is not failed")
+	}
+	return r.GetDelivery(ctx, tenantID, webhookID, deliveryID)
+}
+
+func (r *DeliveryRepo) ListRecentFailed(ctx context.Context, tenantID string, limit int) ([]webhooks.Delivery, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	rows, err := r.Pool.Query(ctx, `
+		SELECT id, tenant_id, webhook_id, event_type, status, http_status, attempts,
+		       COALESCE(last_error, ''), created_at, delivered_at
+		FROM webhook_deliveries
+		WHERE tenant_id = $1 AND status = 'failed'
+		ORDER BY COALESCE(delivered_at, created_at) DESC
+		LIMIT $2`, tenantID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanDeliveries(rows)
+}
+
+func (r *DeliveryRepo) CountRecentFailed(ctx context.Context, tenantID string, since time.Time) (int, error) {
+	var n int
+	err := r.Pool.QueryRow(ctx, `
+		SELECT COUNT(*)::int
+		FROM webhook_deliveries
+		WHERE tenant_id = $1 AND status = 'failed'
+		  AND COALESCE(delivered_at, created_at) >= $2`,
+		tenantID, since).Scan(&n)
+	return n, err
+}
+
+type deliveryScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanDelivery(row deliveryScanner) (webhooks.Delivery, error) {
+	var d webhooks.Delivery
+	var httpStatus *int
+	var deliveredAt *time.Time
+	if err := row.Scan(
+		&d.ID, &d.TenantID, &d.WebhookID, &d.Event, &d.Status, &httpStatus, &d.Attempts,
+		&d.LastError, &d.CreatedAt, &deliveredAt,
+	); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return webhooks.Delivery{}, apperr.NotFound("delivery")
+		}
+		return webhooks.Delivery{}, err
+	}
+	d.HTTPStatus = httpStatus
+	d.DeliveredAt = deliveredAt
+	if deliveredAt != nil {
+		d.AttemptedAt = deliveredAt.UTC().Format(time.RFC3339)
+	} else {
+		d.AttemptedAt = d.CreatedAt.UTC().Format(time.RFC3339)
+	}
+	if d.Status == "delivering" {
+		d.Status = "pending"
+	}
+	return d, nil
+}
+
+func scanDeliveries(rows interface {
+	Next() bool
+	Scan(dest ...any) error
+	Err() error
+	Close()
+}) ([]webhooks.Delivery, error) {
+	defer rows.Close()
+	var out []webhooks.Delivery
+	for rows.Next() {
+		d, err := scanDelivery(rows)
+		if err != nil {
+			return nil, err
 		}
 		out = append(out, d)
 	}
