@@ -744,6 +744,7 @@ paths:
         Returns plan entitlements, Stripe availability flags, and trial countdown fields when
         `status=trialing` (`trialEndsAt`, `trialDaysLeft`). Expired trials are persisted as
         `expired` and still readable here (billing routes stay reachable).
+        Includes plan caps (`limits`) and current consumption (`usage`) for vehicles, devices, and seats (COMP-05a).
       responses:
         '200':
           description: Subscription
@@ -751,6 +752,23 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BillingSubscription'
+
+  /onboarding/summary:
+    get:
+      operationId: getOnboardingSummary
+      x-ostoul-status: implemented
+      tags: [Onboarding]
+      summary: Onboarding funnel metrics
+      description: Admin-visible completion breakdown derived from `onboarding_states` (COMP-05a).
+      responses:
+        '200':
+          description: Summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OnboardingSummary'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /billing/checkout-session:
     post:
@@ -13333,6 +13351,52 @@ components:
           type: boolean
         portalAvailable:
           type: boolean
+        limits:
+          $ref: '#/components/schemas/BillingPlanLimits'
+        usage:
+          $ref: '#/components/schemas/BillingPlanUsage'
+
+    BillingPlanLimits:
+      type: object
+      properties:
+        maxVehicles:
+          type: integer
+          description: Zero means unlimited (Enterprise).
+        maxDevices:
+          type: integer
+        maxSeats:
+          type: integer
+
+    BillingPlanUsage:
+      type: object
+      properties:
+        vehicles:
+          type: integer
+        devices:
+          type: integer
+        seats:
+          type: integer
+
+    OnboardingSummary:
+      type: object
+      required: [completed, dismissed, pending, blocked, total, percentComplete, updatedAt]
+      properties:
+        completed:
+          type: integer
+        dismissed:
+          type: integer
+        pending:
+          type: integer
+        blocked:
+          type: integer
+        total:
+          type: integer
+        percentComplete:
+          type: integer
+          description: Integer percent of steps complete or dismissed.
+        updatedAt:
+          type: string
+          format: date-time
 
     GdprRequestCreate:
       type: object

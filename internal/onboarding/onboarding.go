@@ -59,6 +59,50 @@ func DefaultSteps() []StepDef {
 	}
 }
 
+// Summary is admin-visible funnel metrics (COMP-05a).
+type Summary struct {
+	Completed       int       `json:"completed"`
+	Dismissed       int       `json:"dismissed"`
+	Pending         int       `json:"pending"`
+	Blocked         int       `json:"blocked"`
+	Total           int       `json:"total"`
+	PercentComplete int       `json:"percentComplete"`
+	UpdatedAt       time.Time `json:"updatedAt"`
+}
+
+// SummaryFromState derives funnel counts from a checklist snapshot.
+func SummaryFromState(st State) Summary {
+	sum := Summary{
+		Total:     len(st.Definitions),
+		UpdatedAt: st.UpdatedAt,
+	}
+	if sum.Total == 0 {
+		sum.Total = st.TotalCount
+	}
+	for _, d := range st.Definitions {
+		cur, ok := st.Steps[d.ID]
+		if !ok {
+			sum.Pending++
+			continue
+		}
+		switch cur.Status {
+		case StepComplete:
+			sum.Completed++
+		case StepDismissed:
+			sum.Dismissed++
+		case StepBlocked:
+			sum.Blocked++
+		default:
+			sum.Pending++
+		}
+	}
+	done := sum.Completed + sum.Dismissed
+	if sum.Total > 0 {
+		sum.PercentComplete = done * 100 / sum.Total
+	}
+	return sum
+}
+
 // Service is the onboarding boundary.
 type Service interface {
 	Get(ctx context.Context, tenantID string) (State, error)

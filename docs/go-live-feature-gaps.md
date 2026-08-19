@@ -281,7 +281,7 @@ Ostoul is **fleet telematics / dispatch**. No hosts, venues, or guest booking. A
 | Fleet Control product (I0–I15) | Done |
 | Ops / safety for any deploy | **Ready for controlled pilot** (**A1–A10** local + **API/web CI green** 2026-08-08). **VPS-only remaining:** TLS/HSTS smoke PASS, staging `smoke-*` against public origin, staging A10 PASS, on-call contacts, Prometheus scrape wired (alert stubs shipped). |
 | Tier B hardening | **Partial** (A3–A9 + web ErrorBoundary/nginx/Vite args + JWT rotate notes + alert stubs + stream header auth + map tile prod guard; still open: live monitoring scrape, staging A10) |
-| Tier C SaaS product | **Foundation closed in code (D1–D6 + gaps 7/11/13/15)**; public launch still needs staging TLS/smokes, live Stripe ops, SLO/on-call |
+| Tier C SaaS product | **Foundation closed in code (D1–D6 + gaps 7/11/13/15)**; **COMP-05a** (product polish) open without VPS; **COMP-05b** (staging TLS/smokes, live Stripe, SLO/on-call) — see [features/commercial-saas-signoff.md](features/commercial-saas-signoff.md) |
 | Deferred roadmap | Non-blocking unless marketed |
 
 Remediation order: follow [go-live-plan.md](go-live-plan.md) §14, with this file as the acceptance inventory for “is the gap actually closed?”

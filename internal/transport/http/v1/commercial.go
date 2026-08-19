@@ -112,6 +112,7 @@ func (h *Handler) getBillingSubscription(w http.ResponseWriter, r *http.Request)
 			httpx.WriteError(w, apperr.Unavailable("billing unavailable"))
 			return
 		}
+		limits := billing.LimitsForPlan("enterprise")
 		httpx.WriteJSON(w, http.StatusOK, billing.Subscription{
 			TenantID:           tid,
 			Plan:               "enterprise",
@@ -120,6 +121,8 @@ func (h *Handler) getBillingSubscription(w http.ResponseWriter, r *http.Request)
 			ProviderConfigured: false,
 			CheckoutAvailable:  false,
 			PortalAvailable:    false,
+			Limits:             &limits,
+			Usage:              &billing.PlanUsage{},
 		})
 		return
 	}

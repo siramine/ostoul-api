@@ -52,20 +52,29 @@ const (
 	EntitlementFieldService  = "field_service"
 )
 
+// PlanUsage is current tenant consumption against plan caps (COMP-05a).
+type PlanUsage struct {
+	Vehicles int `json:"vehicles"`
+	Devices  int `json:"devices"`
+	Seats    int `json:"seats"`
+}
+
 // Subscription describes a tenant commercial plan.
 type Subscription struct {
-	TenantID           string   `json:"tenantId"`
-	Plan               string   `json:"plan"`
-	Status             string   `json:"status"`
-	Entitlements       []string `json:"entitlements"`
-	Provider           string   `json:"provider,omitempty"`
-	ProviderConfigured bool     `json:"providerConfigured"`
-	CurrentPeriodEnd   string   `json:"currentPeriodEnd,omitempty"`
-	CancelAtPeriodEnd  bool     `json:"cancelAtPeriodEnd,omitempty"`
-	TrialEndsAt        string   `json:"trialEndsAt,omitempty"`
-	TrialDaysLeft      *int     `json:"trialDaysLeft,omitempty"`
-	CheckoutAvailable  bool     `json:"checkoutAvailable"`
-	PortalAvailable    bool     `json:"portalAvailable"`
+	TenantID           string       `json:"tenantId"`
+	Plan               string       `json:"plan"`
+	Status             string       `json:"status"`
+	Entitlements       []string     `json:"entitlements"`
+	Provider           string       `json:"provider,omitempty"`
+	ProviderConfigured bool         `json:"providerConfigured"`
+	CurrentPeriodEnd   string       `json:"currentPeriodEnd,omitempty"`
+	CancelAtPeriodEnd  bool         `json:"cancelAtPeriodEnd,omitempty"`
+	TrialEndsAt        string       `json:"trialEndsAt,omitempty"`
+	TrialDaysLeft      *int         `json:"trialDaysLeft,omitempty"`
+	CheckoutAvailable  bool         `json:"checkoutAvailable"`
+	PortalAvailable    bool         `json:"portalAvailable"`
+	Limits             *PlanLimits  `json:"limits,omitempty"`
+	Usage              *PlanUsage   `json:"usage,omitempty"`
 }
 
 // PlanUpdate is the admin PATCH /billing/plan payload (IPC W10).

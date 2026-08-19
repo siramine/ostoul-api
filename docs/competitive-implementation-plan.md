@@ -226,18 +226,38 @@ flowchart LR
 | **Dependencies** | Scheduled reports, overview APIs, fuel/maintenance aggregates |
 | **Timing** | Now |
 
-### W1-05 Commercial SaaS completion
+### W1-05 Commercial SaaS completion (COMP-05)
 
 | Field | Value |
 |-------|-------|
-| **Missing today** | Staging TLS/SLO evidence, live Stripe ops, onboarding completion metrics, entitlement packaging clarity on web |
+| **Missing today** | See split below — product polish (no VPS) vs staging ops evidence (VPS) |
 | **Why it matters** | Required for public SaaS credibility |
 | **Competitor pressure** | High |
 | **Type** | Polish |
 | **Complexity** | Medium |
 | **Repos** | `ostoul-api`, `ostoul-web`, [deploy.md](deploy.md) |
-| **Dependencies** | [go-live-feature-gaps.md](go-live-feature-gaps.md), [commercial-full.md](features/commercial-full.md) |
-| **Timing** | Now |
+| **Dependencies** | [go-live-feature-gaps.md](go-live-feature-gaps.md), [commercial-full.md](features/commercial-full.md), **[commercial-saas-signoff.md](features/commercial-saas-signoff.md)** |
+| **Timing** | **05a now** (no VPS); **05b when VPS ready** |
+
+**Authoritative split:** [features/commercial-saas-signoff.md](features/commercial-saas-signoff.md) — do **not** mark COMP-05 done until **COMP-05b** checklist is complete.
+
+#### COMP-05a — Product + test-mode commercial (no VPS)
+
+| Field | Value |
+|-------|-------|
+| **Missing today** | ~~Onboarding metrics, billing UX, Stripe test runbook~~ **closed in COMP-05a** — operator Stripe test E2E still to record in launch log |
+| **Repos** | `ostoul-api`, `ostoul-web`, docs |
+| **VPS required** | **No** — local compose + Stripe test mode |
+| **Status** | **done** (2026-08-19) |
+
+#### COMP-05b — Staging ops sign-off (VPS required)
+
+| Field | Value |
+|-------|-------|
+| **Missing today** | Staging TLS/SLO evidence, live Stripe ops, staging A10 PASS, Prometheus/on-call, launch go/no-go |
+| **Repos** | ops, staging VPS, [deploy.md](deploy.md) |
+| **VPS required** | **Yes** — blocked until infra ready |
+| **Status** | Blocked (waiting on VPS) |
 
 ### W1-06 Integration management and API maturity
 
@@ -578,8 +598,10 @@ Each row: **missing → commercial why → pressure → type → complexity → 
 | COMP-02 | 1 | P0 | Fuel reconciliation + idle cost | **done** — [fuel-reconciliation-v2.md](features/fuel-reconciliation-v2.md) | Fuel ROI dashboard | M |
 | COMP-03 | 1 | P0 | Reliability → support loop | done — [reliability-support-loop.md](features/reliability-support-loop.md) | Trust + deflection | M |
 | COMP-04 | 1 | P0 | Reporting hub polish | **done** — [reporting-hub.md](features/reporting-hub.md) | Executive-ready analytics | M |
-| COMP-05 | 1 | P0 | Commercial SaaS staging sign-off | Partial | Public launch readiness | M |
-| COMP-06 | 1 | P0 | Integration admin UX | Partial | Partner-ready | S–M |
+| COMP-05 | 1 | P0 | Commercial SaaS sign-off | **Partial** — [commercial-saas-signoff.md](features/commercial-saas-signoff.md) | Public launch readiness | M |
+| COMP-05a | 1 | P0 | ↳ Product + test-mode commercial | **done** — slices A–D | Demo-ready billing/onboarding | S–M |
+| COMP-05b | 1 | P0 | ↳ Staging ops sign-off | **Blocked (VPS)** | Tier C launch evidence | S |
+| COMP-06 | 1 | P0 | Integration admin UX | **done** — [integration-admin.md](features/integration-admin.md) | Partner-ready | S–M |
 | COMP-07 | 1 | P1 | Safety coaching program | Partial | Credible safety upsell | M |
 | COMP-08 | 2 | P1 | Diagnostic → WO intelligence | Missing | Reduced downtime story | L |
 | COMP-09 | 2 | P1 | Fuel fraud / spend heuristics | Missing | Cost control | L |
@@ -604,8 +626,8 @@ Each row: **missing → commercial why → pressure → type → complexity → 
 2. Turn fuel analytics into reconciliation + exception workflow (COMP-02)
 3. Deepen reliability into support/install operations center (COMP-03)
 4. Tighten reporting into coherent executive analytics (COMP-04)
-5. Complete commercial SaaS staging sign-off (COMP-05)
-6. Harden integration admin + partner docs (COMP-06)
+5. Complete commercial SaaS **05a** product polish (COMP-05a) — no VPS; then **05b** when VPS ready (COMP-05b)
+6. ~~Harden integration admin + partner docs (COMP-06)~~ **done**
 7. Extend safety scoring into coaching program (COMP-07)
 8. Add diagnostic-driven maintenance triage (COMP-08)
 9. Improve dispatch intelligence + routing provider strategy (COMP-10)
@@ -613,11 +635,11 @@ Each row: **missing → commercial why → pressure → type → complexity → 
 
 ### Top 5 quickest wins
 
-1. Reporting and analytics polish (COMP-04)
-2. Integration management UX (COMP-06)
-3. Driver safety coaching refinement (COMP-07)
-4. Commercial onboarding/billing packaging (COMP-05)
-5. Reliability/device-health UX cleanup (COMP-03)
+1. Reporting and analytics polish (COMP-04) — **done**
+2. Integration management UX (COMP-06) — **done**
+3. ~~Commercial onboarding/billing packaging (COMP-05a)~~ **done** — no VPS
+4. Driver safety coaching refinement (COMP-07)
+5. Staging ops sign-off (COMP-05b) — **when VPS ready** (do not skip)
 
 ### Top 5 highest-leverage medium builds
 

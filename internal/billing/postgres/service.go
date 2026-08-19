@@ -86,7 +86,30 @@ func (s *Service) GetSubscription(ctx context.Context, tenantID string) (billing
 		out.CurrentPeriodEnd = periodEnd.UTC().Format(time.RFC3339)
 	}
 	billing.AttachTrialFields(&out, trialEnds, now)
+	limits := billing.LimitsForPlan(plan)
+	out.Limits = &limits
+	usage, err := s.tenantUsage(ctx, tenantID)
+	if err != nil {
+		return billing.Subscription{}, err
+	}
+	out.Usage = &usage
 	return out, nil
+}
+
+func (s *Service) tenantUsage(ctx context.Context, tenantID string) (billing.PlanUsage, error) {
+	var usage billing.PlanUsage
+	if err := s.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM vehicles WHERE tenant_id=$1`, tenantID).Scan(&usage.Vehicles); err != nil {
+		return billing.PlanUsage{}, err
+	}
+	if err := s.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM devices WHERE tenant_id=$1`, tenantID).Scan(&usage.Devices); err != nil {
+		return billing.PlanUsage{}, err
+	}
+	if err := s.Pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM org_users
+		WHERE tenant_id=$1 AND lower(status) NOT IN ('erased','disabled')`, tenantID).Scan(&usage.Seats); err != nil {
+		return billing.PlanUsage{}, err
+	}
+	return usage, nil
 }
 
 func (s *Service) expireTrial(ctx context.Context, tenantID string) error {

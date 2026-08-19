@@ -8,6 +8,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/auth"
 	"github.com/ostoul/ostoul-api/internal/billing"
 	"github.com/ostoul/ostoul-api/internal/fuelanalytics"
+	"github.com/ostoul/ostoul-api/internal/onboarding"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
 	"github.com/ostoul/ostoul-api/internal/reports"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
@@ -32,6 +33,27 @@ func (h *Handler) getOnboarding(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, st)
+}
+
+func (h *Handler) getOnboardingSummary(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementOnboarding) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.Onboarding == nil {
+		httpx.WriteError(w, apperr.Unavailable("onboarding unavailable"))
+		return
+	}
+	st, err := h.deps.Onboarding.Get(r.Context(), tid)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, onboarding.SummaryFromState(st))
 }
 
 func (h *Handler) completeOnboardingStep(w http.ResponseWriter, r *http.Request) {

@@ -56,7 +56,7 @@ flowchart TD
 - **“Does this HTTP route exist / is it stubbed?”** → [api/implemented.md](api/implemented.md), then `internal/transport/http/v1/handler.go`
 - **“What should we build next?”** → [competitive-implementation-plan.md](competitive-implementation-plan.md) (Wave 1 → 2 → 3, COMP-01+)
 - **“Mark an iteration done or add deferred work”** → [roadmap.md](roadmap.md)
-- **“What blocks public SaaS launch?”** → [go-live-feature-gaps.md](go-live-feature-gaps.md) + [go-live-plan.md](go-live-plan.md)
+- **“What blocks public SaaS launch?”** → [go-live-feature-gaps.md](go-live-feature-gaps.md) + [go-live-plan.md](go-live-plan.md) + [features/commercial-saas-signoff.md](features/commercial-saas-signoff.md) (**COMP-05a** no VPS · **COMP-05b** VPS checklist)
 - **“How does maintenance / dispatch / school / … work?”** → [features/](features/) (registry: [features/README.md](features/README.md))
 - **“What gates this route by plan?”** → [api/entitlement-matrix.md](api/entitlement-matrix.md) + `internal/billing/billing.go`
 - **“System shape / event bus / Traccar boundary”** → [architecture.md](architecture.md) + [adr/](adr/)
@@ -72,7 +72,7 @@ flowchart TD
 | What is the machine contract? | [api/overview.md](api/overview.md) |
 | What iteration is done vs in progress? | [roadmap.md](roadmap.md) |
 | What should we build next vs Samsara/Motive/Geotab? | **[competitive-implementation-plan.md](competitive-implementation-plan.md)** |
-| What blocks public launch / Tier C? | [go-live-feature-gaps.md](go-live-feature-gaps.md) + [go-live-plan.md](go-live-plan.md) |
+| What blocks public launch / Tier C? | [go-live-feature-gaps.md](go-live-feature-gaps.md) + [go-live-plan.md](go-live-plan.md) + [features/commercial-saas-signoff.md](features/commercial-saas-signoff.md) (COMP-05a/05b) |
 | How is the system built? | [architecture.md](architecture.md) |
 | How does a shipped feature work? | [features/](features/) (one doc per feature) |
 | What entitlements gate what routes? | [api/entitlement-matrix.md](api/entitlement-matrix.md) |

@@ -348,6 +348,7 @@ func (h *Handler) routes() {
 	h.mux.HandleFunc("GET /api/v1/public/track/{token}/logo", h.publicTrackLogo)
 	h.mux.HandleFunc("GET /api/v1/public/school/share/{token}", h.publicSchoolShare)
 	h.mux.Handle("GET /api/v1/onboarding", h.withAuth(h.getOnboarding))
+	h.mux.Handle("GET /api/v1/onboarding/summary", h.withAuth(h.getOnboardingSummary))
 	h.mux.Handle("POST /api/v1/onboarding/steps/{id}/complete", h.withWrite(h.completeOnboardingStep))
 	h.mux.Handle("POST /api/v1/onboarding/steps/{id}/dismiss", h.withWrite(h.dismissOnboardingStep))
 	h.mux.Handle("GET /api/v1/onboarding/templates/{entity}", h.withAuth(h.getOnboardingTemplate))

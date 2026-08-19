@@ -6,7 +6,7 @@ Related: [README.md](README.md) (doc index) · [roadmap](roadmap.md) · [go-live
 
 **Status of product code:** roadmap iterations **I0–I15** are `done`. This plan is about **shipping safely**, not building missing product surface. Product-vs-ops gap inventory (primary bar: Tier **C — Public SaaS**): [go-live-feature-gaps.md](go-live-feature-gaps.md).
 
-**Current blockers (as of 2026-08-08):** **Public-SaaS Foundation (Tier C product) largely closed in code** — see [go-live-feature-gaps.md](go-live-feature-gaps.md). Remaining for **public launch go/no-go**: staging VPS TLS/HSTS + smokes, live Stripe keys/ops, SLO scrape/on-call, optional HttpOnly cookie migration (CSP + 401→login accepted interim). Pilot-Trust **A1–A10** closed on **local compose**; **API + web CI green**. Forward product priority after launch: [competitive-implementation-plan.md](competitive-implementation-plan.md).
+**Current blockers (as of 2026-08-19):** **Public-SaaS Foundation (Tier C product) largely closed in code** — see [go-live-feature-gaps.md](go-live-feature-gaps.md). **COMP-05 split:** [features/commercial-saas-signoff.md](features/commercial-saas-signoff.md) — **05a** (product polish, no VPS) vs **05b** (staging TLS/smokes, live Stripe, SLO/on-call — **blocked until VPS**). Do not mark COMP-05 done until 05b checklist complete. Pilot-Trust **A1–A10** closed on **local compose**; **API + web CI green**. Forward product priority: [competitive-implementation-plan.md](competitive-implementation-plan.md).
 
 ---
 
@@ -545,7 +545,7 @@ Evidence as of 2026-08-08 code closeout (staging/ops still parallel):
 - [x] **Gap #13** GDPR depth — `tenant:` erase + `POST /api/v1/orgs/offboard`
 - [x] **Gap #7** Shared rate limits — Postgres `rate_limit_hits` (`000042`) for login + public track (no Redis)
 
-**Still ops-parallel (do not block feature merge):** staging VPS TLS/HSTS, live Stripe keys, Prometheus scrape+alerts, public launch go/no-go writeup.
+**Still ops-parallel (do not block feature merge):** staging VPS TLS/HSTS, live Stripe keys, Prometheus scrape+alerts, public launch go/no-go writeup — tracked as **COMP-05b** in [features/commercial-saas-signoff.md](features/commercial-saas-signoff.md) (do not mark COMP-05 done until 05b checklist complete). **COMP-05a** (onboarding metrics, billing/entitlement UX, Stripe test E2E) needs no VPS.
 
 ---
 

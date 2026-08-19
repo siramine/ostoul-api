@@ -161,7 +161,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET/PATCH | `/retention-settings` | implemented | Admin + `data_governance`; `retentionDays` + `legalHold` |
 | POST | `/orgs/offboard` | implemented | Admin+GDPR; queues tenant erase (`tenant:{id}`) |
 | GET | `/gdpr/requests/{id}/download` | implemented | Completed export artifact stream (I14) |
-| GET | `/billing/subscription` | implemented | Plan + entitlements + period/checkout flags + trialEndsAt/trialDaysLeft (IPC W10) |
+| GET | `/billing/subscription` | implemented | Plan + entitlements + period/checkout flags + trialEndsAt/trialDaysLeft (IPC W10) + limits/usage (COMP-05a) |
 | POST | `/billing/checkout-session` | implemented | Stripe Checkout when configured (I14) |
 | POST | `/billing/portal-session` | implemented | Stripe Customer Portal (I14) |
 | PATCH | `/billing/plan` | implemented | Admin manual plan; optional `status=trialing` + `trialEndsAt` (I14 / IPC W10) |
@@ -262,6 +262,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET | `/waste/runs/{id}/stops/{stopId}/evidence` | implemented | Download serviced-stop evidence photo; entitlement `waste` (O13 WM4) |
 | GET | `/waste/reports/completion` | implemented | Contract completion JSON/CSV/PDF `?contractId=&from=&to=&format=`; entitlement `waste` (O13 WM4) |
 | GET | `/onboarding` | implemented | Guided checklist; entitlement `onboarding` |
+| GET | `/onboarding/summary` | implemented | Funnel metrics `{ completed, dismissed, pending, blocked, total, percentComplete, updatedAt }` (COMP-05a) |
 | POST | `/onboarding/steps/{id}/complete` | implemented | |
 | POST | `/onboarding/steps/{id}/dismiss` | implemented | Optional steps only |
 | GET | `/onboarding/templates/{vehicles\|drivers}` | implemented | CSV import template |
