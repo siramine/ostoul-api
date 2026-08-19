@@ -5,12 +5,16 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/ostoul/ostoul-api/internal/auth"
 	"github.com/ostoul/ostoul-api/internal/billing"
+	"github.com/ostoul/ostoul-api/internal/installations"
 	"github.com/ostoul/ostoul-api/internal/reliability"
+	"github.com/ostoul/ostoul-api/internal/support"
+	"github.com/ostoul/ostoul-api/internal/warranty"
 	v1 "github.com/ostoul/ostoul-api/internal/transport/http/v1"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 	"github.com/ostoul/ostoul-api/pkg/paging"
@@ -121,6 +125,55 @@ func (s *isolatingReliability) VehicleTimeline(_ context.Context, tenantID, vehi
 	return reliability.VehicleTimeline{Vehicle: vehicle, Events: events}, nil
 }
 
+type isolatingInstallOps struct {
+	byTenant map[string][]installations.Session
+}
+
+func (s *isolatingInstallOps) Create(context.Context, string, string, installations.CreateInput) (installations.Session, error) {
+	return installations.Session{}, apperr.Unavailable("not configured")
+}
+func (s *isolatingInstallOps) Get(context.Context, string, string) (installations.Session, error) {
+	return installations.Session{}, apperr.NotFound("installation")
+}
+func (s *isolatingInstallOps) List(_ context.Context, tenantID string, f installations.ListFilter) ([]installations.Session, error) {
+	items := s.byTenant[tenantID]
+	if items == nil {
+		return nil, nil
+	}
+	out := make([]installations.Session, 0, len(items))
+	for _, sess := range items {
+		if f.VehicleID != "" && sess.VehicleID != f.VehicleID {
+			continue
+		}
+		if f.DeviceID != "" && sess.DeviceID != f.DeviceID {
+			continue
+		}
+		if f.ActiveOnly && sess.Status != installations.StatusDraft && sess.Status != installations.StatusInProgress {
+			continue
+		}
+		out = append(out, sess)
+	}
+	return out, nil
+}
+func (s *isolatingInstallOps) Start(context.Context, string, string, string) (installations.Session, error) {
+	return installations.Session{}, apperr.Unavailable("not configured")
+}
+func (s *isolatingInstallOps) UpdateStep(context.Context, string, string, string, string, installations.UpdateStepInput) (installations.Session, error) {
+	return installations.Session{}, apperr.Unavailable("not configured")
+}
+func (s *isolatingInstallOps) AddPhoto(context.Context, string, string, string) (installations.Session, error) {
+	return installations.Session{}, apperr.Unavailable("not configured")
+}
+func (s *isolatingInstallOps) RefreshSignals(context.Context, string, string) (installations.Session, error) {
+	return installations.Session{}, apperr.Unavailable("not configured")
+}
+func (s *isolatingInstallOps) Complete(context.Context, string, string, string, installations.CompleteInput) (installations.Session, error) {
+	return installations.Session{}, apperr.Unavailable("not configured")
+}
+func (s *isolatingInstallOps) ReportKey(context.Context, string, string) (string, error) {
+	return "", apperr.Unavailable("not configured")
+}
+
 func TestReliabilityEntitlementAndIsolation(t *testing.T) {
 	jwt := auth.NewJWTManager("reliability-test-secret", time.Hour)
 	tokA, err := jwt.Sign(auth.Principal{
@@ -208,6 +261,48 @@ func TestReliabilityEntitlementAndIsolation(t *testing.T) {
 		}
 		if body.TotalVehicles != 2 || body.Stale != 1 {
 			t.Fatalf("summary %+v", body)
+		}
+	})
+
+	t.Run("summary includes open vehicle tickets when support entitled", func(t *testing.T) {
+		supportSvc := &isolatingSupport{
+			byTenant: map[string]map[string]support.Ticket{
+				"org_a": {
+					"tkt_open": {
+						ID: "tkt_open", TenantID: "org_a", Subject: "GPS", Status: support.StatusOpen,
+						VehicleID: "veh_a1", CreatedAt: time.Now().UTC(),
+					},
+					"tkt_no_vehicle": {
+						ID: "tkt_no_vehicle", TenantID: "org_a", Subject: "General", Status: support.StatusOpen,
+						CreatedAt: time.Now().UTC(),
+					},
+					"tkt_closed": {
+						ID: "tkt_closed", TenantID: "org_a", Subject: "Done", Status: support.StatusClosed,
+						VehicleID: "veh_a2", CreatedAt: time.Now().UTC(),
+					},
+				},
+			},
+		}
+		hSupport := v1.NewHandler(v1.Dependencies{
+			Auth:        jwt,
+			Membership:  membership,
+			Billing:     planBilling{planByTenant: map[string]string{"org_a": "enterprise"}},
+			Reliability: rel,
+			Support:     supportSvc,
+		})
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/reliability/summary", nil)
+		req.Header.Set("Authorization", "Bearer "+tokA.AccessToken)
+		rec := httptest.NewRecorder()
+		hSupport.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+		}
+		var body reliability.Summary
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if body.OpenSupportTickets != 1 {
+			t.Fatalf("openSupportTickets = %d want 1", body.OpenSupportTickets)
 		}
 	})
 
@@ -318,6 +413,257 @@ func TestReliabilityEntitlementAndIsolation(t *testing.T) {
 		}
 		if body.VehicleID != "veh_a1" || body.Presence != "stale" {
 			t.Fatalf("detail %+v", body)
+		}
+	})
+}
+
+func TestReliabilityVehicleOpsContext(t *testing.T) {
+	jwt := auth.NewJWTManager("reliability-ops-secret", time.Hour)
+	tok, err := jwt.Sign(auth.Principal{
+		UserID: "user_a", TenantID: "org_a", Email: "a@example.com", Roles: []string{"Admin"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	membership := memMembership{roles: map[string]map[string]string{"user_a": {"org_a": "Admin"}}}
+	rel := &isolatingReliability{
+		vehicles: map[string][]reliability.VehicleHealth{
+			"org_a": {{
+				VehicleID: "veh_a1", Plate: "A-1", Presence: "stale", DeviceID: "dev_a1",
+				Recommendations: []string{"stale_device"},
+			}},
+		},
+	}
+	supportSvc := &isolatingSupport{
+		byTenant: map[string]map[string]support.Ticket{
+			"org_a": {
+				"tkt_a1": {
+					ID: "tkt_a1", TenantID: "org_a", Subject: "GPS stale", Severity: support.SeverityHigh,
+					Status: support.StatusOpen, VehicleID: "veh_a1", CreatedAt: time.Date(2026, 8, 19, 9, 0, 0, 0, time.UTC),
+				},
+			},
+		},
+	}
+	installSvc := &isolatingInstallOps{
+		byTenant: map[string][]installations.Session{
+			"org_a": {{
+				ID: "ins_a1", TenantID: "org_a", DeviceID: "dev_a1", VehicleID: "veh_a1",
+				Status: installations.StatusInProgress, CreatedAt: time.Date(2026, 8, 19, 8, 0, 0, 0, time.UTC),
+			}},
+		},
+	}
+	warrantySvc := &isolatingWarrantyOps{
+		warranties: map[string][]warranty.Warranty{
+			"org_a": {{
+				ID: "war_a1", TenantID: "org_a", DeviceID: "dev_a1", Status: warranty.StatusActive,
+				Provider: "Teltonika", EndsAt: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC),
+			}},
+		},
+		rma: map[string][]warranty.Case{
+			"org_a": {{
+				ID: "rma_a1", TenantID: "org_a", DeviceID: "dev_a1", Status: warranty.RMAOpen,
+				Reason: "Battery fault", CreatedAt: time.Date(2026, 8, 19, 7, 0, 0, 0, time.UTC),
+			}, {
+				ID: "rma_closed", TenantID: "org_a", DeviceID: "dev_a1", Status: warranty.RMAClosed,
+				CreatedAt: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC),
+			}},
+		},
+	}
+	h := v1.NewHandler(v1.Dependencies{
+		Auth:          jwt,
+		Membership:    membership,
+		Billing:       planBilling{planByTenant: map[string]string{"org_a": "enterprise"}},
+		Reliability:   rel,
+		Support:       supportSvc,
+		Installations: installSvc,
+		Warranty:      warrantySvc,
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/reliability/vehicles/veh_a1/ops-context", nil)
+	req.Header.Set("Authorization", "Bearer "+tok.AccessToken)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+	}
+	var body reliability.VehicleOpsContext
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Vehicle.VehicleID != "veh_a1" {
+		t.Fatalf("vehicle %+v", body.Vehicle)
+	}
+	if len(body.OpenTickets) != 1 || body.OpenTickets[0].ID != "tkt_a1" {
+		t.Fatalf("tickets %+v", body.OpenTickets)
+	}
+	if len(body.ActiveInstallSessions) != 1 || body.ActiveInstallSessions[0].ID != "ins_a1" {
+		t.Fatalf("installs %+v", body.ActiveInstallSessions)
+	}
+	if body.Warranty == nil || body.Warranty.ID != "war_a1" {
+		t.Fatalf("warranty %+v", body.Warranty)
+	}
+	if len(body.OpenRMACases) != 1 || body.OpenRMACases[0].ID != "rma_a1" {
+		t.Fatalf("rma %+v", body.OpenRMACases)
+	}
+	wantActions := []reliability.OpsAction{
+		{Code: reliability.ActionViewSupportTicket, Target: "tkt_a1"},
+		{Code: reliability.ActionViewInstallSession, Target: "ins_a1"},
+	}
+	if len(body.Actions) != len(wantActions) {
+		t.Fatalf("actions %+v", body.Actions)
+	}
+	for i, want := range wantActions {
+		if body.Actions[i] != want {
+			t.Fatalf("action[%d] = %+v want %+v", i, body.Actions[i], want)
+		}
+	}
+}
+
+type isolatingWarrantyOps struct {
+	warranties map[string][]warranty.Warranty
+	rma        map[string][]warranty.Case
+}
+
+func (s *isolatingWarrantyOps) CreateWarranty(context.Context, string, warranty.CreateWarrantyInput) (warranty.Warranty, error) {
+	return warranty.Warranty{}, apperr.Unavailable("not configured")
+}
+func (s *isolatingWarrantyOps) GetWarranty(context.Context, string, string) (warranty.Warranty, error) {
+	return warranty.Warranty{}, apperr.NotFound("warranty")
+}
+func (s *isolatingWarrantyOps) ListWarranties(_ context.Context, tenantID string, f warranty.ListFilter) ([]warranty.Warranty, error) {
+	items := s.warranties[tenantID]
+	out := make([]warranty.Warranty, 0, len(items))
+	for _, w := range items {
+		if f.DeviceID != "" && w.DeviceID != f.DeviceID {
+			continue
+		}
+		if f.Status != "" && w.Status != f.Status {
+			continue
+		}
+		out = append(out, w)
+	}
+	return out, nil
+}
+func (s *isolatingWarrantyOps) PatchWarranty(context.Context, string, string, warranty.PatchWarrantyInput) (warranty.Warranty, error) {
+	return warranty.Warranty{}, apperr.NotFound("warranty")
+}
+func (s *isolatingWarrantyOps) CreateRMA(context.Context, string, string, warranty.CreateRMAInput) (warranty.Case, error) {
+	return warranty.Case{}, apperr.Unavailable("not configured")
+}
+func (s *isolatingWarrantyOps) GetRMA(context.Context, string, string) (warranty.Case, error) {
+	return warranty.Case{}, apperr.NotFound("rma")
+}
+func (s *isolatingWarrantyOps) ListRMA(_ context.Context, tenantID string, f warranty.ListFilter) ([]warranty.Case, error) {
+	items := s.rma[tenantID]
+	out := make([]warranty.Case, 0, len(items))
+	for _, c := range items {
+		if f.DeviceID != "" && c.DeviceID != f.DeviceID {
+			continue
+		}
+		if f.Status != "" && c.Status != f.Status {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
+func (s *isolatingWarrantyOps) PatchRMA(context.Context, string, string, warranty.PatchRMAInput) (warranty.Case, error) {
+	return warranty.Case{}, apperr.NotFound("rma")
+}
+func (s *isolatingWarrantyOps) ApproveRMA(context.Context, string, string) (warranty.Case, error) {
+	return warranty.Case{}, apperr.NotFound("rma")
+}
+func (s *isolatingWarrantyOps) RejectRMA(context.Context, string, string) (warranty.Case, error) {
+	return warranty.Case{}, apperr.NotFound("rma")
+}
+func (s *isolatingWarrantyOps) ReplaceRMA(context.Context, string, string, string, warranty.ReplaceInput) (warranty.Case, error) {
+	return warranty.Case{}, apperr.NotFound("rma")
+}
+func (s *isolatingWarrantyOps) CloseRMA(context.Context, string, string) (warranty.Case, error) {
+	return warranty.Case{}, apperr.NotFound("rma")
+}
+
+func TestReliabilityCreateSupportTicket(t *testing.T) {
+	jwt := auth.NewJWTManager("reliability-ticket-secret", time.Hour)
+	tokAdmin, err := jwt.Sign(auth.Principal{
+		UserID: "user_a", TenantID: "org_a", Email: "a@example.com", Roles: []string{"Admin"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokViewer, err := jwt.Sign(auth.Principal{
+		UserID: "user_v", TenantID: "org_a", Email: "v@example.com", Roles: []string{"Viewer"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	membership := memMembership{roles: map[string]map[string]string{
+		"user_a": {"org_a": "Admin"},
+		"user_v": {"org_a": "Viewer"},
+	}}
+	noPower := false
+	rel := &isolatingReliability{
+		vehicles: map[string][]reliability.VehicleHealth{
+			"org_a": {{
+				VehicleID: "veh_a1", Plate: "A-1", Presence: "offline", DeviceID: "dev_a1",
+				Recommendations: []string{"stale_device", "check_power"}, ExtPower: &noPower,
+			}},
+		},
+	}
+	supportSvc := &isolatingSupport{byTenant: map[string]map[string]support.Ticket{}}
+	h := v1.NewHandler(v1.Dependencies{
+		Auth:        jwt,
+		Membership:  membership,
+		Billing:     planBilling{planByTenant: map[string]string{"org_a": "enterprise"}},
+		Reliability: rel,
+		Support:     supportSvc,
+	})
+
+	t.Run("creates prefilled ticket", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/reliability/vehicles/veh_a1/support-ticket",
+			strings.NewReader(`{"note":"Fuse checked"}`))
+		req.Header.Set("Authorization", "Bearer "+tokAdmin.AccessToken)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+		}
+		var body support.Ticket
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if body.Subject != "A-1 — stale_device" {
+			t.Fatalf("subject = %q", body.Subject)
+		}
+		if body.Severity != support.SeverityHigh {
+			t.Fatalf("severity = %q", body.Severity)
+		}
+		if body.VehicleID != "veh_a1" || body.DeviceID != "dev_a1" {
+			t.Fatalf("links %+v", body)
+		}
+		if !strings.Contains(body.Description, "Presence: offline") || !strings.Contains(body.Description, "Fuse checked") {
+			t.Fatalf("description = %q", body.Description)
+		}
+	})
+
+	t.Run("viewer forbidden", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/reliability/vehicles/veh_a1/support-ticket", nil)
+		req.Header.Set("Authorization", "Bearer "+tokViewer.AccessToken)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("expected 403, got %d", rec.Code)
+		}
+	})
+
+	t.Run("vehicle not found", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/reliability/vehicles/veh_missing/support-ticket", nil)
+		req.Header.Set("Authorization", "Bearer "+tokAdmin.AccessToken)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("expected 404, got %d body %s", rec.Code, rec.Body.String())
 		}
 	})
 }

@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | in_progress |
+| **Status** | **done** |
 | **Owner** | platform |
 | **Created** | 2026-08-19 |
 | **Updated** | 2026-08-19 |
@@ -141,8 +141,8 @@ Honesty rule: when burn rate is inferred from fallback duration rather than engi
 
 ## Acceptance (COMP-02 exit)
 
-- [ ] Applied fuel-card imports create durable transactions separate from raw import metadata
-- [ ] Operators can see which transactions matched a detected fill and which need review
+- [x] Applied fuel-card imports create durable transactions separate from raw import metadata
+- [x] Operators can see which transactions matched a detected fill and which need review
 - [x] Volume mismatch / unmatched rows appear in the exception queue (Slice C done; out-of-route pending)
 - [x] Idle fuel burn contributes to monthly fuel cost views and report output (Slice D done; duration-based with default 1.5 L/h burn rate)
 - [x] Scheduled executive report includes a fuel spend / idle / anomalies section (Slice D done)

@@ -40,6 +40,7 @@ func (h *Handler) listSupportTickets(w http.ResponseWriter, r *http.Request) {
 	items, err := svc.ListTickets(r.Context(), tid, support.ListFilter{
 		Status:   strings.TrimSpace(r.URL.Query().Get("status")),
 		Severity: strings.TrimSpace(r.URL.Query().Get("severity")),
+		VehicleID: strings.TrimSpace(r.URL.Query().Get("vehicleId")),
 	})
 	if err != nil {
 		httpx.WriteError(w, err)

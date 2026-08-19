@@ -93,10 +93,16 @@ func (s *isolatingSupport) ensure(tid string) {
 }
 func (s *isolatingSupport) CreateTicket(_ context.Context, tenantID, actor string, in support.CreateTicketInput) (support.Ticket, error) {
 	s.ensure(tenantID)
-	t := support.Ticket{ID: "tkt_" + tenantID, TenantID: tenantID, Subject: in.Subject, Severity: in.Severity, Status: support.StatusOpen, CreatedBy: actor}
+	t := support.Ticket{
+		ID: tktID(tenantID), TenantID: tenantID, Subject: in.Subject, Description: in.Description,
+		Severity: in.Severity, Status: support.StatusOpen, VehicleID: in.VehicleID, DeviceID: in.DeviceID,
+		CreatedBy: actor, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+	}
 	s.byTenant[tenantID][t.ID] = t
 	return t, nil
 }
+
+func tktID(tenantID string) string { return "tkt_" + tenantID }
 func (s *isolatingSupport) GetTicket(_ context.Context, tenantID, id string) (support.Ticket, error) {
 	s.ensure(tenantID)
 	t, ok := s.byTenant[tenantID][id]
@@ -105,10 +111,16 @@ func (s *isolatingSupport) GetTicket(_ context.Context, tenantID, id string) (su
 	}
 	return t, nil
 }
-func (s *isolatingSupport) ListTickets(_ context.Context, tenantID string, _ support.ListFilter) ([]support.Ticket, error) {
+func (s *isolatingSupport) ListTickets(_ context.Context, tenantID string, f support.ListFilter) ([]support.Ticket, error) {
 	s.ensure(tenantID)
 	out := make([]support.Ticket, 0, len(s.byTenant[tenantID]))
 	for _, t := range s.byTenant[tenantID] {
+		if f.VehicleID != "" && t.VehicleID != f.VehicleID {
+			continue
+		}
+		if f.OpenOnly && t.Status != support.StatusOpen && t.Status != support.StatusInProgress && t.Status != support.StatusWaiting {
+			continue
+		}
 		out = append(out, t)
 	}
 	return out, nil

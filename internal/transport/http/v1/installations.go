@@ -31,8 +31,9 @@ func (h *Handler) listInstallations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := installations.ListFilter{
-		Status:   strings.TrimSpace(r.URL.Query().Get("status")),
-		DeviceID: strings.TrimSpace(r.URL.Query().Get("deviceId")),
+		Status:    strings.TrimSpace(r.URL.Query().Get("status")),
+		DeviceID:  strings.TrimSpace(r.URL.Query().Get("deviceId")),
+		VehicleID: strings.TrimSpace(r.URL.Query().Get("vehicleId")),
 	}
 	items, err := h.deps.Installations.List(r.Context(), tid, f)
 	if err != nil {

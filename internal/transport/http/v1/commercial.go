@@ -40,6 +40,13 @@ func (h *Handler) requireEntitlement(w http.ResponseWriter, r *http.Request, fla
 	return true
 }
 
+func (h *Handler) hasEntitlement(ctx context.Context, tenantID, flag string) bool {
+	if h.deps.Billing == nil {
+		return !strings.EqualFold(h.deps.Env, "production")
+	}
+	return h.deps.Billing.Require(ctx, tenantID, flag) == nil
+}
+
 func (h *Handler) ensureQuota(w http.ResponseWriter, r *http.Request, tid, resource string) bool {
 	if h.deps.Billing == nil {
 		return true

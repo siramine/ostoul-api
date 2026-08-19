@@ -335,6 +335,8 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/reliability/summary", h.withAuth(h.reliabilitySummary))
 	h.mux.Handle("GET /api/v1/reliability/vehicles", h.withAuth(h.reliabilityVehicles))
 	h.mux.Handle("GET /api/v1/reliability/vehicles/{id}", h.withAuth(h.reliabilityVehicleDetail))
+	h.mux.Handle("GET /api/v1/reliability/vehicles/{id}/ops-context", h.withAuth(h.reliabilityVehicleOpsContext))
+	h.mux.Handle("POST /api/v1/reliability/vehicles/{id}/support-ticket", h.withWrite(h.reliabilityCreateSupportTicket))
 	h.mux.Handle("GET /api/v1/reliability/vehicles/{id}/timeline", h.withAuth(h.reliabilityVehicleTimeline))
 	h.mux.Handle("POST /api/v1/jobs/{id}/tracking-links", h.withWrite(h.createTrackingLink))
 	h.mux.Handle("GET /api/v1/jobs/{id}/tracking-links", h.withAuth(h.listTrackingLinks))

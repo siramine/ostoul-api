@@ -73,9 +73,11 @@ type AddNoteInput struct {
 }
 
 type ListFilter struct {
-	Status   string
-	Severity string
-	Limit    int
+	Status    string
+	Severity  string
+	VehicleID string
+	OpenOnly  bool
+	Limit     int
 }
 
 // Mailer is optional best-effort email (SMTP), not Kafka.

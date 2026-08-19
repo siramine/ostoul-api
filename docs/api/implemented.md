@@ -206,10 +206,12 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | POST | `/jobs/{id}/stops/{stopId}/pod` | implemented | Multipart POD |
 | GET | `/jobs/pods/{podId}/{kind}` | implemented | photo\|signature stream |
 | GET | `/drivers/me/jobs` | implemented | Entitlement `dispatch`; driver-linked via `users.driver_id` |
-| GET | `/ops/exceptions` | implemented | Exception board (COMP-02 Slice C: includes fuel tx discrepancies, unmatched fill events, idle_timeout alerts) |
-| GET | `/reliability/summary` | implemented | Fleet health counts; entitlement `reliability` |
+| GET | `/ops/exceptions` | implemented | Exception board (COMP-02 Slice C: fuel anomalies; COMP-03 Slice C: hardware-health rows with `hardware_*` kinds) |
+| GET | `/reliability/summary` | implemented | Fleet health counts + `openSupportTickets` when entitled `support`; entitlement `reliability` (COMP-03) |
 | GET | `/reliability/vehicles` | implemented | Vehicle health list; filter `presence`; VCS diags + `diagUpdatedAt` |
 | GET | `/reliability/vehicles/{id}` | implemented | Vehicle health detail + recommendations |
+| GET | `/reliability/vehicles/{id}/ops-context` | implemented | Vehicle health + open tickets + active installs + warranty/RMA hints + suggested actions; entitlement `reliability` (COMP-03) |
+| POST | `/reliability/vehicles/{id}/support-ticket` | implemented | Create support ticket from health snapshot; write role; entitlements `reliability` + `support` (COMP-03 Slice B) |
 | GET | `/reliability/vehicles/{id}/timeline` | implemented | Diagnostic events (`presence_*`); optional `limit` |
 | POST | `/jobs/{id}/tracking-links` | implemented | Create public tracking link; entitlement `tracking_links` |
 | GET | `/jobs/{id}/tracking-links` | implemented | List tracking links |
@@ -291,7 +293,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET | `/fuel/imports/{id}` | implemented | Import detail |
 | GET/POST | `/fuel/supplier-mappings` | implemented | Supplier column maps |
 | GET/PATCH/DELETE | `/fuel/supplier-mappings/{id}` | implemented | |
-| GET | `/installations` | implemented | Install sessions list; entitlement `install_workflow` |
+| GET | `/installations` | implemented | Install sessions list; filters `status`, `deviceId`, `vehicleId`; entitlement `install_workflow` |
 | POST | `/installations` | implemented | Create draft session `{deviceId,vehicleId?}` |
 | GET | `/installations/{id}` | implemented | Session + checklist + live signals |
 | POST | `/installations/{id}/start` | implemented | draft → in_progress |
@@ -315,7 +317,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET/POST | `/rma` | implemented | RMA cases |
 | GET/PATCH | `/rma/{id}` | implemented | |
 | POST | `/rma/{id}/approve\|reject\|replace\|close` | implemented | Replace uses devices.Assign/Unassign |
-| GET/POST | `/support/tickets` | implemented | Entitlement `support` (Pro+) |
+| GET/POST | `/support/tickets` | implemented | List filters `status`, `severity`, `vehicleId`; entitlement `support` (Pro+) |
 | GET/PATCH | `/support/tickets/{id}` | implemented | |
 | GET/POST | `/support/tickets/{id}/notes` | implemented | Internal notes |
 | POST | `/support/tickets/{id}/resolve\|close` | implemented | Optional SMTP notify |

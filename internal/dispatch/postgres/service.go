@@ -1054,10 +1054,94 @@ func (s *Service) ListExceptions(ctx context.Context, tenantID string, day time.
 		}
 	}
 
+	// COMP-03 Slice C: hardware-health vehicles (stale/offline/no device/no power/no signal).
+	presenceExpr := `
+		CASE
+			WHEN cs.vehicle_id IS NULL THEN 'offline'
+			WHEN cs.presence = 'offline' THEN 'offline'
+			WHEN cs.presence = 'stale' THEN 'stale'
+			WHEN cs.presence = 'online'
+			 AND cs.updated_at + cs.stale_after < now() THEN 'stale'
+			WHEN cs.presence = 'online' THEN 'online'
+			ELSE 'offline'
+		END`
+	rows10, err := s.Repo.Pool.Query(ctx, fmt.Sprintf(`
+		SELECT v.id, v.plate, %s AS eff_presence,
+			COALESCE(NULLIF(cs.device_id, ''), NULLIF(v.device_id, ''), '') AS device_id,
+			cs.ext_power, cs.gsm_signal
+		FROM vehicles v
+		LEFT JOIN vehicle_current_state cs
+		  ON cs.vehicle_id = v.id AND cs.tenant_id = v.tenant_id
+		WHERE v.tenant_id = $1
+		  AND (
+			(%[1]s) IN ('stale', 'offline')
+			OR COALESCE(NULLIF(cs.device_id, ''), NULLIF(v.device_id, ''), '') = ''
+			OR (cs.ext_power IS NOT NULL AND cs.ext_power = false)
+			OR (cs.gsm_signal IS NOT NULL AND cs.gsm_signal <= 0)
+		  )
+		ORDER BY
+			CASE (%[1]s) WHEN 'offline' THEN 0 WHEN 'stale' THEN 1 ELSE 2 END,
+			v.plate ASC
+		LIMIT 50`, presenceExpr), tenantID)
+	if err == nil {
+		defer rows10.Close()
+		for rows10.Next() {
+			var vehicleID, plate, presence, deviceID string
+			var extPower *bool
+			var gsm *float64
+			_ = rows10.Scan(&vehicleID, &plate, &presence, &deviceID, &extPower, &gsm)
+			kind, title, severity := hardwareHealthException(plate, presence, deviceID, extPower, gsm)
+			if kind == "" {
+				continue
+			}
+			label := plate
+			if label == "" {
+				label = vehicleID
+			}
+			items = append(items, dispatch.ExceptionItem{
+				ID: "hw:" + vehicleID, Kind: kind, Severity: severity,
+				Title: title, Detail: label,
+				VehicleID: vehicleID,
+			})
+		}
+	}
+
 	if items == nil {
 		items = []dispatch.ExceptionItem{}
 	}
 	return items, nil
+}
+
+func hardwareHealthException(plate, presence, deviceID string, extPower *bool, gsm *float64) (kind, title, severity string) {
+	label := strings.TrimSpace(plate)
+	if label == "" {
+		label = "Vehicle"
+	}
+	switch {
+	case deviceID == "":
+		kind = "hardware_stale_device"
+		title = label + " — Check device connectivity"
+		severity = "warning"
+	case presence == "offline":
+		kind = "hardware_stale_device"
+		title = label + " — Device offline"
+		severity = "critical"
+	case presence == "stale":
+		kind = "hardware_stale_device"
+		title = label + " — Device stale"
+		severity = "warning"
+	case extPower != nil && !*extPower:
+		kind = "hardware_check_power"
+		title = label + " — Check external power"
+		severity = "critical"
+	case gsm != nil && *gsm <= 0:
+		kind = "hardware_await_signal"
+		title = label + " — Await GSM signal"
+		severity = "warning"
+	default:
+		return "", "", ""
+	}
+	return kind, title, severity
 }
 
 func (s *Service) ListDVIRTemplates(ctx context.Context, tenantID string) ([]dispatch.DVIRTemplate, error) {

@@ -112,9 +112,11 @@ type CompleteInput struct {
 
 // ListFilter narrows session lists.
 type ListFilter struct {
-	Status   string
-	DeviceID string
-	Limit    int
+	Status    string
+	DeviceID  string
+	VehicleID string
+	ActiveOnly bool
+	Limit     int
 }
 
 // Service is the installations application boundary.

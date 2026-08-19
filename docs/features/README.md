@@ -14,7 +14,7 @@ Every product capability starts as a document in `docs/features/`.
 
 **IPC:** [session-refresh-web.md](session-refresh-web.md) (W1), [mfa-totp.md](mfa-totp.md) (W2), [driver-safety-scoring.md](driver-safety-scoring.md) (W4), [compliance-filing-workflow.md](compliance-filing-workflow.md) (W5), [fleet-reliability.md](fleet-reliability.md) (W6), [fuel-probes.md](fuel-probes.md) (W7), [alert-rules-webpush.md](alert-rules-webpush.md) (W8), [ops-pwa.md](ops-pwa.md) (W9), [billing-trials.md](billing-trials.md) (W10), [otel-tracing.md](otel-tracing.md) (W11).
 
-**Competitive Wave 1 (COMP-*):** [maintenance-ops-v2.md](maintenance-ops-v2.md) (COMP-01, done), [fuel-reconciliation-v2.md](fuel-reconciliation-v2.md) (COMP-02, in progress) — reliability loop, reporting hub, SaaS sign-off, integrations UX, safety coaching: see [competitive-implementation-plan.md](../competitive-implementation-plan.md) §5.
+**Competitive Wave 1 (COMP-*):** [maintenance-ops-v2.md](maintenance-ops-v2.md) (COMP-01, done), [fuel-reconciliation-v2.md](fuel-reconciliation-v2.md) (COMP-02, done), [reliability-support-loop.md](reliability-support-loop.md) (COMP-03, done) — reporting hub, SaaS sign-off, integrations UX, safety coaching: see [competitive-implementation-plan.md](../competitive-implementation-plan.md) §5.
 
 **Local full-ops simulation:** [simday.md](simday.md) — wipe+seed+Traccar+HTTP packs (`make simday`).
 

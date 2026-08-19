@@ -112,6 +112,14 @@ func (s *Service) List(ctx context.Context, tenantID string, f installations.Lis
 		args = append(args, f.DeviceID)
 		n++
 	}
+	if f.VehicleID != "" {
+		q += fmt.Sprintf(` AND vehicle_id=$%d`, n)
+		args = append(args, f.VehicleID)
+		n++
+	}
+	if f.ActiveOnly {
+		q += ` AND status IN ('draft', 'in_progress')`
+	}
 	q += fmt.Sprintf(` ORDER BY created_at DESC LIMIT $%d`, n)
 	args = append(args, limit)
 

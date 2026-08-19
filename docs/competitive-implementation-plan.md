@@ -575,8 +575,8 @@ Each row: **missing → commercial why → pressure → type → complexity → 
 | ID | Wave | Priority | Item | Status today | Outcome | Effort |
 |----|------|----------|------|--------------|---------|--------|
 | COMP-01 | 1 | P0 | Maintenance ops v2 | **done** — [maintenance-ops-v2.md](features/maintenance-ops-v2.md) | Uptime + service history product | M |
-| COMP-02 | 1 | P0 | Fuel reconciliation + idle cost | Partial | Fuel ROI dashboard | M |
-| COMP-03 | 1 | P0 | Reliability → support loop | Partial | Trust + deflection | M |
+| COMP-02 | 1 | P0 | Fuel reconciliation + idle cost | **done** — [fuel-reconciliation-v2.md](features/fuel-reconciliation-v2.md) | Fuel ROI dashboard | M |
+| COMP-03 | 1 | P0 | Reliability → support loop | done — [reliability-support-loop.md](features/reliability-support-loop.md) | Trust + deflection | M |
 | COMP-04 | 1 | P0 | Reporting hub polish | Partial | Executive-ready analytics | M |
 | COMP-05 | 1 | P0 | Commercial SaaS staging sign-off | Partial | Public launch readiness | M |
 | COMP-06 | 1 | P0 | Integration admin UX | Partial | Partner-ready | S–M |

@@ -97,6 +97,14 @@ func (s *Service) ListTickets(ctx context.Context, tenantID string, f support.Li
 		args = append(args, f.Severity)
 		n++
 	}
+	if f.VehicleID != "" {
+		q += fmt.Sprintf(` AND vehicle_id=$%d`, n)
+		args = append(args, f.VehicleID)
+		n++
+	}
+	if f.OpenOnly {
+		q += ` AND status IN ('open', 'in_progress', 'waiting')`
+	}
 	q += fmt.Sprintf(` ORDER BY created_at DESC LIMIT $%d`, n)
 	args = append(args, limit)
 	rows, err := s.Pool.Query(ctx, q, args...)

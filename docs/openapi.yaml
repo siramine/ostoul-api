@@ -4499,6 +4499,58 @@ paths:
               schema:
                 $ref: '#/components/schemas/RmaCase'
 
+  /reliability/vehicles/{id}/ops-context:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getReliabilityVehicleOpsContext
+      tags: [Reliability]
+      summary: Vehicle ops context for reliability triage
+      description: |
+        Aggregates vehicle health, open support tickets, active install sessions, and suggested next actions.
+        Requires entitlement `reliability`. Support, install, and warranty sections are empty when those entitlements are missing.
+      responses:
+        '200':
+          description: Ops context
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReliabilityVehicleOpsContext'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: createReliabilitySupportTicket
+      tags: [Reliability]
+      summary: Create support ticket from reliability snapshot
+      description: |
+        Prefills subject, description, severity, vehicle, and device from current health.
+        Requires write role and entitlements `reliability` + `support`.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                recommendation:
+                  type: string
+                  description: Override primary recommendation code for subject/severity
+                note:
+                  type: string
+                  description: Optional operator note appended to description
+      responses:
+        '201':
+          description: Created ticket
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportTicket'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /support/tickets:
     get:
       operationId: listSupportTickets
@@ -4512,6 +4564,10 @@ paths:
         - name: severity
           in: query
           schema: { type: string }
+        - name: vehicleId
+          in: query
+          schema: { type: string }
+          description: Filter tickets linked to a vehicle
       responses:
         '200':
           description: Tickets
@@ -14016,6 +14072,65 @@ components:
         currency: { type: string }
         replacementDeviceId: { type: string }
         notes: { type: string }
+
+    ReliabilityVehicleOpsContext:
+      type: object
+      required: [vehicle, openTickets, activeInstallSessions, actions]
+      properties:
+        vehicle:
+          type: object
+          description: Vehicle health row (same shape as GET /reliability/vehicles/{id})
+        openTickets:
+          type: array
+          items:
+            type: object
+            required: [id, subject, severity, status, createdAt]
+            properties:
+              id: { type: string }
+              subject: { type: string }
+              severity: { type: string }
+              status: { type: string }
+              slaDueAt: { type: string, format: date-time }
+              createdAt: { type: string, format: date-time }
+        activeInstallSessions:
+          type: array
+          items:
+            type: object
+            required: [id, status, deviceId, createdAt]
+            properties:
+              id: { type: string }
+              status: { type: string }
+              deviceId: { type: string }
+              createdAt: { type: string, format: date-time }
+        warranty:
+          type: object
+          description: Active device warranty when entitlement `warranty` is present
+          properties:
+            id: { type: string }
+            status: { type: string }
+            provider: { type: string }
+            endsAt: { type: string, format: date-time }
+        openRmaCases:
+          type: array
+          description: In-flight RMA cases for the vehicle device (excludes closed/rejected)
+          items:
+            type: object
+            required: [id, status, createdAt]
+            properties:
+              id: { type: string }
+              status: { type: string }
+              reason: { type: string }
+              createdAt: { type: string, format: date-time }
+        actions:
+          type: array
+          items:
+            type: object
+            required: [code]
+            properties:
+              code:
+                type: string
+                enum: [create_support_ticket, view_support_ticket, create_install_session, view_install_session]
+              target: { type: string }
 
     SupportTicket:
       type: object

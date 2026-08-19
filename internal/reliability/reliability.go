@@ -10,13 +10,14 @@ import (
 
 // Summary is tenant fleet health counts (customer-safe; no platform internals).
 type Summary struct {
-	TotalVehicles  int `json:"totalVehicles"`
-	Online         int `json:"online"`
-	Stale          int `json:"stale"`
-	Offline        int `json:"offline"`
-	WithDevice     int `json:"withDevice"`
-	WithoutDevice  int `json:"withoutDevice"`
-	StaleOrOffline int `json:"staleOrOffline"`
+	TotalVehicles      int `json:"totalVehicles"`
+	Online             int `json:"online"`
+	Stale              int `json:"stale"`
+	Offline            int `json:"offline"`
+	WithDevice         int `json:"withDevice"`
+	WithoutDevice      int `json:"withoutDevice"`
+	StaleOrOffline     int `json:"staleOrOffline"`
+	OpenSupportTickets int `json:"openSupportTickets,omitempty"`
 }
 
 // VehicleHealth is one vehicle's reliability row.
