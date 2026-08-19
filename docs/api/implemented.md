@@ -423,6 +423,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | POST | `/maintenance/templates/{id}/materialize` | implemented | Creates work order; sets `engineHoursDue` when template has `intervalHours` |
 | GET/POST | `/maintenance/hour-schedules` | implemented | Vehicle↔template hour thresholds (O13 CX3); entitlement `maintenance_depth` |
 | PATCH/DELETE | `/maintenance/hour-schedules/{id}` | implemented | |
+| GET | `/maintenance/pm-due` | implemented | Overdue/due-soon WOs + hour-schedule PM gaps; entitlement `maintenance_depth` (COMP-01) |
 | GET/POST | `/maintenance/work-orders/{id}/lines` | implemented | Parts/labour lines |
 | DELETE | `/maintenance/work-orders/{id}/lines/{lineId}` | implemented | |
 | POST | `/maintenance/work-orders/{id}/submit-approval\|approve\|reject` | implemented | Approval states |

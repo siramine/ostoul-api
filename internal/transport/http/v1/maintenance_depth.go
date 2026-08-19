@@ -745,3 +745,24 @@ func (h *Handler) deleteMaintenanceHourSchedule(w http.ResponseWriter, r *http.R
 	h.recordAudit(r, tid, "maintenance.hour_schedule.delete", r.PathValue("id"))
 	w.WriteHeader(http.StatusNoContent)
 }
+
+func (h *Handler) listMaintenancePMDue(w http.ResponseWriter, r *http.Request) {
+	if !h.requireMaintenanceDepth(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	svc := h.maintenanceSvc(w)
+	if svc == nil {
+		return
+	}
+	res, err := svc.ListPMDue(r.Context(), tid)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, res)
+}

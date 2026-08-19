@@ -327,4 +327,7 @@ type Service interface {
 
 	GetWorkOrderDepth(ctx context.Context, tenantID, workOrderID string) (WorkOrderDepth, error)
 	SetWorkOrderVendor(ctx context.Context, tenantID, workOrderID, vendorID string) error
+
+	// ListPMDue returns overdue/due-soon work orders and hour-schedule PM gaps (COMP-01).
+	ListPMDue(ctx context.Context, tenantID string) (PMDueResult, error)
 }

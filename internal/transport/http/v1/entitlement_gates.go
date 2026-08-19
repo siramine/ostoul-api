@@ -65,6 +65,7 @@ var EntitlementPathGates = []EntitlementPathGate{
 	{Prefix: "/api/v1/branches", Entitlement: billing.EntitlementBranches, ProbePath: "/api/v1/branches"},
 	{Prefix: "/api/v1/roles", Entitlement: billing.EntitlementCustomRoles, ProbePath: "/api/v1/roles"},
 	{Prefix: "/api/v1/maintenance/vendors", Entitlement: billing.EntitlementMaintenanceDepth, ProbePath: "/api/v1/maintenance/vendors"},
+	{Prefix: "/api/v1/maintenance/pm-due", Entitlement: billing.EntitlementMaintenanceDepth, ProbePath: "/api/v1/maintenance/pm-due"},
 	{Prefix: "/api/v1/drivers/reminder-settings", Entitlement: billing.EntitlementDriverCompliance, ProbePath: "/api/v1/drivers/reminder-settings"},
 	{Prefix: "/api/v1/dispatch/templates", Entitlement: billing.EntitlementDispatchOps, ProbePath: "/api/v1/dispatch/templates"},
 	{Prefix: "/api/v1/saved-views", Entitlement: billing.EntitlementSavedViews, ProbePath: "/api/v1/saved-views"},

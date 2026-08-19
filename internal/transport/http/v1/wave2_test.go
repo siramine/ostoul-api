@@ -267,6 +267,9 @@ func (s *isolatingMaintenance) GetWorkOrderDepth(context.Context, string, string
 func (s *isolatingMaintenance) SetWorkOrderVendor(context.Context, string, string, string) error {
 	return nil
 }
+func (s *isolatingMaintenance) ListPMDue(_ context.Context, tenantID string) (maintenance.PMDueResult, error) {
+	return maintenance.PMDueResult{DaysBefore: maintenance.DefaultPMDueDaysBefore(), Items: []maintenance.PMDueItem{}}, nil
+}
 
 func TestWave2EntitlementAndIsolation(t *testing.T) {
 	jwt := auth.NewJWTManager("wave2-secret", time.Hour)

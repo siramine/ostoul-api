@@ -7967,6 +7967,16 @@ paths:
         '201':
           description: Created
 
+  /maintenance/pm-due:
+    get:
+      operationId: listMaintenancePMDue
+      tags: [Maintenance]
+      summary: PM due dashboard (overdue WOs and schedule gaps)
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: PM due items and summary
+
   /maintenance/reminder-settings:
     get:
       operationId: getMaintenanceReminderSettings

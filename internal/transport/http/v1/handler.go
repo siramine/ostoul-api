@@ -659,6 +659,7 @@ func (h *Handler) routes() {
 	h.mux.Handle("POST /api/v1/compliance/documents/{id}/verify", h.withWrite(h.verifyComplianceDoc))
 	h.mux.Handle("GET /api/v1/maintenance/reminder-settings", h.withAuth(h.getMaintenanceReminders))
 	h.mux.Handle("PATCH /api/v1/maintenance/reminder-settings", h.withWrite(h.patchMaintenanceReminders))
+	h.mux.Handle("GET /api/v1/maintenance/pm-due", h.withAuth(h.listMaintenancePMDue))
 	h.mux.Handle("GET /api/v1/maintenance/hour-schedules", h.withAuth(h.listMaintenanceHourSchedules))
 	h.mux.Handle("POST /api/v1/maintenance/hour-schedules", h.withWrite(h.createMaintenanceHourSchedule))
 	h.mux.Handle("PATCH /api/v1/maintenance/hour-schedules/{id}", h.withWrite(h.patchMaintenanceHourSchedule))

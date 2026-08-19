@@ -574,7 +574,7 @@ Each row: **missing → commercial why → pressure → type → complexity → 
 
 | ID | Wave | Priority | Item | Status today | Outcome | Effort |
 |----|------|----------|------|--------------|---------|--------|
-| COMP-01 | 1 | P0 | Maintenance ops v2 | Partial | Uptime + service history product | M |
+| COMP-01 | 1 | P0 | Maintenance ops v2 | **in_progress** — [maintenance-ops-v2.md](features/maintenance-ops-v2.md) | Uptime + service history product | M |
 | COMP-02 | 1 | P0 | Fuel reconciliation + idle cost | Partial | Fuel ROI dashboard | M |
 | COMP-03 | 1 | P0 | Reliability → support loop | Partial | Trust + deflection | M |
 | COMP-04 | 1 | P0 | Reporting hub polish | Partial | Executive-ready analytics | M |
