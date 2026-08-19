@@ -279,6 +279,7 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/vehicles", h.withAuthEnt(billing.EntitlementFleet, h.listVehicles))
 	h.mux.Handle("POST /api/v1/vehicles", h.withWriteEnt(billing.EntitlementFleet, h.createVehicle))
 	h.mux.Handle("GET /api/v1/vehicles/{id}", h.withAuthEnt(billing.EntitlementFleet, h.getVehicle))
+	h.mux.Handle("GET /api/v1/vehicles/{id}/service-history", h.withAuthEnt(billing.EntitlementFleet, h.getVehicleServiceHistory))
 	h.mux.Handle("GET /api/v1/vehicles/{id}/return-to-depot", h.withAuthEnt(billing.EntitlementFleet, h.getVehicleReturnToDepot))
 	h.mux.Handle("PATCH /api/v1/vehicles/{id}", h.withWriteEnt(billing.EntitlementFleet, h.updateVehicle))
 	h.mux.Handle("DELETE /api/v1/vehicles/{id}", h.withWriteEnt(billing.EntitlementFleet, h.deleteVehicle))
@@ -660,6 +661,7 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/maintenance/reminder-settings", h.withAuth(h.getMaintenanceReminders))
 	h.mux.Handle("PATCH /api/v1/maintenance/reminder-settings", h.withWrite(h.patchMaintenanceReminders))
 	h.mux.Handle("GET /api/v1/maintenance/pm-due", h.withAuth(h.listMaintenancePMDue))
+	h.mux.Handle("GET /api/v1/analytics/maintenance-costs", h.withAuth(h.listMaintenanceCostRollup))
 	h.mux.Handle("GET /api/v1/maintenance/hour-schedules", h.withAuth(h.listMaintenanceHourSchedules))
 	h.mux.Handle("POST /api/v1/maintenance/hour-schedules", h.withWrite(h.createMaintenanceHourSchedule))
 	h.mux.Handle("PATCH /api/v1/maintenance/hour-schedules/{id}", h.withWrite(h.patchMaintenanceHourSchedule))
@@ -1665,6 +1667,28 @@ func (h *Handler) getVehicle(w http.ResponseWriter, r *http.Request) {
 	items := []vehicles.Vehicle{v}
 	h.enrichVehicles(r, tid, items)
 	httpx.WriteJSON(w, http.StatusOK, items[0])
+}
+
+func (h *Handler) getVehicleServiceHistory(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if _, err := h.deps.Vehicles.Get(r.Context(), tid, r.PathValue("id")); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	svc := h.maintenanceSvc(w)
+	if svc == nil {
+		return
+	}
+	res, err := svc.ListVehicleServiceHistory(r.Context(), tid, r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, res)
 }
 
 func (h *Handler) enrichVehicles(r *http.Request, tid string, items []vehicles.Vehicle) {

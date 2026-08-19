@@ -41,6 +41,21 @@ func TestNextRunAtWeekly(t *testing.T) {
 	}
 }
 
+func TestNextRunAtMonthly(t *testing.T) {
+	loc, err := time.LoadLocation("Africa/Casablanca")
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := time.Date(2026, 8, 19, 9, 0, 0, 0, loc)
+	got := nextRunAt(reports.CreateScheduleInput{
+		Cadence: reports.CadenceMonthly, Timezone: "Africa/Casablanca", HourLocal: 8,
+	}, from)
+	want := time.Date(2026, 9, 1, 8, 0, 0, 0, loc).UTC()
+	if !got.Equal(want) {
+		t.Fatalf("monthly nextRunAt got %v want %v", got, want)
+	}
+}
+
 func TestNormalizeScheduleRecipients(t *testing.T) {
 	in := normalizeSchedule(reports.CreateScheduleInput{
 		Cadence:    reports.CadenceDaily,
@@ -71,6 +86,22 @@ func TestNormalizeScheduleRecipients(t *testing.T) {
 	if in.Recipients[2].Locale != "" || !in.Recipients[2].IncludePDF {
 		// bad locale cleared; includePdf defaults from schedule when false
 		t.Fatalf("bad locale / pdf default %+v", in.Recipients[2])
+	}
+}
+
+func TestNormalizeMaintenanceMonthlySchedule(t *testing.T) {
+	in := normalizeSchedule(reports.CreateScheduleInput{
+		Template: reports.TemplateMaintenanceMonth,
+		Cadence:  reports.CadenceWeekly,
+	})
+	if in.Template != reports.TemplateMaintenanceMonth {
+		t.Fatalf("template %q", in.Template)
+	}
+	if in.Cadence != reports.CadenceMonthly {
+		t.Fatalf("cadence %q", in.Cadence)
+	}
+	if in.Name != "Maintenance costs (monthly)" {
+		t.Fatalf("name %q", in.Name)
 	}
 }
 

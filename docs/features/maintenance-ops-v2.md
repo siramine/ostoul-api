@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | in_progress (Slice A shipped) |
+| **Status** | in_progress (Slices A-D shipped) |
 | **Owner** | platform |
 | **Created** | 2026-08-19 |
 | **Updated** | 2026-08-19 |
@@ -48,7 +48,7 @@ Competitors sell **uptime + service history** as table stakes. COMP-01 closes th
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET | `/api/v1/vehicles/{id}/service-history` | Completed WOs (newest first), line cost totals, downtime segments (`blocks_dispatch` open → closed/completed), cost per km when odometer delta known |
+| GET | `/api/v1/vehicles/{id}/service-history` | Completed + in-progress WOs (and active blocking WOs), line cost totals with header fallback, blocking/downtime status, cost per km when odometer delta known |
 | GET | `/api/v1/maintenance/pm-due` | `{ overdue, dueSoon, items[] }` — open WOs by due status **plus** vehicles past template interval (days/km/hours) without open WO |
 | GET | `/api/v1/analytics/maintenance-costs` | Monthly rollup `{ month, partsMad, labourMad, totalMad, workOrderCount }` — entitlement `analytics` or `maintenance_depth` |
 | — | Report template `maintenance_monthly` | Scheduled report uses maintenance-costs query |
@@ -67,10 +67,10 @@ None.
 
 | Surface | Change |
 |---------|--------|
-| Vehicle drawer → Maintenance tab | Service history table (completed + in-progress), downtime badge when `blocks_dispatch`, cost/km column, link to WO detail |
+| Vehicle drawer → Maintenance tab | Service history table (completed + in-progress), downtime badge when `blocks_dispatch`, cost/km column, row link into maintenance list, assign-blocker panel from gate preview |
 | Fleet → Maintenance | “PM due” sub-nav or filter chip: overdue / due-soon / schedule gap |
 | Overview | Keep due-soon card; counts from `GET /maintenance/pm-due` when entitled |
-| Job assign / vehicle actions | Pre-flight blockers panel from assign preview; link to blocking WO |
+| Job assign / vehicle actions | Pre-flight blockers panel from assign preview; blocking WO rows include direct WO link and DVIR OOS remains visible before assign |
 | Reports → schedules | New template “Maintenance costs (monthly)” |
 | i18n | en / fr / ar keys for new labels |
 
@@ -85,19 +85,19 @@ None.
 ## Rollout plan
 
 1. **Slice A** — `GET /maintenance/pm-due` + web PM due filter/dashboard ✅
-2. **Slice B** — `GET /vehicles/{id}/service-history` + vehicle drawer UX
-3. **Slice C** — assign blocker panel on vehicle + job assign
-4. **Slice D** — analytics maintenance costs + report template
+2. **Slice B** — `GET /vehicles/{id}/service-history` + vehicle drawer UX ✅
+3. **Slice C** — assign blocker panel on vehicle + job assign ✅
+4. **Slice D** — analytics maintenance costs + report template ✅
 5. Update [api/implemented.md](../api/implemented.md) + OpenAPI per slice
 
 Entitlement: existing `maintenance_depth`; no migration.
 
 ## Acceptance (COMP-01 exit)
 
-- [ ] Vehicle page shows full service history (completed WOs, costs, downtime when blocking)
+- [x] Vehicle page shows full service history (completed WOs, costs, downtime when blocking)
 - [x] Overdue PM dashboard (WO + schedule gaps)
-- [ ] WO costs appear in monthly scheduled report
-- [ ] Blocking WO visible before assign attempt (vehicle + job)
+- [x] WO costs appear in monthly scheduled report
+- [x] Blocking WO visible before assign attempt (vehicle + job)
 
 ## Open questions
 

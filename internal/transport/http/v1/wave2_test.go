@@ -270,6 +270,12 @@ func (s *isolatingMaintenance) SetWorkOrderVendor(context.Context, string, strin
 func (s *isolatingMaintenance) ListPMDue(_ context.Context, tenantID string) (maintenance.PMDueResult, error) {
 	return maintenance.PMDueResult{DaysBefore: maintenance.DefaultPMDueDaysBefore(), Items: []maintenance.PMDueItem{}}, nil
 }
+func (s *isolatingMaintenance) ListVehicleServiceHistory(context.Context, string, string) (maintenance.VehicleServiceHistory, error) {
+	return maintenance.VehicleServiceHistory{}, nil
+}
+func (s *isolatingMaintenance) MonthlyCostRollup(context.Context, string, time.Time, time.Time) (maintenance.CostMonthlyRollup, error) {
+	return maintenance.CostMonthlyRollup{}, nil
+}
 
 func TestWave2EntitlementAndIsolation(t *testing.T) {
 	jwt := auth.NewJWTManager("wave2-secret", time.Hour)

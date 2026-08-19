@@ -1,0 +1,552 @@
+package simfixture
+
+import "time"
+
+func seedExpandedFixtures(must seedFn, tenant string, now time.Time, plate map[string]string) error {
+	if err := must(`
+		UPDATE tenants
+		SET report_header='Atlas Transport Operations', report_footer='Seeded demo tenant for Ostoul'
+		WHERE id=$1`,
+		tenant); err != nil {
+		return err
+	}
+
+	if err := must(`
+		UPDATE vehicles
+		SET payload_capacity_kg = CASE id
+			WHEN $1 THEN 1200
+			WHEN $2 THEN 3500
+			WHEN $3 THEN 18000
+			WHEN $4 THEN 1600
+			WHEN $5 THEN 22000
+			WHEN $6 THEN 18000
+			WHEN $7 THEN 900
+			WHEN $8 THEN 3800
+			WHEN $9 THEN 1400
+			WHEN $10 THEN 1400
+			WHEN $11 THEN 7000
+			ELSE payload_capacity_kg
+		END,
+		school_position_source = CASE WHEN id=$1 THEN 'phone' ELSE school_position_source END`,
+		VehDispatch, VehColdChilled, VehConstruction, VehFieldService, VehRental,
+		VehChaosOOS, VehWasteB, VehColdFrozen, VehSchoolMorning, VehSchoolAfternoon, VehWasteA); err != nil {
+		return err
+	}
+
+	if err := must(`
+		INSERT INTO assets (id, tenant_id, name, type, plate, assigned_vehicle, site, status) VALUES
+		('seed_ast_1',$1,'Flatbed Trailer A','trailer','TR-2041',$2,'Casablanca DC','active'),
+		('seed_ast_2',$1,'Portable Reefer Gen','equipment','GEN-9002',$3,'Kenitra Staging','active')`,
+		tenant, VehDispatch, VehColdChilled); err != nil {
+		return err
+	}
+	if err := must(`UPDATE vehicles SET hitch_asset_id='seed_ast_1' WHERE id=$1 AND tenant_id=$2`, VehDispatch, tenant); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO co_driver_pairs (id, tenant_id, primary_driver, co_driver, vehicle, effective_from, effective_to, status) VALUES
+		('seed_cop_1',$1,'seed_drv_1','seed_drv_2',$2,'2026-08-01','2026-12-31','active')`,
+		tenant, plate[VehSchoolMorning]); err != nil {
+		return err
+	}
+
+	if err := must(`
+		INSERT INTO maintenance_vendors (id, tenant_id, name, contact, phone, email, address, notes, created_at, updated_at) VALUES
+		('seed_mv_1',$1,'Atlas Garage Casa','Samir Bennis','+212522440010','service@atlasgarage.ma','Ain Sebaa, Casablanca','Primary PM vendor',$2,$2),
+		('seed_mv_2',$1,'ColdTech Maroc','Nadia El Idrissi','+212537770020','support@coldtech.ma','Rabat Technopolis','Reefer specialist',$2,$2)`,
+		tenant, now); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO maintenance_templates (
+			id, tenant_id, name, service_type, priority, interval_days, interval_km, interval_hours,
+			default_vendor_id, notes, active, created_at, updated_at
+		) VALUES
+		('seed_mt_1',$1,'Quarterly PM','Preventive Maintenance','Medium',90,12000,0,'seed_mv_1','Standard fleet PM',true,$2,$2),
+		('seed_mt_2',$1,'Reefer Calibration','Cold Chain','High',180,0,0,'seed_mv_2','Refrigerated unit inspection',true,$2,$2),
+		('seed_mt_3',$1,'Excavator service hours','Construction PM','High',0,0,250,'seed_mv_1','Hour-meter based service',true,$2,$2)`,
+		tenant, now); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO maintenance_hour_schedules (
+			id, tenant_id, vehicle_id, template_id, next_due_hours, last_service_hours, last_work_order_id, active, created_at, updated_at
+		) VALUES
+		('seed_mhs_1',$1,$2,'seed_mt_3',8500,8250,'seed_wo_2',true,$3,$3)`,
+		tenant, VehConstruction, now); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO work_orders (
+			id, tenant_id, vehicle, type, priority, due, assignee, status, cost,
+			vendor_id, template_id, approval_status, vehicle_id, invoice_storage_key, invoice_name,
+			odometer_due, meter_interval_km, blocks_dispatch, engine_hours_due, meter_interval_hours
+		) VALUES
+		('seed_wo_1',$1,$2,'Brake inspection','High','Today 16:00','Atlas Garage Casa','open','2200 MAD',
+		 'seed_mv_1','seed_mt_1','pending','seed_veh_6','','',128000,12000,true,0,0),
+		('seed_wo_2',$1,$3,'250h service','High','Tomorrow 10:00','Atlas Garage Casa','in_progress','4800 MAD',
+		 'seed_mv_1','seed_mt_3','approved','seed_veh_3','','',0,0,false,8500,250)`,
+		tenant, plate[VehChaosOOS], plate[VehConstruction]); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO work_order_lines (
+			id, tenant_id, work_order_id, kind, description, quantity, unit_cost, currency, created_at
+		) VALUES
+		('seed_wol_1',$1,'seed_wo_1','parts','Brake pads',4,250,'MAD',$2),
+		('seed_wol_2',$1,'seed_wo_1','labour','Brake line inspection',2,300,'MAD',$2),
+		('seed_wol_3',$1,'seed_wo_2','labour','250h service labour',6,400,'MAD',$2)`,
+		tenant, now); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO maintenance_reminder_settings (tenant_id, days_before, recipients, active, last_run_at, updated_at)
+		VALUES ($1,10,ARRAY['ops@atlas-transport.ma','dispatcher@atlas-transport.ma'],true,$2,$2)`,
+		tenant, now.Add(-24*time.Hour)); err != nil {
+		return err
+	}
+
+	if err := must(`
+		INSERT INTO driver_documents (
+			id, tenant_id, driver_id, kind, label, expiry, storage_key, original_name, mime_type, size_bytes, notes, created_at
+		) VALUES
+		('seed_ddoc_1',$1,'seed_drv_1','license','Driver licence','2027-05-15','seed/driver/licence-youssef.pdf','licence-youssef.pdf','application/pdf',10240,'Category C',$2),
+		('seed_ddoc_2',$1,'seed_drv_2','medical','Medical certificate','2026-12-31','seed/driver/medical-salma.pdf','medical-salma.pdf','application/pdf',8192,'Annual fitness',$2)`,
+		tenant, now); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO driver_training (
+			id, tenant_id, driver_id, course_name, provider, completed_at, expires_at, notes, created_at, updated_at
+		) VALUES
+		('seed_dtr_1',$1,'seed_drv_1','Defensive Driving','CNSS Fleet Academy','2026-06-20','2027-06-20','Annual refresher',$2,$2),
+		('seed_dtr_2',$1,'seed_drv_2','Cold chain handling','ColdTech Maroc','2026-05-03','2027-05-03','Reefer handling basics',$2,$2)`,
+		tenant, now); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO driver_incidents (
+			id, tenant_id, driver_id, occurred_at, severity, category, description, status, notes, created_at, updated_at
+		) VALUES
+		('seed_dinc_1',$1,'seed_drv_3','2026-07-19T09:15:00Z','medium','speeding','Speed alert escalated on Tangier corridor','reviewed','Coaching assigned',$2,$2)`,
+		tenant, now); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO driver_reminder_settings (tenant_id, days_before, recipients, active, last_run_at, updated_at)
+		VALUES ($1,21,ARRAY['ops@atlas-transport.ma'],true,$2,$2)`,
+		tenant, now.Add(-48*time.Hour)); err != nil {
+		return err
+	}
+
+	dispatchStart := now.Add(2 * time.Hour)
+	dispatchEnd := now.Add(7 * time.Hour)
+	if err := must(`
+		INSERT INTO job_failure_reasons (id, tenant_id, code, label, active, created_at, updated_at) VALUES
+		('seed_jfr_1',$1,'customer_closed','Customer location closed',true,$2,$2),
+		('seed_jfr_2',$1,'no_access','Unable to access site',true,$2,$2)`,
+		tenant, now); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO job_templates (
+			id, tenant_id, name, customer_name, priority, notes, branch_id,
+			required_payload_kg, required_license_class, stops_json, active, created_at, updated_at
+		) VALUES
+		('seed_jtpl_1',$1,'Pharma shuttle','Atlas Pharma','High','Dispatch demo template','seed_br_casa',
+		 500,'B',
+		 '[{"kind":"pickup","address":"Casablanca DC","lat":33.5892,"lng":-7.6328},{"kind":"delivery","address":"Rabat Hub","lat":34.0181,"lng":-6.8355}]'::jsonb,
+		 true,$2,$2)`,
+		tenant, now); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO job_recurring_schedules (
+			id, tenant_id, template_id, name, interval_days, next_run_at, active, last_run_at, created_at, updated_at
+		) VALUES
+		('seed_jsch_1',$1,'seed_jtpl_1','Weekday pharma shuttle',1,$2,true,$3,$4,$4)`,
+		tenant, now.Add(24*time.Hour), now.Add(-24*time.Hour), now); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO jobs (
+			id, tenant_id, reference, customer_name, priority, status, vehicle_id, driver_id, asset_id,
+			scheduled_start, scheduled_end, notes, created_by, updated_at, branch_id,
+			template_id, required_payload_kg, required_license_class
+		) VALUES
+		('seed_job_1',$1,'JOB-SEED-001','Atlas Pharma','High','assigned','seed_veh_1','seed_drv_1','seed_ast_1',
+		 $2,$3,'Dispatch seed with tracking/POD coverage','user_dispatcher',$4,'seed_br_casa',
+		 'seed_jtpl_1',500,'B')`,
+		tenant, dispatchStart, dispatchEnd, now); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO job_stops (
+			id, tenant_id, job_id, seq, kind, site_id, address, lat, lng, window_start, window_end, status, eta_at, geofence_id, late_notified
+		) VALUES
+		('seed_jstop_1',$1,'seed_job_1',0,'pickup','seed_site_1','Casablanca DC',33.5892,-7.6328,$2,$2,'completed',$2,'seed_gf_1',false),
+		('seed_jstop_2',$1,'seed_job_1',1,'delivery','seed_site_3','Rabat Hub',34.0181,-6.8355,$3,$4,'pending',$3,'seed_gf_stop_rabat',false)`,
+		tenant, dispatchStart, dispatchStart.Add(45*time.Minute), dispatchEnd); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO job_events (id, tenant_id, job_id, stop_id, type, actor_id, payload, at) VALUES
+		('seed_jevt_1',$1,'seed_job_1','','job.created','user_dispatcher','{"reference":"JOB-SEED-001"}'::jsonb,$2),
+		('seed_jevt_2',$1,'seed_job_1','','job.assigned','user_dispatcher','{"vehicleId":"seed_veh_1","driverId":"seed_drv_1"}'::jsonb,$2),
+		('seed_jevt_3',$1,'seed_job_1','seed_jstop_1','job.stop_completed','user_driver','{"stopId":"seed_jstop_1"}'::jsonb,$3)`,
+		tenant, now.Add(-2*time.Hour), now.Add(-30*time.Minute)); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO job_pods (
+			id, tenant_id, job_id, stop_id, signed_by, notes, photo_key, signature_key, lat, lng, captured_at, captured_by
+		) VALUES
+		('seed_jpod_1',$1,'seed_job_1','seed_jstop_1','Depot Clerk','Loaded and sealed','seed/pod/photo-1.jpg','seed/pod/sign-1.png',33.5892,-7.6328,$2,'user_driver')`,
+		tenant, now.Add(-25*time.Minute)); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO tracking_links (
+			id, tenant_id, job_id, token_hash, created_by, created_at, expires_at, revoked_at,
+			visibility_hours, location_precision_m, show_pod, show_vehicle_approx, label
+		) VALUES
+		('seed_tl_1',$1,'seed_job_1','seed-track-token-hash','user_dispatcher',$2,$3,NULL,72,200,true,true,'Customer live link')`,
+		tenant, now.Add(-10*time.Minute), now.Add(72*time.Hour)); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO tracking_link_views (id, link_id, tenant_id, viewed_at, ip_hash, user_agent_hash) VALUES
+		('seed_tlv_1','seed_tl_1',$1,$2,'iphash-demo','uahash-demo')`,
+		tenant, now.Add(-5*time.Minute)); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO fuel_logs (id, tenant_id, vehicle_id, job_id, liters, cost_mad, odometer, receipt_key, notes, logged_by, logged_at) VALUES
+		('seed_flog_1',$1,'seed_veh_1','seed_job_1',72,980,124120,'seed/fuel/receipt-1.jpg','Variance within tolerance','user_dispatcher',$2)`,
+		tenant, now.Add(-6*time.Hour)); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO driver_shifts (id, tenant_id, driver_id, start_at, end_at, status, notes) VALUES
+		('seed_shift_1',$1,'seed_drv_1',$2,$3,'available','Dispatch morning shift')`,
+		tenant, now.Add(-3*time.Hour), now.Add(5*time.Hour)); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO driver_messages (id, tenant_id, driver_id, body, channel, status, created_by, created_at, job_id, direction, read_at) VALUES
+		('seed_msg_1',$1,'seed_drv_1','Customer requested unloading from rear gate.','inbox','delivered','user_dispatcher',$2,'seed_job_1','to_driver',NULL)`,
+		tenant, now.Add(-70*time.Minute)); err != nil {
+		return err
+	}
+
+	if err := must(`
+		INSERT INTO school_calendar_exceptions (
+			id, tenant_id, exception_date, kind, route_id, alt_route_id, name, notes, created_at, updated_at
+		) VALUES
+		('seed_sce_1',$1,$2::date,'no_service','','','National holiday','Whole-tenant closure',$3,$3),
+		('seed_sce_2',$1,$4::date,'alt_route','seed_srt_1','seed_srt_3','Afternoon fallback','Use return route for pickup drill',$3,$3)`,
+		tenant, now.AddDate(0, 0, 7).Format("2006-01-02"), now, now.AddDate(0, 0, 1).Format("2006-01-02")); err != nil {
+		return err
+	}
+	runDate := now.Format("2006-01-02")
+	if err := must(`
+		INSERT INTO school_runs (
+			id, tenant_id, assignment_id, route_id, vehicle_id, driver_id, run_date, status,
+			started_at, completed_at, notes, sos_alert_id, created_at, updated_at
+		) VALUES
+		('seed_srn_1',$1,'seed_sra_1','seed_srt_1','seed_veh_9','seed_drv_1',$2::date,'in_progress',$3,NULL,'Morning route in progress','',$4,$4),
+		('seed_srn_2',$1,'seed_sra_2','seed_srt_3','seed_veh_10','seed_drv_2',$2::date,'scheduled',NULL,NULL,'Afternoon route ready','',$4,$4),
+		('seed_srn_y1',$1,'seed_sra_1','seed_srt_1','seed_veh_9','seed_drv_1',$5::date,'completed',$6,$7,'Yesterday completed route','',$4,$4)`,
+		tenant, runDate, now.Add(-90*time.Minute), now, now.AddDate(0, 0, -1).Format("2006-01-02"),
+		now.Add(-25*time.Hour), now.Add(-24*time.Hour)); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO school_run_stops (run_id, stop_id, tenant_id, seq, status, arrived_at, departed_at) VALUES
+		('seed_srn_1','seed_ssp_1',$1,0,'departed',$2,$3),
+		('seed_srn_1','seed_ssp_2',$1,1,'arrived',$4,NULL),
+		('seed_srn_1','seed_ssp_3',$1,2,'pending',NULL,NULL),
+		('seed_srn_1','seed_ssp_4',$1,3,'pending',NULL,NULL),
+		('seed_srn_y1','seed_ssp_1',$1,0,'departed',$5,$6),
+		('seed_srn_y1','seed_ssp_2',$1,1,'departed',$7,$8),
+		('seed_srn_y1','seed_ssp_3',$1,2,'departed',$9,$10),
+		('seed_srn_y1','seed_ssp_4',$1,3,'departed',$11,$12)`,
+		tenant,
+		now.Add(-90*time.Minute), now.Add(-85*time.Minute),
+		now.Add(-20*time.Minute),
+		now.Add(-25*time.Hour), now.Add(-24*time.Hour-55*time.Minute),
+		now.Add(-24*time.Hour-35*time.Minute), now.Add(-24*time.Hour-30*time.Minute),
+		now.Add(-24*time.Hour-20*time.Minute), now.Add(-24*time.Hour-15*time.Minute),
+		now.Add(-24*time.Hour-5*time.Minute), now.Add(-24*time.Hour)); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO school_attendance (
+			id, tenant_id, run_id, student_id, stop_id, action, source, note, recorded_at, idempotency_key, created_at
+		) VALUES
+		('seed_sat_1',$1,'seed_srn_y1','seed_sst_1','seed_ssp_1','board','driver_app','On time',$2,'seed-att-1',$2),
+		('seed_sat_2',$1,'seed_srn_y1','seed_sst_2','seed_ssp_2','board','driver_app','',$3,'seed-att-2',$3),
+		('seed_sat_3',$1,'seed_srn_y1','seed_sst_1','seed_ssp_4','alight','driver_app','',$4,'seed-att-3',$4)`,
+		tenant, now.Add(-25*time.Hour), now.Add(-24*time.Hour-35*time.Minute), now.Add(-24*time.Hour)); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO school_share_links (
+			id, tenant_id, student_id, guardian_id, token_hash, label, precision_m, expires_at, revoked_at, last_viewed_at, created_by, created_at, updated_at
+		) VALUES
+		('seed_ssl_1',$1,'seed_sst_1','seed_sgu_1','seed-school-share-token','Grandparent link',200,$2,NULL,$3,'user_admin',$4,$4)`,
+		tenant, now.Add(14*24*time.Hour), now.Add(-3*time.Hour), now); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO mobile_push_tokens (id, tenant_id, subject_type, subject_id, platform, token, app_id, created_at, updated_at) VALUES
+		('seed_mpt_1',$1,'driver_user','user_driver','android','seed-driver-push-token','school_driver',$2,$2),
+		('seed_mpt_2',$1,'guardian','seed_sgu_1','ios','seed-parent-push-token','school_parent',$2,$2)`,
+		tenant, now); err != nil {
+		return err
+	}
+
+	if err := must(`
+		INSERT INTO rental_agreement_geofences (agreement_id, tenant_id, geofence_id) VALUES
+		('seed_rag_1',$1,'seed_gf_1')`,
+		tenant); err != nil {
+		return err
+	}
+	if err := must(`
+		UPDATE rental_agreements
+		SET mileage_limit_km=800, overdue_grace_minutes=90
+		WHERE id='seed_rag_1' AND tenant_id=$1`,
+		tenant); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO rental_checkouts (
+			id, tenant_id, agreement_id, checked_out_at, odo_km, fuel_level, photo_keys, signature_key, checklist, notes, created_by, created_at
+		) VALUES
+		('seed_rco_1',$1,'seed_rag_1',$2,48200,'3/4','["seed/rental/checkout-1.jpg"]'::jsonb,'seed/rental/checkout-sign.png',
+		 '{"body":"ok","tyres":"ok"}'::jsonb,'Customer handoff complete','user_dispatcher',$2)`,
+		tenant, now.Add(-47*time.Hour)); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO rental_usage_charges (id, tenant_id, agreement_id, kind, label, quantity, unit_cents, amount_cents, currency, meta, created_at) VALUES
+		('seed_ruc_1',$1,'seed_rag_1','base','Base rental',3,45000,135000,'MAD','{}'::jsonb,$2),
+		('seed_ruc_2',$1,'seed_rag_1','excess_km','Extra mileage',32,350,11200,'MAD','{"includedKm":600,"actualKm":632}'::jsonb,$2)`,
+		tenant, now.Add(-2*time.Hour)); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO rental_limit_breaches (
+			id, tenant_id, agreement_id, kind, geofence_id, distance_km, limit_km, detail, alert_id, dedupe_key, occurred_at, created_at
+		) VALUES
+		('seed_rlb_1',$1,'seed_rag_1','mileage','','632',800,'{"odometerKm":48832}'::jsonb,'','seed-rag-1-mileage',$2,$2)`,
+		tenant, now.Add(-90*time.Minute)); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO rental_renter_reviews (
+			id, tenant_id, agreement_id, customer_id, vehicle_id, punctuality, cleanliness, communication, vehicle_respect,
+			comment, overall_score, created_by, visibility, created_at
+		) VALUES
+		('seed_rrv_1',$1,'seed_rag_1','seed_rcu_1','seed_veh_5',4,5,4,5,'Vehicle returned clean and early',4.50,'user_admin','visible',$2)`,
+		tenant, now.Add(-30*time.Minute)); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO rental_renter_review_flags (
+			id, tenant_id, review_id, reason, notes, status, created_by, resolved_by, resolved_at, created_at
+		) VALUES
+		('seed_rrf_1',$1,'seed_rrv_1','language','Check comment wording','resolved','user_dispatcher','user_admin',$2,$2)`,
+		tenant, now.Add(-20*time.Minute)); err != nil {
+		return err
+	}
+	if err := must(`
+		UPDATE rental_customers
+		SET review_count=1, completed_agreement_count=1, avg_punctuality=4.00, avg_cleanliness=5.00,
+			avg_communication=4.00, avg_vehicle_respect=5.00, avg_overall=4.50, rating_updated_at=$2
+		WHERE id='seed_rcu_1' AND tenant_id=$1`,
+		tenant, now.Add(-20*time.Minute)); err != nil {
+		return err
+	}
+
+	if err := must(`
+		INSERT INTO ifta_crossings (id, tenant_id, plate, from_juris, to_juris, date, odo) VALUES
+		('seed_ifta_1',$1,$2,'MA-CAS','MA-RBA',$3,'124120')`,
+		tenant, plate[VehDispatch], now.Format("2006-01-02")); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO webhooks (id, tenant_id, name, endpoint, events, active, success_rate, last_delivery, deliveries, signing_secret) VALUES
+		('seed_wh_1',$1,'ERP bridge','https://example.invalid/webhooks/ostoul','job.created,job.status_changed,temp_excursion',true,98.5,'5m ago',24,'seed-signing-secret')`,
+		tenant); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO webhook_deliveries (
+			id, tenant_id, webhook_id, event_type, payload, status, attempts, created_at, delivered_at,
+			http_status, last_error, next_attempt_at
+		) VALUES
+		('seed_whd_1',$1,'seed_wh_1','job.created','{"jobId":"seed_job_1"}'::jsonb,'delivered',1,$2,$3,200,'',$3)`,
+		tenant, now.Add(-15*time.Minute), now.Add(-14*time.Minute)); err != nil {
+		return err
+	}
+
+	if err := must(`
+		INSERT INTO ota_campaigns (
+			id, tenant_id, name, model, firmware, targets, progress, success, failed, status, created_by
+		) VALUES
+		('seed_ota_1',$1,'FMC130 August rollout','FMC130','03.28.07.Rev.00',2,50,1,0,'in_progress','user_admin')`,
+		tenant); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO ota_campaign_devices (
+			campaign_id, tenant_id, device_id, serial, state, message, updated_at, command_id, sent_at, terminal_at
+		) VALUES
+		('seed_ota_1',$1,'seed_dev_1','OST-8821','succeeded','Ack from Traccar',$2,'cmd-001',$3,$4),
+		('seed_ota_1',$1,'seed_dev_2','OST-7710','sent','Queued for ack',$2,'cmd-002',$3,NULL)`,
+		tenant, now, now.Add(-10*time.Minute), now.Add(-8*time.Minute)); err != nil {
+		return err
+	}
+
+	if err := must(`
+		INSERT INTO hardware_stock_items (
+			id, tenant_id, site_id, sku, model, serial, imei, status, device_id, vehicle_id, sim_id, reserved_for, notes, created_at, updated_at
+		) VALUES
+ 		('seed_hsi_1',$1,'seed_site_1','TEL-FMC130','FMC130','STK-2001','356938035649001','in_stock',NULL,NULL,'seed_hss_1','','Ready for install',$2,$2),
+		('seed_hsi_2',$1,'seed_site_2','TEL-FMC130','FMC130','STK-2002','356938035649002','assigned','seed_dev_1','seed_veh_1','seed_hss_2','seed_veh_1','Installed on dispatch van',$2,$2)`,
+		tenant, now); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO hardware_stock_sims (
+			id, tenant_id, site_id, iccid, msisdn, carrier, status, item_id, device_id, reserved_for, notes, created_at, updated_at
+		) VALUES
+ 		('seed_hss_1',$1,'seed_site_1','892120000000000001','+212700000001','Orange','in_stock','seed_hsi_1',NULL, '', 'Spare SIM',$2,$2),
+		('seed_hss_2',$1,'seed_site_2','892120000000000002','+212700000002','Maroc Telecom','assigned','seed_hsi_2','seed_dev_1','seed_veh_1','Live dispatch unit',$2,$2)`,
+		tenant, now); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO installation_sessions (
+			id, tenant_id, device_id, vehicle_id, installer_user_id, status, started_at, finished_at,
+			lat, lng, notes, report_key, checklist, created_at, updated_at
+		) VALUES
+		('seed_ins_1',$1,'seed_dev_1','seed_veh_1','user_ops','completed',$2,$3,33.5892,-7.6328,
+		 'Completed during workshop intake','seed/install/report-1.html',
+		 '[{"id":"imei","status":"passed"},{"id":"vehicle","status":"passed"},{"id":"assign","status":"passed"},{"id":"gps","status":"passed"},{"id":"result","status":"passed"}]'::jsonb,
+		 $2,$3)`,
+		tenant, now.Add(-7*24*time.Hour), now.Add(-7*24*time.Hour+45*time.Minute)); err != nil {
+		return err
+	}
+
+	if err := must(`
+		INSERT INTO support_tickets (
+			id, tenant_id, subject, description, severity, status, assignee_user_id, vehicle_id, device_id,
+			sla_due_at, resolved_at, created_by, created_at, updated_at
+		) VALUES
+		('seed_st_1',$1,'Tracker intermittently offline','Vehicle dropped heartbeats twice this week','high','in_progress',
+		 'user_ops','seed_veh_6','seed_dev_6',$2,NULL,'user_dispatcher',$3,$3)`,
+		tenant, now.Add(6*time.Hour), now); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO support_ticket_notes (id, tenant_id, ticket_id, author_user_id, body, internal, created_at) VALUES
+		('seed_stn_1',$1,'seed_st_1','user_ops','Asked vendor to verify external power harness.',true,$2)`,
+		tenant, now.Add(-40*time.Minute)); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO device_warranties (id, tenant_id, device_id, starts_at, ends_at, provider, terms, status, created_at, updated_at) VALUES
+		('seed_war_1',$1,'seed_dev_6',$2,$3,'Teltonika Maroc','24 month replacement','active',$4,$4)`,
+		tenant, now.AddDate(-1, 0, 0), now.AddDate(1, 0, 0), now); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO rma_cases (
+			id, tenant_id, warranty_id, device_id, status, reason, cost_cents, currency, replacement_device_id,
+			notes, opened_by, created_at, updated_at
+		) VALUES
+ 		('seed_rma_1',$1,'seed_war_1','seed_dev_6','open','Battery no longer holds charge',0,'MAD',NULL,
+		 'Awaiting vendor triage','user_ops',$2,$2)`,
+		tenant, now.Add(-3*time.Hour)); err != nil {
+		return err
+	}
+
+	if err := must(`
+		INSERT INTO notifications (id, tenant_id, user_id, channel, title, body, source_type, source_id, read_at, created_at) VALUES
+		('seed_notif_1',$1,'user_dispatcher','in_app','Dispatch job assigned','JOB-SEED-001 assigned to Youssef','job','seed_job_1',NULL,$2),
+		('seed_notif_2',$1,'user_admin','in_app','Maintenance approval pending','Brake inspection needs approval','work_order','seed_wo_1',NULL,$2)`,
+		tenant, now.Add(-30*time.Minute)); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO saved_list_views (id, tenant_id, user_id, view_key, name, query, filters, hidden_columns, created_at, updated_at) VALUES
+		('seed_view_1',$1,'user_dispatcher','jobs','Today dispatch','','{"status":["assigned","in_progress"],"branchId":"seed_br_casa"}'::jsonb,'[]'::jsonb,$2,$2),
+		('seed_view_2',$1,'user_admin','vehicles','Cold chain assets','','{"vehicleIds":["seed_veh_2","seed_veh_8"]}'::jsonb,'["driver"]'::jsonb,$2,$2)`,
+		tenant, now); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO onboarding_states (tenant_id, version, steps, updated_at) VALUES
+		($1,2,'{"fleet":{"status":"done"},"drivers":{"status":"done"},"dispatch":{"status":"done"},"billing":{"status":"done"}}'::jsonb,$2)`,
+		tenant, now); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO report_schedules (
+			id, tenant_id, name, cadence, timezone, day_of_week, hour_local, locale,
+			recipients, include_pdf, active, created_by, created_at, last_run_at, next_run_at
+		) VALUES
+		('seed_rs_1',$1,'Executive weekly','weekly','Africa/Casablanca',1,8,'en',
+		 '[{"email":"admin@atlas-transport.ma","locale":"en","includePdf":true}]'::jsonb,true,true,'user_admin',$2,$3,$4)`,
+		tenant, now, now.Add(-7*24*time.Hour), now.Add(7*24*time.Hour)); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO report_runs (
+			id, schedule_id, tenant_id, status, period_start, period_end, subject, html_body, artifact_key, error, started_at, finished_at, created_at
+		) VALUES
+		('seed_rrun_1','seed_rs_1',$1,'completed',$2,$3,'Atlas weekly executive report','<h1>Atlas weekly report</h1><p>Seeded report body.</p>','seed/reports/executive-weekly.html','',$4,$5,$5)`,
+		tenant, now.Add(-14*24*time.Hour), now.Add(-7*24*time.Hour), now.Add(-7*24*time.Hour+5*time.Minute), now.Add(-7*24*time.Hour+7*time.Minute)); err != nil {
+		return err
+	}
+
+	if err := must(`
+		INSERT INTO api_keys (id, tenant_id, name, prefix, scopes, created, last_used, status, secret_hash) VALUES
+		('seed_key_1',$1,'Demo integration','ost_seed_demo_','vehicles.read,jobs.read,jobs.write','2026-08-01','2026-08-18','active','seed-secret-hash')`,
+		tenant); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO feature_flags (id, tenant_id, name, env, enabled, rollout_pct, owner, updated) VALUES
+		('seed_ff_1',$1,'ota.enabled','prod',true,100,'platform','2026-08-19T00:00:00Z'),
+		('seed_ff_2',$1,'experimental.ws_fleet','prod',true,100,'platform','2026-08-19T00:00:00Z')`,
+		tenant); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO gdpr_requests (id, tenant_id, type, subject, status, requested, due, error, result_summary, processed_at) VALUES
+		('seed_gdpr_1',$1,'export','tenant:org_atlas','completed','2026-08-10T09:00:00Z','2026-08-17T09:00:00Z','','Export package generated','2026-08-10T09:05:00Z')`,
+		tenant); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO sso_connections (
+			id, tenant_id, name, protocol, status, domain, last_sync, metadata_url, scim_base_url,
+			client_id, client_secret, redirect_uri, default_role, scim_token_hash, scim_token_prefix, scim_token_created_at
+		) VALUES
+		('seed_sso_1',$1,'Atlas Entra ID','oidc','active','atlas-transport.ma','2026-08-18T11:00:00Z',
+		 'https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration',
+		 'https://graph.microsoft.com/scim/v2',
+		 'atlas-client-id','atlas-client-secret','https://app.ostoul.com/auth/sso/callback','Viewer',
+		 'seed-scim-token-hash','scim_seed_demo_', '2026-08-18T10:45:00Z')`,
+		tenant); err != nil {
+		return err
+	}
+	return must(`
+		INSERT INTO audit_entries (id, tenant_id, actor, action, entity, time, ip, occurred_at) VALUES
+		('seed_audit_1',$1,'user_admin','billing.plan.updated','subscription','2026-08-18T08:00:00Z','127.0.0.1','2026-08-18T08:00:00Z'),
+		('seed_audit_2',$1,'user_dispatcher','job.assigned','job:seed_job_1','2026-08-19T10:00:00Z','127.0.0.1','2026-08-19T10:00:00Z')`,
+		tenant)
+}

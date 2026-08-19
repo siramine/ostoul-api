@@ -45,6 +45,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET | `/fleets/{id}` | implemented | Entitlement `fleet` |
 | GET/POST | `/vehicles` | implemented | Expanded create fields + photo |
 | GET/PATCH | `/vehicles/{id}` | implemented | Expanded update fields; S5 `schoolPositionSource` optional override (empty = tenant school default) |
+| GET | `/vehicles/{id}/service-history` | implemented | Completed/in-progress maintenance history + blocking status + cost history for vehicle detail (COMP-01 Slice B) |
 | GET | `/vehicles/{id}/return-to-depot` | implemented | Free-flow ETA to home branch (or `?branchId=`); requires `branches` entitlement + depot lat/lng + live position |
 | PUT/DELETE | `/vehicles/{id}/photo` | implemented | Profile photo multipart |
 | POST | `/vehicles/{id}/assign-driver` | implemented | |
@@ -256,13 +257,14 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | POST | `/onboarding/steps/{id}/dismiss` | implemented | Optional steps only |
 | GET | `/onboarding/templates/{vehicles\|drivers}` | implemented | CSV import template |
 | POST | `/onboarding/import/{vehicles\|drivers}` | implemented | Raw or multipart CSV import |
-| GET/POST | `/report-schedules` | implemented | Daily/weekly exec reports; recipients `{email,locale?,includePdf?}` (legacy string emails OK); entitlement `scheduled_reports` |
+| GET/POST | `/report-schedules` | implemented | Executive + `maintenance_monthly` schedules; recipients `{email,locale?,includePdf?}` (legacy string emails OK); entitlement `scheduled_reports` |
 | POST | `/report-schedules/preview` | implemented | HTML preview `{locale,cadence?}`; daily → 24h window |
 | DELETE | `/report-schedules/{id}` | implemented | |
 | POST | `/report-schedules/{id}/run` | implemented | Force run |
 | GET | `/report-runs` | implemented | |
 | GET | `/report-runs/{id}/html` | implemented | |
 | GET | `/fuel/analytics/summary` | implemented | L/100km + cost/km; entitlement `fuel_analytics` |
+| GET | `/analytics/maintenance-costs` | implemented | Monthly maintenance rollup (parts/labour/total/work-order count); entitlement `analytics` or `maintenance_depth` (COMP-01 Slice D) |
 | GET | `/fuel/analytics/by-vehicle` | implemented | |
 | GET | `/fuel/probe/series` | implemented | Tank % buckets from positions + VCS current; entitlement `fuel_analytics` (IPC W7) |
 | GET | `/cold-chain/live` | implemented | VCS temp/humidity/door/engine_hours snapshot; entitlement `cold_chain` (O13 CC0) |
@@ -423,7 +425,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | POST | `/maintenance/templates/{id}/materialize` | implemented | Creates work order; sets `engineHoursDue` when template has `intervalHours` |
 | GET/POST | `/maintenance/hour-schedules` | implemented | Vehicle↔template hour thresholds (O13 CX3); entitlement `maintenance_depth` |
 | PATCH/DELETE | `/maintenance/hour-schedules/{id}` | implemented | |
-| GET | `/maintenance/pm-due` | implemented | Overdue/due-soon WOs + hour-schedule PM gaps; entitlement `maintenance_depth` (COMP-01) |
+| GET | `/maintenance/pm-due` | implemented | Overdue/due-soon WOs + hour-schedule PM gaps; entitlement `maintenance_depth` (COMP-01 Slice A) |
 | GET/POST | `/maintenance/work-orders/{id}/lines` | implemented | Parts/labour lines |
 | DELETE | `/maintenance/work-orders/{id}/lines/{lineId}` | implemented | |
 | POST | `/maintenance/work-orders/{id}/submit-approval\|approve\|reject` | implemented | Approval states |
@@ -433,7 +435,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | POST | `/compliance/documents/{id}/verify` | implemented | Verification status |
 | GET/PATCH | `/maintenance/reminder-settings` | implemented | Days-before + recipients; API hourly ticker |
 | PATCH | `/auth/me/locale` | implemented | `en`\|`fr` |
-| GET | `/ops/can-assign` | implemented | Gate preview; optional `jobId` → `roadEtaSec` when OSRM up |
+| GET | `/ops/can-assign` | implemented | Gate preview; optional `jobId` → `roadEtaSec` when OSRM up; blocker payload includes blocking WO / DVIR ids for UI surfacing (COMP-01 Slice C) |
 | GET | `/dvir/templates` | implemented | |
 | POST | `/dvir` | implemented | Optional `Idempotency-Key` (`http:dvir`); web always sends (IPC W9) |
 | GET | `/vehicles/{id}/dvir` | implemented | |

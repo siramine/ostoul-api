@@ -37,6 +37,7 @@ func (s *Service) CreateSchedule(ctx context.Context, tenantID, actor string, in
 	sch := reports.Schedule{
 		ID:         ids.New("rsch"),
 		TenantID:   tenantID,
+		Template:   in.Template,
 		Name:       in.Name,
 		Cadence:    in.Cadence,
 		Timezone:   in.Timezone,
@@ -53,10 +54,10 @@ func (s *Service) CreateSchedule(ctx context.Context, tenantID, actor string, in
 	raw, _ := json.Marshal(sch.Recipients)
 	_, err := s.Pool.Exec(ctx, `
 		INSERT INTO report_schedules (
-			id, tenant_id, name, cadence, timezone, day_of_week, hour_local, locale,
+			id, tenant_id, template, name, cadence, timezone, day_of_week, hour_local, locale,
 			recipients, include_pdf, active, created_by, created_at, next_run_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,true,$11,$12,$13)`,
-		sch.ID, tenantID, sch.Name, sch.Cadence, sch.Timezone, sch.DayOfWeek, sch.HourLocal, sch.Locale,
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,true,$12,$13,$14)`,
+		sch.ID, tenantID, sch.Template, sch.Name, sch.Cadence, sch.Timezone, sch.DayOfWeek, sch.HourLocal, sch.Locale,
 		raw, sch.IncludePDF, actor, now, sch.NextRunAt,
 	)
 	if err != nil {
@@ -67,7 +68,7 @@ func (s *Service) CreateSchedule(ctx context.Context, tenantID, actor string, in
 
 func (s *Service) ListSchedules(ctx context.Context, tenantID string) ([]reports.Schedule, error) {
 	rows, err := s.Pool.Query(ctx, `
-		SELECT id, tenant_id, name, cadence, timezone, day_of_week, hour_local, locale,
+		SELECT id, tenant_id, template, name, cadence, timezone, day_of_week, hour_local, locale,
 		       recipients, include_pdf, active, created_by, created_at, last_run_at, next_run_at
 		FROM report_schedules WHERE tenant_id=$1 ORDER BY created_at DESC`, tenantID)
 	if err != nil {
@@ -130,22 +131,21 @@ func (s *Service) GetRunHTML(ctx context.Context, tenantID, runID string) (strin
 	return subject, html, err
 }
 
-// Preview renders an executive snapshot without creating a run or sending mail.
-// cadence daily uses a 24h window; otherwise weekly (7d).
-func (s *Service) Preview(ctx context.Context, tenantID, locale, cadence string) (string, string, error) {
+// Preview renders a report snapshot without creating a run or sending mail.
+func (s *Service) Preview(ctx context.Context, tenantID, locale, cadence, template string) (string, string, error) {
 	if locale != "fr" && locale != "ar" {
 		locale = "en"
 	}
-	end := time.Now().UTC()
-	start := end.Add(-7 * 24 * time.Hour)
-	if cadence == reports.CadenceDaily {
-		start = end.Add(-24 * time.Hour)
-	}
+	cadence, template = normalizeCadenceTemplate(cadence, template)
+	start, end := reportWindow(cadence, time.Now().UTC())
 	snap, err := s.buildSnapshot(ctx, tenantID, start, end)
 	if err != nil {
 		return "", "", err
 	}
-	subject, htmlBody := renderExecutive(locale, snap)
+	subject, htmlBody, err := s.renderReport(ctx, tenantID, locale, template, snap)
+	if err != nil {
+		return "", "", err
+	}
 	return subject, htmlBody, nil
 }
 
@@ -234,11 +234,7 @@ func (s *Service) releaseClaim(ctx context.Context, scheduleID string, now time.
 }
 
 func (s *Service) execute(ctx context.Context, sch reports.Schedule, now time.Time) (reports.Run, error) {
-	periodEnd := now.UTC()
-	periodStart := periodEnd.Add(-7 * 24 * time.Hour)
-	if sch.Cadence == reports.CadenceDaily {
-		periodStart = periodEnd.Add(-24 * time.Hour)
-	}
+	periodStart, periodEnd := reportWindow(sch.Cadence, now.UTC())
 	run := reports.Run{
 		ID:          ids.New("rrun"),
 		ScheduleID:  sch.ID,
@@ -272,7 +268,11 @@ func (s *Service) execute(ctx context.Context, sch reports.Schedule, now time.Ti
 		subject string
 		html    string
 	}{}
-	subject, htmlBody := renderExecutive(sch.Locale, snap)
+	subject, htmlBody, err := s.renderReport(ctx, sch.TenantID, sch.Locale, sch.Template, snap)
+	if err != nil {
+		_ = s.failRun(ctx, run.ID, err.Error())
+		return reports.Run{}, err
+	}
 	byLocale[sch.Locale] = struct {
 		subject string
 		html    string
@@ -288,7 +288,11 @@ func (s *Service) execute(ctx context.Context, sch reports.Schedule, now time.Ti
 		loc := rcpt.EffectiveLocale(sch.Locale)
 		rendered, ok := byLocale[loc]
 		if !ok {
-			subj, body := renderExecutive(loc, snap)
+			subj, body, err := s.renderReport(ctx, sch.TenantID, loc, sch.Template, snap)
+			if err != nil {
+				_ = s.failRun(ctx, run.ID, err.Error())
+				return reports.Run{}, err
+			}
 			rendered = struct {
 				subject string
 				html    string
@@ -389,7 +393,7 @@ func (s *Service) buildSnapshot(ctx context.Context, tenantID string, from, to t
 
 func (s *Service) getSchedule(ctx context.Context, tenantID, id string) (reports.Schedule, error) {
 	row := s.Pool.QueryRow(ctx, `
-		SELECT id, tenant_id, name, cadence, timezone, day_of_week, hour_local, locale,
+		SELECT id, tenant_id, template, name, cadence, timezone, day_of_week, hour_local, locale,
 		       recipients, include_pdf, active, created_by, created_at, last_run_at, next_run_at
 		FROM report_schedules WHERE id=$1 AND tenant_id=$2`, id, tenantID)
 	sch, err := scanSchedule(row)
@@ -405,7 +409,7 @@ func scanSchedule(row scanner) (reports.Schedule, error) {
 	var sch reports.Schedule
 	var raw []byte
 	err := row.Scan(
-		&sch.ID, &sch.TenantID, &sch.Name, &sch.Cadence, &sch.Timezone, &sch.DayOfWeek, &sch.HourLocal, &sch.Locale,
+		&sch.ID, &sch.TenantID, &sch.Template, &sch.Name, &sch.Cadence, &sch.Timezone, &sch.DayOfWeek, &sch.HourLocal, &sch.Locale,
 		&raw, &sch.IncludePDF, &sch.Active, &sch.CreatedBy, &sch.CreatedAt, &sch.LastRunAt, &sch.NextRunAt,
 	)
 	if err != nil {
@@ -416,12 +420,12 @@ func scanSchedule(row scanner) (reports.Schedule, error) {
 }
 
 func normalizeSchedule(in reports.CreateScheduleInput) reports.CreateScheduleInput {
-	if in.Cadence != reports.CadenceDaily {
-		in.Cadence = reports.CadenceWeekly
-	}
+	in.Cadence, in.Template = normalizeCadenceTemplate(in.Cadence, in.Template)
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" {
-		if in.Cadence == reports.CadenceDaily {
+		if in.Template == reports.TemplateMaintenanceMonth {
+			in.Name = "Maintenance costs (monthly)"
+		} else if in.Cadence == reports.CadenceDaily {
 			in.Name = "Executive daily report"
 		} else {
 			in.Name = "Executive weekly report"
@@ -463,6 +467,21 @@ func normalizeSchedule(in reports.CreateScheduleInput) reports.CreateScheduleInp
 	return in
 }
 
+func normalizeCadenceTemplate(cadence, template string) (string, string) {
+	template = strings.ToLower(strings.TrimSpace(template))
+	if template != reports.TemplateMaintenanceMonth {
+		template = reports.TemplateExecutive
+	}
+	cadence = strings.ToLower(strings.TrimSpace(cadence))
+	if template == reports.TemplateMaintenanceMonth {
+		return reports.CadenceMonthly, template
+	}
+	if cadence == reports.CadenceDaily {
+		return reports.CadenceDaily, template
+	}
+	return reports.CadenceWeekly, template
+}
+
 func nextRunAt(in reports.CreateScheduleInput, from time.Time) time.Time {
 	loc, err := time.LoadLocation(in.Timezone)
 	if err != nil {
@@ -477,8 +496,103 @@ func nextRunAt(in reports.CreateScheduleInput, from time.Time) time.Time {
 		for int(candidate.Weekday()) != in.DayOfWeek {
 			candidate = candidate.Add(24 * time.Hour)
 		}
+	} else if in.Cadence == reports.CadenceMonthly {
+		candidate = time.Date(local.Year(), local.Month(), 1, in.HourLocal, 0, 0, 0, loc)
+		if !candidate.After(local) {
+			candidate = candidate.AddDate(0, 1, 0)
+		}
 	}
 	return candidate.UTC()
+}
+
+func reportWindow(cadence string, now time.Time) (time.Time, time.Time) {
+	end := now.UTC()
+	switch cadence {
+	case reports.CadenceDaily:
+		return end.Add(-24 * time.Hour), end
+	case reports.CadenceMonthly:
+		start := time.Date(end.Year(), end.Month(), 1, 0, 0, 0, 0, time.UTC)
+		return start.AddDate(0, -11, 0), start.AddDate(0, 1, 0)
+	default:
+		return end.Add(-7 * 24 * time.Hour), end
+	}
+}
+
+func (s *Service) renderReport(ctx context.Context, tenantID, locale, template string, snap reports.Snapshot) (string, string, error) {
+	if template == reports.TemplateMaintenanceMonth {
+		currency, items, err := s.buildMaintenanceMonthly(ctx, tenantID, snap.PeriodStart, snap.PeriodEnd)
+		if err != nil {
+			return "", "", err
+		}
+		subject, body := renderMaintenanceMonthly(locale, snap, currency, items)
+		return subject, body, nil
+	}
+	subject, body := renderExecutive(locale, snap)
+	return subject, body, nil
+}
+
+func (s *Service) buildMaintenanceMonthly(ctx context.Context, tenantID string, from, to time.Time) (string, []reports.MaintenanceMonthlyItem, error) {
+	var currency string
+	if err := s.Pool.QueryRow(ctx, `
+		SELECT COALESCE(NULLIF(currency,''), 'MAD')
+		FROM tenants
+		WHERE id=$1
+	`, tenantID).Scan(&currency); err != nil || strings.TrimSpace(currency) == "" {
+		currency = "MAD"
+	}
+	rows, err := s.Pool.Query(ctx, `
+		WITH line_totals AS (
+			SELECT
+				work_order_id,
+				COALESCE(SUM(CASE WHEN kind='parts' THEN quantity * unit_cost ELSE 0 END), 0) AS parts_total,
+				COALESCE(SUM(CASE WHEN kind='labour' THEN quantity * unit_cost ELSE 0 END), 0) AS labour_total
+			FROM work_order_lines
+			WHERE tenant_id=$1
+			GROUP BY work_order_id
+		)
+		SELECT
+			to_char(date_trunc('month', to_date(wo.due, 'YYYY-MM-DD')), 'YYYY-MM') AS month,
+			COALESCE(SUM(
+				CASE
+					WHEN COALESCE(lt.parts_total, 0) > 0 OR COALESCE(lt.labour_total, 0) > 0 THEN COALESCE(lt.parts_total, 0)
+					ELSE COALESCE(NULLIF(wo.cost,''), '0')::double precision
+				END
+			), 0) AS parts_total,
+			COALESCE(SUM(COALESCE(lt.labour_total, 0)), 0) AS labour_total,
+			COALESCE(SUM(
+				CASE
+					WHEN COALESCE(lt.parts_total, 0) > 0 OR COALESCE(lt.labour_total, 0) > 0 THEN COALESCE(lt.parts_total, 0) + COALESCE(lt.labour_total, 0)
+					ELSE COALESCE(NULLIF(wo.cost,''), '0')::double precision
+				END
+			), 0) AS total_cost,
+			COUNT(*)::int AS work_order_count
+		FROM work_orders wo
+		LEFT JOIN line_totals lt ON lt.work_order_id = wo.id
+		WHERE wo.tenant_id=$1
+		  AND wo.deleted_at IS NULL
+		  AND wo.status='completed'
+		  AND wo.due ~ '^\d{4}-\d{2}-\d{2}$'
+		  AND to_date(wo.due, 'YYYY-MM-DD') >= $2::date
+		  AND to_date(wo.due, 'YYYY-MM-DD') < $3::date
+		GROUP BY 1
+		ORDER BY 1 DESC
+	`, tenantID, from.UTC(), to.UTC())
+	if err != nil {
+		return "", nil, err
+	}
+	defer rows.Close()
+	items := []reports.MaintenanceMonthlyItem{}
+	for rows.Next() {
+		var item reports.MaintenanceMonthlyItem
+		if err := rows.Scan(&item.Month, &item.PartsMAD, &item.LabourMAD, &item.TotalMAD, &item.WorkOrderCount); err != nil {
+			return "", nil, err
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return "", nil, err
+	}
+	return currency, items, nil
 }
 
 func renderExecutive(locale string, snap reports.Snapshot) (subject, body string) {
@@ -545,6 +659,69 @@ func renderExecutive(locale string, snap reports.Snapshot) (subject, body string
 </body></html>`, brandHead, name, periodStart, periodEnd,
 		snap.DistanceKm, snap.ActiveVehicles, snap.StaleOrOffline, snap.CompletedJobs, snap.LateJobs,
 		snap.FuelLiters, snap.FuelCostMAD, snap.MaintenanceDue, snap.OpenAlerts, actionList(snap.ActionSummary), brandFoot)
+	return subject, body
+}
+
+func renderMaintenanceMonthly(locale string, snap reports.Snapshot, currency string, items []reports.MaintenanceMonthlyItem) (subject, body string) {
+	name := html.EscapeString(snap.TenantName)
+	brandHead := brandingHeaderHTML(snap)
+	brandFoot := brandingFooterHTML(snap, locale)
+	var rows strings.Builder
+	totalCost := 0.0
+	totalWO := 0
+	for _, item := range items {
+		totalCost += item.TotalMAD
+		totalWO += item.WorkOrderCount
+		rows.WriteString(fmt.Sprintf(
+			"<tr><td>%s</td><td>%.0f %s</td><td>%.0f %s</td><td><strong>%.0f %s</strong></td><td>%d</td></tr>",
+			html.EscapeString(item.Month), item.PartsMAD, html.EscapeString(currency), item.LabourMAD, html.EscapeString(currency),
+			item.TotalMAD, html.EscapeString(currency), item.WorkOrderCount,
+		))
+	}
+	if rows.Len() == 0 {
+		rows.WriteString("<tr><td colspan='5'>No completed maintenance costs in this period.</td></tr>")
+	}
+	switch locale {
+	case "fr":
+		subject = fmt.Sprintf("Rapport mensuel des coûts de maintenance — %s", snap.TenantName)
+		body = fmt.Sprintf(`<!DOCTYPE html><html lang="fr"><body style="font-family:sans-serif;color:#222">
+%s
+<h1>%s</h1>
+<p>Coûts de maintenance par mois</p>
+<p>Total: <strong>%.0f %s</strong> · Ordres clôturés: <strong>%d</strong></p>
+<table border="1" cellpadding="8" cellspacing="0" style="border-collapse:collapse;width:100%%">
+<thead><tr><th>Mois</th><th>Pièces</th><th>Main-d'œuvre</th><th>Total</th><th>Ordres</th></tr></thead>
+<tbody>%s</tbody>
+</table>
+%s
+</body></html>`, brandHead, name, totalCost, html.EscapeString(currency), totalWO, rows.String(), brandFoot)
+	case "ar":
+		subject = fmt.Sprintf("تقرير تكاليف الصيانة الشهري — %s", snap.TenantName)
+		body = fmt.Sprintf(`<!DOCTYPE html><html lang="ar" dir="rtl"><body style="font-family:sans-serif;color:#222">
+%s
+<h1>%s</h1>
+<p>تكاليف الصيانة حسب الشهر</p>
+<p>الإجمالي: <strong>%.0f %s</strong> · أوامر العمل المكتملة: <strong>%d</strong></p>
+<table border="1" cellpadding="8" cellspacing="0" style="border-collapse:collapse;width:100%%">
+<thead><tr><th>الشهر</th><th>قطع</th><th>عمالة</th><th>الإجمالي</th><th>الأوامر</th></tr></thead>
+<tbody>%s</tbody>
+</table>
+%s
+</body></html>`, brandHead, name, totalCost, html.EscapeString(currency), totalWO, rows.String(), brandFoot)
+	default:
+		subject = fmt.Sprintf("Monthly maintenance cost report — %s", snap.TenantName)
+		body = fmt.Sprintf(`<!DOCTYPE html><html lang="en"><body style="font-family:sans-serif;color:#222">
+%s
+<h1>%s</h1>
+<p>Maintenance costs by month</p>
+<p>Total: <strong>%.0f %s</strong> · Completed work orders: <strong>%d</strong></p>
+<table border="1" cellpadding="8" cellspacing="0" style="border-collapse:collapse;width:100%%">
+<thead><tr><th>Month</th><th>Parts</th><th>Labour</th><th>Total</th><th>Work orders</th></tr></thead>
+<tbody>%s</tbody>
+</table>
+%s
+</body></html>`, brandHead, name, totalCost, html.EscapeString(currency), totalWO, rows.String(), brandFoot)
+	}
 	return subject, body
 }
 

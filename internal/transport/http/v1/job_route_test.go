@@ -17,7 +17,8 @@ import (
 )
 
 type jobRouteDispatchStub struct {
-	job dispatch.Job
+	job      dispatch.Job
+	blockers []dispatch.Blocker
 }
 
 func (s *jobRouteDispatchStub) GetJob(context.Context, string, string) (dispatch.Job, error) {
@@ -74,7 +75,7 @@ func (s *jobRouteDispatchStub) GetPOD(context.Context, string, string) (dispatch
 	return dispatch.POD{}, apperr.NotFound("pod")
 }
 func (s *jobRouteDispatchStub) CanAssign(context.Context, string, string, string) ([]dispatch.Blocker, error) {
-	return nil, nil
+	return s.blockers, nil
 }
 func (s *jobRouteDispatchStub) ListExceptions(context.Context, string, time.Time) ([]dispatch.ExceptionItem, error) {
 	return nil, nil

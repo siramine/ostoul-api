@@ -21,6 +21,11 @@ type fakeReports struct {
 }
 
 func (f *fakeReports) CreateSchedule(_ context.Context, tenantID, actor string, in reports.CreateScheduleInput) (reports.Schedule, error) {
+	if in.Template == reports.TemplateMaintenanceMonth {
+		in.Cadence = reports.CadenceMonthly
+	} else if in.Cadence != reports.CadenceDaily {
+		in.Cadence = reports.CadenceWeekly
+	}
 	f.lastCreate = in
 	if len(in.Recipients) == 0 {
 		return reports.Schedule{}, apperr.Validation("recipients required", apperr.FieldIssue{Field: "recipients", Issue: "required"})
@@ -28,6 +33,7 @@ func (f *fakeReports) CreateSchedule(_ context.Context, tenantID, actor string, 
 	sch := reports.Schedule{
 		ID:         "rsch_test",
 		TenantID:   tenantID,
+		Template:   in.Template,
 		Name:       in.Name,
 		Cadence:    in.Cadence,
 		Locale:     in.Locale,
@@ -55,8 +61,8 @@ func (f *fakeReports) ListRuns(context.Context, string, int) ([]reports.Run, err
 func (f *fakeReports) GetRunHTML(context.Context, string, string) (string, string, error) {
 	return "", "", apperr.NotFound("report run")
 }
-func (f *fakeReports) Preview(_ context.Context, _, locale, cadence string) (string, string, error) {
-	return "subj-" + locale + "-" + cadence, "<html/>", nil
+func (f *fakeReports) Preview(_ context.Context, _, locale, cadence, template string) (string, string, error) {
+	return "subj-" + locale + "-" + cadence + "-" + template, "<html/>", nil
 }
 func (f *fakeReports) RunDue(context.Context, time.Time) (int, error) { return 0, nil }
 func (f *fakeReports) RunNow(context.Context, string, string) (reports.Run, error) {
@@ -105,8 +111,9 @@ func TestReportSchedulesEntitlementAndRecipients(t *testing.T) {
 
 	t.Run("create with recipient objects", func(t *testing.T) {
 		body := `{
+			"template":"maintenance_monthly",
 			"name":"Daily ops",
-			"cadence":"daily",
+			"cadence":"weekly",
 			"locale":"en",
 			"hourLocal":8,
 			"recipients":[
@@ -128,8 +135,8 @@ func TestReportSchedulesEntitlementAndRecipients(t *testing.T) {
 		if svc.lastCreate.Recipients[0].Email != "ops@example.com" || svc.lastCreate.Recipients[0].Locale != "fr" {
 			t.Fatalf("first %+v", svc.lastCreate.Recipients[0])
 		}
-		if svc.lastCreate.Cadence != "daily" {
-			t.Fatalf("cadence %q", svc.lastCreate.Cadence)
+		if svc.lastCreate.Cadence != "monthly" || svc.lastCreate.Template != "maintenance_monthly" {
+			t.Fatalf("schedule %+v", svc.lastCreate)
 		}
 		var out reports.Schedule
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
@@ -142,7 +149,7 @@ func TestReportSchedulesEntitlementAndRecipients(t *testing.T) {
 
 	t.Run("preview accepts cadence", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/report-schedules/preview",
-			strings.NewReader(`{"locale":"fr","cadence":"daily"}`))
+			strings.NewReader(`{"locale":"fr","cadence":"monthly","template":"maintenance_monthly"}`))
 		req.Header.Set("Authorization", "Bearer "+tokPro.AccessToken)
 		req.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()
@@ -150,7 +157,7 @@ func TestReportSchedulesEntitlementAndRecipients(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
 		}
-		if !strings.Contains(rec.Body.String(), "subj-fr-daily") {
+		if !strings.Contains(rec.Body.String(), "subj-fr-monthly-maintenance_monthly") {
 			t.Fatalf("body %s", rec.Body.String())
 		}
 	})

@@ -311,3 +311,33 @@ func TestCanAssign_NoRoadEtaWhenRoutingOff(t *testing.T) {
 		t.Fatalf("roadEtaSec should be omitted, got %+v", out)
 	}
 }
+
+func TestCanAssign_PreservesBlockerMetadata(t *testing.T) {
+	h := NewHandler(Dependencies{
+		Env: "test",
+		Dispatch: &jobRouteDispatchStub{
+			blockers: []dispatch.Blocker{{
+				Code:            "blocking_work_order",
+				Message:         "open work order blocks dispatch",
+				Severity:        "block",
+				VehicleID:       "veh_1",
+				WorkOrderID:     "wo_1",
+				WorkOrderStatus: "in-progress",
+				WorkOrderDue:    "2026-08-19",
+			}},
+		},
+	})
+	rec := httptest.NewRecorder()
+	req := authedJobRouteReq(http.MethodGet, "/api/v1/ops/can-assign?vehicleId=veh_1&driverId=")
+	h.canAssignPreview(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Blockers []dispatch.Blocker `json:"blockers"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	if len(out.Blockers) != 1 || out.Blockers[0].WorkOrderID != "wo_1" {
+		t.Fatalf("unexpected blockers %+v", out.Blockers)
+	}
+}

@@ -1427,6 +1427,24 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /vehicles/{vehicleId}/service-history:
+    parameters:
+      - $ref: '#/components/parameters/VehicleId'
+    get:
+      operationId: getVehicleServiceHistory
+      tags: [Vehicles, Maintenance]
+      summary: Vehicle service history
+      description: Completed and in-progress maintenance history plus current blocking status and cost rollups for one vehicle.
+      responses:
+        '200':
+          description: Vehicle maintenance history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VehicleServiceHistory'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /vehicles/{vehicleId}/assign-driver:
     parameters:
       - $ref: '#/components/parameters/VehicleId'
@@ -1888,6 +1906,10 @@ paths:
       responses:
         '200':
           description: Blocker checklist
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignPreview'
 
   /vehicles/{vehicleId}/hitch:
     parameters:
@@ -7977,6 +7999,20 @@ paths:
         '200':
           description: PM due items and summary
 
+  /analytics/maintenance-costs:
+    get:
+      operationId: listMaintenanceCostRollup
+      tags: [Maintenance]
+      summary: Monthly maintenance cost rollup
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Monthly maintenance costs
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaintenanceCostRollup'
+
   /maintenance/reminder-settings:
     get:
       operationId: getMaintenanceReminderSettings
@@ -11731,6 +11767,150 @@ components:
           $ref: '#/components/schemas/WorkOrderStatus'
         costMad:
           type: number
+
+    VehicleServiceHistory:
+      type: object
+      required: [vehicleId, vehicle, summary, items]
+      properties:
+        vehicleId:
+          type: string
+        vehicle:
+          type: string
+        summary:
+          $ref: '#/components/schemas/VehicleServiceHistorySummary'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/VehicleServiceHistoryItem'
+
+    VehicleServiceHistorySummary:
+      type: object
+      required: [completedCount, inProgressCount, blockingOpenCount, blockingStatus]
+      properties:
+        completedCount:
+          type: integer
+        inProgressCount:
+          type: integer
+        blockingOpenCount:
+          type: integer
+        blockingStatus:
+          type: string
+          enum: [blocked, clear]
+        totalCost:
+          type: string
+        currency:
+          type: string
+        lastCompletedDue:
+          type: string
+        lastCompletedWorkOrderId:
+          type: string
+
+    VehicleServiceHistoryItem:
+      type: object
+      required: [workOrderId, vehicleId, vehicle, serviceType, status, blocksDispatch]
+      properties:
+        workOrderId:
+          type: string
+        vehicleId:
+          type: string
+        vehicle:
+          type: string
+        serviceType:
+          type: string
+        priority:
+          type: string
+        status:
+          $ref: '#/components/schemas/WorkOrderStatus'
+        assignee:
+          type: string
+        due:
+          type: string
+        templateId:
+          type: string
+        approvalStatus:
+          type: string
+        blocksDispatch:
+          type: boolean
+        blockingStatus:
+          type: string
+          enum: [active, resolved]
+        totalCost:
+          type: string
+        currency:
+          type: string
+        odometerDue:
+          type: number
+        costPerKm:
+          type: string
+        costPerKmDeltaKm:
+          type: number
+        downtimeStartHint:
+          type: string
+        downtimeEndHint:
+          type: string
+
+    MaintenanceCostRollup:
+      type: object
+      required: [currency, items]
+      properties:
+        currency:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MaintenanceCostMonth'
+
+    MaintenanceCostMonth:
+      type: object
+      required: [month, partsMad, labourMad, totalMad, workOrderCount]
+      properties:
+        month:
+          type: string
+        partsMad:
+          type: number
+        labourMad:
+          type: number
+        totalMad:
+          type: number
+        workOrderCount:
+          type: integer
+
+    AssignPreview:
+      type: object
+      required: [ok, blockers]
+      properties:
+        ok:
+          type: boolean
+        blockers:
+          type: array
+          items:
+            $ref: '#/components/schemas/AssignBlocker'
+        roadEtaSec:
+          type: integer
+
+    AssignBlocker:
+      type: object
+      required: [code, message, severity]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        severity:
+          type: string
+          enum: [block, warn]
+        vehicleId:
+          type: string
+        driverId:
+          type: string
+        workOrderId:
+          type: string
+        workOrderStatus:
+          type: string
+        workOrderDue:
+          type: string
+        dvirId:
+          type: string
 
     Site:
       type: object

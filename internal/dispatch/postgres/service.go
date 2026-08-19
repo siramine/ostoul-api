@@ -716,40 +716,44 @@ func (s *Service) GetPOD(ctx context.Context, tenantID, podID string) (dispatch.
 
 func (s *Service) CanAssign(ctx context.Context, tenantID, vehicleID, driverID string) ([]dispatch.Blocker, error) {
 	var blockers []dispatch.Blocker
-	if vehicleID == "" || driverID == "" {
-		blockers = append(blockers, dispatch.Blocker{Code: "missing_assignment", Message: "vehicle and driver required", Severity: "block"})
+	if vehicleID == "" {
+		blockers = append(blockers, dispatch.Blocker{Code: "missing_assignment", Message: "vehicle required", Severity: "block"})
 		return blockers, nil
 	}
 	var vStatus string
 	err := s.Repo.Pool.QueryRow(ctx, `SELECT status FROM vehicles WHERE id=$1 AND tenant_id=$2`, vehicleID, tenantID).Scan(&vStatus)
 	if err != nil {
-		blockers = append(blockers, dispatch.Blocker{Code: "vehicle_not_found", Message: "vehicle not found", Severity: "block"})
+		blockers = append(blockers, dispatch.Blocker{Code: "vehicle_not_found", Message: "vehicle not found", Severity: "block", VehicleID: vehicleID})
 		return blockers, nil
 	}
 	if vStatus == "maintenance" || vStatus == "retired" || vStatus == "critical" {
 		blockers = append(blockers, dispatch.Blocker{
-			Code: "vehicle_status", Message: "vehicle status is " + vStatus, Severity: "block",
+			Code: "vehicle_status", Message: "vehicle status is " + vStatus, Severity: "block", VehicleID: vehicleID,
 		})
 	}
-	var woCount int
-	_ = s.Repo.Pool.QueryRow(ctx, `
-		SELECT count(*) FROM work_orders
-		WHERE tenant_id=$1 AND vehicle=$2 AND blocks_dispatch=true
-		  AND status NOT IN ('completed','cancelled')`, tenantID, vehicleID).Scan(&woCount)
 	// Also match by plate for legacy work_orders.vehicle text field.
 	var plate string
 	_ = s.Repo.Pool.QueryRow(ctx, `SELECT plate FROM vehicles WHERE id=$1 AND tenant_id=$2`, vehicleID, tenantID).Scan(&plate)
-	if plate != "" {
-		var wo2 int
-		_ = s.Repo.Pool.QueryRow(ctx, `
-			SELECT count(*) FROM work_orders
-			WHERE tenant_id=$1 AND vehicle=$2 AND blocks_dispatch=true
-			  AND status NOT IN ('completed','cancelled')`, tenantID, plate).Scan(&wo2)
-		woCount += wo2
-	}
-	if woCount > 0 {
+	var blockingWOID, blockingWOStatus, blockingWODue string
+	_ = s.Repo.Pool.QueryRow(ctx, `
+		SELECT id, COALESCE(status,''), COALESCE(due,'')
+		FROM work_orders
+		WHERE tenant_id=$1
+		  AND blocks_dispatch=true
+		  AND status NOT IN ('completed','cancelled')
+		  AND deleted_at IS NULL
+		  AND (COALESCE(vehicle_id,'')=$2 OR COALESCE(vehicle,'')=$2 OR COALESCE(vehicle,'')=$3)
+		ORDER BY due, id
+		LIMIT 1`, tenantID, vehicleID, plate).Scan(&blockingWOID, &blockingWOStatus, &blockingWODue)
+	if blockingWOID != "" {
 		blockers = append(blockers, dispatch.Blocker{
-			Code: "blocking_work_order", Message: "open work order blocks dispatch", Severity: "block",
+			Code:            "blocking_work_order",
+			Message:         "open work order blocks dispatch",
+			Severity:        "block",
+			VehicleID:       vehicleID,
+			WorkOrderID:     blockingWOID,
+			WorkOrderStatus: blockingWOStatus,
+			WorkOrderDue:    blockingWODue,
 		})
 	}
 	// Soft: odometer past due on open work orders (checked at assign, not on every GPS ping).
@@ -797,40 +801,52 @@ func (s *Service) CanAssign(ctx context.Context, tenantID, vehicleID, driverID s
 			})
 		}
 	}
-	var dvirBlocks int
+	var dvirID string
 	_ = s.Repo.Pool.QueryRow(ctx, `
-		SELECT count(*) FROM dvir_submissions
+		SELECT id FROM dvir_submissions
 		WHERE tenant_id=$1 AND vehicle_id=$2 AND blocks_dispatch=true
-		  AND submitted_at > now() - interval '24 hours'`, tenantID, vehicleID).Scan(&dvirBlocks)
-	if dvirBlocks > 0 {
+		  AND submitted_at > now() - interval '24 hours'
+		ORDER BY submitted_at DESC
+		LIMIT 1`, tenantID, vehicleID).Scan(&dvirID)
+	if dvirID != "" {
 		blockers = append(blockers, dispatch.Blocker{
-			Code: "dvir_oos", Message: "out-of-service DVIR in last 24h", Severity: "block",
+			Code: "dvir_oos", Message: "out-of-service DVIR in last 24h", Severity: "block", VehicleID: vehicleID, DVIRID: dvirID,
 		})
 	}
 	var expired int
-	_ = s.Repo.Pool.QueryRow(ctx, `
-		SELECT count(*) FROM compliance_docs
-		WHERE tenant_id=$1 AND status IN ('expired','missing')
-		  AND (entity_id=$2 OR entity_id=$3 OR entity=$4 OR entity=$5)`,
-		tenantID, vehicleID, driverID, plate, driverID).Scan(&expired)
+	if driverID != "" {
+		_ = s.Repo.Pool.QueryRow(ctx, `
+			SELECT count(*) FROM compliance_docs
+			WHERE tenant_id=$1 AND status IN ('expired','missing')
+			  AND (entity_id=$2 OR entity_id=$3 OR entity=$4 OR entity=$5)`,
+			tenantID, vehicleID, driverID, plate, driverID).Scan(&expired)
+	} else {
+		_ = s.Repo.Pool.QueryRow(ctx, `
+			SELECT count(*) FROM compliance_docs
+			WHERE tenant_id=$1 AND status IN ('expired','missing')
+			  AND (entity_id=$2 OR entity=$3)`,
+			tenantID, vehicleID, plate).Scan(&expired)
+	}
 	// Also status=expired by expiry date string comparison is weak; use status field.
 	if expired > 0 {
 		blockers = append(blockers, dispatch.Blocker{
-			Code: "compliance_expired", Message: "expired or missing compliance documents", Severity: "block",
+			Code: "compliance_expired", Message: "expired or missing compliance documents", Severity: "block", VehicleID: vehicleID, DriverID: driverID,
 		})
 	}
 	// Soft: driver shift
-	var onShift int
-	_ = s.Repo.Pool.QueryRow(ctx, `
-		SELECT count(*) FROM driver_shifts
-		WHERE tenant_id=$1 AND driver_id=$2 AND status='available'
-		  AND start_at <= now() AND end_at >= now()`, tenantID, driverID).Scan(&onShift)
-	var shiftCount int
-	_ = s.Repo.Pool.QueryRow(ctx, `SELECT count(*) FROM driver_shifts WHERE tenant_id=$1 AND driver_id=$2`, tenantID, driverID).Scan(&shiftCount)
-	if shiftCount > 0 && onShift == 0 {
-		blockers = append(blockers, dispatch.Blocker{
-			Code: "outside_shift", Message: "driver is outside scheduled shift", Severity: "warn",
-		})
+	if driverID != "" {
+		var onShift int
+		_ = s.Repo.Pool.QueryRow(ctx, `
+			SELECT count(*) FROM driver_shifts
+			WHERE tenant_id=$1 AND driver_id=$2 AND status='available'
+			  AND start_at <= now() AND end_at >= now()`, tenantID, driverID).Scan(&onShift)
+		var shiftCount int
+		_ = s.Repo.Pool.QueryRow(ctx, `SELECT count(*) FROM driver_shifts WHERE tenant_id=$1 AND driver_id=$2`, tenantID, driverID).Scan(&shiftCount)
+		if shiftCount > 0 && onShift == 0 {
+			blockers = append(blockers, dispatch.Blocker{
+				Code: "outside_shift", Message: "driver is outside scheduled shift", Severity: "warn", DriverID: driverID,
+			})
+		}
 	}
 	if blockers == nil {
 		blockers = []dispatch.Blocker{}

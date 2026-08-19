@@ -2,6 +2,7 @@ package v1
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/ostoul/ostoul-api/internal/auth"
 	"github.com/ostoul/ostoul-api/internal/billing"
@@ -760,6 +761,38 @@ func (h *Handler) listMaintenancePMDue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := svc.ListPMDue(r.Context(), tid)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, res)
+}
+
+func (h *Handler) listMaintenanceCostRollup(w http.ResponseWriter, r *http.Request) {
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.Billing != nil {
+		if err := h.deps.Billing.Require(r.Context(), tid, billing.EntitlementAnalytics); err != nil {
+			if err2 := h.deps.Billing.Require(r.Context(), tid, billing.EntitlementMaintenanceDepth); err2 != nil {
+				httpx.WriteError(w, err)
+				return
+			}
+		}
+	}
+	svc := h.maintenanceSvc(w)
+	if svc == nil {
+		return
+	}
+	now := time.Now().UTC()
+	from, to := parseFromTo(r)
+	if r.URL.Query().Get("from") == "" && r.URL.Query().Get("to") == "" {
+		to = time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, time.UTC)
+		from = time.Date(to.Year(), to.Month()-11, 1, 0, 0, 0, 0, time.UTC)
+	}
+	res, err := svc.MonthlyCostRollup(r.Context(), tid, from, to)
 	if err != nil {
 		httpx.WriteError(w, err)
 		return

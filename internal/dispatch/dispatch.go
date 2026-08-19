@@ -157,9 +157,15 @@ type UpdateJobInput struct {
 
 // Blocker explains why assign is refused or warned.
 type Blocker struct {
-	Code     string `json:"code"`
-	Message  string `json:"message"`
-	Severity string `json:"severity"` // block | warn
+	Code            string `json:"code"`
+	Message         string `json:"message"`
+	Severity        string `json:"severity"` // block | warn
+	VehicleID       string `json:"vehicleId,omitempty"`
+	DriverID        string `json:"driverId,omitempty"`
+	WorkOrderID     string `json:"workOrderId,omitempty"`
+	WorkOrderStatus string `json:"workOrderStatus,omitempty"`
+	WorkOrderDue    string `json:"workOrderDue,omitempty"`
+	DVIRID          string `json:"dvirId,omitempty"`
 }
 
 // ExceptionItem is one row on the ops exception board.

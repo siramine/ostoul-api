@@ -10,10 +10,16 @@ import (
 const (
 	CadenceDaily  = "daily"
 	CadenceWeekly = "weekly"
+	CadenceMonthly = "monthly"
 	StatusQueued  = "queued"
 	StatusRunning = "running"
 	StatusReady   = "ready"
 	StatusFailed  = "failed"
+)
+
+const (
+	TemplateExecutive        = "executive"
+	TemplateMaintenanceMonth = "maintenance_monthly"
 )
 
 // Recipient is one email destination with optional per-recipient prefs.
@@ -89,6 +95,7 @@ func ParseRecipientsJSON(raw []byte) RecipientList {
 type Schedule struct {
 	ID         string        `json:"id"`
 	TenantID   string        `json:"tenantId"`
+	Template   string        `json:"template"`
 	Name       string        `json:"name"`
 	Cadence    string        `json:"cadence"`
 	Timezone   string        `json:"timezone"`
@@ -106,6 +113,7 @@ type Schedule struct {
 
 // CreateScheduleInput creates a schedule.
 type CreateScheduleInput struct {
+	Template   string        `json:"template"`
 	Name       string        `json:"name"`
 	Cadence    string        `json:"cadence"`
 	Timezone   string        `json:"timezone"`
@@ -152,6 +160,14 @@ type Snapshot struct {
 	ActionSummary    []string
 }
 
+type MaintenanceMonthlyItem struct {
+	Month          string  `json:"month"`
+	PartsMAD       float64 `json:"partsMad"`
+	LabourMAD      float64 `json:"labourMad"`
+	TotalMAD       float64 `json:"totalMad"`
+	WorkOrderCount int     `json:"workOrderCount"`
+}
+
 // Service manages schedules and runs.
 type Service interface {
 	CreateSchedule(ctx context.Context, tenantID, actor string, in CreateScheduleInput) (Schedule, error)
@@ -159,7 +175,7 @@ type Service interface {
 	DeleteSchedule(ctx context.Context, tenantID, id string) error
 	ListRuns(ctx context.Context, tenantID string, limit int) ([]Run, error)
 	GetRunHTML(ctx context.Context, tenantID, runID string) (subject, html string, err error)
-	Preview(ctx context.Context, tenantID, locale, cadence string) (subject, html string, err error)
+	Preview(ctx context.Context, tenantID, locale, cadence, template string) (subject, html string, err error)
 	RunDue(ctx context.Context, now time.Time) (int, error)
 	RunNow(ctx context.Context, tenantID, scheduleID string) (Run, error)
 }

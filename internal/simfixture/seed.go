@@ -427,6 +427,9 @@ func SeedWorld(ctx context.Context, tx pgx.Tx) error {
 	if err := seedVerticalRegistries(must, tenant, now); err != nil {
 		return err
 	}
+	if err := seedExpandedFixtures(must, tenant, now, plate); err != nil {
+		return err
+	}
 
 	_ = must(`
 		INSERT INTO vehicles (id, tenant_id, fleet_id, plate, model, status, device_id, driver_id, branch_id, updated_at, deleted_at)

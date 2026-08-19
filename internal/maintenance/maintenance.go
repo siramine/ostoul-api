@@ -235,6 +235,59 @@ type WorkOrderDepth struct {
 	InvoiceName       string `json:"invoiceName,omitempty"`
 }
 
+type VehicleServiceHistoryItem struct {
+	WorkOrderID       string  `json:"workOrderId"`
+	VehicleID         string  `json:"vehicleId"`
+	Vehicle           string  `json:"vehicle"`
+	ServiceType       string  `json:"serviceType"`
+	Priority          string  `json:"priority"`
+	Status            string  `json:"status"`
+	Assignee          string  `json:"assignee,omitempty"`
+	Due               string  `json:"due,omitempty"`
+	TemplateID        string  `json:"templateId,omitempty"`
+	ApprovalStatus    string  `json:"approvalStatus,omitempty"`
+	BlocksDispatch    bool    `json:"blocksDispatch"`
+	BlockingStatus    string  `json:"blockingStatus,omitempty"`
+	TotalCost         string  `json:"totalCost,omitempty"`
+	Currency          string  `json:"currency,omitempty"`
+	OdometerDue       float64 `json:"odometerDue,omitempty"`
+	CostPerKm         string  `json:"costPerKm,omitempty"`
+	CostPerKmDeltaKm  float64 `json:"costPerKmDeltaKm,omitempty"`
+	DowntimeStartHint string  `json:"downtimeStartHint,omitempty"`
+	DowntimeEndHint   string  `json:"downtimeEndHint,omitempty"`
+}
+
+type VehicleServiceHistorySummary struct {
+	CompletedCount     int    `json:"completedCount"`
+	InProgressCount    int    `json:"inProgressCount"`
+	BlockingOpenCount  int    `json:"blockingOpenCount"`
+	BlockingStatus     string `json:"blockingStatus"`
+	TotalCost          string `json:"totalCost,omitempty"`
+	Currency           string `json:"currency,omitempty"`
+	LastCompletedDue   string `json:"lastCompletedDue,omitempty"`
+	LastCompletedWOID  string `json:"lastCompletedWorkOrderId,omitempty"`
+}
+
+type VehicleServiceHistory struct {
+	VehicleID string                       `json:"vehicleId"`
+	Vehicle   string                       `json:"vehicle"`
+	Summary   VehicleServiceHistorySummary `json:"summary"`
+	Items     []VehicleServiceHistoryItem  `json:"items"`
+}
+
+type CostMonth struct {
+	Month          string  `json:"month"`
+	PartsMAD       float64 `json:"partsMad"`
+	LabourMAD      float64 `json:"labourMad"`
+	TotalMAD       float64 `json:"totalMad"`
+	WorkOrderCount int     `json:"workOrderCount"`
+}
+
+type CostMonthlyRollup struct {
+	Currency string      `json:"currency"`
+	Items    []CostMonth `json:"items"`
+}
+
 // MaterializedWO is returned when a template creates a catalog work order.
 type MaterializedWO struct {
 	ID                   string  `json:"id"`
@@ -330,4 +383,8 @@ type Service interface {
 
 	// ListPMDue returns overdue/due-soon work orders and hour-schedule PM gaps (COMP-01).
 	ListPMDue(ctx context.Context, tenantID string) (PMDueResult, error)
+	// ListVehicleServiceHistory returns completed and in-progress work orders for one vehicle.
+	ListVehicleServiceHistory(ctx context.Context, tenantID, vehicleID string) (VehicleServiceHistory, error)
+	// MonthlyCostRollup returns maintenance cost totals bucketed by month.
+	MonthlyCostRollup(ctx context.Context, tenantID string, from, to time.Time) (CostMonthlyRollup, error)
 }

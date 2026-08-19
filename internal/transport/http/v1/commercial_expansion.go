@@ -121,8 +121,9 @@ func (h *Handler) previewReportSchedule(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var in struct {
-		Locale  string `json:"locale"`
-		Cadence string `json:"cadence"`
+		Locale   string `json:"locale"`
+		Cadence  string `json:"cadence"`
+		Template string `json:"template"`
 	}
 	if r.ContentLength > 0 {
 		if err := httpx.DecodeJSON(r, &in); err != nil {
@@ -139,10 +140,10 @@ func (h *Handler) previewReportSchedule(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	cadence := strings.ToLower(strings.TrimSpace(in.Cadence))
-	if cadence != reports.CadenceDaily {
+	if cadence != reports.CadenceDaily && cadence != reports.CadenceMonthly {
 		cadence = reports.CadenceWeekly
 	}
-	subject, htmlBody, err := h.deps.Reports.Preview(r.Context(), tid, locale, cadence)
+	subject, htmlBody, err := h.deps.Reports.Preview(r.Context(), tid, locale, cadence, in.Template)
 	if err != nil {
 		httpx.WriteError(w, err)
 		return
