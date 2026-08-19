@@ -18,8 +18,9 @@ import (
 )
 
 type isolatingFuelAnalytics struct {
-	byTenant map[string]map[string]fuelanalytics.SupplierMapping
-	imports  map[string]map[string]fuelanalytics.Import
+	byTenant     map[string]map[string]fuelanalytics.SupplierMapping
+	imports      map[string]map[string]fuelanalytics.Import
+	transactions map[string][]fuelanalytics.Transaction
 }
 
 func (s *isolatingFuelAnalytics) ensure(tenantID string) {
@@ -28,6 +29,9 @@ func (s *isolatingFuelAnalytics) ensure(tenantID string) {
 	}
 	if s.imports[tenantID] == nil {
 		s.imports[tenantID] = map[string]fuelanalytics.Import{}
+	}
+	if s.transactions[tenantID] == nil {
+		s.transactions[tenantID] = []fuelanalytics.Transaction{}
 	}
 }
 
@@ -140,6 +144,68 @@ func (s *isolatingFuelAnalytics) GetImport(_ context.Context, tenantID, id strin
 	return imp, nil
 }
 
+func (s *isolatingFuelAnalytics) ListTransactions(_ context.Context, tenantID string, opts fuelanalytics.ListTransactionsOpts) ([]fuelanalytics.Transaction, error) {
+	s.ensure(tenantID)
+	out := make([]fuelanalytics.Transaction, 0, len(s.transactions[tenantID]))
+	for _, tr := range s.transactions[tenantID] {
+		if opts.VehicleID != "" && tr.VehicleID != opts.VehicleID {
+			continue
+		}
+		if opts.Status != "" && tr.ReconciliationStatus != opts.Status {
+			continue
+		}
+		out = append(out, tr)
+	}
+	return out, nil
+}
+
+func (s *isolatingFuelAnalytics) ReconciliationSummary(_ context.Context, tenantID string) (fuelanalytics.ReconciliationSummary, error) {
+	s.ensure(tenantID)
+	var rs fuelanalytics.ReconciliationSummary
+	for _, tr := range s.transactions[tenantID] {
+		rs.TotalTransactions++
+		rs.TotalCostMad += tr.CostMad
+		switch tr.ReconciliationStatus {
+		case fuelanalytics.TransactionStatusUnmatched:
+			rs.Unmatched++
+			rs.UnmatchedCostMad += tr.CostMad
+		case fuelanalytics.TransactionStatusMatched:
+			rs.Matched++
+		case fuelanalytics.TransactionStatusVolumeMismatch:
+			rs.VolumeMismatch++
+		case fuelanalytics.TransactionStatusDismissed:
+			rs.Dismissed++
+		}
+	}
+	return rs, nil
+}
+
+func (s *isolatingFuelAnalytics) DetectFillEvents(context.Context, string, time.Time, time.Time) (int, error) {
+	return 0, nil
+}
+
+func (s *isolatingFuelAnalytics) MatchTransaction(_ context.Context, tenantID, transactionID, _ string) error {
+	s.ensure(tenantID)
+	for i, tr := range s.transactions[tenantID] {
+		if tr.ID == transactionID {
+			s.transactions[tenantID][i].ReconciliationStatus = fuelanalytics.TransactionStatusMatched
+			return nil
+		}
+	}
+	return apperr.NotFound("transaction")
+}
+
+func (s *isolatingFuelAnalytics) DismissTransaction(_ context.Context, tenantID, transactionID, _ string) error {
+	s.ensure(tenantID)
+	for i, tr := range s.transactions[tenantID] {
+		if tr.ID == transactionID {
+			s.transactions[tenantID][i].ReconciliationStatus = fuelanalytics.TransactionStatusDismissed
+			return nil
+		}
+	}
+	return apperr.NotFound("transaction")
+}
+
 func TestFuelImportsEntitlementAndIsolation(t *testing.T) {
 	jwt := auth.NewJWTManager("fuel-import-test-secret", time.Hour)
 	tokA, err := jwt.Sign(auth.Principal{
@@ -160,8 +226,9 @@ func TestFuelImportsEntitlementAndIsolation(t *testing.T) {
 		"user_s": {"org_starter": "Admin"},
 	}}
 	svc := &isolatingFuelAnalytics{
-		byTenant: map[string]map[string]fuelanalytics.SupplierMapping{},
-		imports:  map[string]map[string]fuelanalytics.Import{},
+		byTenant:     map[string]map[string]fuelanalytics.SupplierMapping{},
+		imports:      map[string]map[string]fuelanalytics.Import{},
+		transactions: map[string][]fuelanalytics.Transaction{},
 	}
 	svc.ensure("org_b")
 	svc.byTenant["org_b"]["fsm_secret"] = fuelanalytics.SupplierMapping{
@@ -171,6 +238,10 @@ func TestFuelImportsEntitlementAndIsolation(t *testing.T) {
 	svc.imports["org_b"]["fim_secret"] = fuelanalytics.Import{
 		ID: "fim_secret", TenantID: "org_b", Status: fuelanalytics.ImportStatusCompleted,
 	}
+	svc.transactions["org_b"] = append(svc.transactions["org_b"], fuelanalytics.Transaction{
+		ID: "ftr_secret", TenantID: "org_b", ImportID: "fim_secret", VehicleID: "veh_secret",
+		Plate: "SECRET123", ReconciliationStatus: fuelanalytics.TransactionStatusUnmatched, CreatedAt: time.Now().UTC(),
+	})
 
 	h := v1.NewHandler(v1.Dependencies{
 		Auth:          jwt,
@@ -271,6 +342,31 @@ func TestFuelImportsEntitlementAndIsolation(t *testing.T) {
 		h.ServeHTTP(getRec, getReq)
 		if getRec.Code != http.StatusNotFound {
 			t.Fatalf("expected 404 for other tenant import, got %d", getRec.Code)
+		}
+	})
+
+	t.Run("reconciliation transactions isolated", func(t *testing.T) {
+		svc.transactions["org_a"] = append(svc.transactions["org_a"], fuelanalytics.Transaction{
+			ID: "ftr_a", TenantID: "org_a", ImportID: "fim_org_a", VehicleID: "veh_a",
+			Plate: "ABC123", ReconciliationStatus: fuelanalytics.TransactionStatusUnmatched, CreatedAt: time.Now().UTC(),
+		})
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/fuel/reconciliation/transactions", nil)
+		req.Header.Set("Authorization", "Bearer "+tokA.AccessToken)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+		}
+		var body struct {
+			Items []fuelanalytics.Transaction `json:"items"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range body.Items {
+			if item.TenantID != "org_a" || item.ID == "ftr_secret" {
+				t.Fatalf("cross-tenant leak %+v", item)
+			}
 		}
 	})
 }

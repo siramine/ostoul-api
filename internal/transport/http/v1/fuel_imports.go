@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ostoul/ostoul-api/internal/auth"
 	"github.com/ostoul/ostoul-api/internal/billing"
@@ -160,7 +161,7 @@ func (h *Handler) createFuelImport(w http.ResponseWriter, r *http.Request) {
 	var body []byte
 	filename := "fuel-import.csv"
 	dryRun := true
-	mappingID := ""
+	var mappingID string
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
 		if err := r.ParseMultipartForm(10 << 20); err != nil {
 			httpx.WriteError(w, apperr.Validation("invalid multipart CSV"))
@@ -256,6 +257,144 @@ func (h *Handler) getFuelImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) listFuelTransactions(w http.ResponseWriter, r *http.Request) {
+	if !h.requireFuelAnalytics(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.FuelAnalytics == nil {
+		httpx.WriteError(w, apperr.Unavailable("fuel analytics unavailable"))
+		return
+	}
+	limit := 50
+	if v := r.URL.Query().Get("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	from, to := parseFromTo(r)
+	if r.URL.Query().Get("from") == "" && r.URL.Query().Get("to") == "" {
+		from, to = time.Time{}, time.Time{}
+	}
+	items, err := h.deps.FuelAnalytics.ListTransactions(r.Context(), tid, fuelanalytics.ListTransactionsOpts{
+		VehicleID: r.URL.Query().Get("vehicleId"),
+		Status:    r.URL.Query().Get("status"),
+		From:      from,
+		To:        to,
+		Limit:     limit,
+	})
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) getFuelReconciliationSummary(w http.ResponseWriter, r *http.Request) {
+	if !h.requireFuelAnalytics(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.FuelAnalytics == nil {
+		httpx.WriteError(w, apperr.Unavailable("fuel analytics unavailable"))
+		return
+	}
+	out, err := h.deps.FuelAnalytics.ReconciliationSummary(r.Context(), tid)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) detectFuelFillEvents(w http.ResponseWriter, r *http.Request) {
+	if !h.requireFuelAnalytics(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.FuelAnalytics == nil {
+		httpx.WriteError(w, apperr.Unavailable("fuel analytics unavailable"))
+		return
+	}
+	from, to := parseFromTo(r)
+	n, err := h.deps.FuelAnalytics.DetectFillEvents(r.Context(), tid, from, to)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.recordAudit(r, tid, "fuel.fill_events.detect", "")
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"created": n})
+}
+
+func (h *Handler) matchFuelTransaction(w http.ResponseWriter, r *http.Request) {
+	if !h.requireFuelAnalytics(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.FuelAnalytics == nil {
+		httpx.WriteError(w, apperr.Unavailable("fuel analytics unavailable"))
+		return
+	}
+	var body struct {
+		FillEventID string `json:"fillEventId"`
+	}
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if body.FillEventID == "" {
+		httpx.WriteError(w, apperr.Validation("fillEventId required"))
+		return
+	}
+	if err := h.deps.FuelAnalytics.MatchTransaction(r.Context(), tid, r.PathValue("id"), body.FillEventID); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.recordAudit(r, tid, "fuel.transaction.match", r.PathValue("id"))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) dismissFuelTransaction(w http.ResponseWriter, r *http.Request) {
+	if !h.requireFuelAnalytics(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.FuelAnalytics == nil {
+		httpx.WriteError(w, apperr.Unavailable("fuel analytics unavailable"))
+		return
+	}
+	var body struct {
+		Note string `json:"note"`
+	}
+	_ = httpx.DecodeJSON(r, &body)
+	if err := h.deps.FuelAnalytics.DismissTransaction(r.Context(), tid, r.PathValue("id"), body.Note); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.recordAudit(r, tid, "fuel.transaction.dismiss", r.PathValue("id"))
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func parseBoolForm(v string, def bool) bool {

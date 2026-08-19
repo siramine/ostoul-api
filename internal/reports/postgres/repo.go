@@ -370,6 +370,26 @@ func (s *Service) buildSnapshot(ctx context.Context, tenantID string, from, to t
 		SELECT COALESCE(sum(liters),0), COALESCE(sum(cost_mad),0) FROM fuel_logs
 		WHERE tenant_id=$1 AND logged_at >= $2 AND logged_at < $3`, tenantID, from, to).
 		Scan(&snap.FuelLiters, &snap.FuelCostMAD)
+
+	// Idle cost attribution from idle_timeout alerts in the period.
+	var idleHours float64
+	_ = s.Pool.QueryRow(ctx, `
+		SELECT COALESCE(SUM(EXTRACT(EPOCH FROM COALESCE(resolved_at, now()) - created_at) / 3600), 0)
+		FROM alerts
+		WHERE tenant_id=$1 AND type='idle_timeout'
+		  AND created_at >= $2 AND created_at < $3`, tenantID, from, to).Scan(&idleHours)
+	snap.IdleHours = idleHours
+	snap.IdleLiters = idleHours * 1.5 // DefaultIdleBurnLPH
+	if snap.FuelLiters > 0 && snap.FuelCostMAD > 0 {
+		snap.IdleCostMAD = snap.IdleLiters * (snap.FuelCostMAD / snap.FuelLiters)
+	}
+
+	// Fuel anomalies count (unmatched + volume_mismatch transactions in the period).
+	_ = s.Pool.QueryRow(ctx, `
+		SELECT count(*) FROM fuel_card_transactions
+		WHERE tenant_id=$1 AND logged_at >= $2 AND logged_at < $3
+		  AND reconciliation_status IN ('unmatched','volume_mismatch')`, tenantID, from, to).Scan(&snap.FuelAnomalies)
+
 	_ = s.Pool.QueryRow(ctx, `
 		SELECT count(*) FROM work_orders
 		WHERE tenant_id=$1 AND status IN ('open','scheduled','in_progress')`, tenantID).Scan(&snap.MaintenanceDue)
@@ -384,6 +404,12 @@ func (s *Service) buildSnapshot(ctx context.Context, tenantID string, from, to t
 	}
 	if snap.MaintenanceDue > 0 {
 		snap.ActionSummary = append(snap.ActionSummary, fmt.Sprintf("%d open maintenance work orders", snap.MaintenanceDue))
+	}
+	if snap.FuelAnomalies > 0 {
+		snap.ActionSummary = append(snap.ActionSummary, fmt.Sprintf("%d fuel anomalies need review", snap.FuelAnomalies))
+	}
+	if snap.IdleHours > 1 {
+		snap.ActionSummary = append(snap.ActionSummary, fmt.Sprintf("~%.0f h idle time (est. %.0f L / %.0f MAD)", snap.IdleHours, snap.IdleLiters, snap.IdleCostMAD))
 	}
 	if len(snap.ActionSummary) == 0 {
 		snap.ActionSummary = append(snap.ActionSummary, "No critical actions — fleet looks healthy")
@@ -614,13 +640,18 @@ func renderExecutive(locale string, snap reports.Snapshot) (subject, body string
 <li>Véhicules : <strong>%d</strong> · Hors ligne/périmés : <strong>%d</strong></li>
 <li>Courses terminées : <strong>%d</strong> · Retards : <strong>%d</strong></li>
 <li>Carburant : <strong>%.0f L</strong> / <strong>%.0f MAD</strong></li>
+<li>Ralenti estimé : <strong>%.0f L</strong> / <strong>%.0f MAD</strong> (%.1f h)</li>
+<li>Anomalies carburant : <strong>%d</strong></li>
 <li>Maintenance ouverte : <strong>%d</strong> · Alertes actives : <strong>%d</strong></li>
 </ul>
 <h2>Actions</h2><ul>%s</ul>
 %s
 </body></html>`, brandHead, name, periodStart, periodEnd,
 			snap.DistanceKm, snap.ActiveVehicles, snap.StaleOrOffline, snap.CompletedJobs, snap.LateJobs,
-			snap.FuelLiters, snap.FuelCostMAD, snap.MaintenanceDue, snap.OpenAlerts, actions, brandFoot)
+			snap.FuelLiters, snap.FuelCostMAD,
+			snap.IdleLiters, snap.IdleCostMAD, snap.IdleHours,
+			snap.FuelAnomalies,
+			snap.MaintenanceDue, snap.OpenAlerts, actions, brandFoot)
 		return subject, body
 	case "ar":
 		subject = fmt.Sprintf("تقرير العمليات — %s", snap.TenantName)
@@ -633,13 +664,18 @@ func renderExecutive(locale string, snap reports.Snapshot) (subject, body string
 <li>المركبات: <strong>%d</strong> · غير متصلة/قديمة: <strong>%d</strong></li>
 <li>المهام المكتملة: <strong>%d</strong> · التوقفات المتأخرة: <strong>%d</strong></li>
 <li>الوقود: <strong>%.0f لتر</strong> / <strong>%.0f درهم</strong></li>
+<li>التباطؤ المقدّر: <strong>%.0f لتر</strong> / <strong>%.0f درهم</strong> (%.1f س)</li>
+<li>شذوذات الوقود: <strong>%d</strong></li>
 <li>الصيانة المفتوحة: <strong>%d</strong> · التنبيهات النشطة: <strong>%d</strong></li>
 </ul>
 <h2>ملخص الإجراءات</h2><ul>%s</ul>
 %s
 </body></html>`, brandHead, name, periodStart, periodEnd,
 			snap.DistanceKm, snap.ActiveVehicles, snap.StaleOrOffline, snap.CompletedJobs, snap.LateJobs,
-			snap.FuelLiters, snap.FuelCostMAD, snap.MaintenanceDue, snap.OpenAlerts, actions, brandFoot)
+			snap.FuelLiters, snap.FuelCostMAD,
+			snap.IdleLiters, snap.IdleCostMAD, snap.IdleHours,
+			snap.FuelAnomalies,
+			snap.MaintenanceDue, snap.OpenAlerts, actions, brandFoot)
 		return subject, body
 	}
 	subject = fmt.Sprintf("Executive operations report — %s", snap.TenantName)
@@ -652,13 +688,18 @@ func renderExecutive(locale string, snap reports.Snapshot) (subject, body string
 <li>Vehicles: <strong>%d</strong> · Stale/offline: <strong>%d</strong></li>
 <li>Jobs completed: <strong>%d</strong> · Late stops: <strong>%d</strong></li>
 <li>Fuel: <strong>%.0f L</strong> / <strong>%.0f MAD</strong></li>
+<li>Est. idle burn: <strong>%.0f L</strong> / <strong>%.0f MAD</strong> (%.1f h)</li>
+<li>Fuel anomalies: <strong>%d</strong></li>
 <li>Open maintenance: <strong>%d</strong> · Open alerts: <strong>%d</strong></li>
 </ul>
 <h2>Action summary</h2><ul>%s</ul>
 %s
 </body></html>`, brandHead, name, periodStart, periodEnd,
 		snap.DistanceKm, snap.ActiveVehicles, snap.StaleOrOffline, snap.CompletedJobs, snap.LateJobs,
-		snap.FuelLiters, snap.FuelCostMAD, snap.MaintenanceDue, snap.OpenAlerts, actionList(snap.ActionSummary), brandFoot)
+		snap.FuelLiters, snap.FuelCostMAD,
+		snap.IdleLiters, snap.IdleCostMAD, snap.IdleHours,
+		snap.FuelAnomalies,
+		snap.MaintenanceDue, snap.OpenAlerts, actionList(snap.ActionSummary), brandFoot)
 	return subject, body
 }
 

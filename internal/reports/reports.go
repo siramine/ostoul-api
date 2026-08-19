@@ -155,6 +155,10 @@ type Snapshot struct {
 	CompletedJobs    int
 	FuelLiters       float64
 	FuelCostMAD      float64
+	IdleLiters       float64
+	IdleCostMAD      float64
+	IdleHours        float64
+	FuelAnomalies    int
 	MaintenanceDue   int
 	OpenAlerts       int
 	ActionSummary    []string

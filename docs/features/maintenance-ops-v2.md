@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | in_progress (Slices A-D shipped) |
+| **Status** | **done** |
 | **Owner** | platform |
 | **Created** | 2026-08-19 |
 | **Updated** | 2026-08-19 |

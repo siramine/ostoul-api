@@ -2085,6 +2085,155 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /fuel/reconciliation/transactions:
+    get:
+      operationId: listFuelReconciliationTransactions
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      summary: List applied fuel-card transactions for reconciliation
+      description: |
+        Slice A of COMP-02. Returns durable fuel-card transactions created from applied imports.
+        Requires entitlement `fuel_analytics`.
+      parameters:
+        - name: vehicleId
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+      responses:
+        '200':
+          description: Reconciliation queue
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/FuelCardTransaction'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /fuel/reconciliation/summary:
+    get:
+      operationId: getFuelReconciliationSummary
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      summary: Reconciliation dashboard summary
+      description: |
+        Slice B of COMP-02. Counts and cost totals by reconciliation status.
+        Requires entitlement `fuel_analytics`.
+      responses:
+        '200':
+          description: Summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReconciliationSummary'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /fuel/reconciliation/detect:
+    post:
+      operationId: detectFuelFillEvents
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      summary: Detect fill events from probe jumps and auto-match
+      description: |
+        Slice B of COMP-02. Scans positions for fuel probe jumps, creates fill events,
+        and auto-matches them to unmatched transactions. Write role required.
+        Requires entitlement `fuel_analytics`.
+      parameters:
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: Detection result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  created: { type: integer }
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /fuel/reconciliation/transactions/{id}/match:
+    post:
+      operationId: matchFuelTransaction
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      summary: Manually match a transaction to a fill event
+      description: |
+        Slice B of COMP-02. Write role required. Requires entitlement `fuel_analytics`.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fillEventId]
+              properties:
+                fillEventId: { type: string }
+      responses:
+        '204': { description: Matched }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /fuel/reconciliation/transactions/{id}/dismiss:
+    post:
+      operationId: dismissFuelTransaction
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      summary: Dismiss a transaction from the reconciliation queue
+      description: |
+        Slice B of COMP-02. Write role required. Requires entitlement `fuel_analytics`.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note: { type: string }
+      responses:
+        '204': { description: Dismissed }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
   /map/cities:
     get:
       operationId: listMapCities
@@ -11199,6 +11348,65 @@ components:
               samples:
                 type: integer
 
+    FuelCardTransaction:
+      type: object
+      required: [id, tenantId, importId, vehicleId, plate, loggedAt, liters, costMad, reconciliationStatus, createdAt]
+      properties:
+        id:
+          type: string
+        tenantId:
+          type: string
+        importId:
+          type: string
+        fuelLogId:
+          type: string
+        vehicleId:
+          type: string
+        plate:
+          type: string
+        loggedAt:
+          type: string
+          format: date-time
+        liters:
+          type: number
+        costMad:
+          type: number
+        odometer:
+          type: number
+        station:
+          type: string
+        cardNumber:
+          type: string
+        notes:
+          type: string
+        reconciliationStatus:
+          type: string
+          enum: [unmatched, matched, volume_mismatch, dismissed]
+        matchedFillEventId:
+          type: string
+        dismissNote:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    ReconciliationSummary:
+      type: object
+      properties:
+        totalTransactions: { type: integer }
+        unmatched: { type: integer }
+        matched: { type: integer }
+        volumeMismatch: { type: integer }
+        dismissed: { type: integer }
+        totalFillEvents: { type: integer }
+        unmatchedFills: { type: integer }
+        totalCostMad: { type: number }
+        unmatchedCostMad: { type: number }
+        idleLiters: { type: number }
+        idleCostMad: { type: number }
+        idleHours: { type: number }
+        idleDataQuality: { type: string }
+
     Alert:
       type: object
       required: [id, severity, type, plate, time, status]
@@ -12772,6 +12980,9 @@ components:
         title: { type: string }
         detail: { type: string }
         jobId: { type: string }
+        vehicleId: { type: string }
+        alertId: { type: string }
+        occurredAt: { type: string, format: date-time }
 
     HardwareStockItem:
       type: object

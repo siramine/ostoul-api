@@ -39,6 +39,9 @@ type VehicleRow struct {
 	DistanceKm     float64 `json:"distanceKm"`
 	LitersPer100Km float64 `json:"litersPer100Km"`
 	CostPerKm      float64 `json:"costPerKm"`
+	IdleLiters     float64 `json:"idleLiters,omitempty"`
+	IdleCostMad    float64 `json:"idleCostMad,omitempty"`
+	IdleHours      float64 `json:"idleHours,omitempty"`
 }
 
 // Canonical CSV field names for fuel-card column maps.
@@ -59,6 +62,27 @@ const (
 	ImportStatusCompleted = "completed"
 	ImportStatusFailed    = "failed"
 )
+
+// Reconciliation statuses for imported fuel-card transactions.
+const (
+	TransactionStatusUnmatched     = "unmatched"
+	TransactionStatusMatched       = "matched"
+	TransactionStatusVolumeMismatch = "volume_mismatch"
+	TransactionStatusDismissed     = "dismissed"
+)
+
+// Fill-event sources.
+const (
+	FillSourceProbeJump = "probe_jump"
+)
+
+// DefaultVolumeMismatchPct is the initial threshold for flagging a volume mismatch
+// between a card transaction and a detected probe-based fill (percentage points of liters).
+const DefaultVolumeMismatchPct = 30.0
+
+// DefaultIdleBurnLPH is the fallback idle fuel consumption rate (liters per hour)
+// used when no vehicle-specific or tenant-level config exists.
+const DefaultIdleBurnLPH = 1.5
 
 // SupplierMapping maps CSV headers to canonical fuel fields.
 type SupplierMapping struct {
@@ -139,6 +163,68 @@ type ImportResult struct {
 	Preview []PreviewRow `json:"preview,omitempty"`
 }
 
+// Transaction is one applied fuel-card row tracked for reconciliation.
+type Transaction struct {
+	ID                   string    `json:"id"`
+	TenantID             string    `json:"tenantId"`
+	ImportID             string    `json:"importId"`
+	FuelLogID            string    `json:"fuelLogId,omitempty"`
+	VehicleID            string    `json:"vehicleId"`
+	Plate                string    `json:"plate"`
+	LoggedAt             time.Time `json:"loggedAt"`
+	Liters               float64   `json:"liters"`
+	CostMad              float64   `json:"costMad"`
+	Odometer             float64   `json:"odometer,omitempty"`
+	Station              string    `json:"station,omitempty"`
+	CardNumber           string    `json:"cardNumber,omitempty"`
+	Notes                string    `json:"notes,omitempty"`
+	ReconciliationStatus string    `json:"reconciliationStatus"`
+	CreatedAt            time.Time `json:"createdAt"`
+}
+
+// ListTransactionsOpts filters the reconciliation queue.
+type ListTransactionsOpts struct {
+	VehicleID string
+	Status    string
+	From      time.Time
+	To        time.Time
+	Limit     int
+}
+
+// FillEvent is a GPS-detected refill candidate for one vehicle.
+type FillEvent struct {
+	ID            string    `json:"id"`
+	TenantID      string    `json:"tenantId"`
+	VehicleID     string    `json:"vehicleId"`
+	Source        string    `json:"source"`
+	DetectedAt    time.Time `json:"detectedAt"`
+	FromPct       float64   `json:"fromPct"`
+	ToPct         float64   `json:"toPct"`
+	DeltaPct      float64   `json:"deltaPct"`
+	EstLiters     float64   `json:"estLiters,omitempty"`
+	Lat           float64   `json:"lat,omitempty"`
+	Lng           float64   `json:"lng,omitempty"`
+	TransactionID string    `json:"transactionId,omitempty"`
+	CreatedAt     time.Time `json:"createdAt"`
+}
+
+// ReconciliationSummary is the dashboard-level overview of the fuel reconciliation queue.
+type ReconciliationSummary struct {
+	TotalTransactions  int     `json:"totalTransactions"`
+	Unmatched          int     `json:"unmatched"`
+	Matched            int     `json:"matched"`
+	VolumeMismatch     int     `json:"volumeMismatch"`
+	Dismissed          int     `json:"dismissed"`
+	TotalFillEvents    int     `json:"totalFillEvents"`
+	UnmatchedFills     int     `json:"unmatchedFills"`
+	TotalCostMad       float64 `json:"totalCostMad"`
+	UnmatchedCostMad   float64 `json:"unmatchedCostMad"`
+	IdleLiters         float64 `json:"idleLiters"`
+	IdleCostMad        float64 `json:"idleCostMad"`
+	IdleHours          float64 `json:"idleHours"`
+	IdleDataQuality    string  `json:"idleDataQuality,omitempty"`
+}
+
 // ProbeSeriesOpts configures GET /fuel/probe/series.
 type ProbeSeriesOpts struct {
 	VehicleID string
@@ -188,4 +274,9 @@ type Service interface {
 	ImportCSV(ctx context.Context, tenantID string, body []byte, opts ImportOpts) (ImportResult, error)
 	ListImports(ctx context.Context, tenantID string, limit int) ([]Import, error)
 	GetImport(ctx context.Context, tenantID, id string) (Import, error)
+	ListTransactions(ctx context.Context, tenantID string, opts ListTransactionsOpts) ([]Transaction, error)
+	ReconciliationSummary(ctx context.Context, tenantID string) (ReconciliationSummary, error)
+	DetectFillEvents(ctx context.Context, tenantID string, from, to time.Time) (int, error)
+	MatchTransaction(ctx context.Context, tenantID, transactionID, fillEventID string) error
+	DismissTransaction(ctx context.Context, tenantID, transactionID, note string) error
 }

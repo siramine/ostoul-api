@@ -544,6 +544,65 @@ func seedExpandedFixtures(must seedFn, tenant string, now time.Time, plate map[s
 		tenant); err != nil {
 		return err
 	}
+	// COMP-02 Slice A–D: fuel reconciliation seeds.
+	yesterday := now.Add(-24 * time.Hour)
+	twoDaysAgo := now.Add(-48 * time.Hour)
+	if err := must(`
+		INSERT INTO fuel_card_transactions (
+			id, tenant_id, import_id, fuel_log_id, vehicle_id, plate, logged_at,
+			liters, cost_mad, odometer, station, card_number, notes, reconciliation_status
+		) VALUES
+		('seed_ftx_1',$1,'seed_imp_1','','seed_veh_1','45219-A-6',$2,
+			45.2, 540.0, 128400, 'Afriquia Ain Sebaa','4532-XXXX-1001','','matched'),
+		('seed_ftx_2',$1,'seed_imp_1','','seed_veh_2','22841-B-1',$3,
+			62.0, 744.0, 87200, 'Shell Kenitra','4532-XXXX-1002','','unmatched'),
+		('seed_ftx_3',$1,'seed_imp_1','','seed_veh_3','51120-C-16',$3,
+			80.5, 966.0, 215000, 'TotalEnergies Tangier','4532-XXXX-1003','','volume_mismatch'),
+		('seed_ftx_4',$1,'seed_imp_1','','seed_veh_4','33450-D-6',$2,
+			38.0, 456.0, 54300, 'Afriquia Rabat','4532-XXXX-1004','','unmatched'),
+		('seed_ftx_5',$1,'seed_imp_1','','seed_veh_5','88710-A-7',$4,
+			95.0, 1140.0, 342100, 'Shell Marrakech','4532-XXXX-1005','','matched'),
+		('seed_ftx_6',$1,'seed_imp_1','','seed_veh_8','19002-A-16',$2,
+			55.0, 660.0, 67800, 'TotalEnergies Agadir','4532-XXXX-1006','','dismissed')
+		ON CONFLICT (id) DO NOTHING`,
+		tenant, yesterday, now.Add(-6*time.Hour), twoDaysAgo); err != nil {
+		return err
+	}
+
+	if err := must(`
+		INSERT INTO fuel_fill_events (
+			id, tenant_id, vehicle_id, source, detected_at,
+			from_pct, to_pct, delta_pct, est_liters, lat, lng, transaction_id
+		) VALUES
+		('seed_ffe_1',$1,'seed_veh_1','probe_jump',$2,
+			32.0, 78.0, 46.0, 43.7, 33.5883, -7.6114, 'seed_ftx_1'),
+		('seed_ffe_2',$1,'seed_veh_3','probe_jump',$3,
+			15.0, 72.0, 57.0, 68.4, 35.7595, -5.8340, 'seed_ftx_3'),
+		('seed_ffe_3',$1,'seed_veh_4','probe_jump',$2,
+			22.0, 60.0, 38.0, 36.1, 34.0133, -6.8326, ''),
+		('seed_ffe_4',$1,'seed_veh_5','probe_jump',$4,
+			10.0, 85.0, 75.0, 93.8, 31.6295, -8.0089, 'seed_ftx_5')
+		ON CONFLICT (id) DO NOTHING`,
+		tenant, yesterday, now.Add(-6*time.Hour), twoDaysAgo); err != nil {
+		return err
+	}
+
+	// Idle timeout alerts for fuel-cost attribution.
+	threeHoursAgo := now.Add(-3 * time.Hour)
+	if err := must(`
+		INSERT INTO alerts (id, tenant_id, severity, type, vehicle_id, status, created_at, resolved_at) VALUES
+		('seed_alert_idle_1',$1,'info','idle_timeout','seed_veh_1','resolved',$2,$3),
+		('seed_alert_idle_2',$1,'info','idle_timeout','seed_veh_3','active',$4,NULL),
+		('seed_alert_idle_3',$1,'info','idle_timeout','seed_veh_4','resolved',$5,$6)
+		ON CONFLICT (id) DO NOTHING`,
+		tenant,
+		now.Add(-5*time.Hour), now.Add(-4*time.Hour),       // veh1: 1h idle, resolved
+		threeHoursAgo,                                       // veh3: 3h idle, still active
+		now.Add(-2*time.Hour), now.Add(-90*time.Minute),     // veh4: 30min idle, resolved
+	); err != nil {
+		return err
+	}
+
 	return must(`
 		INSERT INTO audit_entries (id, tenant_id, actor, action, entity, time, ip, occurred_at) VALUES
 		('seed_audit_1',$1,'user_admin','billing.plan.updated','subscription','2026-08-18T08:00:00Z','127.0.0.1','2026-08-18T08:00:00Z'),

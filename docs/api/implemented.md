@@ -206,7 +206,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | POST | `/jobs/{id}/stops/{stopId}/pod` | implemented | Multipart POD |
 | GET | `/jobs/pods/{podId}/{kind}` | implemented | photo\|signature stream |
 | GET | `/drivers/me/jobs` | implemented | Entitlement `dispatch`; driver-linked via `users.driver_id` |
-| GET | `/ops/exceptions` | implemented | Exception board |
+| GET | `/ops/exceptions` | implemented | Exception board (COMP-02 Slice C: includes fuel tx discrepancies, unmatched fill events, idle_timeout alerts) |
 | GET | `/reliability/summary` | implemented | Fleet health counts; entitlement `reliability` |
 | GET | `/reliability/vehicles` | implemented | Vehicle health list; filter `presence`; VCS diags + `diagUpdatedAt` |
 | GET | `/reliability/vehicles/{id}` | implemented | Vehicle health detail + recommendations |
@@ -267,6 +267,11 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET | `/analytics/maintenance-costs` | implemented | Monthly maintenance rollup (parts/labour/total/work-order count); entitlement `analytics` or `maintenance_depth` (COMP-01 Slice D) |
 | GET | `/fuel/analytics/by-vehicle` | implemented | |
 | GET | `/fuel/probe/series` | implemented | Tank % buckets from positions + VCS current; entitlement `fuel_analytics` (IPC W7) |
+| GET | `/fuel/reconciliation/transactions` | implemented | List applied fuel-card transactions with reconciliation status; entitlement `fuel_analytics` (COMP-02 Slice A) |
+| GET | `/fuel/reconciliation/summary` | implemented | Dashboard counts/cost by reconciliation status + idle cost attribution; entitlement `fuel_analytics` (COMP-02 Slice B+D) |
+| POST | `/fuel/reconciliation/detect` | implemented | Scan positions for probe-jump fill events and auto-match; write role; entitlement `fuel_analytics` (COMP-02 Slice B) |
+| POST | `/fuel/reconciliation/transactions/{id}/match` | implemented | Manually match a transaction to a fill event; write role; entitlement `fuel_analytics` (COMP-02 Slice B) |
+| POST | `/fuel/reconciliation/transactions/{id}/dismiss` | implemented | Dismiss a transaction with optional note; write role; entitlement `fuel_analytics` (COMP-02 Slice B) |
 | GET | `/cold-chain/live` | implemented | VCS temp/humidity/door/engine_hours snapshot; entitlement `cold_chain` (O13 CC0) |
 | GET | `/cold-chain/series` | implemented | Temp/humidity buckets + doorIntervals + excursion overlays; entitlement `cold_chain` (O13 CC0/CC2) |
 | GET/POST | `/cold-chain/channels` | implemented | Channel CRUD; entitlement `cold_chain` (O13 CC1) |

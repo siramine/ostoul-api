@@ -975,6 +975,85 @@ func (s *Service) ListExceptions(ctx context.Context, tenantID string, day time.
 		}
 	}
 
+	// COMP-02 Slice C: fuel card transaction discrepancies (unmatched / volume_mismatch).
+	rows7, err := s.Repo.Pool.Query(ctx, `
+		SELECT id, vehicle_id, plate, liters, cost_mad, logged_at, reconciliation_status
+		FROM fuel_card_transactions
+		WHERE tenant_id=$1
+		  AND logged_at >= $2 AND logged_at < $3
+		  AND reconciliation_status IN ('unmatched','volume_mismatch')
+		LIMIT 50`, tenantID, start, end)
+	if err == nil {
+		defer rows7.Close()
+		for rows7.Next() {
+			var id, vehicleID, plate, status string
+			var liters, costMad float64
+			var loggedAt time.Time
+			_ = rows7.Scan(&id, &vehicleID, &plate, &liters, &costMad, &loggedAt, &status)
+			kind := "fuel_tx_unmatched"
+			title := "Fuel reconciliation \u2014 unmatched transaction"
+			if status == "volume_mismatch" {
+				kind = "fuel_tx_volume_mismatch"
+				title = "Fuel reconciliation \u2014 volume mismatch"
+			}
+			items = append(items, dispatch.ExceptionItem{
+				ID: "fuel_tx:" + id, Kind: kind, Severity: "warning",
+				Title:     title,
+				Detail:    fmt.Sprintf("%s \u00b7 %.1f L \u00b7 %.0f MAD", plate, liters, costMad),
+				VehicleID: vehicleID,
+				OccurredAt: loggedAt.UTC().Format(time.RFC3339),
+			})
+		}
+	}
+
+	// COMP-02 Slice C: unmatched fill events (detected refill with no linked transaction).
+	rows8, err := s.Repo.Pool.Query(ctx, `
+		SELECT id, vehicle_id, source, detected_at
+		FROM fuel_fill_events
+		WHERE tenant_id=$1
+		  AND detected_at >= $2 AND detected_at < $3
+		  AND transaction_id=''
+		LIMIT 50`, tenantID, start, end)
+	if err == nil {
+		defer rows8.Close()
+		for rows8.Next() {
+			var id, vehicleID, source string
+			var detectedAt time.Time
+			_ = rows8.Scan(&id, &vehicleID, &source, &detectedAt)
+			items = append(items, dispatch.ExceptionItem{
+				ID: "fuel_fill:" + id, Kind: "fuel_fill_unmatched", Severity: "warning",
+				Title:      "Fuel reconciliation \u2014 unmatched fill event",
+				Detail:     "Source: " + source,
+				VehicleID:  vehicleID,
+				OccurredAt: detectedAt.UTC().Format(time.RFC3339),
+			})
+		}
+	}
+
+	// COMP-02 Slice C: active idle_timeout alerts as fuel-cost anomalies.
+	rows9, err := s.Repo.Pool.Query(ctx, `
+		SELECT id, vehicle_id, created_at
+		FROM alerts
+		WHERE tenant_id=$1 AND status='active' AND type='idle_timeout'
+		  AND created_at >= $2 AND created_at < $3
+		LIMIT 50`, tenantID, start, end)
+	if err == nil {
+		defer rows9.Close()
+		for rows9.Next() {
+			var id, vehicleID string
+			var createdAt time.Time
+			_ = rows9.Scan(&id, &vehicleID, &createdAt)
+			items = append(items, dispatch.ExceptionItem{
+				ID: "fuel_idle:" + id, Kind: "fuel_idle_timeout", Severity: "warning",
+				Title:      "Idle timeout detected",
+				Detail:     vehicleID,
+				VehicleID:  vehicleID,
+				AlertID:    id,
+				OccurredAt: createdAt.UTC().Format(time.RFC3339),
+			})
+		}
+	}
+
 	if items == nil {
 		items = []dispatch.ExceptionItem{}
 	}

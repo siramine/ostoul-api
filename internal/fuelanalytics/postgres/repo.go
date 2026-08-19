@@ -135,7 +135,39 @@ func (s *Service) ByVehicle(ctx context.Context, tenantID string, from, to time.
 		}
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	// Overlay idle cost per vehicle from idle_timeout alerts in the period.
+	idleRows, err := s.Pool.Query(ctx, `
+		SELECT vehicle_id,
+		       COALESCE(SUM(EXTRACT(EPOCH FROM COALESCE(resolved_at, now()) - created_at) / 3600), 0) AS idle_h
+		FROM alerts
+		WHERE tenant_id=$1 AND type='idle_timeout'
+		  AND created_at >= $2 AND created_at < $3
+		GROUP BY vehicle_id`, tenantID, from, to)
+	if err == nil {
+		defer idleRows.Close()
+		idleMap := map[string]float64{}
+		for idleRows.Next() {
+			var vid string
+			var h float64
+			_ = idleRows.Scan(&vid, &h)
+			idleMap[vid] = h
+		}
+		for i := range out {
+			if h, ok := idleMap[out[i].VehicleID]; ok {
+				out[i].IdleHours = h
+				out[i].IdleLiters = h * fuelanalytics.DefaultIdleBurnLPH
+				if out[i].Liters > 0 {
+					out[i].IdleCostMad = out[i].IdleLiters * (out[i].CostMAD / out[i].Liters)
+				}
+			}
+		}
+	}
+
+	return out, nil
 }
 
 func (s *Service) ProbeSeries(ctx context.Context, tenantID string, opts fuelanalytics.ProbeSeriesOpts) (fuelanalytics.ProbeSeries, error) {
@@ -460,11 +492,31 @@ func (s *Service) ImportCSV(ctx context.Context, tenantID string, body []byte, o
 				LoggedBy:  opts.ActorID,
 				LoggedAt:  rr.parsed.LoggedAt,
 			}
-			if _, err := s.Fuel.CreateFuelLog(ctx, tenantID, log); err != nil {
+			createdLog, err := s.Fuel.CreateFuelLog(ctx, tenantID, log)
+			if err != nil {
 				msg := err.Error()
 				rowErrs = append(rowErrs, fuelanalytics.ImportRowError{Line: rr.parsed.Line, Message: msg})
 				imp.Stats.Skipped++
 				continue
+			}
+			if err := s.insertTransaction(ctx, fuelanalytics.Transaction{
+				ID:                   ids.New("ftr"),
+				TenantID:             tenantID,
+				ImportID:             imp.ID,
+				FuelLogID:            createdLog.ID,
+				VehicleID:            rr.vehicleID,
+				Plate:                rr.parsed.Plate,
+				LoggedAt:             createdLog.LoggedAt,
+				Liters:               rr.parsed.Liters,
+				CostMad:              rr.parsed.CostMad,
+				Odometer:             rr.parsed.Odometer,
+				Station:              rr.parsed.Fields[fuelanalytics.FieldStation],
+				CardNumber:           rr.parsed.Fields[fuelanalytics.FieldCardNumber],
+				Notes:                rr.parsed.Notes,
+				ReconciliationStatus: fuelanalytics.TransactionStatusUnmatched,
+				CreatedAt:            time.Now().UTC(),
+			}); err != nil {
+				return fuelanalytics.ImportResult{}, err
 			}
 			created++
 		}
@@ -533,6 +585,47 @@ func (s *Service) GetImport(ctx context.Context, tenantID, id string) (fuelanaly
 	return imp, err
 }
 
+func (s *Service) ListTransactions(ctx context.Context, tenantID string, opts fuelanalytics.ListTransactionsOpts) ([]fuelanalytics.Transaction, error) {
+	limit := opts.Limit
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	from, to := opts.From.UTC(), opts.To.UTC()
+	hasRange := !opts.From.IsZero() || !opts.To.IsZero()
+	if hasRange {
+		from, to = normalizeRange(opts.From, opts.To)
+	}
+	rows, err := s.Pool.Query(ctx, `
+		SELECT id, tenant_id, import_id, COALESCE(fuel_log_id,''), vehicle_id, plate, logged_at,
+		       liters, cost_mad, odometer, COALESCE(station,''), COALESCE(card_number,''),
+		       COALESCE(notes,''), reconciliation_status, created_at
+		FROM fuel_card_transactions
+		WHERE tenant_id=$1
+		  AND ($2='' OR vehicle_id=$2)
+		  AND ($3='' OR reconciliation_status=$3)
+		  AND ($4=false OR (logged_at >= $5 AND logged_at < $6))
+		ORDER BY logged_at DESC, created_at DESC
+		LIMIT $7`,
+		tenantID, strings.TrimSpace(opts.VehicleID), strings.TrimSpace(opts.Status), hasRange, from, to, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]fuelanalytics.Transaction, 0)
+	for rows.Next() {
+		var tr fuelanalytics.Transaction
+		if err := rows.Scan(
+			&tr.ID, &tr.TenantID, &tr.ImportID, &tr.FuelLogID, &tr.VehicleID, &tr.Plate, &tr.LoggedAt,
+			&tr.Liters, &tr.CostMad, &tr.Odometer, &tr.Station, &tr.CardNumber,
+			&tr.Notes, &tr.ReconciliationStatus, &tr.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		out = append(out, tr)
+	}
+	return out, rows.Err()
+}
+
 func (s *Service) findVehicleByPlate(ctx context.Context, tenantID, plate string) (string, error) {
 	var id string
 	err := s.Pool.QueryRow(ctx, `
@@ -543,6 +636,261 @@ func (s *Service) findVehicleByPlate(ctx context.Context, tenantID, plate string
 		return "", apperr.NotFound("vehicle")
 	}
 	return id, err
+}
+
+func (s *Service) ReconciliationSummary(ctx context.Context, tenantID string) (fuelanalytics.ReconciliationSummary, error) {
+	var rs fuelanalytics.ReconciliationSummary
+	_ = s.Pool.QueryRow(ctx, `
+		SELECT count(*),
+		       count(*) FILTER (WHERE reconciliation_status='unmatched'),
+		       count(*) FILTER (WHERE reconciliation_status='matched'),
+		       count(*) FILTER (WHERE reconciliation_status='volume_mismatch'),
+		       count(*) FILTER (WHERE reconciliation_status='dismissed'),
+		       COALESCE(sum(cost_mad),0),
+		       COALESCE(sum(cost_mad) FILTER (WHERE reconciliation_status='unmatched'),0)
+		FROM fuel_card_transactions WHERE tenant_id=$1`, tenantID).Scan(
+		&rs.TotalTransactions, &rs.Unmatched, &rs.Matched, &rs.VolumeMismatch, &rs.Dismissed,
+		&rs.TotalCostMad, &rs.UnmatchedCostMad)
+	_ = s.Pool.QueryRow(ctx, `
+		SELECT count(*), count(*) FILTER (WHERE transaction_id='')
+		FROM fuel_fill_events WHERE tenant_id=$1`, tenantID).Scan(
+		&rs.TotalFillEvents, &rs.UnmatchedFills)
+
+	// Idle cost attribution from idle_timeout alerts (v1: duration-based with default burn rate).
+	var idleHours float64
+	_ = s.Pool.QueryRow(ctx, `
+		SELECT COALESCE(SUM(EXTRACT(EPOCH FROM COALESCE(resolved_at, now()) - created_at) / 3600), 0)
+		FROM alerts
+		WHERE tenant_id=$1 AND type='idle_timeout'`, tenantID).Scan(&idleHours)
+	rs.IdleHours = idleHours
+	rs.IdleLiters = idleHours * fuelanalytics.DefaultIdleBurnLPH
+	rs.IdleDataQuality = "estimated_duration"
+
+	// Derive idle cost from the tenant's average cost-per-liter when we have fuel spend data.
+	if rs.TotalCostMad > 0 && rs.IdleLiters > 0 {
+		totalLiters := 0.0
+		_ = s.Pool.QueryRow(ctx, `
+			SELECT COALESCE(SUM(liters), 0) FROM fuel_card_transactions WHERE tenant_id=$1`, tenantID).Scan(&totalLiters)
+		if totalLiters > 0 {
+			rs.IdleCostMad = rs.IdleLiters * (rs.TotalCostMad / totalLiters)
+		}
+	}
+
+	return rs, nil
+}
+
+// DetectFillEvents scans positions for probe jumps and persists fill events.
+// Returns count of new events created. Auto-matches to unmatched transactions.
+func (s *Service) DetectFillEvents(ctx context.Context, tenantID string, from, to time.Time) (int, error) {
+	from, to = normalizeRange(from, to)
+	rows, err := s.Pool.Query(ctx, `
+		SELECT DISTINCT vehicle_id FROM fuel_card_transactions
+		WHERE tenant_id=$1 AND reconciliation_status='unmatched'
+		  AND logged_at >= $2 AND logged_at < $3`, tenantID, from, to)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	var vehicleIDs []string
+	for rows.Next() {
+		var vid string
+		_ = rows.Scan(&vid)
+		vehicleIDs = append(vehicleIDs, vid)
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+
+	created := 0
+	for _, vid := range vehicleIDs {
+		n, err := s.detectFillsForVehicle(ctx, tenantID, vid, from, to)
+		if err != nil {
+			continue
+		}
+		created += n
+	}
+	return created, nil
+}
+
+const minProbeJumpPct = 10.0
+
+func (s *Service) detectFillsForVehicle(ctx context.Context, tenantID, vehicleID string, from, to time.Time) (int, error) {
+	posRows, err := s.Pool.Query(ctx, `
+		SELECT recorded_at, attributes, lat, lng
+		FROM positions
+		WHERE tenant_id=$1 AND vehicle_id=$2
+		  AND recorded_at >= $3 AND recorded_at < $4
+		  AND attributes ?| array['fuelLevel','fuel_level','fuel_level_pct','fuelPercent','fuel_pct','fuel','io89','io90']
+		ORDER BY recorded_at ASC
+		LIMIT 10000`, tenantID, vehicleID, from, to)
+	if err != nil {
+		return 0, err
+	}
+	defer posRows.Close()
+
+	type sample struct {
+		at   time.Time
+		pct  float64
+		lat  float64
+		lng  float64
+	}
+	var samples []sample
+	for posRows.Next() {
+		var at time.Time
+		var raw []byte
+		var lat, lng float64
+		if err := posRows.Scan(&at, &raw, &lat, &lng); err != nil {
+			continue
+		}
+		var attrs map[string]any
+		if err := json.Unmarshal(raw, &attrs); err != nil {
+			continue
+		}
+		pct := telemetry.FuelLevelPct(attrs)
+		if pct == nil {
+			continue
+		}
+		samples = append(samples, sample{at: at.UTC(), pct: *pct, lat: lat, lng: lng})
+	}
+	if err := posRows.Err(); err != nil {
+		return 0, err
+	}
+
+	created := 0
+	for i := 1; i < len(samples); i++ {
+		prev, cur := samples[i-1], samples[i]
+		jump := cur.pct - prev.pct
+		if jump < minProbeJumpPct {
+			continue
+		}
+		// Skip if we already have a fill event for this vehicle at this time (±5min).
+		var exists bool
+		_ = s.Pool.QueryRow(ctx, `
+			SELECT EXISTS(SELECT 1 FROM fuel_fill_events
+			WHERE tenant_id=$1 AND vehicle_id=$2
+			  AND detected_at BETWEEN $3 - interval '5 minutes' AND $3 + interval '5 minutes')`,
+			tenantID, vehicleID, cur.at).Scan(&exists)
+		if exists {
+			continue
+		}
+
+		fe := fuelanalytics.FillEvent{
+			ID:         ids.New("ffe"),
+			TenantID:   tenantID,
+			VehicleID:  vehicleID,
+			Source:     fuelanalytics.FillSourceProbeJump,
+			DetectedAt: cur.at,
+			FromPct:    prev.pct,
+			ToPct:      cur.pct,
+			DeltaPct:   jump,
+			Lat:        cur.lat,
+			Lng:        cur.lng,
+			CreatedAt:  time.Now().UTC(),
+		}
+		if err := s.insertFillEvent(ctx, fe); err != nil {
+			continue
+		}
+		created++
+
+		// Auto-match: find unmatched transaction for this vehicle within ±2h of the fill.
+		s.tryAutoMatch(ctx, tenantID, vehicleID, fe)
+	}
+	return created, nil
+}
+
+func (s *Service) tryAutoMatch(ctx context.Context, tenantID, vehicleID string, fe fuelanalytics.FillEvent) {
+	var trID string
+	var trLiters float64
+	err := s.Pool.QueryRow(ctx, `
+		SELECT id, liters FROM fuel_card_transactions
+		WHERE tenant_id=$1 AND vehicle_id=$2 AND reconciliation_status='unmatched'
+		  AND logged_at BETWEEN $3 - interval '2 hours' AND $3 + interval '2 hours'
+		ORDER BY ABS(EXTRACT(EPOCH FROM logged_at - $3))
+		LIMIT 1`, tenantID, vehicleID, fe.DetectedAt).Scan(&trID, &trLiters)
+	if err != nil || trID == "" {
+		return
+	}
+
+	status := fuelanalytics.TransactionStatusMatched
+	if fe.DeltaPct > 0 && trLiters > 0 {
+		// Rough volume check: if the card liters differ from the estimated probe-based
+		// refill by more than the threshold, flag as volume_mismatch instead.
+		// We don't have tank capacity, so this only fires when estLiters is set.
+		if fe.EstLiters > 0 {
+			diff := math.Abs(trLiters-fe.EstLiters) / trLiters * 100
+			if diff > fuelanalytics.DefaultVolumeMismatchPct {
+				status = fuelanalytics.TransactionStatusVolumeMismatch
+			}
+		}
+	}
+
+	_, _ = s.Pool.Exec(ctx, `
+		UPDATE fuel_card_transactions
+		SET reconciliation_status=$3, matched_fill_event_id=$4
+		WHERE tenant_id=$1 AND id=$2`,
+		tenantID, trID, status, fe.ID)
+	_, _ = s.Pool.Exec(ctx, `
+		UPDATE fuel_fill_events SET transaction_id=$3 WHERE tenant_id=$1 AND id=$2`,
+		tenantID, fe.ID, trID)
+}
+
+func (s *Service) MatchTransaction(ctx context.Context, tenantID, transactionID, fillEventID string) error {
+	var trExists bool
+	if err := s.Pool.QueryRow(ctx, `
+		SELECT EXISTS(SELECT 1 FROM fuel_card_transactions WHERE tenant_id=$1 AND id=$2)`,
+		tenantID, transactionID).Scan(&trExists); err != nil {
+		return err
+	}
+	if !trExists {
+		return apperr.NotFound("transaction")
+	}
+	var feExists bool
+	if err := s.Pool.QueryRow(ctx, `
+		SELECT EXISTS(SELECT 1 FROM fuel_fill_events WHERE tenant_id=$1 AND id=$2)`,
+		tenantID, fillEventID).Scan(&feExists); err != nil {
+		return err
+	}
+	if !feExists {
+		return apperr.NotFound("fill event")
+	}
+	_, err := s.Pool.Exec(ctx, `
+		UPDATE fuel_card_transactions
+		SET reconciliation_status='matched', matched_fill_event_id=$3
+		WHERE tenant_id=$1 AND id=$2`,
+		tenantID, transactionID, fillEventID)
+	if err != nil {
+		return err
+	}
+	_, _ = s.Pool.Exec(ctx, `
+		UPDATE fuel_fill_events SET transaction_id=$3 WHERE tenant_id=$1 AND id=$2`,
+		tenantID, fillEventID, transactionID)
+	return nil
+}
+
+func (s *Service) DismissTransaction(ctx context.Context, tenantID, transactionID, note string) error {
+	tag, err := s.Pool.Exec(ctx, `
+		UPDATE fuel_card_transactions
+		SET reconciliation_status='dismissed', dismiss_note=$3
+		WHERE tenant_id=$1 AND id=$2`,
+		tenantID, transactionID, strings.TrimSpace(note))
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("transaction")
+	}
+	return nil
+}
+
+func (s *Service) insertFillEvent(ctx context.Context, fe fuelanalytics.FillEvent) error {
+	_, err := s.Pool.Exec(ctx, `
+		INSERT INTO fuel_fill_events (
+			id, tenant_id, vehicle_id, source, detected_at,
+			from_pct, to_pct, delta_pct, est_liters, lat, lng, transaction_id, created_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+		fe.ID, fe.TenantID, fe.VehicleID, fe.Source, fe.DetectedAt,
+		fe.FromPct, fe.ToPct, fe.DeltaPct, fe.EstLiters, fe.Lat, fe.Lng, fe.TransactionID, fe.CreatedAt)
+	return err
 }
 
 func (s *Service) insertImport(ctx context.Context, imp fuelanalytics.Import) error {
@@ -562,6 +910,18 @@ func (s *Service) insertImport(ctx context.Context, imp fuelanalytics.Import) er
 		INSERT INTO fuel_imports (id, tenant_id, mapping_id, status, file_key, stats, errors, dry_run, created_by, created_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
 		imp.ID, imp.TenantID, mappingID, imp.Status, imp.FileKey, statsRaw, errsRaw, imp.DryRun, imp.CreatedBy, imp.CreatedAt)
+	return err
+}
+
+func (s *Service) insertTransaction(ctx context.Context, tr fuelanalytics.Transaction) error {
+	_, err := s.Pool.Exec(ctx, `
+		INSERT INTO fuel_card_transactions (
+			id, tenant_id, import_id, fuel_log_id, vehicle_id, plate, logged_at,
+			liters, cost_mad, odometer, station, card_number, notes, reconciliation_status, created_at
+		)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+		tr.ID, tr.TenantID, tr.ImportID, tr.FuelLogID, tr.VehicleID, tr.Plate, tr.LoggedAt,
+		tr.Liters, tr.CostMad, tr.Odometer, tr.Station, tr.CardNumber, tr.Notes, tr.ReconciliationStatus, tr.CreatedAt)
 	return err
 }
 
