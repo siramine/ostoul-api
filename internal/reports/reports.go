@@ -172,6 +172,15 @@ type MaintenanceMonthlyItem struct {
 	WorkOrderCount int     `json:"workOrderCount"`
 }
 
+// PreviewRequest renders a report snapshot without creating a run.
+type PreviewRequest struct {
+	Locale   string
+	Cadence  string
+	Template string
+	From     time.Time // optional; zero uses cadence window
+	To       time.Time
+}
+
 // Service manages schedules and runs.
 type Service interface {
 	CreateSchedule(ctx context.Context, tenantID, actor string, in CreateScheduleInput) (Schedule, error)
@@ -179,7 +188,8 @@ type Service interface {
 	DeleteSchedule(ctx context.Context, tenantID, id string) error
 	ListRuns(ctx context.Context, tenantID string, limit int) ([]Run, error)
 	GetRunHTML(ctx context.Context, tenantID, runID string) (subject, html string, err error)
-	Preview(ctx context.Context, tenantID, locale, cadence, template string) (subject, html string, err error)
+	Preview(ctx context.Context, tenantID string, req PreviewRequest) (subject, html string, err error)
 	RunDue(ctx context.Context, now time.Time) (int, error)
 	RunNow(ctx context.Context, tenantID, scheduleID string) (Run, error)
+	HubSummary(ctx context.Context, tenantID string, from, to time.Time, opts HubSummaryOpts) (HubSummary, error)
 }

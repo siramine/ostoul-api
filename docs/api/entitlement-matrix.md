@@ -29,7 +29,7 @@ Locked default **D12:** enforce sold add-ons **and** core `fleet` / `alerts` / `
 
 | Entitlement | Route families | Enforcement |
 |-------------|----------------|-------------|
-| `analytics` | `/overview/*` | `requireEntitlement` in overview handlers |
+| `analytics` | `/overview/*`, `/analytics/hub/*`, `/analytics/maintenance-costs` | `requireEntitlement` in overview/handlers |
 | `exports` | `/exports` | `requireEntitlement` |
 | `api_keys` | `/api-keys` | `requireEntitlement` |
 | `sso` | `/sso/connections`, SSO login JIT | `requireEntitlement` / identity |

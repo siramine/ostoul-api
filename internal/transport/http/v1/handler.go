@@ -260,6 +260,8 @@ func (h *Handler) routes() {
 	h.mux.HandleFunc("POST /api/v1/billing/stripe/webhook", h.stripeWebhook)
 
 	h.mux.Handle("GET /api/v1/overview/stats", h.withAuth(h.overviewStats))
+	h.mux.Handle("GET /api/v1/analytics/hub/catalog", h.withAuth(h.analyticsHubCatalog))
+	h.mux.Handle("GET /api/v1/analytics/hub/summary", h.withAuth(h.analyticsHubSummary))
 	h.mux.Handle("GET /api/v1/overview/status-distribution", h.withAuth(h.overviewStatusDistribution))
 	h.mux.Handle("GET /api/v1/overview/distance-trend", h.withAuth(h.overviewDistanceTrend))
 	h.mux.Handle("GET /api/v1/overview/active-trips", h.withAuth(h.overviewActiveTrips))

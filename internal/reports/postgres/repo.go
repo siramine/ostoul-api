@@ -132,12 +132,21 @@ func (s *Service) GetRunHTML(ctx context.Context, tenantID, runID string) (strin
 }
 
 // Preview renders a report snapshot without creating a run or sending mail.
-func (s *Service) Preview(ctx context.Context, tenantID, locale, cadence, template string) (string, string, error) {
+func (s *Service) Preview(ctx context.Context, tenantID string, req reports.PreviewRequest) (string, string, error) {
+	locale := req.Locale
 	if locale != "fr" && locale != "ar" {
 		locale = "en"
 	}
-	cadence, template = normalizeCadenceTemplate(cadence, template)
-	start, end := reportWindow(cadence, time.Now().UTC())
+	cadence, template := normalizeCadenceTemplate(req.Cadence, req.Template)
+	start, end := req.From, req.To
+	if start.IsZero() || end.IsZero() {
+		start, end = reportWindow(cadence, time.Now().UTC())
+	} else {
+		start, end = start.UTC(), end.UTC()
+		if !end.After(start) {
+			return "", "", apperr.Validation("invalid period", apperr.FieldIssue{Field: "to", Issue: "must be after from"})
+		}
+	}
 	snap, err := s.buildSnapshot(ctx, tenantID, start, end)
 	if err != nil {
 		return "", "", err

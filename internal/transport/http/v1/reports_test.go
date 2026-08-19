@@ -61,12 +61,24 @@ func (f *fakeReports) ListRuns(context.Context, string, int) ([]reports.Run, err
 func (f *fakeReports) GetRunHTML(context.Context, string, string) (string, string, error) {
 	return "", "", apperr.NotFound("report run")
 }
-func (f *fakeReports) Preview(_ context.Context, _, locale, cadence, template string) (string, string, error) {
-	return "subj-" + locale + "-" + cadence + "-" + template, "<html/>", nil
+func (f *fakeReports) Preview(_ context.Context, _ string, req reports.PreviewRequest) (string, string, error) {
+	return "subj-" + req.Locale + "-" + req.Cadence + "-" + req.Template, "<html/>", nil
 }
 func (f *fakeReports) RunDue(context.Context, time.Time) (int, error) { return 0, nil }
 func (f *fakeReports) RunNow(context.Context, string, string) (reports.Run, error) {
 	return reports.Run{}, apperr.NotFound("report schedule")
+}
+func (f *fakeReports) HubSummary(_ context.Context, tenantID string, from, to time.Time, opts reports.HubSummaryOpts) (reports.HubSummary, error) {
+	snap := reports.Snapshot{
+		PeriodStart: from, PeriodEnd: to,
+		DistanceKm: 100, FuelCostMAD: 500, FuelLiters: 50,
+		CompletedJobs: 3, OpenAlerts: 1,
+	}
+	var maint *reports.HubMaintenanceSummary
+	if opts.IncludeMaintenance {
+		maint = &reports.HubMaintenanceSummary{TotalMad: 200, WorkOrderCount: 1}
+	}
+	return reports.SummaryFromSnapshot(snap, "MAD", opts, maint), nil
 }
 
 func TestReportSchedulesEntitlementAndRecipients(t *testing.T) {
@@ -158,6 +170,21 @@ func TestReportSchedulesEntitlementAndRecipients(t *testing.T) {
 			t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
 		}
 		if !strings.Contains(rec.Body.String(), "subj-fr-monthly-maintenance_monthly") {
+			t.Fatalf("body %s", rec.Body.String())
+		}
+	})
+
+	t.Run("preview accepts period override", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/report-schedules/preview",
+			strings.NewReader(`{"locale":"en","cadence":"weekly","template":"executive","from":"2026-08-01T00:00:00Z","to":"2026-09-01T00:00:00Z"}`))
+		req.Header.Set("Authorization", "Bearer "+tokPro.AccessToken)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), "subj-en-weekly-executive") {
 			t.Fatalf("body %s", rec.Body.String())
 		}
 	})

@@ -41,7 +41,7 @@ Email fleet operators a recurring executive operations summary (daily or weekly)
 | Method | Path | Notes |
 |--------|------|-------|
 | GET/POST | `/api/v1/report-schedules` | Admin; entitlement `scheduled_reports` |
-| POST | `/api/v1/report-schedules/preview` | `{ locale, cadence? }` — daily → 24h window |
+| POST | `/api/v1/report-schedules/preview` | `{ locale, cadence?, template?, from?, to? }` — optional period override; else cadence window (daily → 24h) |
 | DELETE | `/api/v1/report-schedules/{id}` | |
 | POST | `/api/v1/report-schedules/{id}/run` | Force run |
 | GET | `/api/v1/report-runs` | |

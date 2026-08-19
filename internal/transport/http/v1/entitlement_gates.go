@@ -48,6 +48,7 @@ var EntitlementPathGates = []EntitlementPathGate{
 
 	// Sold add-ons (representative probes; handlers already call requireEntitlement).
 	{Prefix: "/api/v1/overview", Entitlement: billing.EntitlementAnalytics, ProbePath: "/api/v1/overview/stats"},
+	{Prefix: "/api/v1/analytics/hub", Entitlement: billing.EntitlementAnalytics, ProbePath: "/api/v1/analytics/hub/catalog"},
 	{Prefix: "/api/v1/exports", Entitlement: billing.EntitlementExports, ProbePath: "/api/v1/exports/exp_probe"},
 	{Prefix: "/api/v1/api-keys", Entitlement: billing.EntitlementAPIKeys, ProbePath: "/api/v1/api-keys"},
 	{Prefix: "/api/v1/sso/connections", Entitlement: billing.EntitlementSSO, ProbePath: "/api/v1/sso/connections"},

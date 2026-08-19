@@ -36,6 +36,8 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET | `/overview/distance-trend` | implemented | Daily trip distance series; `analytics` |
 | GET | `/overview/active-trips` | implemented | Enriched active trip strip; `analytics` |
 | GET | `/overview/recent-alerts` | implemented | Enriched recent alerts; `analytics`; optional rental attribution join |
+| GET | `/analytics/hub/catalog` | implemented | Report template library with per-tenant `entitled` flags; entitlement `analytics` (COMP-04 Slice A) |
+| GET | `/analytics/hub/summary` | implemented | Cross-domain executive rollup (`source=executive_snapshot`); optional `from`/`to`; default current calendar month UTC; entitlement `analytics` (COMP-04 Slice A) |
 | GET | `/vehicles/positions` | implemented | Entitlement `fleet`; optional `rentalAgreementId`/`customerId` when `rental` entitlement |
 | GET | `/stream/positions` | implemented | SSE; LISTEN/NOTIFY wake + 45s reconcile (I15); auth Bearer / `X-Api-Key` (org `?access_token=` rejected in production; non-prod gated by `OSTOUL_ALLOW_QUERY_ACCESS_TOKEN`); entitlement `fleet`; rental attribution enrich |
 | GET | `/stream/alerts` | implemented | SSE; LISTEN/NOTIFY wake + 45s reconcile (I15); same org stream auth as positions; entitlement `alerts` |
@@ -260,7 +262,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET | `/onboarding/templates/{vehicles\|drivers}` | implemented | CSV import template |
 | POST | `/onboarding/import/{vehicles\|drivers}` | implemented | Raw or multipart CSV import |
 | GET/POST | `/report-schedules` | implemented | Executive + `maintenance_monthly` schedules; recipients `{email,locale?,includePdf?}` (legacy string emails OK); entitlement `scheduled_reports` |
-| POST | `/report-schedules/preview` | implemented | HTML preview `{locale,cadence?}`; daily → 24h window |
+| POST | `/report-schedules/preview` | implemented | HTML preview `{locale,cadence?,template?,from?,to?}`; optional period override matches hub range; else cadence window |
 | DELETE | `/report-schedules/{id}` | implemented | |
 | POST | `/report-schedules/{id}/run` | implemented | Force run |
 | GET | `/report-runs` | implemented | |

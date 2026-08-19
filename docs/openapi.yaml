@@ -8218,6 +8218,54 @@ paths:
               schema:
                 $ref: '#/components/schemas/MaintenanceCostRollup'
 
+  /analytics/hub/catalog:
+    get:
+      operationId: getAnalyticsHubCatalog
+      tags: [Analytics]
+      summary: Reporting hub template library
+      description: |
+        Slice A of COMP-04. Lists scheduled, on-demand, and vertical report templates with
+        per-tenant entitlement flags. Requires entitlement `analytics`.
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Report catalog
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyticsHubCatalog'
+        '403':
+          description: Plan required (Starter)
+
+  /analytics/hub/summary:
+    get:
+      operationId: getAnalyticsHubSummary
+      tags: [Analytics]
+      summary: Cross-domain executive rollup for the reporting hub
+      description: |
+        Slice A of COMP-04. Uses the same snapshot math as scheduled executive reports
+        (`source=executive_snapshot`). Optional `from`/`to` RFC3339; defaults to current calendar month (UTC).
+        Custom ranges supported via query params and reporting hub date pickers.
+        Fuel reconciliation anomalies included when entitled `fuel_analytics`; maintenance when
+        `analytics` or `maintenance_depth`; reliability when `reliability` (open tickets when `support`).
+      x-ostoul-status: implemented
+      parameters:
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: Hub summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyticsHubSummary'
+        '403':
+          description: Plan required (Starter)
+
   /maintenance/reminder-settings:
     get:
       operationId: getMaintenanceReminderSettings
@@ -12138,6 +12186,108 @@ components:
           type: number
         workOrderCount:
           type: integer
+
+    AnalyticsHubCatalog:
+      type: object
+      required: [templates]
+      properties:
+        templates:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnalyticsHubTemplate'
+
+    AnalyticsHubTemplate:
+      type: object
+      required: [id, kind, titleKey, entitled, path]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [scheduled, on_demand, vertical]
+        titleKey:
+          type: string
+        descriptionKey:
+          type: string
+        entitlement:
+          type: string
+        entitled:
+          type: boolean
+        cadences:
+          type: array
+          items: { type: string }
+        formats:
+          type: array
+          items: { type: string }
+        path:
+          type: string
+
+    AnalyticsHubSummary:
+      type: object
+      required: [periodStart, periodEnd, currency, source, operations, fuel, totalCostMad]
+      properties:
+        periodStart:
+          type: string
+          format: date-time
+        periodEnd:
+          type: string
+          format: date-time
+        currency:
+          type: string
+        source:
+          type: string
+          enum: [executive_snapshot]
+        operations:
+          $ref: '#/components/schemas/AnalyticsHubOperationsSummary'
+        fuel:
+          $ref: '#/components/schemas/AnalyticsHubFuelSummary'
+        maintenance:
+          $ref: '#/components/schemas/AnalyticsHubMaintenanceSummary'
+        reliability:
+          $ref: '#/components/schemas/AnalyticsHubReliabilitySummary'
+        totalCostMad:
+          type: number
+
+    AnalyticsHubOperationsSummary:
+      type: object
+      required: [distanceKm, completedJobs, lateJobs, openAlerts, maintenanceDue, activeVehicles, staleOrOffline]
+      properties:
+        distanceKm: { type: number }
+        completedJobs: { type: integer }
+        lateJobs: { type: integer }
+        openAlerts: { type: integer }
+        maintenanceDue: { type: integer }
+        activeVehicles: { type: integer }
+        staleOrOffline: { type: integer }
+
+    AnalyticsHubFuelSummary:
+      type: object
+      required: [liters, costMad, idleLiters, idleCostMad, idleHours]
+      properties:
+        liters: { type: number }
+        costMad: { type: number }
+        idleLiters: { type: number }
+        idleCostMad: { type: number }
+        idleHours: { type: number }
+        anomalies: { type: integer }
+        idleDataQuality: { type: string }
+
+    AnalyticsHubMaintenanceSummary:
+      type: object
+      required: [partsMad, labourMad, totalMad, workOrderCount]
+      properties:
+        partsMad: { type: number }
+        labourMad: { type: number }
+        totalMad: { type: number }
+        workOrderCount: { type: integer }
+
+    AnalyticsHubReliabilitySummary:
+      type: object
+      required: [totalVehicles, staleOrOffline]
+      properties:
+        totalVehicles: { type: integer }
+        staleOrOffline: { type: integer }
+        openSupportTickets: { type: integer }
 
     AssignPreview:
       type: object

@@ -124,6 +124,8 @@ func (h *Handler) previewReportSchedule(w http.ResponseWriter, r *http.Request) 
 		Locale   string `json:"locale"`
 		Cadence  string `json:"cadence"`
 		Template string `json:"template"`
+		From     string `json:"from"`
+		To       string `json:"to"`
 	}
 	if r.ContentLength > 0 {
 		if err := httpx.DecodeJSON(r, &in); err != nil {
@@ -143,7 +145,28 @@ func (h *Handler) previewReportSchedule(w http.ResponseWriter, r *http.Request) 
 	if cadence != reports.CadenceDaily && cadence != reports.CadenceMonthly {
 		cadence = reports.CadenceWeekly
 	}
-	subject, htmlBody, err := h.deps.Reports.Preview(r.Context(), tid, locale, cadence, in.Template)
+	var periodFrom, periodTo time.Time
+	if v := strings.TrimSpace(in.From); v != "" {
+		periodFrom, err = time.Parse(time.RFC3339, v)
+		if err != nil {
+			httpx.WriteError(w, apperr.Validation("invalid from", apperr.FieldIssue{Field: "from", Issue: "RFC3339 required"}))
+			return
+		}
+	}
+	if v := strings.TrimSpace(in.To); v != "" {
+		periodTo, err = time.Parse(time.RFC3339, v)
+		if err != nil {
+			httpx.WriteError(w, apperr.Validation("invalid to", apperr.FieldIssue{Field: "to", Issue: "RFC3339 required"}))
+			return
+		}
+	}
+	if !periodFrom.IsZero() && periodTo.IsZero() || periodFrom.IsZero() && !periodTo.IsZero() {
+		httpx.WriteError(w, apperr.Validation("period incomplete", apperr.FieldIssue{Field: "from", Issue: "from and to required together"}))
+		return
+	}
+	subject, htmlBody, err := h.deps.Reports.Preview(r.Context(), tid, reports.PreviewRequest{
+		Locale: locale, Cadence: cadence, Template: in.Template, From: periodFrom, To: periodTo,
+	})
 	if err != nil {
 		httpx.WriteError(w, err)
 		return
