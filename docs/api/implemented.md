@@ -114,6 +114,10 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | POST | `/compliance/filings/{id}/submit` | implemented | Manual mark submitted + optional `externalRef` |
 | POST | `/compliance/filings/{id}/archive` | implemented | |
 | GET | `/compliance/filings/{id}/download` | implemented | Streams package artifact |
+| GET | `/compliance/workspace/summary` | implemented | COMP-11 audit dashboard; entitlement `driver_compliance` |
+| GET | `/compliance/workspace/expiring` | implemented | Expiring-doc rollup by branch; `?days=` `?branchId=` |
+| GET | `/compliance/workspace/drivers/{id}/qualification-file` | implemented | Driver qualification file assembly |
+| GET | `/compliance/workspace/inspection-readiness` | implemented | Inspection readiness checklist; optional `?vehicleId=` |
 | GET/POST | `/webhooks` | implemented | |
 | GET/PATCH/DELETE | `/webhooks/{id}` | implemented | |
 | GET | `/webhooks/{id}/deliveries` | implemented | Delivery attempts; worker POSTs pending rows |

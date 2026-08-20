@@ -333,14 +333,14 @@ flowchart LR
 
 | Field | Value |
 |-------|-------|
-| **Missing today** | Audit dashboard, driver qualification file, inspection readiness checklist, expiring-doc rollup by branch |
+| **Missing today** | ~~Audit dashboard, driver qualification file, inspection readiness checklist, expiring-doc rollup by branch~~ **done** — see [compliance-workspace-lite.md](features/compliance-workspace-lite.md) |
 | **Why it matters** | Table stakes outside full ELD |
 | **Competitor pressure** | High |
 | **Type** | Medium build |
 | **Complexity** | High |
 | **Repos** | `ostoul-api`, `ostoul-web` |
 | **Dependencies** | [compliance-filing-workflow.md](features/compliance-filing-workflow.md), [driver-profile-docs.md](features/driver-profile-docs.md), reports |
-| **Timing** | Next |
+| **Timing** | ~~Next~~ **done** |
 
 ### W2-05 Enterprise governance depth
 
@@ -608,7 +608,7 @@ Each row: **missing → commercial why → pressure → type → complexity → 
 | COMP-10 | 2 | P1 | Dispatch intel v2 | **done** — [dispatch-intel-v2.md](features/dispatch-intel-v2.md) | Better ETA + restrictions | L |
 | COMP-10b | 2 | P1 | ↳ Job editor + multi-stop UX | **done** — [job-editor-multistop.md](features/job-editor-multistop.md) | Unlock multi-stop dispatch | M |
 | COMP-10c | 2 | P1 | ↳ Job template multi-stop editor | **done** — [job-template-editor.md](features/job-template-editor.md) | Align templates with job editor | S |
-| COMP-11 | 2 | P1 | Compliance workspace lite | Partial | Audit-ready | L |
+| COMP-11 | 2 | P1 | Compliance workspace lite | **done** — [compliance-workspace-lite.md](features/compliance-workspace-lite.md) | Audit-ready | L |
 | COMP-12 | 2 | P1 | Enterprise governance | Partial | Enterprise deals | M |
 | COMP-13 | 2 | P2 | Portal + proof polish | Partial | Customer-visible value | M |
 | COMP-14 | 2 | P2 | Hardware lifecycle analytics | Partial | Field-ops differentiator | M |
@@ -633,7 +633,7 @@ Each row: **missing → commercial why → pressure → type → complexity → 
 7. ~~Extend safety scoring into coaching program (COMP-07)~~ **done**
 8. ~~Add diagnostic-driven maintenance triage (COMP-08)~~ **done**
 9. ~~Fuel fraud / spend heuristics on import (COMP-09)~~ **done**
-10. ~~Improve dispatch intelligence + routing provider strategy (COMP-10)~~ **done** / ~~job editor + multi-stop UX (COMP-10b)~~ **done** / ~~template multi-stop editor (COMP-10c)~~ **done** / compliance workspace lite (COMP-11)
+10. ~~Improve dispatch intelligence + routing provider strategy (COMP-10)~~ **done** / ~~job editor + multi-stop UX (COMP-10b)~~ **done** / ~~template multi-stop editor (COMP-10c)~~ **done** / ~~compliance workspace lite (COMP-11)~~ **done**
 
 ### Top 5 quickest wins
 

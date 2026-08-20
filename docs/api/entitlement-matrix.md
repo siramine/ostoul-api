@@ -47,7 +47,7 @@ Locked default **D12:** enforce sold add-ons **and** core `fleet` / `alerts` / `
 | `branches` | `/branches*`, `/me/branches` | `requireBranches` |
 | `custom_roles` | `/roles*`, `/permissions` | `requireCustomRoles` |
 | `maintenance_depth` | `/maintenance/vendors|templates|hour-schedules|pm-due|fault-triage|…`, compliance doc-types/reminders | `requireMaintenanceDepth` |
-| `driver_compliance` | driver documents/training/incidents, reminder-settings | `requireDriverCompliance` |
+| `driver_compliance` | driver documents/training/incidents, reminder-settings, `/compliance/workspace/*` | `requireDriverCompliance` |
 | `dispatch_ops` | `/dispatch/templates|schedules|failure-reasons`, `/dispatch/jobs/import` | `requireDispatchOps` |
 | `hardware_catalog` | device create/update when `catalogDepth` | conditional `requireEntitlement` |
 | `org_branding` | org logo / branding patch | `requireEntitlement` |

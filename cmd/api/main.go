@@ -23,6 +23,7 @@ import (
 	otaworker "github.com/ostoul/ostoul-api/internal/catalog/worker"
 	coldchainpg "github.com/ostoul/ostoul-api/internal/coldchain/postgres"
 	compliancefilingpg "github.com/ostoul/ostoul-api/internal/compliancefiling/postgres"
+	complianceworkspacepg "github.com/ostoul/ostoul-api/internal/complianceworkspace/postgres"
 	constructionpg "github.com/ostoul/ostoul-api/internal/construction/postgres"
 	"github.com/ostoul/ostoul-api/internal/devices"
 	devicespg "github.com/ostoul/ostoul-api/internal/devices/postgres"
@@ -327,6 +328,7 @@ func main() {
 			Exports:  exportRepo,
 			Renderer: &exportspg.Renderer{Pool: pool},
 		}
+		complianceWorkspaceSvc := &complianceworkspacepg.Service{Pool: pool}
 		savedViewsSvc := &savedviewspg.Service{Pool: pool}
 		retentionSvc := &retentionpg.Service{Pool: pool}
 		if smtp, ok := notifySender.Email.(*smtpmail.Sender); ok {
@@ -373,6 +375,7 @@ func main() {
 			DriverCompliance:      driverComplianceSvc,
 			DriverSafety:          driverSafetySvc,
 			ComplianceFilings:     complianceFilingsSvc,
+			ComplianceWorkspace:   complianceWorkspaceSvc,
 			DispatchOps:           dispatchOpsSvc,
 			SavedViews:            savedViewsSvc,
 			Retention:             retentionSvc,

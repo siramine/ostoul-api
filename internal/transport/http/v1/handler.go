@@ -17,6 +17,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/catalog"
 	"github.com/ostoul/ostoul-api/internal/coldchain"
 	"github.com/ostoul/ostoul-api/internal/compliancefiling"
+	"github.com/ostoul/ostoul-api/internal/complianceworkspace"
 	"github.com/ostoul/ostoul-api/internal/construction"
 	"github.com/ostoul/ostoul-api/internal/devices"
 	"github.com/ostoul/ostoul-api/internal/dispatch"
@@ -116,8 +117,9 @@ type Dependencies struct {
 	Branches           branches.Service
 	Roles              roles.Service
 	Maintenance        maintenance.Service
-	DriverCompliance   drivercompliance.Service
-	ComplianceFilings  compliancefiling.Service
+	DriverCompliance     drivercompliance.Service
+	ComplianceFilings    compliancefiling.Service
+	ComplianceWorkspace  complianceworkspace.Service
 	DriverSafety       driversafety.Service
 	DispatchOps        dispatchops.Service
 	SavedViews         savedviews.Service
@@ -817,6 +819,10 @@ func (h *Handler) routes() {
 	h.mux.Handle("POST /api/v1/compliance/filings/{id}/submit", h.withWrite(h.submitComplianceFiling))
 	h.mux.Handle("POST /api/v1/compliance/filings/{id}/archive", h.withWrite(h.archiveComplianceFiling))
 	h.mux.Handle("GET /api/v1/compliance/filings/{id}/download", h.withAuth(h.downloadComplianceFiling))
+	h.mux.Handle("GET /api/v1/compliance/workspace/summary", h.withAuth(h.complianceWorkspaceSummary))
+	h.mux.Handle("GET /api/v1/compliance/workspace/expiring", h.withAuth(h.complianceWorkspaceExpiring))
+	h.mux.Handle("GET /api/v1/compliance/workspace/drivers/{id}/qualification-file", h.withAuth(h.complianceWorkspaceDQF))
+	h.mux.Handle("GET /api/v1/compliance/workspace/inspection-readiness", h.withAuth(h.complianceWorkspaceInspectionReadiness))
 
 	h.mux.Handle("GET /api/v1/integrations/hub/summary", h.withAuth(h.integrationHubSummary))
 	h.mux.Handle("GET /api/v1/integrations/api-key-templates", h.withAuth(h.integrationApiKeyTemplates))

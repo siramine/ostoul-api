@@ -3439,6 +3439,97 @@ paths:
         '404':
           description: Artifact not ready
 
+  /compliance/workspace/summary:
+    get:
+      operationId: getComplianceWorkspaceSummary
+      tags: [Compliance]
+      summary: Compliance audit dashboard summary (COMP-11)
+      description: |
+        Read-model counts for expired/expiring docs, licences, training, OOS DVIR,
+        filings by status, missing driver qualifications, and inspection readiness.
+        Entitlement `driver_compliance`. Not an enterprise activity audit log.
+      responses:
+        '200':
+          description: Workspace summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplianceWorkspaceSummary'
+        '403':
+          description: plan_required when driver_compliance missing
+
+  /compliance/workspace/expiring:
+    get:
+      operationId: listComplianceWorkspaceExpiring
+      tags: [Compliance]
+      summary: Expiring documents rollup by branch
+      parameters:
+        - name: days
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 365
+          description: Lookahead window (default reminder daysBefore or 30)
+        - name: branchId
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Branch rollup
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplianceExpiringRollup'
+        '403':
+          description: plan_required
+
+  /compliance/workspace/drivers/{id}/qualification-file:
+    get:
+      operationId: getDriverQualificationFile
+      tags: [Compliance]
+      summary: Assemble driver qualification file (DQF)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: DQF
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DriverQualificationFile'
+        '403':
+          description: plan_required
+        '404':
+          description: Driver not found
+
+  /compliance/workspace/inspection-readiness:
+    get:
+      operationId: getComplianceInspectionReadiness
+      tags: [Compliance]
+      summary: Inspection readiness checklist
+      parameters:
+        - name: vehicleId
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Checklist result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InspectionReadinessResult'
+        '403':
+          description: plan_required
+        '404':
+          description: Vehicle not found when vehicleId set
+
   /compliance/documents:
     get:
       operationId: listComplianceDocuments
@@ -12496,6 +12587,168 @@ components:
           type: string
         notes:
           type: string
+
+    ComplianceWorkspaceSummary:
+      type: object
+      required: [asOf, windowDays, documents, licences, training, dvir, filings, drivers, readiness, topIssues]
+      properties:
+        asOf:
+          type: string
+          format: date-time
+        windowDays:
+          type: integer
+        documents:
+          type: object
+          properties:
+            expired: { type: integer }
+            expiringSoon: { type: integer }
+            unverified: { type: integer }
+        licences:
+          type: object
+          properties:
+            expired: { type: integer }
+            expiringSoon: { type: integer }
+        training:
+          type: object
+          properties:
+            expired: { type: integer }
+            expiringSoon: { type: integer }
+        dvir:
+          type: object
+          properties:
+            openOos: { type: integer }
+        filings:
+          type: object
+          properties:
+            draft: { type: integer }
+            packaged: { type: integer }
+            submitted: { type: integer }
+            archived: { type: integer }
+        drivers:
+          type: object
+          properties:
+            missingQualification: { type: integer }
+        readiness:
+          $ref: '#/components/schemas/ComplianceReadinessBucket'
+        topIssues:
+          type: array
+          items:
+            $ref: '#/components/schemas/ComplianceWorkspaceIssue'
+
+    ComplianceWorkspaceIssue:
+      type: object
+      required: [kind, severity, label]
+      properties:
+        kind: { type: string }
+        severity: { type: string, enum: [critical, high, medium, low] }
+        entityType: { type: string }
+        entityId: { type: string }
+        label: { type: string }
+        detail: { type: string }
+
+    ComplianceReadinessBucket:
+      type: object
+      properties:
+        ready: { type: integer }
+        notReady: { type: integer }
+        unknown: { type: integer }
+
+    ComplianceExpiringRollup:
+      type: object
+      required: [days, asOf, branches]
+      properties:
+        days: { type: integer }
+        asOf: { type: string, format: date-time }
+        branches:
+          type: array
+          items:
+            type: object
+            required: [branchId, branchName, expired, expiringSoon, items]
+            properties:
+              branchId: { type: string }
+              branchName: { type: string }
+              expired: { type: integer }
+              expiringSoon: { type: integer }
+              items:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ComplianceExpiringItem'
+
+    ComplianceExpiringItem:
+      type: object
+      required: [source, id, entityType, entityId, entityLabel, label, expiry, status]
+      properties:
+        source: { type: string, enum: [compliance_doc, driver_document, licence, training] }
+        id: { type: string }
+        entityType: { type: string }
+        entityId: { type: string }
+        entityLabel: { type: string }
+        label: { type: string }
+        expiry: { type: string }
+        status: { type: string, enum: [expired, expiring_soon] }
+        branchId: { type: string }
+
+    DriverQualificationFile:
+      type: object
+      required: [driverId, tenantId, name, status, licence, documents, training, incidents, completeness, asOf]
+      properties:
+        driverId: { type: string }
+        tenantId: { type: string }
+        name: { type: string }
+        status: { type: string }
+        employmentStatus: { type: string }
+        employeeId: { type: string }
+        email: { type: string }
+        phone: { type: string }
+        branchId: { type: string }
+        branchName: { type: string }
+        licence:
+          type: object
+          properties:
+            class: { type: string }
+            number: { type: string }
+            expiry: { type: string }
+            status: { type: string }
+        documents: { type: array, items: { type: object } }
+        training: { type: array, items: { type: object } }
+        incidents: { type: array, items: { type: object } }
+        completeness:
+          type: object
+          properties:
+            hasLicenceExpiry: { type: boolean }
+            documentCount: { type: integer }
+            trainingCount: { type: integer }
+            openIncidents: { type: integer }
+            score: { type: integer }
+        asOf: { type: string, format: date-time }
+
+    InspectionReadinessResult:
+      type: object
+      required: [asOf, summary, vehicles]
+      properties:
+        asOf: { type: string, format: date-time }
+        summary:
+          $ref: '#/components/schemas/ComplianceReadinessBucket'
+        vehicles:
+          type: array
+          items:
+            type: object
+            required: [vehicleId, plate, status, items]
+            properties:
+              vehicleId: { type: string }
+              plate: { type: string }
+              branchId: { type: string }
+              status: { type: string, enum: [ready, not_ready, unknown] }
+              items:
+                type: array
+                items:
+                  type: object
+                  required: [id, pass]
+                  properties:
+                    id: { type: string, enum: [required_docs, docs_verified, no_oos_dvir, driver_licence] }
+                    pass: { type: boolean }
+                    unknown: { type: boolean }
+                    detail: { type: string }
 
     ComplianceDocument:
       type: object
