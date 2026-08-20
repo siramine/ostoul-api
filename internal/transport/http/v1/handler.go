@@ -31,6 +31,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/fuelanalytics"
 	"github.com/ostoul/ostoul-api/internal/gdpr"
 	"github.com/ostoul/ostoul-api/internal/geofences"
+	"github.com/ostoul/ostoul-api/internal/governance"
 	"github.com/ostoul/ostoul-api/internal/immobilize"
 	"github.com/ostoul/ostoul-api/internal/ingestion"
 	"github.com/ostoul/ostoul-api/internal/installations"
@@ -124,6 +125,7 @@ type Dependencies struct {
 	DispatchOps        dispatchops.Service
 	SavedViews         savedviews.Service
 	Retention          retention.Service
+	Governance         governance.Service
 	LocaleStore        LocaleStore
 	PublicTrackLimiter ratelimit.KeyLimiter
 	AuthLoginLimiter   ratelimit.KeyLimiter
@@ -867,6 +869,12 @@ func (h *Handler) routes() {
 
 	h.mux.Handle("GET /api/v1/audit", h.withAdmin(h.listAudit))
 
+	h.mux.Handle("GET /api/v1/governance/break-glass", h.withAdmin(h.listBreakGlass))
+	h.mux.Handle("POST /api/v1/governance/break-glass", h.withAdmin(h.createBreakGlass))
+	h.mux.Handle("GET /api/v1/governance/break-glass/{id}", h.withAdmin(h.getBreakGlass))
+	h.mux.Handle("POST /api/v1/governance/break-glass/{id}/revoke", h.withAdmin(h.revokeBreakGlass))
+	h.mux.Handle("GET /api/v1/governance/trust-summary", h.withAdmin(h.governanceTrustSummary))
+
 	h.mux.Handle("GET /api/v1/notifications", h.withAuth(h.listNotifications))
 	h.mux.Handle("GET /api/v1/notifications/unread-count", h.withAuth(h.unreadNotificationCount))
 	h.mux.Handle("POST /api/v1/notifications/read-all", h.withAuth(h.markAllNotificationsRead))
@@ -961,30 +969,37 @@ func (h *Handler) withAdmin(next http.HandlerFunc) http.Handler {
 	return h.require(auth.PermAdmin, next)
 }
 
-// expandPrincipalRoles maps custom role ids onto synthetic built-ins for coarse RBAC.
+// expandPrincipalRoles maps custom role ids onto synthetic built-ins for coarse RBAC
+// and applies tenant-scoped break-glass elevation (COMP-12).
 func (h *Handler) expandPrincipalRoles(ctx context.Context, p auth.Principal) auth.Principal {
-	if h.deps.Roles == nil || len(p.Roles) == 0 {
-		return p
-	}
-	out := make([]string, 0, len(p.Roles)+1)
-	for _, role := range p.Roles {
-		nr := auth.NormalizeRole(role)
-		switch nr {
-		case auth.RoleAdmin, auth.RoleDispatcher, auth.RoleManager, auth.RoleViewer, auth.RoleDriver,
-			auth.RoleAPIKeyRead, auth.RoleAPIKeyWrite, auth.RoleAPIKeyAdmin:
-			out = append(out, nr)
-			continue
-		}
-		perms, err := h.deps.Roles.ResolvePermissions(ctx, p.TenantID, role)
-		if err != nil || len(perms) == 0 {
+	if h.deps.Roles != nil && len(p.Roles) > 0 {
+		out := make([]string, 0, len(p.Roles)+1)
+		for _, role := range p.Roles {
+			nr := auth.NormalizeRole(role)
+			switch nr {
+			case auth.RoleAdmin, auth.RoleDispatcher, auth.RoleManager, auth.RoleViewer, auth.RoleDriver,
+				auth.RoleAPIKeyRead, auth.RoleAPIKeyWrite, auth.RoleAPIKeyAdmin:
+				out = append(out, nr)
+				continue
+			}
+			perms, err := h.deps.Roles.ResolvePermissions(ctx, p.TenantID, role)
+			if err != nil || len(perms) == 0 {
+				out = append(out, role)
+				continue
+			}
+			out = append(out, expandCustomRoleForRBAC(perms)...)
+			// Keep original id so requireCapability can resolve fine-grained keys.
 			out = append(out, role)
-			continue
 		}
-		out = append(out, expandCustomRoleForRBAC(perms)...)
-		// Keep original id so requireCapability can resolve fine-grained keys.
-		out = append(out, role)
+		p.Roles = out
 	}
-	p.Roles = out
+	if h.deps.Governance != nil && p.UserID != "" && p.TenantID != "" {
+		if grant, ok, err := h.deps.Governance.ActiveGrantForUser(ctx, p.TenantID, p.UserID); err == nil && ok {
+			p.BreakGlassGrantID = grant.ID
+			// Prepend Admin so coarse PermAdmin/PermWrite succeed while elevated.
+			p.Roles = append([]string{auth.RoleAdmin}, p.Roles...)
+		}
+	}
 	return p
 }
 
@@ -2333,6 +2348,9 @@ func (h *Handler) createExport(w http.ResponseWriter, r *http.Request) {
 	if !h.requireEntitlement(w, r, billing.EntitlementExports) {
 		return
 	}
+	if !h.requireCapability(w, r, roles.PermExportsCreate) {
+		return
+	}
 	tid, err := tenant(r)
 	if err != nil {
 		httpx.WriteError(w, err)
@@ -2386,6 +2404,9 @@ func (h *Handler) getExport(w http.ResponseWriter, r *http.Request) {
 	if !h.requireEntitlement(w, r, billing.EntitlementExports) {
 		return
 	}
+	if !h.requireExportDownload(w, r) {
+		return
+	}
 	tid, err := tenant(r)
 	if err != nil {
 		httpx.WriteError(w, err)
@@ -2405,6 +2426,9 @@ func (h *Handler) getExport(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) downloadExport(w http.ResponseWriter, r *http.Request) {
 	if !h.requireEntitlement(w, r, billing.EntitlementExports) {
+		return
+	}
+	if !h.requireExportDownload(w, r) {
 		return
 	}
 	tid, err := tenant(r)

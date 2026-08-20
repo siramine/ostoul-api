@@ -181,9 +181,9 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | POST | `/sso/connections/{id}/scim-token` | implemented | Rotate SCIM bearer (secret once) |
 | GET/POST | `/scim/v2/Users` | implemented | SCIM Bearer `scim_…` |
 | GET/PUT/PATCH/DELETE | `/scim/v2/Users/{id}` | implemented | DELETE soft-deactivates |
-| POST | `/exports` | implemented | Queues `export_jobs` row |
-| GET | `/exports/{id}` | implemented | Status + downloadUrl when ready |
-| GET | `/exports/{id}/download` | implemented | Streams rendered CSV/JSON |
+| POST | `/exports` | implemented | Queues `export_jobs` row; capability `exports.create` (COMP-12) |
+| GET | `/exports/{id}` | implemented | Status + downloadUrl when ready; `exports.download` for custom roles |
+| GET | `/exports/{id}/download` | implemented | Streams rendered CSV/JSON; `exports.download` for custom roles |
 | GET | `/admin/dlq` | implemented | Admin-only; list `event_dlq` (`?status=&limit=`) |
 | POST | `/admin/dlq/{id}/replay` | implemented | Re-queue to outbox + clear idempotency |
 | GET | `/admin/dlq/{id}/discard` | implemented | Mark discarded |
@@ -431,18 +431,22 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET/POST | `/school/students/{id}/share-links` | implemented | Parent-without-app share links (create returns token once) |
 | POST | `/school/share-links/{id}/revoke` | implemented | Revoke share link |
 | GET | `/public/school/share/{token}` | implemented | Public privacy-safe live; rate-limited; anti-enumeration 404 |
-| GET/POST | `/immobilize/requests` | implemented | Entitlement `immobilize` (Enterprise); create → `pending_approval`; 409 `meta.reason=unsafe_to_immobilize` when speedKmh>0; 409 `device_not_capable` without `capImmobilize` |
+| GET/POST | `/immobilize/requests` | implemented | Entitlement `immobilize` (Enterprise); create → `pending_approval`; fine-grained `immobilize.request` (COMP-12); 409 `meta.reason=unsafe_to_immobilize` when speedKmh>0; 409 `device_not_capable` without `capImmobilize` |
 | GET | `/immobilize/requests/{id}` | implemented | |
-| POST | `/immobilize/requests/{id}/approve\|reject\|restore` | implemented | Approve re-checks speed gate; approve/restore dispatch live Traccar `engineStop`/`engineResume` via immobilize worker (R5); ack/timeout/fail → `immobilize.acked` / `immobilize.failed` + alert `immobilize_failed` |
-| GET/PATCH | `/immobilize/policy` | implemented | Two-person + school_allowed defaults |
+| POST | `/immobilize/requests/{id}/approve\|reject\|restore` | implemented | Approve/reject need `immobilize.approve`; restore needs `immobilize.restore` (built-in Admin only / custom keys); speed gate + live Traccar path (R5) |
+| GET/PATCH | `/immobilize/policy` | implemented | Two-person + school_allowed; patch needs `immobilize.policy` |
 | GET/POST | `/branches` | implemented | Entitlement `branches` (Enterprise); Admin write; optional WGS84 `lat`/`lng` depot coords |
 | GET/PATCH/DELETE | `/branches/{id}` | implemented | Patch may set `lat`/`lng` pair |
 | GET | `/branches/{id}/return-eta` | implemented | `?vehicleId=` → free-flow vehicle→depot ETA (`etaSource` osrm\|haversine, `freeFlow: true`); requires branch coords + live position |
 | GET/PUT | `/branches/{id}/members` | implemented | Replace membership set |
 | GET | `/me/branches` | implemented | Caller's branch ids |
-| GET | `/permissions` | implemented | Permission catalog; entitlement `custom_roles` |
+| GET | `/permissions` | implemented | Permission catalog (includes COMP-12 `exports.*` / `immobilize.*`); entitlement `custom_roles` |
 | GET/POST | `/roles` | implemented | Custom roles (Enterprise) |
 | GET/PATCH/DELETE | `/roles/{id}` | implemented | |
+| GET/POST | `/governance/break-glass` | implemented | Tenant-scoped elevation grants; Admin + `custom_roles` (COMP-12) |
+| GET | `/governance/break-glass/{id}` | implemented | |
+| POST | `/governance/break-glass/{id}/revoke` | implemented | End grant early |
+| GET | `/governance/trust-summary` | implemented | 24h trust counts (not platform SLO) |
 | GET/POST | `/maintenance/vendors` | implemented | Entitlement `maintenance_depth` (Pro+) |
 | PATCH/DELETE | `/maintenance/vendors/{id}` | implemented | |
 | GET/POST | `/maintenance/templates` | implemented | Recurring service templates (`intervalDays` / `intervalKm` / `intervalHours`) |

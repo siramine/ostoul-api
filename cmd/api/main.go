@@ -42,6 +42,7 @@ import (
 	gdprpg "github.com/ostoul/ostoul-api/internal/gdpr/postgres"
 	gdprworker "github.com/ostoul/ostoul-api/internal/gdpr/worker"
 	geopg "github.com/ostoul/ostoul-api/internal/geofences/postgres"
+	governancepg "github.com/ostoul/ostoul-api/internal/governance/postgres"
 	immobilizepg "github.com/ostoul/ostoul-api/internal/immobilize/postgres"
 	"github.com/ostoul/ostoul-api/internal/ingestion"
 	installationpg "github.com/ostoul/ostoul-api/internal/installations/postgres"
@@ -329,6 +330,7 @@ func main() {
 			Renderer: &exportspg.Renderer{Pool: pool},
 		}
 		complianceWorkspaceSvc := &complianceworkspacepg.Service{Pool: pool}
+		governanceSvc := &governancepg.Service{Pool: pool}
 		savedViewsSvc := &savedviewspg.Service{Pool: pool}
 		retentionSvc := &retentionpg.Service{Pool: pool}
 		if smtp, ok := notifySender.Email.(*smtpmail.Sender); ok {
@@ -376,6 +378,7 @@ func main() {
 			DriverSafety:          driverSafetySvc,
 			ComplianceFilings:     complianceFilingsSvc,
 			ComplianceWorkspace:   complianceWorkspaceSvc,
+			Governance:            governanceSvc,
 			DispatchOps:           dispatchOpsSvc,
 			SavedViews:            savedViewsSvc,
 			Retention:             retentionSvc,

@@ -422,9 +422,21 @@ func (h *Handler) deleteRole(w http.ResponseWriter, r *http.Request) {
 // requireCapability enforces fine-grained permission for custom roles on write surfaces.
 // Built-in roles that already pass withWrite continue; custom roles need the key.
 func (h *Handler) requireCapability(w http.ResponseWriter, r *http.Request, key string) bool {
+	if h.principalHasCapability(r, key) {
+		return true
+	}
+	if _, ok := auth.FromContext(r.Context()); !ok {
+		httpx.WriteError(w, apperr.Unauthorized(""))
+		return false
+	}
+	httpx.WriteError(w, apperr.Forbidden(""))
+	return false
+}
+
+// principalHasCapability is requireCapability without writing the response.
+func (h *Handler) principalHasCapability(r *http.Request, key string) bool {
 	p, ok := auth.FromContext(r.Context())
 	if !ok {
-		httpx.WriteError(w, apperr.Unauthorized(""))
 		return false
 	}
 	for _, role := range p.Roles {
@@ -433,34 +445,26 @@ func (h *Handler) requireCapability(w http.ResponseWriter, r *http.Request, key 
 		case auth.RoleAdmin, auth.RoleAPIKeyAdmin:
 			return true
 		case auth.RoleDispatcher, auth.RoleManager, auth.RoleAPIKeyWrite:
-			// Built-in writers: allow unless capability is admin-only.
-			if key == roles.PermUsersAdmin || key == roles.PermRolesAdmin || key == roles.PermBranchesAdmin {
-				httpx.WriteError(w, apperr.Forbidden(""))
+			if roles.AdminOnlyCapability(key) {
 				return false
 			}
 			return true
 		case auth.RoleViewer, auth.RoleDriver, auth.RoleAPIKeyRead:
-			httpx.WriteError(w, apperr.Forbidden(""))
 			return false
 		}
-		// Custom role id — resolve permissions when Roles service present.
 		if h.deps.Roles == nil {
-			httpx.WriteError(w, apperr.Forbidden(""))
 			return false
 		}
 		tid, err := tenant(r)
 		if err != nil {
-			httpx.WriteError(w, err)
 			return false
 		}
 		perms, err := h.deps.Roles.ResolvePermissions(r.Context(), tid, role)
 		if err != nil || !roles.Has(perms, key) {
-			httpx.WriteError(w, apperr.Forbidden(""))
 			return false
 		}
 		return true
 	}
-	httpx.WriteError(w, apperr.Forbidden(""))
 	return false
 }
 
@@ -471,14 +475,51 @@ func expandCustomRoleForRBAC(perms []string) []string {
 		return []string{auth.RoleAdmin}
 	}
 	for _, p := range perms {
-		if strings.HasSuffix(p, ".write") || p == roles.PermWorkOrdersApprove || p == roles.PermBranchesAdmin {
+		if roles.WriteEquivalentCapability(p) {
 			return []string{auth.RoleDispatcher}
 		}
 	}
 	for _, p := range perms {
-		if strings.HasSuffix(p, ".read") {
+		if strings.HasSuffix(p, ".read") || p == roles.PermExportsDownload {
 			return []string{auth.RoleViewer}
 		}
 	}
 	return []string{auth.RoleViewer}
+}
+
+// requireExportDownload allows built-in Viewer+ and custom roles with exports.download.
+func (h *Handler) requireExportDownload(w http.ResponseWriter, r *http.Request) bool {
+	p, ok := auth.FromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, apperr.Unauthorized(""))
+		return false
+	}
+	for _, role := range p.Roles {
+		nr := auth.NormalizeRole(role)
+		switch nr {
+		case auth.RoleAdmin, auth.RoleDispatcher, auth.RoleManager, auth.RoleViewer,
+			auth.RoleAPIKeyAdmin, auth.RoleAPIKeyWrite, auth.RoleAPIKeyRead:
+			return true
+		case auth.RoleDriver:
+			httpx.WriteError(w, apperr.Forbidden(""))
+			return false
+		}
+		if h.deps.Roles == nil {
+			httpx.WriteError(w, apperr.Forbidden(""))
+			return false
+		}
+		tid, err := tenant(r)
+		if err != nil {
+			httpx.WriteError(w, err)
+			return false
+		}
+		perms, err := h.deps.Roles.ResolvePermissions(r.Context(), tid, role)
+		if err != nil || !roles.Has(perms, roles.PermExportsDownload) {
+			httpx.WriteError(w, apperr.Forbidden(""))
+			return false
+		}
+		return true
+	}
+	httpx.WriteError(w, apperr.Forbidden(""))
+	return false
 }

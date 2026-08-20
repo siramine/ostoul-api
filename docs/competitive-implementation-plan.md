@@ -353,7 +353,7 @@ flowchart LR
 | **Complexity** | Medium |
 | **Repos** | `ostoul-api`, `ostoul-web`, [deploy.md](deploy.md) |
 | **Dependencies** | [identity-ent.md](features/identity-ent.md), audit, custom roles |
-| **Timing** | Next |
+| **Timing** | ~~Next~~ **done** |
 
 ### W2-06 Customer-facing portal polish
 
@@ -559,10 +559,10 @@ Each row: **missing → commercial why → pressure → type → complexity → 
 | Item | Missing | Pressure | Type | Complexity | Repos | Timing |
 |------|---------|----------|------|------------|-------|--------|
 | SSO / SCIM ops | **Implemented** — staging proof | Medium | Polish | Low | ops | Now |
-| Audit / governance | Audit exists; export governance thin | High | Medium build | Medium | api, web | Next |
+| Audit / governance | **done** — fine-grained export/immobilize + tenant break-glass + trust summary ([enterprise-governance-depth.md](features/enterprise-governance-depth.md)) | High | Medium build | Medium | api, web | ~~Next~~ **done** |
 | Multi-org / cross-tenant admin | Deferred by design | Low | Major epic | Very high | api | Defer |
-| Support / break-glass | Tickets exist; no impersonation | Medium | Medium build | Medium | api | Next |
-| Permission model | Custom roles exist; coarse in places | High | Medium build | Medium | api, web | Next |
+| Support / break-glass | **done** — tenant-scoped elevation (not cross-tenant impersonation) | Medium | Medium build | Medium | api, web | ~~Next~~ **done** |
+| Permission model | **done** — export/immobilize keys on custom roles | High | Medium build | Medium | api, web | ~~Next~~ **done** |
 | Deployment confidence | Staging A10/SLO open | High | Polish | Medium | ops | Now |
 
 ### 8.10 Customer-facing / commercial polish
@@ -609,7 +609,7 @@ Each row: **missing → commercial why → pressure → type → complexity → 
 | COMP-10b | 2 | P1 | ↳ Job editor + multi-stop UX | **done** — [job-editor-multistop.md](features/job-editor-multistop.md) | Unlock multi-stop dispatch | M |
 | COMP-10c | 2 | P1 | ↳ Job template multi-stop editor | **done** — [job-template-editor.md](features/job-template-editor.md) | Align templates with job editor | S |
 | COMP-11 | 2 | P1 | Compliance workspace lite | **done** — [compliance-workspace-lite.md](features/compliance-workspace-lite.md) | Audit-ready | L |
-| COMP-12 | 2 | P1 | Enterprise governance | Partial | Enterprise deals | M |
+| COMP-12 | 2 | P1 | Enterprise governance | **done** — [enterprise-governance-depth.md](features/enterprise-governance-depth.md) | Enterprise deals | M |
 | COMP-13 | 2 | P2 | Portal + proof polish | Partial | Customer-visible value | M |
 | COMP-14 | 2 | P2 | Hardware lifecycle analytics | Partial | Field-ops differentiator | M |
 | COMP-15 | 3 | P2 | Video safety phase 3a–3c | Missing | Competitive parity (partial) | XL |
@@ -633,7 +633,7 @@ Each row: **missing → commercial why → pressure → type → complexity → 
 7. ~~Extend safety scoring into coaching program (COMP-07)~~ **done**
 8. ~~Add diagnostic-driven maintenance triage (COMP-08)~~ **done**
 9. ~~Fuel fraud / spend heuristics on import (COMP-09)~~ **done**
-10. ~~Improve dispatch intelligence + routing provider strategy (COMP-10)~~ **done** / ~~job editor + multi-stop UX (COMP-10b)~~ **done** / ~~template multi-stop editor (COMP-10c)~~ **done** / ~~compliance workspace lite (COMP-11)~~ **done**
+10. ~~Improve dispatch intelligence + routing provider strategy (COMP-10)~~ **done** / ~~job editor + multi-stop UX (COMP-10b)~~ **done** / ~~template multi-stop editor (COMP-10c)~~ **done** / ~~compliance workspace lite (COMP-11)~~ **done** / ~~enterprise governance (COMP-12)~~ **done**
 
 ### Top 5 quickest wins
 
@@ -649,7 +649,7 @@ Each row: **missing → commercial why → pressure → type → complexity → 
 2. Fuel analytics + transaction matching (COMP-02)
 3. ~~Diagnostic maintenance intelligence (COMP-08)~~ **done**
 4. ~~Fuel fraud / spend heuristics (COMP-09)~~ **done**
-5. ~~Dispatch intelligence v2 (COMP-10)~~ **done** / enterprise governance (COMP-12)
+5. ~~Dispatch intelligence v2 (COMP-10)~~ **done** / ~~enterprise governance (COMP-12)~~ **done**
 
 ### Top 3 major bets
 

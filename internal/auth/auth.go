@@ -21,6 +21,8 @@ type Principal struct {
 	Name     string   `json:"name,omitempty"`
 	Roles    []string `json:"roles"`
 	DriverID string   `json:"driverId,omitempty"`
+	// BreakGlassGrantID is set when a tenant-scoped elevation grant is active (COMP-12).
+	BreakGlassGrantID string `json:"breakGlassGrantId,omitempty"`
 }
 
 type ctxKey struct{}

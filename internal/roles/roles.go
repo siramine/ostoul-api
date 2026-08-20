@@ -2,24 +2,32 @@ package roles
 
 import (
 	"context"
+	"strings"
 	"time"
 )
 
 // Fine-grained permission keys (catalog). Built-in roles map via auth.HasPermission.
 const (
-	PermVehiclesRead     = "vehicles.read"
-	PermVehiclesWrite    = "vehicles.write"
-	PermDriversRead      = "drivers.read"
-	PermDriversWrite     = "drivers.write"
-	PermJobsRead         = "jobs.read"
-	PermJobsWrite        = "jobs.write"
-	PermWorkOrdersRead   = "work_orders.read"
-	PermWorkOrdersWrite  = "work_orders.write"
+	PermVehiclesRead      = "vehicles.read"
+	PermVehiclesWrite     = "vehicles.write"
+	PermDriversRead       = "drivers.read"
+	PermDriversWrite      = "drivers.write"
+	PermJobsRead          = "jobs.read"
+	PermJobsWrite         = "jobs.write"
+	PermWorkOrdersRead    = "work_orders.read"
+	PermWorkOrdersWrite   = "work_orders.write"
 	PermWorkOrdersApprove = "work_orders.approve"
-	PermUsersAdmin       = "users.admin"
-	PermBranchesAdmin    = "branches.admin"
-	PermRolesAdmin       = "roles.admin"
-	PermCatalogWrite     = "catalog.write"
+	PermUsersAdmin        = "users.admin"
+	PermBranchesAdmin     = "branches.admin"
+	PermRolesAdmin        = "roles.admin"
+	PermCatalogWrite      = "catalog.write"
+	// COMP-12 enterprise governance depth.
+	PermExportsCreate       = "exports.create"
+	PermExportsDownload     = "exports.download"
+	PermImmobilizeRequest   = "immobilize.request"
+	PermImmobilizeApprove   = "immobilize.approve"
+	PermImmobilizeRestore   = "immobilize.restore"
+	PermImmobilizePolicy    = "immobilize.policy"
 )
 
 // Catalog is the stable permission list exposed to Admin UI.
@@ -35,9 +43,38 @@ func Catalog() []PermissionDef {
 		{Key: PermWorkOrdersWrite, Label: "Manage work orders", Group: "Maintenance"},
 		{Key: PermWorkOrdersApprove, Label: "Approve work orders", Group: "Maintenance"},
 		{Key: PermCatalogWrite, Label: "Manage catalog entities", Group: "Fleet"},
+		{Key: PermExportsCreate, Label: "Create data exports", Group: "Data"},
+		{Key: PermExportsDownload, Label: "Download export artifacts", Group: "Data"},
+		{Key: PermImmobilizeRequest, Label: "Request immobilize", Group: "Safety"},
+		{Key: PermImmobilizeApprove, Label: "Approve or reject immobilize", Group: "Safety"},
+		{Key: PermImmobilizeRestore, Label: "Restore mobility", Group: "Safety"},
+		{Key: PermImmobilizePolicy, Label: "Manage immobilize policy", Group: "Safety"},
 		{Key: PermUsersAdmin, Label: "Manage users", Group: "Admin"},
 		{Key: PermBranchesAdmin, Label: "Manage branches", Group: "Admin"},
 		{Key: PermRolesAdmin, Label: "Manage custom roles", Group: "Admin"},
+	}
+}
+
+// AdminOnlyCapability reports keys that built-in Dispatcher/Manager must not receive via requireCapability.
+func AdminOnlyCapability(key string) bool {
+	switch key {
+	case PermUsersAdmin, PermRolesAdmin, PermBranchesAdmin,
+		PermImmobilizeApprove, PermImmobilizeRestore, PermImmobilizePolicy:
+		return true
+	default:
+		return false
+	}
+}
+
+// WriteEquivalentCapability reports keys that expand a custom role to coarse write (Dispatcher).
+func WriteEquivalentCapability(key string) bool {
+	switch key {
+	case PermWorkOrdersApprove, PermBranchesAdmin,
+		PermExportsCreate, PermImmobilizeRequest,
+		PermImmobilizeApprove, PermImmobilizeRestore, PermImmobilizePolicy:
+		return true
+	default:
+		return strings.HasSuffix(key, ".write")
 	}
 }
 

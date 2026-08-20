@@ -8242,11 +8242,107 @@ paths:
       operationId: listPermissions
       tags: [Admin]
       summary: Permission catalog
-      description: Entitlement `custom_roles` (Enterprise).
+      description: |
+        Entitlement `custom_roles` (Enterprise). Includes COMP-12 keys:
+        `exports.create`, `exports.download`, `immobilize.request`,
+        `immobilize.approve`, `immobilize.restore`, `immobilize.policy`.
       x-ostoul-status: implemented
       responses:
         '200':
           description: Catalog
+
+  /governance/break-glass:
+    get:
+      operationId: listBreakGlassGrants
+      tags: [Admin]
+      summary: List tenant break-glass grants
+      description: Admin + entitlement `custom_roles`. Query `status=active|all`, `limit`.
+      x-ostoul-status: implemented
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [active, all] }
+        - name: limit
+          in: query
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Grants
+    post:
+      operationId: createBreakGlassGrant
+      tags: [Admin]
+      summary: Create time-boxed Admin elevation for an org member
+      description: Tenant-scoped only. Reason required; TTL default 60m, max 480m.
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [targetUserId, reason]
+              properties:
+                targetUserId: { type: string }
+                reason: { type: string }
+                ttlMinutes: { type: integer, minimum: 1, maximum: 480 }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BreakGlassGrant'
+
+  /governance/break-glass/{id}:
+    get:
+      operationId: getBreakGlassGrant
+      tags: [Admin]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Grant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BreakGlassGrant'
+
+  /governance/break-glass/{id}/revoke:
+    post:
+      operationId: revokeBreakGlassGrant
+      tags: [Admin]
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BreakGlassGrant'
+
+  /governance/trust-summary:
+    get:
+      operationId: getGovernanceTrustSummary
+      tags: [Admin]
+      summary: Lightweight trust counts (not platform SLO)
+      description: Admin + `custom_roles`. 24h export/immobilize/break-glass/audit counts.
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GovernanceTrustSummary'
 
   /roles:
     get:
@@ -15446,3 +15542,46 @@ components:
         permissions:
           type: array
           items: { type: string }
+
+    BreakGlassGrant:
+      type: object
+      required: [id, tenantId, targetUserId, grantedByUserId, reason, status, startsAt, expiresAt]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        targetUserId: { type: string }
+        targetEmail: { type: string }
+        grantedByUserId: { type: string }
+        reason: { type: string }
+        status: { type: string, enum: [active, revoked, expired] }
+        startsAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        revokedAt: { type: string, format: date-time }
+        revokedByUserId: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    GovernanceTrustSummary:
+      type: object
+      required: [asOf, honesty, breakGlass, exports, immobilize, audit]
+      properties:
+        asOf: { type: string, format: date-time }
+        honesty: { type: string }
+        breakGlass:
+          type: object
+          properties:
+            active: { type: integer }
+            createdLast24h: { type: integer }
+        exports:
+          type: object
+          properties:
+            createdLast24h: { type: integer }
+        immobilize:
+          type: object
+          properties:
+            requestedLast24h: { type: integer }
+            approvedLast24h: { type: integer }
+        audit:
+          type: object
+          properties:
+            mutationsLast24h: { type: integer }

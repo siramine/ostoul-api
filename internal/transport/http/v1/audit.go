@@ -49,6 +49,11 @@ func (h *Handler) recordAuditAs(r *http.Request, tenantID, actor, action, entity
 	if xf := r.Header.Get("X-Forwarded-For"); xf != "" {
 		ip = strings.TrimSpace(strings.Split(xf, ",")[0])
 	}
+	if p, ok := auth.FromContext(r.Context()); ok && p.BreakGlassGrantID != "" && entity != "" {
+		entity = entity + ";breakGlass=" + p.BreakGlassGrantID
+	} else if p, ok := auth.FromContext(r.Context()); ok && p.BreakGlassGrantID != "" {
+		entity = "breakGlass=" + p.BreakGlassGrantID
+	}
 	_, _ = ins.InsertAudit(r.Context(), tenantID, catalog.AuditEntry{
 		Actor:  actor,
 		Action: action,

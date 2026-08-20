@@ -9,6 +9,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/billing"
 	"github.com/ostoul/ostoul-api/internal/immobilize"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
+	"github.com/ostoul/ostoul-api/internal/roles"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 )
 
@@ -57,6 +58,9 @@ func (h *Handler) listImmobilizeRequests(w http.ResponseWriter, r *http.Request)
 
 func (h *Handler) createImmobilizeRequest(w http.ResponseWriter, r *http.Request) {
 	if !h.requireImmobilize(w, r) {
+		return
+	}
+	if !h.requireCapability(w, r, roles.PermImmobilizeRequest) {
 		return
 	}
 	tid, err := tenant(r)
@@ -111,6 +115,9 @@ func (h *Handler) approveImmobilizeRequest(w http.ResponseWriter, r *http.Reques
 	if !h.requireImmobilize(w, r) {
 		return
 	}
+	if !h.requireCapability(w, r, roles.PermImmobilizeApprove) {
+		return
+	}
 	tid, err := tenant(r)
 	if err != nil {
 		httpx.WriteError(w, err)
@@ -135,6 +142,9 @@ func (h *Handler) approveImmobilizeRequest(w http.ResponseWriter, r *http.Reques
 
 func (h *Handler) rejectImmobilizeRequest(w http.ResponseWriter, r *http.Request) {
 	if !h.requireImmobilize(w, r) {
+		return
+	}
+	if !h.requireCapability(w, r, roles.PermImmobilizeApprove) {
 		return
 	}
 	tid, err := tenant(r)
@@ -163,6 +173,9 @@ func (h *Handler) rejectImmobilizeRequest(w http.ResponseWriter, r *http.Request
 
 func (h *Handler) restoreImmobilizeRequest(w http.ResponseWriter, r *http.Request) {
 	if !h.requireImmobilize(w, r) {
+		return
+	}
+	if !h.requireCapability(w, r, roles.PermImmobilizeRestore) {
 		return
 	}
 	tid, err := tenant(r)
@@ -210,6 +223,9 @@ func (h *Handler) getImmobilizePolicy(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) patchImmobilizePolicy(w http.ResponseWriter, r *http.Request) {
 	if !h.requireImmobilize(w, r) {
+		return
+	}
+	if !h.requireCapability(w, r, roles.PermImmobilizePolicy) {
 		return
 	}
 	tid, err := tenant(r)

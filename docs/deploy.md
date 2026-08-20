@@ -562,6 +562,19 @@ Code gaps for multi-replica (shared rate limiter, job leases, force S3) are inve
 
 Incident starting points: API `/health` + `/ready`, ingest-http `/ready`, Kafka consumer lag metrics (`:2112`–`:2115`), Postgres disk, Traccar forward failures.
 
+### 13.0 Tenant governance (product-facing)
+
+Enterprise tenants with `custom_roles` can manage least-privilege and audited emergency access in ostoul-web **Administration → Governance** (see [enterprise-governance-depth.md](features/enterprise-governance-depth.md)):
+
+| Topic | Operator action |
+|-------|-----------------|
+| Fine-grained export / immobilize | Assign `exports.create` / `exports.download` and `immobilize.request` / `.approve` / `.restore` / `.policy` on custom roles (`GET /permissions`) |
+| Support break-glass | Admin grants time-boxed Admin-equivalent elevation to an **org member** (`POST /governance/break-glass`); reason + TTL required; revoke early; audit `governance.break_glass.*` and elevated mutations tagged `breakGlass=` |
+| Trust summary | `GET /governance/trust-summary` — 24h export / immobilize / break-glass / audit counts only (**not** Kafka lag or platform SLO) |
+| Review trail | Administration → Audit Log |
+
+**Out of scope here:** Ostoul staff cross-tenant impersonation (Deferred), staging VPS evidence (COMP-05b), Prometheus/Grafana product UI.
+
 ### 13.1 Prometheus scrape + alert stubs (go-live §8)
 
 Metrics stay on the **private** Docker network (`OSTOUL_METRICS_ADDR`):

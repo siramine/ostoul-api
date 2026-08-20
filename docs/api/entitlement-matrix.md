@@ -45,7 +45,7 @@ Locked default **D12:** enforce sold add-ons **and** core `fleet` / `alerts` / `
 | `warranty` | `/warranties`, `/rma` | `requireWarranty` |
 | `support` | `/support/tickets*` | `requireSupport` |
 | `branches` | `/branches*`, `/me/branches` | `requireBranches` |
-| `custom_roles` | `/roles*`, `/permissions` | `requireCustomRoles` |
+| `custom_roles` | `/roles*`, `/permissions`, `/governance/*` | `requireCustomRoles` / `requireGovernance` |
 | `maintenance_depth` | `/maintenance/vendors|templates|hour-schedules|pm-due|fault-triage|…`, compliance doc-types/reminders | `requireMaintenanceDepth` |
 | `driver_compliance` | driver documents/training/incidents, reminder-settings, `/compliance/workspace/*` | `requireDriverCompliance` |
 | `dispatch_ops` | `/dispatch/templates|schedules|failure-reasons`, `/dispatch/jobs/import` | `requireDispatchOps` |

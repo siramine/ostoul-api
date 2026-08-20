@@ -69,6 +69,7 @@ var EntitlementPathGates = []EntitlementPathGate{
 	{Prefix: "/api/v1/support/tickets", Entitlement: billing.EntitlementSupport, ProbePath: "/api/v1/support/tickets"},
 	{Prefix: "/api/v1/branches", Entitlement: billing.EntitlementBranches, ProbePath: "/api/v1/branches"},
 	{Prefix: "/api/v1/roles", Entitlement: billing.EntitlementCustomRoles, ProbePath: "/api/v1/roles"},
+	{Prefix: "/api/v1/governance", Entitlement: billing.EntitlementCustomRoles, ProbePath: "/api/v1/governance/trust-summary"},
 	{Prefix: "/api/v1/maintenance/vendors", Entitlement: billing.EntitlementMaintenanceDepth, ProbePath: "/api/v1/maintenance/vendors"},
 	{Prefix: "/api/v1/maintenance/pm-due", Entitlement: billing.EntitlementMaintenanceDepth, ProbePath: "/api/v1/maintenance/pm-due"},
 	{Prefix: "/api/v1/maintenance/fault-triage", Entitlement: billing.EntitlementMaintenanceDepth, ProbePath: "/api/v1/maintenance/fault-triage"},

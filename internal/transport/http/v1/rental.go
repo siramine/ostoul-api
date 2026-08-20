@@ -12,6 +12,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/immobilize"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
 	"github.com/ostoul/ostoul-api/internal/rental"
+	"github.com/ostoul/ostoul-api/internal/roles"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 )
 
@@ -1337,6 +1338,10 @@ func (h *Handler) tryLinkStolenImmobilizeWithReason(r *http.Request, tid, actor 
 			item.ImmobilizeSkippedReason = "immobilize_entitlement_required"
 			return item
 		}
+	}
+	if !h.principalHasCapability(r, roles.PermImmobilizeRequest) {
+		item.ImmobilizeSkippedReason = "immobilize_permission_required"
+		return item
 	}
 	if item.VehicleID == "" {
 		item.ImmobilizeSkippedReason = "vehicle_required"
