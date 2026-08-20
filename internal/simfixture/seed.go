@@ -17,8 +17,8 @@ const (
 	passHash = bootstrap.DevPasswordHash
 )
 
-// SeedWorld inserts Atlas world fixtures only (no in-progress jobs/runs/excursions).
-// Operational day state is earned later via HTTP + Traccar telemetry (simday).
+// SeedWorld inserts Atlas world fixtures for local/dev browse + product-guide screenshots.
+// Trips stay usage-generated (simulate/simday telemetry). Operational day packs remain optional via simday.
 func SeedWorld(ctx context.Context, tx pgx.Tx) error {
 	const tenant = TenantID
 	now := time.Now().UTC()
@@ -193,11 +193,18 @@ func SeedWorld(ctx context.Context, tx pgx.Tx) error {
 
 	vehicleCount := SeedCount()
 	for i := 7; i <= vehicleCount; i++ {
+		name := seedDriverName(i)
+		emp := fmt.Sprintf("EMP-%04d", 1000+i)
+		email := fmt.Sprintf("driver%d@atlas-transport.ma", i)
 		if err := must(`
-			INSERT INTO drivers (id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip, branch_id)
-			VALUES ($1,$2,$3,'on-duty','',$4,'valid',$5,'—',$6)`,
-			fmt.Sprintf("seed_drv_%d", i), tenant, fmt.Sprintf("Driver %d", i),
-			fmt.Sprintf("+2126%08d", 10000000+i), 70+(i%25), brCasa); err != nil {
+			INSERT INTO drivers (id, tenant_id, name, status, vehicle_plate, phone, license, safety, last_trip, branch_id,
+				employee_id, employment_status, email, license_class, license_number, license_expiry, hire_date)
+			VALUES ($1,$2,$3,'on-duty','',$4,'valid',$5,'—',$6,
+				$7,'active',$8,'B',$9,'2028-06-30',$10)`,
+			fmt.Sprintf("seed_drv_%d", i), tenant, name,
+			fmt.Sprintf("+2126%08d", 10000000+i), 70+(i%25), brCasa,
+			emp, email, fmt.Sprintf("MA-B-%06d", 500000+i),
+			fmt.Sprintf("%d-%02d-15", 2018+(i%5), 1+(i%12))); err != nil {
 			return err
 		}
 	}
@@ -428,6 +435,9 @@ func SeedWorld(ctx context.Context, tx pgx.Tx) error {
 		return err
 	}
 	if err := seedExpandedFixtures(must, tenant, now, plate); err != nil {
+		return err
+	}
+	if err := seedGuideFixtures(must, tenant, now, plate); err != nil {
 		return err
 	}
 

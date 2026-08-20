@@ -239,13 +239,13 @@ func PublicSignup(ctx context.Context, pool *pgxpool.Pool, opts Options) (Result
 func EnsureDevSeedLogins(ctx context.Context, tx pgx.Tx) error {
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO tenants (id, name, plan) VALUES ($1,$2,'enterprise')
-		ON CONFLICT (id) DO NOTHING`, DevTenantID, DevTenantName); err != nil {
+		ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, plan='enterprise'`, DevTenantID, DevTenantName); err != nil {
 		return fmt.Errorf("tenant: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO subscriptions (tenant_id, plan, status, updated_at)
 		VALUES ($1,'enterprise','active',now())
-		ON CONFLICT (tenant_id) DO NOTHING`, DevTenantID); err != nil {
+		ON CONFLICT (tenant_id) DO UPDATE SET plan='enterprise', status='active', updated_at=now()`, DevTenantID); err != nil {
 		return fmt.Errorf("subscription: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
@@ -261,7 +261,7 @@ func EnsureDevSeedLogins(ctx context.Context, tx pgx.Tx) error {
 	users := []row{
 		{DevDispatcherID, DevDispatcherMail, "Amine Kaabouch", auth.RoleDispatcher},
 		{DevViewerID, DevViewerMail, "Younes Benali", auth.RoleViewer},
-		{DevAdminID, DevAdminMail, "Ostoul Admin", auth.RoleAdmin},
+		{DevAdminID, DevAdminMail, "Noura Alaoui", auth.RoleAdmin},
 	}
 	for _, u := range users {
 		if _, err := tx.Exec(ctx, `

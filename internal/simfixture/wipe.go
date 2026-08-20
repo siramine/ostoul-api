@@ -27,6 +27,8 @@ func Wipe(ctx context.Context, tx pgx.Tx) error {
 		`DELETE FROM construction_hour_ledger WHERE tenant_id = 'org_atlas' OR id LIKE 'seed_%'`,
 		`DELETE FROM construction_worksites WHERE tenant_id = 'org_atlas' OR id LIKE 'seed_%'`,
 		`DELETE FROM construction_assets WHERE tenant_id = 'org_atlas' OR vehicle_id LIKE 'seed_%'`,
+		`DELETE FROM break_glass_grants WHERE tenant_id = 'org_atlas' OR id LIKE 'seed_%'`,
+		`DELETE FROM event_dlq WHERE tenant_id = 'org_atlas' OR id LIKE 'seed_%'`,
 		`DELETE FROM maintenance_hour_schedules WHERE tenant_id = 'org_atlas' OR id LIKE 'seed_%'`,
 		`DELETE FROM tracking_link_views WHERE tenant_id = 'org_atlas' OR link_id LIKE 'seed_%'`,
 		`DELETE FROM tracking_links WHERE tenant_id = 'org_atlas' OR id LIKE 'seed_%'`,
