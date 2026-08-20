@@ -276,6 +276,12 @@ func (s *isolatingMaintenance) ListVehicleServiceHistory(context.Context, string
 func (s *isolatingMaintenance) MonthlyCostRollup(context.Context, string, time.Time, time.Time) (maintenance.CostMonthlyRollup, error) {
 	return maintenance.CostMonthlyRollup{}, nil
 }
+func (s *isolatingMaintenance) ListFaultTriage(context.Context, string, maintenance.FaultTriageFilter) (maintenance.FaultTriageResult, error) {
+	return maintenance.FaultTriageResult{Summary: maintenance.FaultTriageSummary{ByRisk: map[string]int{}}, Items: []maintenance.FaultTriageItem{}}, nil
+}
+func (s *isolatingMaintenance) CreateFaultWorkOrder(context.Context, string, maintenance.CreateFaultWorkOrderInput) (maintenance.FaultWorkOrderResult, error) {
+	return maintenance.FaultWorkOrderResult{}, nil
+}
 
 func TestWave2EntitlementAndIsolation(t *testing.T) {
 	jwt := auth.NewJWTManager("wave2-secret", time.Hour)

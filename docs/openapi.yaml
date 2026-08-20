@@ -8247,6 +8247,82 @@ paths:
         '200':
           description: PM due items and summary
 
+  /maintenance/fault-triage:
+    get:
+      operationId: listMaintenanceFaultTriage
+      tags: [Maintenance]
+      summary: Diagnostic fault-code triage board
+      description: |
+        COMP-08. Active OBD/CAN fault codes from vehicle_current_state with deterministic
+        risk, recommended work-order shape, and open WO linkage. Requires entitlement
+        `maintenance_depth`.
+      x-ostoul-status: implemented
+      parameters:
+        - name: risk
+          in: query
+          schema: { type: string, enum: [critical, high, medium, low] }
+        - name: linked
+          in: query
+          description: Filter by open work-order linkage
+          schema: { type: string, enum: [any, open, none], default: any }
+        - name: vehicleId
+          in: query
+          schema: { type: string }
+        - name: q
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Fault triage summary and items
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FaultTriageResult'
+        '403':
+          description: Plan required
+
+  /maintenance/fault-triage/work-orders:
+    post:
+      operationId: createMaintenanceFaultWorkOrder
+      tags: [Maintenance]
+      summary: Create (or return existing) work order from a fault code
+      description: |
+        COMP-08. Prefills type/priority/blocksDispatch from the deterministic recommendation
+        catalog. Returns an existing open WO for the same vehicle+code when present (200)
+        instead of duplicating. Requires `maintenance_depth` + work-orders write.
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [vehicleId, code]
+              properties:
+                vehicleId: { type: string }
+                code: { type: string, description: Normalized DTC / fault code }
+                eventId: { type: string }
+                due: { type: string, description: YYYY-MM-DD; default +7 days }
+                assignee: { type: string }
+                note: { type: string }
+      responses:
+        '200':
+          description: Existing open work order for this fault
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FaultWorkOrderResult'
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FaultWorkOrderResult'
+        '403':
+          description: Plan required or insufficient role
+        '404':
+          description: Vehicle not found
+
   /analytics/maintenance-costs:
     get:
       operationId: listMaintenanceCostRollup
@@ -12393,6 +12469,66 @@ components:
           type: string
         downtimeEndHint:
           type: string
+
+    FaultTriageResult:
+      type: object
+      required: [summary, items]
+      properties:
+        summary:
+          $ref: '#/components/schemas/FaultTriageSummary'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/FaultTriageItem'
+
+    FaultTriageSummary:
+      type: object
+      required: [total, unlinked, byRisk]
+      properties:
+        total: { type: integer }
+        unlinked: { type: integer }
+        byRisk:
+          type: object
+          additionalProperties: { type: integer }
+
+    FaultTriageItem:
+      type: object
+      required: [vehicleId, vehicle, code, risk, category, recommendedAction]
+      properties:
+        vehicleId: { type: string }
+        vehicle: { type: string }
+        deviceId: { type: string }
+        code: { type: string }
+        risk: { type: string, enum: [critical, high, medium, low] }
+        category: { type: string }
+        recommendedAction:
+          $ref: '#/components/schemas/FaultRecommendedAction'
+        firstSeenAt: { type: string, format: date-time }
+        lastSeenAt: { type: string, format: date-time }
+        eventId: { type: string }
+        openWorkOrderId: { type: string }
+        openWorkOrderStatus: { type: string }
+
+    FaultRecommendedAction:
+      type: object
+      required: [summary, woType, woPriority]
+      properties:
+        summary: { type: string }
+        woType: { type: string }
+        woPriority: { type: string }
+        blocksDispatch: { type: boolean }
+
+    FaultWorkOrderResult:
+      type: object
+      required: [workOrderId, created, workOrder, recommendedAction]
+      properties:
+        workOrderId: { type: string }
+        created: { type: boolean }
+        workOrder:
+          type: object
+          description: Materialized catalog work order
+        recommendedAction:
+          $ref: '#/components/schemas/FaultRecommendedAction'
 
     MaintenanceCostRollup:
       type: object

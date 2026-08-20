@@ -442,6 +442,8 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET/POST | `/maintenance/hour-schedules` | implemented | Vehicle↔template hour thresholds (O13 CX3); entitlement `maintenance_depth` |
 | PATCH/DELETE | `/maintenance/hour-schedules/{id}` | implemented | |
 | GET | `/maintenance/pm-due` | implemented | Overdue/due-soon WOs + hour-schedule PM gaps; entitlement `maintenance_depth` (COMP-01 Slice A) |
+| GET | `/maintenance/fault-triage` | implemented | Active DTC/fault triage + risk/recommended WO; entitlement `maintenance_depth` (COMP-08) |
+| POST | `/maintenance/fault-triage/work-orders` | implemented | Create or return open WO from fault code; write + `maintenance_depth` (COMP-08) |
 | GET/POST | `/maintenance/work-orders/{id}/lines` | implemented | Parts/labour lines |
 | DELETE | `/maintenance/work-orders/{id}/lines/{lineId}` | implemented | |
 | POST | `/maintenance/work-orders/{id}/submit-approval\|approve\|reject` | implemented | Approval states |

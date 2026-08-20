@@ -16,11 +16,11 @@ type LatLng struct {
 
 // Mission steers a vehicle toward scripted stops (set by HTTP packs via Engine.SetMission).
 type Mission struct {
-	Waypoints   []LatLng
-	DwellSec    int  // seconds to idle at each waypoint (waste verify ≥45)
-	Excursion   bool // force cold-chain excursion while on mission
-	ForceOffline bool
-	WaypointIdx int
+	Waypoints     []LatLng
+	DwellSec      int  // seconds to idle at each waypoint (waste verify ≥45)
+	Excursion     bool // force cold-chain excursion while on mission
+	ForceOffline  bool
+	WaypointIdx   int
 	DwellingUntil time.Time
 }
 
@@ -55,6 +55,8 @@ type Device struct {
 	Excursion   bool
 	EngineHours float64
 	HasEngineH  bool
+	// FaultCodes are emitted as OsmAnd `dtcs` for COMP-08 ingest demos (empty = omit).
+	FaultCodes []string
 
 	route          *routePath
 	routeFailUntil time.Time
@@ -179,6 +181,26 @@ func seedHasEngineHours(vehicleID string) bool {
 		return true
 	default:
 		return false
+	}
+}
+
+// seedFaultCodes returns stable demo DTCs for COMP-08 live OsmAnd ingest (mirrors simfixture).
+func seedFaultCodes(vehicleID string) []string {
+	switch vehicleID {
+	case "seed_veh_1":
+		return []string{"P0300", "P0420"}
+	case "seed_veh_2":
+		return []string{"P0128"}
+	case "seed_veh_3":
+		return []string{"U0100"}
+	case "seed_veh_4":
+		return []string{"ENGINE_OVERHEAT"}
+	case "seed_veh_6":
+		return []string{"C0035"}
+	case "seed_veh_11":
+		return []string{"B0001"}
+	default:
+		return nil
 	}
 }
 

@@ -80,22 +80,27 @@ func seedExpandedFixtures(must seedFn, tenant string, now time.Time, plate map[s
 		INSERT INTO work_orders (
 			id, tenant_id, vehicle, type, priority, due, assignee, status, cost,
 			vendor_id, template_id, approval_status, vehicle_id, invoice_storage_key, invoice_name,
-			odometer_due, meter_interval_km, blocks_dispatch, engine_hours_due, meter_interval_hours
+			odometer_due, meter_interval_km, blocks_dispatch, engine_hours_due, meter_interval_hours,
+			source_fault_code
 		) VALUES
-		('seed_wo_1',$1,$2,'Brake inspection','High','Today 16:00','Atlas Garage Casa','open','2200 MAD',
-		 'seed_mv_1','seed_mt_1','pending','seed_veh_6','','',128000,12000,true,0,0),
+		('seed_wo_1',$1,$2,'DTC C0035 — ABS wheel speed sensor (LF)','High','Today 16:00','Atlas Garage Casa','open','2200 MAD',
+		 'seed_mv_1','seed_mt_1','pending','seed_veh_6','','',128000,12000,true,0,0,'C0035'),
 		('seed_wo_2',$1,$3,'250h service','High','Tomorrow 10:00','Atlas Garage Casa','in_progress','4800 MAD',
-		 'seed_mv_1','seed_mt_3','approved','seed_veh_3','','',0,0,false,8500,250)`,
-		tenant, plate[VehChaosOOS], plate[VehConstruction]); err != nil {
+		 'seed_mv_1','seed_mt_3','approved','seed_veh_3','','',0,0,false,8500,250,''),
+		('seed_wo_3',$1,$4,'DTC P0300 — random/multiple misfire','High',$5,'Atlas Garage Casa','open','1800 MAD',
+		 'seed_mv_1','','draft',$6,'','',0,0,false,0,0,'P0300')`,
+		tenant, plate[VehChaosOOS], plate[VehConstruction], plate[VehDispatch],
+		now.Add(3*24*time.Hour).Format("2006-01-02"), VehDispatch); err != nil {
 		return err
 	}
 	if err := must(`
 		INSERT INTO work_order_lines (
 			id, tenant_id, work_order_id, kind, description, quantity, unit_cost, currency, created_at
 		) VALUES
-		('seed_wol_1',$1,'seed_wo_1','parts','Brake pads',4,250,'MAD',$2),
-		('seed_wol_2',$1,'seed_wo_1','labour','Brake line inspection',2,300,'MAD',$2),
-		('seed_wol_3',$1,'seed_wo_2','labour','250h service labour',6,400,'MAD',$2)`,
+		('seed_wol_1',$1,'seed_wo_1','parts','ABS sensor LF',1,850,'MAD',$2),
+		('seed_wol_2',$1,'seed_wo_1','labour','ABS diagnostic + fit',2,300,'MAD',$2),
+		('seed_wol_3',$1,'seed_wo_2','labour','250h service labour',6,400,'MAD',$2),
+		('seed_wol_4',$1,'seed_wo_3','labour','Misfire diagnosis',1,450,'MAD',$2)`,
 		tenant, now); err != nil {
 		return err
 	}
@@ -103,6 +108,59 @@ func seedExpandedFixtures(must seedFn, tenant string, now time.Time, plate map[s
 		INSERT INTO maintenance_reminder_settings (tenant_id, days_before, recipients, active, last_run_at, updated_at)
 		VALUES ($1,10,ARRAY['ops@atlas-transport.ma','dispatcher@atlas-transport.ma'],true,$2,$2)`,
 		tenant, now.Add(-24*time.Hour)); err != nil {
+		return err
+	}
+
+	// COMP-08: active fault codes across risk bands + timeline history + one linked WO each.
+	if err := must(`
+		UPDATE vehicle_current_state SET
+			fault_codes = v.codes::jsonb,
+			fault_updated_at = $2,
+			attributes = COALESCE(attributes, '{}'::jsonb) || jsonb_build_object('dtcs', v.codes::jsonb)
+		FROM (VALUES
+			($3::text, '["P0300","P0420"]'),
+			($4::text, '["C0035"]'),
+			($5::text, '["U0100"]'),
+			($6::text, '["P0128"]'),
+			($7::text, '["ENGINE_OVERHEAT"]'),
+			($8::text, '["B0001"]')
+		) AS v(vehicle_id, codes)
+		WHERE vehicle_current_state.tenant_id = $1
+		  AND vehicle_current_state.vehicle_id = v.vehicle_id`,
+		tenant, now,
+		VehDispatch, VehChaosOOS, VehConstruction, VehColdChilled, VehFieldService, VehWasteA,
+	); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO device_diagnostic_events (id, tenant_id, device_id, vehicle_id, at, kind, summary, attrs) VALUES
+		('seed_dde_fault_1',$1,'seed_dev_1',$2,$3,'fault_code','Fault code active: P0300',
+		 '{"code":"P0300","risk":"high","category":"engine"}'::jsonb),
+		('seed_dde_fault_1b',$1,'seed_dev_1',$2,$4,'fault_code','Fault code active: P0300',
+		 '{"code":"P0300","risk":"high","category":"engine"}'::jsonb),
+		('seed_dde_fault_2',$1,'seed_dev_1',$2,$5,'fault_code','Fault code active: P0420',
+		 '{"code":"P0420","risk":"medium","category":"emissions"}'::jsonb),
+		('seed_dde_fault_3',$1,'seed_dev_6',$6,$7,'fault_code','Fault code active: C0035',
+		 '{"code":"C0035","risk":"high","category":"brakes"}'::jsonb),
+		('seed_dde_fault_4',$1,'seed_dev_3',$8,$9,'fault_code','Fault code active: U0100',
+		 '{"code":"U0100","risk":"high","category":"network"}'::jsonb),
+		('seed_dde_fault_5',$1,'seed_dev_2',$10,$11,'fault_code','Fault code active: P0128',
+		 '{"code":"P0128","risk":"low","category":"engine"}'::jsonb),
+		('seed_dde_fault_6',$1,'seed_dev_4',$12,$13,'fault_code','Fault code active: ENGINE_OVERHEAT',
+		 '{"code":"ENGINE_OVERHEAT","risk":"critical","category":"engine"}'::jsonb),
+		('seed_dde_fault_7',$1,'seed_dev_11',$14,$15,'fault_code','Fault code active: B0001',
+		 '{"code":"B0001","risk":"medium","category":"body"}'::jsonb),
+		('seed_dde_fault_clr',$1,'seed_dev_5',$16,$17,'fault_cleared','Fault code cleared: P0171',
+		 '{"code":"P0171"}'::jsonb)`,
+		tenant,
+		VehDispatch, now.Add(-5*24*time.Hour), now.Add(-2*time.Hour), now.Add(-30*time.Hour),
+		VehChaosOOS, now.Add(-18*time.Hour),
+		VehConstruction, now.Add(-6*time.Hour),
+		VehColdChilled, now.Add(-3*24*time.Hour),
+		VehFieldService, now.Add(-45*time.Minute),
+		VehWasteA, now.Add(-12*time.Hour),
+		VehRental, now.Add(-4*time.Hour),
+	); err != nil {
 		return err
 	}
 
@@ -476,8 +534,9 @@ func seedExpandedFixtures(must seedFn, tenant string, now time.Time, plate map[s
 	if err := must(`
 		INSERT INTO notifications (id, tenant_id, user_id, channel, title, body, source_type, source_id, read_at, created_at) VALUES
 		('seed_notif_1',$1,'user_dispatcher','in_app','Dispatch job assigned','JOB-SEED-001 assigned to Youssef','job','seed_job_1',NULL,$2),
-		('seed_notif_2',$1,'user_admin','in_app','Maintenance approval pending','Brake inspection needs approval','work_order','seed_wo_1',NULL,$2)`,
-		tenant, now.Add(-30*time.Minute)); err != nil {
+		('seed_notif_2',$1,'user_admin','in_app','Maintenance approval pending','ABS / C0035 work order needs approval','work_order','seed_wo_1',NULL,$2),
+		('seed_notif_2b',$1,'user_admin','in_app','Diagnostic fault triage','ENGINE_OVERHEAT on field van — create WO from Maintenance','vehicle',$3,NULL,$2)`,
+		tenant, now.Add(-30*time.Minute), VehFieldService); err != nil {
 		return err
 	}
 	if err := must(`
@@ -647,30 +706,30 @@ func seedDriverSafetyProgram(must seedFn, tenant string, now time.Time) error {
 		('seed_alert_idle_s7',$1,'info','idle_timeout','seed_veh_6','resolved',$32,$33)
 		ON CONFLICT (id) DO NOTHING`,
 		tenant,
-		now.Add(-90*time.Minute),                          // os_1
-		now.Add(-4*time.Hour), now.Add(-3*time.Hour),       // os_2
-		now.Add(-70*time.Minute),                           // harsh_1
-		now.Add(-3*time.Hour),                              // os_3
-		now.Add(-150*time.Minute),                          // os_4
-		now.Add(-5*time.Hour), now.Add(-4*time.Hour),       // os_5
-		now.Add(-80*time.Minute),                           // harsh_2
-		now.Add(-100*time.Minute),                          // harsh_3
-		now.Add(-2*time.Hour), now.Add(-110*time.Minute),   // idle_s4
+		now.Add(-90*time.Minute),                     // os_1
+		now.Add(-4*time.Hour), now.Add(-3*time.Hour), // os_2
+		now.Add(-70*time.Minute),                     // harsh_1
+		now.Add(-3*time.Hour),                        // os_3
+		now.Add(-150*time.Minute),                    // os_4
+		now.Add(-5*time.Hour), now.Add(-4*time.Hour), // os_5
+		now.Add(-80*time.Minute),                         // harsh_2
+		now.Add(-100*time.Minute),                        // harsh_3
+		now.Add(-2*time.Hour), now.Add(-110*time.Minute), // idle_s4
 		now.Add(-160*time.Minute), now.Add(-140*time.Minute), // idle_s5
-		now.Add(-45*time.Minute),                           // os_6
-		now.Add(-55*time.Minute),                           // os_7
-		now.Add(-65*time.Minute),                           // os_8
-		now.Add(-75*time.Minute),                           // harsh_4
-		now.Add(-6*time.Hour), now.Add(-5*time.Hour),       // harsh_5
-		now.Add(-40*time.Minute),                           // os_9
-		now.Add(-50*time.Minute),                           // os_10
-		now.Add(-60*time.Minute),                           // harsh_6
-		now.Add(-85*time.Minute),                           // harsh_7
-		now.Add(-95*time.Minute),                           // idle_s1
-		now.Add(-105*time.Minute),                          // idle_s2
-		now.Add(-7*time.Hour), now.Add(-6*time.Hour),       // idle_s3
-		now.Add(-8*time.Hour), now.Add(-7*time.Hour),       // idle_s6
-		now.Add(-9*time.Hour), now.Add(-8*time.Hour),       // idle_s7
+		now.Add(-45*time.Minute),                     // os_6
+		now.Add(-55*time.Minute),                     // os_7
+		now.Add(-65*time.Minute),                     // os_8
+		now.Add(-75*time.Minute),                     // harsh_4
+		now.Add(-6*time.Hour), now.Add(-5*time.Hour), // harsh_5
+		now.Add(-40*time.Minute),                     // os_9
+		now.Add(-50*time.Minute),                     // os_10
+		now.Add(-60*time.Minute),                     // harsh_6
+		now.Add(-85*time.Minute),                     // harsh_7
+		now.Add(-95*time.Minute),                     // idle_s1
+		now.Add(-105*time.Minute),                    // idle_s2
+		now.Add(-7*time.Hour), now.Add(-6*time.Hour), // idle_s3
+		now.Add(-8*time.Hour), now.Add(-7*time.Hour), // idle_s6
+		now.Add(-9*time.Hour), now.Add(-8*time.Hour), // idle_s7
 	); err != nil {
 		return err
 	}

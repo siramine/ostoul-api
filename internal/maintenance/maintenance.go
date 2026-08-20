@@ -387,4 +387,9 @@ type Service interface {
 	ListVehicleServiceHistory(ctx context.Context, tenantID, vehicleID string) (VehicleServiceHistory, error)
 	// MonthlyCostRollup returns maintenance cost totals bucketed by month.
 	MonthlyCostRollup(ctx context.Context, tenantID string, from, to time.Time) (CostMonthlyRollup, error)
+
+	// ListFaultTriage returns active diagnostic fault codes with risk + recommended WO (COMP-08).
+	ListFaultTriage(ctx context.Context, tenantID string, f FaultTriageFilter) (FaultTriageResult, error)
+	// CreateFaultWorkOrder creates or returns an open WO linked to a fault code (COMP-08).
+	CreateFaultWorkOrder(ctx context.Context, tenantID string, in CreateFaultWorkOrderInput) (FaultWorkOrderResult, error)
 }

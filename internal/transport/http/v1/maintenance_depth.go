@@ -799,3 +799,64 @@ func (h *Handler) listMaintenanceCostRollup(w http.ResponseWriter, r *http.Reque
 	}
 	httpx.WriteJSON(w, http.StatusOK, res)
 }
+
+func (h *Handler) listMaintenanceFaultTriage(w http.ResponseWriter, r *http.Request) {
+	if !h.requireMaintenanceDepth(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	svc := h.maintenanceSvc(w)
+	if svc == nil {
+		return
+	}
+	q := r.URL.Query()
+	res, err := svc.ListFaultTriage(r.Context(), tid, maintenance.FaultTriageFilter{
+		Risk:      q.Get("risk"),
+		Linked:    q.Get("linked"),
+		VehicleID: q.Get("vehicleId"),
+		Query:     q.Get("q"),
+	})
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, res)
+}
+
+func (h *Handler) createMaintenanceFaultWorkOrder(w http.ResponseWriter, r *http.Request) {
+	if !h.requireMaintenanceDepth(w, r) {
+		return
+	}
+	if !h.requireCapability(w, r, roles.PermWorkOrdersWrite) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	svc := h.maintenanceSvc(w)
+	if svc == nil {
+		return
+	}
+	var body maintenance.CreateFaultWorkOrderInput
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	res, err := svc.CreateFaultWorkOrder(r.Context(), tid, body)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.recordAudit(r, tid, "maintenance.fault_work_order.create", res.WorkOrderID)
+	status := http.StatusCreated
+	if !res.Created {
+		status = http.StatusOK
+	}
+	httpx.WriteJSON(w, status, res)
+}

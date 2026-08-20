@@ -105,6 +105,7 @@ func Wipe(ctx context.Context, tx pgx.Tx) error {
 		`DELETE FROM vehicle_geofence_state WHERE geofence_id LIKE 'seed_%' OR vehicle_id LIKE 'seed_%' OR tenant_id = 'org_atlas'`,
 		`DELETE FROM geofences WHERE id LIKE 'seed_%' OR tenant_id = 'org_atlas'`,
 		`DELETE FROM device_assignments WHERE device_id LIKE 'seed_%' OR vehicle_id LIKE 'seed_%' OR id LIKE 'asg_backfill_seed_%' OR id LIKE 'asg_seed_%' OR id LIKE 'asg_seed_dev_%'`,
+		`DELETE FROM device_diagnostic_events WHERE id LIKE 'seed_%' OR vehicle_id LIKE 'seed_%' OR tenant_id = 'org_atlas'`,
 		`DELETE FROM vehicle_current_state WHERE vehicle_id LIKE 'seed_%' OR tenant_id = 'org_atlas'`,
 		`DELETE FROM device_mappings WHERE ostoul_device_id LIKE 'seed_%'`,
 		`DELETE FROM installation_sessions WHERE id LIKE 'seed_%' OR device_id LIKE 'seed_%' OR vehicle_id LIKE 'seed_%'`,

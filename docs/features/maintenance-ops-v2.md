@@ -32,7 +32,7 @@ Competitors sell **uptime + service history** as table stakes. COMP-01 closes th
 
 ### Out of scope
 
-- DTC / fault-code → WO (COMP-08)
+- DTC / fault-code → WO ([COMP-08](diagnostic-wo-intelligence.md))
 - Parts inventory warehouse
 - Auto-odometer from live GPS
 - Kafka workers

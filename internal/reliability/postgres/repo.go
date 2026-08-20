@@ -139,6 +139,7 @@ func (s *Service) ListVehicles(ctx context.Context, tenantID string, f reliabili
 			cs.satellites,
 			cs.gps_accuracy_m,
 			cs.diag_updated_at,
+			COALESCE(cs.fault_codes, '[]'::jsonb),
 			cs.lat,
 			cs.lng
 		FROM vehicles v
@@ -168,6 +169,7 @@ func (s *Service) ListVehicles(ctx context.Context, tenantID string, f reliabili
 	for rows.Next() {
 		var row reliability.VehicleHealth
 		var deviceID, deviceState, firmware string
+		var faultRaw []byte
 		if err := rows.Scan(
 			&row.VehicleID,
 			&row.Plate,
@@ -188,10 +190,15 @@ func (s *Service) ListVehicles(ctx context.Context, tenantID string, f reliabili
 			&row.Satellites,
 			&row.GpsAccuracyM,
 			&row.DiagUpdatedAt,
+			&faultRaw,
 			&row.Lat,
 			&row.Lng,
 		); err != nil {
 			return paging.Result[reliability.VehicleHealth]{}, err
+		}
+		_ = json.Unmarshal(faultRaw, &row.ActiveFaultCodes)
+		if len(row.ActiveFaultCodes) == 0 {
+			row.ActiveFaultCodes = nil
 		}
 		row.DeviceID = deviceID
 		row.DeviceState = deviceState

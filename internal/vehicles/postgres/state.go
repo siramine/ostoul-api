@@ -36,16 +36,16 @@ type PositionUpdate struct {
 
 // sensorChannelValues maps O13 CC0 / W7 probe aliases onto VCS typed columns (nil = leave previous).
 type sensorChannels struct {
-	fuelPct      *float64
-	fuelAt       *time.Time
-	tempC        *float64
-	tempAt       *time.Time
-	humidityPct  *float64
-	humidityAt   *time.Time
-	doorOpen     *bool
-	doorAt       *time.Time
-	engineHours  *float64
-	hoursAt      *time.Time
+	fuelPct     *float64
+	fuelAt      *time.Time
+	tempC       *float64
+	tempAt      *time.Time
+	humidityPct *float64
+	humidityAt  *time.Time
+	doorOpen    *bool
+	doorAt      *time.Time
+	engineHours *float64
+	hoursAt     *time.Time
 }
 
 func sensorChannelValues(attrs map[string]any, at time.Time) sensorChannels {
@@ -92,6 +92,83 @@ func diagnosticValues(attrs map[string]any, at time.Time) (*bool, *float64, *flo
 		return nil, nil, nil, nil, nil, nil
 	}
 	return extPower, batteryPct, gsmSignal, satellites, gpsAccuracy, &at
+}
+
+// syncFaultCodesTx updates VCS fault_codes when OBD/DTC attrs are present and appends timeline events on change.
+func syncFaultCodesTx(
+	ctx context.Context,
+	tx pgx.Tx,
+	tenantID, deviceID, vehicleID string,
+	attrs map[string]any,
+	at time.Time,
+) error {
+	codes, present := telemetry.FaultCodes(attrs)
+	if !present || tenantID == "" || vehicleID == "" {
+		return nil
+	}
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	var prevRaw []byte
+	err := tx.QueryRow(ctx, `
+		SELECT COALESCE(fault_codes, '[]'::jsonb)
+		FROM vehicle_current_state
+		WHERE vehicle_id=$1 AND tenant_id=$2`, vehicleID, tenantID).Scan(&prevRaw)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	var prev []string
+	if len(prevRaw) > 0 {
+		_ = json.Unmarshal(prevRaw, &prev)
+	}
+	if telemetry.FaultCodesEqual(prev, codes) {
+		return nil
+	}
+	raw, err := json.Marshal(codes)
+	if err != nil {
+		raw = []byte("[]")
+	}
+	tag, err := tx.Exec(ctx, `
+		UPDATE vehicle_current_state
+		SET fault_codes = $3::jsonb, fault_updated_at = $4
+		WHERE vehicle_id=$1 AND tenant_id=$2`, vehicleID, tenantID, string(raw), at)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return nil
+	}
+	added, removed := telemetry.FaultCodesDiff(prev, codes)
+	for _, code := range added {
+		risk, category, summary := faultEventMeta(code)
+		if err := insertDiagnosticEventTx(ctx, tx, tenantID, deviceID, vehicleID, "fault_code",
+			summary, at, map[string]any{"code": code, "risk": risk, "category": category}); err != nil {
+			return err
+		}
+	}
+	for _, code := range removed {
+		if err := insertDiagnosticEventTx(ctx, tx, tenantID, deviceID, vehicleID, "fault_cleared",
+			"Fault code cleared: "+code, at, map[string]any{"code": code}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func faultEventMeta(code string) (risk, category, summary string) {
+	// Keep ingest free of maintenance import cycle — mirror RecommendFault summaries lightly.
+	switch {
+	case strings.HasPrefix(code, "P03"):
+		return "high", "engine", "Fault code active: " + code + " (misfire family)"
+	case strings.HasPrefix(code, "C"):
+		return "high", "brakes", "Fault code active: " + code
+	case strings.HasPrefix(code, "U"):
+		return "high", "network", "Fault code active: " + code
+	case strings.Contains(code, "OVERHEAT") || strings.Contains(code, "OIL"):
+		return "critical", "engine", "Fault code active: " + code
+	default:
+		return "medium", "other", "Fault code active: " + code
+	}
 }
 
 // insertDiagnosticEventTx appends one customer-safe diagnostic timeline row.
@@ -393,6 +470,20 @@ func (s *StateStore) ApplyPositionsInTxIngest(ctx context.Context, tx pgx.Tx, in
 			return err
 		}
 	}
+	// Fault codes: update after position upsert (attrs present → VCS + timeline events).
+	for i := range ins {
+		in := ins[i]
+		if in.VehicleID == "" || in.TenantID == "" {
+			continue
+		}
+		at := in.OccurredAt
+		if at.IsZero() {
+			at = time.Now().UTC()
+		}
+		if err := syncFaultCodesTx(ctx, tx, in.TenantID, in.DeviceID, in.VehicleID, in.Attributes, at); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -501,6 +592,10 @@ func (s *StateStore) applyPositionInTx(ctx context.Context, tx pgx.Tx, in Positi
 		}); err != nil {
 			return "", "", err
 		}
+	}
+
+	if err := syncFaultCodesTx(ctx, tx, in.TenantID, in.DeviceID, in.VehicleID, in.Attributes, at); err != nil {
+		return "", "", err
 	}
 
 	if !syncStatus || prev == next {

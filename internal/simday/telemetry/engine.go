@@ -23,11 +23,11 @@ import (
 
 // Config for the OsmAnd telemetry engine.
 type Config struct {
-	Interval  time.Duration
-	OsmAndURL string
-	Workers   int
-	Heavy     bool
-	OSRMURL   string
+	Interval    time.Duration
+	OsmAndURL   string
+	Workers     int
+	Heavy       bool
+	OSRMURL     string
 	OSRMTimeout time.Duration
 	OSRMProfile string
 }
@@ -252,6 +252,7 @@ func loadDevices(ctx context.Context, pool *pgxpool.Pool) ([]*Device, error) {
 			d.EngineHours = 8200 + float64(i)*37.5
 			d.HasEngineH = true
 		}
+		d.FaultCodes = seedFaultCodes(d.VehicleID)
 		i++
 		out = append(out, &d)
 	}
@@ -442,6 +443,9 @@ func sendOsmAnd(ctx context.Context, client *http.Client, base string, d *Device
 	}
 	if d.HasEngineH {
 		q.Set("engineHours", fmt.Sprintf("%.2f", d.EngineHours))
+	}
+	if len(d.FaultCodes) > 0 {
+		q.Set("dtcs", strings.Join(d.FaultCodes, ","))
 	}
 	u.RawQuery = q.Encode()
 
