@@ -58,16 +58,18 @@ func (m *memDriverSafety) ListCoaching(_ context.Context, tenantID string, f dri
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.ensure()
+	now := time.Now().UTC()
 	items := make([]driversafety.CoachingItem, 0)
 	for _, c := range m.coaching {
-		if !strings.HasPrefix(c.ID, tenantID+":") && c.DriverID == "" {
-			continue
-		}
 		_ = tenantID
 		if f.DriverID != "" && c.DriverID != f.DriverID {
 			continue
 		}
 		if f.Status != "" && c.Status != f.Status {
+			continue
+		}
+		driversafety.AttachSLA(&c, now)
+		if f.SLA != "" && c.SLA.State != f.SLA {
 			continue
 		}
 		items = append(items, c)
@@ -80,14 +82,19 @@ func (m *memDriverSafety) CreateCoaching(_ context.Context, tenantID string, in 
 	if err != nil {
 		return driversafety.CoachingItem{}, err
 	}
+	if in.DriverID == "" {
+		return driversafety.CoachingItem{}, apperr.Validation("driverId required", apperr.FieldIssue{Field: "driverId", Issue: "required"})
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.ensure()
-	now := time.Now().UTC().Format(time.RFC3339)
+	now := time.Now().UTC()
 	item := driversafety.CoachingItem{
 		ID: "dci_" + in.DriverID, DriverID: in.DriverID, AlertID: in.AlertID,
-		Status: driversafety.StatusOpen, Notes: in.Notes, CreatedAt: now, UpdatedAt: now,
+		Status: driversafety.StatusOpen, Notes: in.Notes,
+		CreatedAt: now.Format(time.RFC3339), UpdatedAt: now.Format(time.RFC3339),
 	}
+	driversafety.AttachSLA(&item, now)
 	m.coaching[tenantID+":"+item.ID] = item
 	return item, nil
 }
@@ -110,9 +117,48 @@ func (m *memDriverSafety) PatchCoaching(_ context.Context, tenantID, id string, 
 	if in.Notes != nil {
 		item.Notes = *in.Notes
 	}
-	item.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	now := time.Now().UTC()
+	item.UpdatedAt = now.Format(time.RFC3339)
+	driversafety.AttachSLA(&item, now)
 	m.coaching[tenantID+":"+id] = item
 	return item, nil
+}
+
+func (m *memDriverSafety) FleetSummary(_ context.Context, tenantID string) (driversafety.FleetSummary, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ensure()
+	today := time.Now().UTC().Format("2006-01-02")
+	out := driversafety.FleetSummary{
+		Date:         today,
+		Explanation:  driversafety.FormulaExplanation(),
+		LowestScores: []driversafety.DriverScoreBrief{},
+		Coaching: driversafety.FleetCoachingSummary{
+			AcknowledgeSLAHours: driversafety.AcknowledgeSLAHours,
+			CompleteSLAHours:    driversafety.CompleteSLAHours,
+		},
+	}
+	for key, s := range m.scores {
+		if !strings.HasPrefix(key, tenantID+":") || s.Score == nil {
+			continue
+		}
+		out.DriversScored++
+		out.LowestScores = append(out.LowestScores, driversafety.DriverScoreBrief{
+			DriverID: s.DriverID, Score: *s.Score, Date: s.Date,
+		})
+	}
+	for key, c := range m.coaching {
+		if !strings.HasPrefix(key, tenantID+":") {
+			continue
+		}
+		switch c.Status {
+		case driversafety.StatusOpen:
+			out.Coaching.Open++
+		case driversafety.StatusAcknowledged:
+			out.Coaching.Acknowledged++
+		}
+	}
+	return out, nil
 }
 
 func TestDriverSafetyEntitlementAndRead(t *testing.T) {
@@ -200,5 +246,53 @@ func TestDriverSafetyCoachingWrite(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create coaching: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestSafetyFleetSummary(t *testing.T) {
+	jwt := auth.NewJWTManager("driver-safety-fleet", time.Hour)
+	tokEnt, err := jwt.Sign(auth.Principal{
+		UserID: "user_e", TenantID: "org_ent", Email: "e@example.com", Roles: []string{"Viewer"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	score := 62
+	mem := &memDriverSafety{
+		scores: map[string]driversafety.DailyScore{
+			"org_ent:drv_1": {
+				DriverID: "drv_1", Date: "2026-08-20", Score: &score,
+				Components: driversafety.Components{Overspeed: 3, Deduction: 38},
+			},
+		},
+	}
+	h := v1.NewHandler(v1.Dependencies{
+		Auth: jwt,
+		Membership: memMembership{roles: map[string]map[string]string{
+			"user_e": {"org_ent": "Viewer"},
+		}},
+		Billing:      planBilling{planByTenant: map[string]string{"org_ent": "enterprise"}},
+		DriverSafety: mem,
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/safety/summary", nil)
+	req.Header.Set("Authorization", "Bearer "+tokEnt.AccessToken)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("fleet summary: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var body driversafety.FleetSummary
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if body.DriversScored != 1 {
+		t.Fatalf("driversScored=%d want 1", body.DriversScored)
+	}
+	if body.Explanation.Formula != driversafety.FormulaID {
+		t.Fatalf("formula=%q", body.Explanation.Formula)
+	}
+	if body.Coaching.AcknowledgeSLAHours != driversafety.AcknowledgeSLAHours {
+		t.Fatalf("ack sla hours=%d", body.Coaching.AcknowledgeSLAHours)
 	}
 }

@@ -587,19 +587,24 @@ func seedExpandedFixtures(must seedFn, tenant string, now time.Time, plate map[s
 		return err
 	}
 
-	// Idle timeout alerts for fuel-cost attribution.
-	threeHoursAgo := now.Add(-3 * time.Hour)
+	// Idle timeout alerts for fuel-cost attribution (yesterday — keep today free for COMP-07 scores).
+	yesterdayIdle := now.Add(-28 * time.Hour)
 	if err := must(`
 		INSERT INTO alerts (id, tenant_id, severity, type, vehicle_id, status, created_at, resolved_at) VALUES
 		('seed_alert_idle_1',$1,'info','idle_timeout','seed_veh_1','resolved',$2,$3),
-		('seed_alert_idle_2',$1,'info','idle_timeout','seed_veh_3','active',$4,NULL),
-		('seed_alert_idle_3',$1,'info','idle_timeout','seed_veh_4','resolved',$5,$6)
+		('seed_alert_idle_2',$1,'info','idle_timeout','seed_veh_3','resolved',$4,$5),
+		('seed_alert_idle_3',$1,'info','idle_timeout','seed_veh_4','resolved',$6,$7)
 		ON CONFLICT (id) DO NOTHING`,
 		tenant,
-		now.Add(-5*time.Hour), now.Add(-4*time.Hour),       // veh1: 1h idle, resolved
-		threeHoursAgo,                                       // veh3: 3h idle, still active
-		now.Add(-2*time.Hour), now.Add(-90*time.Minute),     // veh4: 30min idle, resolved
+		yesterdayIdle, yesterdayIdle.Add(time.Hour),
+		yesterdayIdle.Add(2*time.Hour), yesterdayIdle.Add(5*time.Hour),
+		yesterdayIdle.Add(3*time.Hour), yesterdayIdle.Add(210*time.Minute),
 	); err != nil {
+		return err
+	}
+
+	// COMP-07: scored safety alerts + daily scores + coaching SLA queue.
+	if err := seedDriverSafetyProgram(must, tenant, now); err != nil {
 		return err
 	}
 
@@ -608,4 +613,127 @@ func seedExpandedFixtures(must seedFn, tenant string, now time.Time, plate map[s
 		('seed_audit_1',$1,'user_admin','billing.plan.updated','subscription','2026-08-18T08:00:00Z','127.0.0.1','2026-08-18T08:00:00Z'),
 		('seed_audit_2',$1,'user_dispatcher','job.assigned','job:seed_job_1','2026-08-19T10:00:00Z','127.0.0.1','2026-08-19T10:00:00Z')`,
 		tenant)
+}
+
+// seedDriverSafetyProgram loads fleet safety dashboard + coaching SLA demo data (COMP-07).
+func seedDriverSafetyProgram(must seedFn, tenant string, now time.Time) error {
+	today := now.UTC().Format("2006-01-02")
+	// Scored alerts (today UTC) on vehicles with assigned drivers — one-click coaching + score components.
+	if err := must(`
+		INSERT INTO alerts (id, tenant_id, severity, type, vehicle_id, status, created_at, resolved_at) VALUES
+		('seed_alert_os_1',$1,'warning','overspeed','seed_veh_1','active',$2,NULL),
+		('seed_alert_os_2',$1,'warning','overspeed','seed_veh_1','resolved',$3,$4),
+		('seed_alert_harsh_1',$1,'critical','harsh_braking','seed_veh_2','active',$5,NULL),
+		('seed_alert_os_3',$1,'warning','overspeed','seed_veh_3','active',$6,NULL),
+		('seed_alert_os_4',$1,'warning','overspeed','seed_veh_3','active',$7,NULL),
+		('seed_alert_os_5',$1,'warning','overspeed','seed_veh_3','resolved',$8,$9),
+		('seed_alert_harsh_2',$1,'critical','harsh_braking','seed_veh_3','active',$10,NULL),
+		('seed_alert_harsh_3',$1,'critical','harsh_braking','seed_veh_3','active',$11,NULL),
+		('seed_alert_idle_s4',$1,'info','idle_timeout','seed_veh_8','resolved',$12,$13),
+		('seed_alert_idle_s5',$1,'info','idle_timeout','seed_veh_8','resolved',$14,$15),
+		('seed_alert_os_6',$1,'warning','overspeed','seed_veh_8','active',$16,NULL),
+		('seed_alert_os_7',$1,'warning','overspeed','seed_veh_8','active',$17,NULL),
+		('seed_alert_os_8',$1,'warning','overspeed','seed_veh_8','active',$18,NULL),
+		('seed_alert_harsh_4',$1,'critical','harsh_braking','seed_veh_8','active',$19,NULL),
+		('seed_alert_harsh_5',$1,'critical','harsh_braking','seed_veh_8','resolved',$20,$21),
+		('seed_alert_os_9',$1,'warning','overspeed','seed_veh_6','active',$22,NULL),
+		('seed_alert_os_10',$1,'warning','overspeed','seed_veh_6','active',$23,NULL),
+		('seed_alert_harsh_6',$1,'critical','harsh_braking','seed_veh_6','active',$24,NULL),
+		('seed_alert_harsh_7',$1,'critical','harsh_braking','seed_veh_6','active',$25,NULL),
+		('seed_alert_idle_s1',$1,'info','idle_timeout','seed_veh_6','active',$26,NULL),
+		('seed_alert_idle_s2',$1,'info','idle_timeout','seed_veh_6','active',$27,NULL),
+		('seed_alert_idle_s3',$1,'info','idle_timeout','seed_veh_6','resolved',$28,$29),
+		('seed_alert_idle_s6',$1,'info','idle_timeout','seed_veh_6','resolved',$30,$31),
+		('seed_alert_idle_s7',$1,'info','idle_timeout','seed_veh_6','resolved',$32,$33)
+		ON CONFLICT (id) DO NOTHING`,
+		tenant,
+		now.Add(-90*time.Minute),                          // os_1
+		now.Add(-4*time.Hour), now.Add(-3*time.Hour),       // os_2
+		now.Add(-70*time.Minute),                           // harsh_1
+		now.Add(-3*time.Hour),                              // os_3
+		now.Add(-150*time.Minute),                          // os_4
+		now.Add(-5*time.Hour), now.Add(-4*time.Hour),       // os_5
+		now.Add(-80*time.Minute),                           // harsh_2
+		now.Add(-100*time.Minute),                          // harsh_3
+		now.Add(-2*time.Hour), now.Add(-110*time.Minute),   // idle_s4
+		now.Add(-160*time.Minute), now.Add(-140*time.Minute), // idle_s5
+		now.Add(-45*time.Minute),                           // os_6
+		now.Add(-55*time.Minute),                           // os_7
+		now.Add(-65*time.Minute),                           // os_8
+		now.Add(-75*time.Minute),                           // harsh_4
+		now.Add(-6*time.Hour), now.Add(-5*time.Hour),       // harsh_5
+		now.Add(-40*time.Minute),                           // os_9
+		now.Add(-50*time.Minute),                           // os_10
+		now.Add(-60*time.Minute),                           // harsh_6
+		now.Add(-85*time.Minute),                           // harsh_7
+		now.Add(-95*time.Minute),                           // idle_s1
+		now.Add(-105*time.Minute),                          // idle_s2
+		now.Add(-7*time.Hour), now.Add(-6*time.Hour),       // idle_s3
+		now.Add(-8*time.Hour), now.Add(-7*time.Hour),       // idle_s6
+		now.Add(-9*time.Hour), now.Add(-8*time.Hour),       // idle_s7
+	); err != nil {
+		return err
+	}
+
+	// Daily scores (locked W4 formula). Bands: excellent / good / fair / poor.
+	// drv1 seed_veh_1: 2 os → 16 → 84
+	// drv2 seed_veh_2: 1 harsh → 8 → 92
+	// drv3 seed_veh_3: 3 os + 2 harsh → 24+16 → 60 (fair, coaching)
+	// drv4 seed_veh_8: 3 os + 2 harsh + 2 idle → 24+16+4 → 56 (fair, coaching)
+	// drv5 seed_veh_6: 2 os + 2 harsh + 5 idle → 16+16+10 → 58 (fair, coaching)
+	// drv6: perfect day → 100
+	if err := must(`
+		INSERT INTO driver_score_daily (tenant_id, driver_id, score_date, score, components, updated_at) VALUES
+		($1,'seed_drv_1',$2::date,84,'{"overspeed":2,"harshBraking":0,"idleTimeout":0,"deduction":16}'::jsonb,$3),
+		($1,'seed_drv_2',$2::date,92,'{"overspeed":0,"harshBraking":1,"idleTimeout":0,"deduction":8}'::jsonb,$3),
+		($1,'seed_drv_3',$2::date,60,'{"overspeed":3,"harshBraking":2,"idleTimeout":0,"deduction":40}'::jsonb,$3),
+		($1,'seed_drv_4',$2::date,56,'{"overspeed":3,"harshBraking":2,"idleTimeout":2,"deduction":44}'::jsonb,$3),
+		($1,'seed_drv_5',$2::date,58,'{"overspeed":2,"harshBraking":2,"idleTimeout":5,"deduction":42}'::jsonb,$3),
+		($1,'seed_drv_6',$2::date,100,'{"overspeed":0,"harshBraking":0,"idleTimeout":0,"deduction":0}'::jsonb,$3)
+		ON CONFLICT (tenant_id, driver_id, score_date) DO UPDATE
+		SET score=EXCLUDED.score, components=EXCLUDED.components, updated_at=EXCLUDED.updated_at`,
+		tenant, today, now); err != nil {
+		return err
+	}
+	if err := must(`
+		UPDATE drivers SET safety = s.score
+		FROM driver_score_daily s
+		WHERE drivers.tenant_id=$1 AND s.tenant_id=$1 AND s.driver_id=drivers.id AND s.score_date=$2::date
+		  AND drivers.id IN ('seed_drv_1','seed_drv_2','seed_drv_3','seed_drv_4','seed_drv_5','seed_drv_6')`,
+		tenant, today); err != nil {
+		return err
+	}
+
+	// Coaching queue with staggered created_at so SLA clocks show ok / due_soon / breached.
+	// Acknowledge SLA=24h (due_soon ≤6h remaining); complete SLA=168h (due_soon ≤24h remaining).
+	if err := must(`
+		INSERT INTO driver_coaching_items (
+			id, tenant_id, driver_id, alert_id, score_date, status, notes, created_at, updated_at
+		) VALUES
+		('seed_dci_breach_ack',$1,'seed_drv_3','seed_alert_os_3',$2::date,'open',
+			'Auto-opened: daily score below 70 — acknowledge overdue',$3,$3),
+		('seed_dci_due_ack',$1,'seed_drv_4','seed_alert_os_6',$2::date,'open',
+			'Auto-opened: daily score below 70 — acknowledge due soon',$4,$4),
+		('seed_dci_ok',$1,'seed_drv_5','seed_alert_os_9',$2::date,'open',
+			'Auto-opened: daily score below 70',$5,$5),
+		('seed_dci_due_complete',$1,'seed_drv_3','seed_alert_harsh_2',NULL,'acknowledged',
+			'Follow-up scheduled — complete due soon',$6,$6),
+		('seed_dci_breach_complete',$1,'seed_drv_4',NULL,NULL,'acknowledged',
+			'Coaching session overdue',$7,$7),
+		('seed_dci_done',$1,'seed_drv_1','seed_alert_os_2',NULL,'done',
+			'Reviewed overspeed with driver — closed',$8,$8),
+		('seed_dci_from_alert',$1,'seed_drv_2','seed_alert_harsh_1',NULL,'open',
+			'From alert: harsh_braking',$5,$5)
+		ON CONFLICT (id) DO NOTHING`,
+		tenant, today,
+		now.Add(-30*time.Hour),  // breach acknowledge
+		now.Add(-20*time.Hour),  // due_soon acknowledge (~4h left)
+		now.Add(-2*time.Hour),   // ok
+		now.Add(-150*time.Hour), // complete due_soon (~18h left of 168)
+		now.Add(-180*time.Hour), // complete breached
+		now.Add(-48*time.Hour),  // done
+	); err != nil {
+		return err
+	}
+	return nil
 }

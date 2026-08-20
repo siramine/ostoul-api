@@ -148,6 +148,13 @@ var hubTemplateDefs = []hubTemplateDef{
 		path:        "/api/v1/overview/stats",
 	},
 	{
+		id: "driver_safety", kind: HubKindOnDemand,
+		titleKey: "reports.hub.templates.driverSafety", descriptionKey: "reports.hub.templates.driverSafetyDesc",
+		entitlement: billing.EntitlementDriverSafety,
+		formats:     []string{"json"},
+		path:        "/api/v1/safety/summary",
+	},
+	{
 		id: "rental_utilization", kind: HubKindVertical,
 		titleKey: "reports.hub.templates.rentalUtilization", descriptionKey: "reports.hub.templates.rentalUtilizationDesc",
 		entitlement: billing.EntitlementRental,

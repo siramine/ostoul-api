@@ -2793,6 +2793,25 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /safety/summary:
+    get:
+      operationId: getSafetyFleetSummary
+      tags: [Drivers]
+      summary: Fleet-wide safety dashboard rollup (COMP-07)
+      description: |
+        Today's UTC score bands, coaching queue counts, and coaching SLA breach/due-soon
+        rollups. Includes a score formula explanation for reports. Entitlement `driver_safety`.
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Fleet safety summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FleetSafetySummary'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /coaching:
     get:
       operationId: listDriverCoaching
@@ -2808,6 +2827,12 @@ paths:
           schema:
             type: string
             enum: [open, acknowledged, done, dismissed]
+        - name: sla
+          in: query
+          description: Filter by live coaching SLA state (COMP-07)
+          schema:
+            type: string
+            enum: [ok, due_soon, breached]
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/PageSize'
       responses:
@@ -2838,11 +2863,11 @@ paths:
           application/json:
             schema:
               type: object
-              required: [driverId]
               properties:
                 driverId: { type: string }
                 alertId: { type: string }
                 notes: { type: string }
+              description: Either driverId or alertId is required; alertId alone resolves the driver (COMP-07 one-click).
       responses:
         '201':
           description: Created
@@ -11777,6 +11802,31 @@ components:
         idleTimeout: { type: integer }
         deduction: { type: integer }
 
+    DriverSafetyScoreExplanation:
+      type: object
+      properties:
+        formula: { type: string }
+        coachingThreshold: { type: integer }
+        weights:
+          type: object
+          additionalProperties: { type: number }
+        caps:
+          type: object
+          additionalProperties: { type: integer }
+        lines:
+          type: array
+          items:
+            type: object
+            properties:
+              type: { type: string }
+              count: { type: integer }
+              cap: { type: integer }
+              weight: { type: number }
+              points: { type: number }
+        totalDeduction: { type: integer }
+        score: { type: [integer, 'null'] }
+        narrative: { type: string }
+
     DriverSafetySummary:
       type: object
       required: [driverId, date, components]
@@ -11788,6 +11838,8 @@ components:
           $ref: '#/components/schemas/DriverSafetyComponents'
         updatedAt: { type: string, format: date-time }
         openCoachingCount: { type: integer }
+        explanation:
+          $ref: '#/components/schemas/DriverSafetyScoreExplanation'
 
     DriverSafetyHistoryItem:
       type: object
@@ -11798,9 +11850,22 @@ components:
         components:
           $ref: '#/components/schemas/DriverSafetyComponents'
 
+    DriverCoachingSLA:
+      type: object
+      required: [state, phase]
+      properties:
+        acknowledgeDueAt: { type: string, format: date-time }
+        completeDueAt: { type: string, format: date-time }
+        state:
+          type: string
+          enum: [ok, due_soon, breached, none]
+        phase:
+          type: string
+          enum: [acknowledge, complete, closed]
+
     DriverCoachingItem:
       type: object
-      required: [id, driverId, status, notes, createdAt, updatedAt]
+      required: [id, driverId, status, notes, createdAt, updatedAt, sla]
       properties:
         id: { type: string }
         driverId: { type: string }
@@ -11811,6 +11876,51 @@ components:
         scoreDate: { type: string, format: date }
         notes: { type: string }
         createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        sla:
+          $ref: '#/components/schemas/DriverCoachingSLA'
+
+    FleetSafetySummary:
+      type: object
+      required: [date, driversScored, driversActive, bands, components, coaching, lowestScores, explanation]
+      properties:
+        date: { type: string, format: date }
+        driversScored: { type: integer }
+        driversActive: { type: integer }
+        averageScore: { type: [number, 'null'] }
+        medianScore: { type: [integer, 'null'] }
+        belowThreshold: { type: integer }
+        bands:
+          type: object
+          properties:
+            excellent: { type: integer }
+            good: { type: integer }
+            fair: { type: integer }
+            poor: { type: integer }
+        components:
+          $ref: '#/components/schemas/DriverSafetyComponents'
+        coaching:
+          type: object
+          properties:
+            open: { type: integer }
+            acknowledged: { type: integer }
+            done: { type: integer }
+            dismissed: { type: integer }
+            slaBreached: { type: integer }
+            slaDueSoon: { type: integer }
+            acknowledgeSlaHours: { type: integer }
+            completeSlaHours: { type: integer }
+        lowestScores:
+          type: array
+          items:
+            type: object
+            properties:
+              driverId: { type: string }
+              name: { type: string }
+              score: { type: integer }
+              date: { type: string, format: date }
+        explanation:
+          $ref: '#/components/schemas/DriverSafetyScoreExplanation'
         updatedAt: { type: string, format: date-time }
 
     DriverDetail:

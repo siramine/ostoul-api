@@ -85,9 +85,10 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | PATCH/DELETE | `/drivers/{id}/training/{trainingId}` | implemented | |
 | GET/POST | `/drivers/{id}/incidents` | implemented | Manual incident registry |
 | PATCH/DELETE | `/drivers/{id}/incidents/{incidentId}` | implemented | |
-| GET | `/drivers/{id}/safety` | implemented | IPC W4 daily score; entitlement `driver_safety`; null when no row |
+| GET | `/drivers/{id}/safety` | implemented | IPC W4 daily score + score explanation; entitlement `driver_safety`; null when no row |
 | GET | `/drivers/{id}/safety/history` | implemented | Daily score history (`from`/`to`/`days`) |
-| GET/POST | `/coaching` | implemented | Coaching queue list/create; Viewer read / Write create |
+| GET | `/safety/summary` | implemented | Fleet safety rollup + coaching SLA counts + formula explanation; entitlement `driver_safety` (COMP-07 Slice A) |
+| GET/POST | `/coaching` | implemented | Coaching queue list/create with SLA fields; optional `sla=` filter; create via `alertId` alone; Viewer read / Write create |
 | PATCH | `/coaching/{id}` | implemented | Status/notes; Write |
 | PUT/DELETE | `/drivers/{id}/photo` | implemented | Profile photo multipart |
 | POST | `/drivers/{id}/assign-vehicle` | implemented | Sets vehicle.driver_id + driver.vehicle_plate |
@@ -516,6 +517,6 @@ I15 scale-realtime: Postgres LISTEN/NOTIFY → SSE/WS; optional Traccar position
 - Machine clients: create an API key, then call protected routes with `X-Api-Key: ost_…` (or `Authorization: Bearer ost_…`). Secret is returned once; hash is stored.
 - RBAC: `Viewer` / `apikey:read` → read; `Dispatcher`/`Manager`/`apikey:write` → fleet mutations; `Admin`/`apikey:admin` → administration + DLQ. Mutations by unauthorized roles return **403**.
 - Seed logins (password `password`): `dispatcher@atlas-transport.ma`, `driver@atlas-transport.ma` (Driver → My Jobs), `viewer@atlas-transport.ma`, `admin@atlas-transport.ma`.
-- `make seed` also loads daily-ops fixtures: jobs/stops, Inbox messages, shifts, fuel variance tip, hitch on `seed_veh_1`, DVIR pass/OOS, blocking WO, late-stop exception.
+- `make seed` also loads daily-ops fixtures: jobs/stops, Inbox messages, shifts, fuel variance tip, hitch on `seed_veh_1`, DVIR pass/OOS, blocking WO, late-stop exception, COMP-07 driver safety scores + coaching SLA queue + scored alerts.
 
 Conventions: [overview.md](overview.md).

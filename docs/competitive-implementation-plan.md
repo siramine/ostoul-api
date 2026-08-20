@@ -276,14 +276,14 @@ flowchart LR
 
 | Field | Value |
 |-------|-------|
-| **Missing today** | Fleet-wide safety dashboard, coaching SLA, score explanation in reports, link alerts → coaching in one click |
+| **Missing today** | ~~Fleet-wide safety dashboard, coaching SLA, score explanation in reports, link alerts → coaching in one click~~ **done** (COMP-07) |
 | **Why it matters** | Retention upsell; competitors lead with safety programs |
 | **Competitor pressure** | Medium |
 | **Type** | Quick win |
 | **Complexity** | Medium |
 | **Repos** | `ostoul-api`, `ostoul-web` |
 | **Dependencies** | [driver-safety-scoring.md](features/driver-safety-scoring.md) |
-| **Timing** | Now |
+| **Timing** | ~~Now~~ **done** |
 
 ---
 
@@ -602,7 +602,7 @@ Each row: **missing → commercial why → pressure → type → complexity → 
 | COMP-05a | 1 | P0 | ↳ Product + test-mode commercial | **done** — slices A–D | Demo-ready billing/onboarding | S–M |
 | COMP-05b | 1 | P0 | ↳ Staging ops sign-off | **Blocked (VPS)** | Tier C launch evidence | S |
 | COMP-06 | 1 | P0 | Integration admin UX | **done** — [integration-admin.md](features/integration-admin.md) | Partner-ready | S–M |
-| COMP-07 | 1 | P1 | Safety coaching program | Partial | Credible safety upsell | M |
+| COMP-07 | 1 | P1 | Safety coaching program | **done** — [driver-safety-scoring.md](features/driver-safety-scoring.md) | Credible safety upsell | M |
 | COMP-08 | 2 | P1 | Diagnostic → WO intelligence | Missing | Reduced downtime story | L |
 | COMP-09 | 2 | P1 | Fuel fraud / spend heuristics | Missing | Cost control | L |
 | COMP-10 | 2 | P1 | Dispatch intel v2 | Partial | Better ETA + restrictions | L |
@@ -628,7 +628,7 @@ Each row: **missing → commercial why → pressure → type → complexity → 
 4. Tighten reporting into coherent executive analytics (COMP-04)
 5. Complete commercial SaaS **05a** product polish (COMP-05a) — no VPS; then **05b** when VPS ready (COMP-05b)
 6. ~~Harden integration admin + partner docs (COMP-06)~~ **done**
-7. Extend safety scoring into coaching program (COMP-07)
+7. ~~Extend safety scoring into coaching program (COMP-07)~~ **done**
 8. Add diagnostic-driven maintenance triage (COMP-08)
 9. Improve dispatch intelligence + routing provider strategy (COMP-10)
 10. Build compliance workspace lite before ELD (COMP-11)
@@ -638,7 +638,7 @@ Each row: **missing → commercial why → pressure → type → complexity → 
 1. Reporting and analytics polish (COMP-04) — **done**
 2. Integration management UX (COMP-06) — **done**
 3. ~~Commercial onboarding/billing packaging (COMP-05a)~~ **done** — no VPS
-4. Driver safety coaching refinement (COMP-07)
+4. ~~Driver safety coaching refinement (COMP-07)~~ **done**
 5. Staging ops sign-off (COMP-05b) — **when VPS ready** (do not skip)
 
 ### Top 5 highest-leverage medium builds

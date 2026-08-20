@@ -82,6 +82,7 @@ var EntitlementPathGates = []EntitlementPathGate{
 	{Prefix: "/api/v1/field-service", Entitlement: billing.EntitlementFieldService, ProbePath: "/api/v1/field-service/presets"},
 	{Prefix: "/api/v1/waste", Entitlement: billing.EntitlementWaste, ProbePath: "/api/v1/waste/contracts"},
 	{Prefix: "/api/v1/drivers/{id}/safety", Entitlement: billing.EntitlementDriverSafety, ProbePath: "/api/v1/drivers/drv_probe/safety"},
+	{Prefix: "/api/v1/safety", Entitlement: billing.EntitlementDriverSafety, ProbePath: "/api/v1/safety/summary"},
 	{Prefix: "/api/v1/coaching", Entitlement: billing.EntitlementDriverSafety, ProbePath: "/api/v1/coaching"},
 }
 

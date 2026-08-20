@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"strings"
 	"time"
 
@@ -45,8 +46,13 @@ func (s *Service) GetSafety(ctx context.Context, tenantID, driverID string) (dri
 		out.Score = &score
 		out.Components = decodeComponents(components)
 		out.UpdatedAt = updatedAt.UTC().Format(time.RFC3339)
+		exp := driversafety.ExplainScore(out.Components.Overspeed, out.Components.HarshBraking, out.Components.IdleTimeout)
+		out.Explanation = &exp
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return driversafety.DailyScore{}, err
+	} else {
+		exp := driversafety.FormulaExplanation()
+		out.Explanation = &exp
 	}
 	_ = s.Pool.QueryRow(ctx, `
 		SELECT COUNT(*)::int FROM driver_coaching_items
@@ -99,30 +105,56 @@ func (s *Service) ListCoaching(ctx context.Context, tenantID string, f driversaf
 		args = append(args, f.Status)
 		n++
 	}
-	var total int
-	if err := s.Pool.QueryRow(ctx, `SELECT COUNT(*)::int FROM driver_coaching_items `+where, args...).Scan(&total); err != nil {
-		return paging.Result[driversafety.CoachingItem]{}, err
+	// SLA filter is applied in-process (clocks are computed, not stored).
+	wantSLA := strings.TrimSpace(f.SLA)
+	fetchSize := p.PageSize
+	fetchOffset := p.Offset()
+	if wantSLA != "" {
+		fetchSize = 500
+		fetchOffset = 0
 	}
 	q := `
 		SELECT id, driver_id, COALESCE(alert_id,''), status, COALESCE(score_date::text,''), notes, created_at, updated_at
 		FROM driver_coaching_items ` + where + `
 		ORDER BY updated_at DESC
 		LIMIT $` + itoa(n) + ` OFFSET $` + itoa(n+1)
-	args = append(args, p.PageSize, p.Offset())
+	args = append(args, fetchSize, fetchOffset)
 	rows, err := s.Pool.Query(ctx, q, args...)
 	if err != nil {
 		return paging.Result[driversafety.CoachingItem]{}, err
 	}
 	defer rows.Close()
+	now := time.Now().UTC()
 	items := make([]driversafety.CoachingItem, 0)
 	for rows.Next() {
 		item, err := scanCoaching(rows)
 		if err != nil {
 			return paging.Result[driversafety.CoachingItem]{}, err
 		}
+		driversafety.AttachSLA(&item, now)
+		if wantSLA != "" && item.SLA.State != wantSLA {
+			continue
+		}
 		items = append(items, item)
 	}
 	if err := rows.Err(); err != nil {
+		return paging.Result[driversafety.CoachingItem]{}, err
+	}
+	if wantSLA != "" {
+		total := len(items)
+		start := p.Offset()
+		if start > total {
+			start = total
+		}
+		end := start + p.PageSize
+		if end > total {
+			end = total
+		}
+		return paging.NewResult(items[start:end], total, p), nil
+	}
+	var total int
+	countArgs := args[:len(args)-2]
+	if err := s.Pool.QueryRow(ctx, `SELECT COUNT(*)::int FROM driver_coaching_items `+where, countArgs...).Scan(&total); err != nil {
 		return paging.Result[driversafety.CoachingItem]{}, err
 	}
 	return paging.NewResult(items, total, p), nil
@@ -133,19 +165,25 @@ func (s *Service) CreateCoaching(ctx context.Context, tenantID string, in driver
 	if err != nil {
 		return driversafety.CoachingItem{}, err
 	}
-	if err := s.requireDriver(ctx, tenantID, in.DriverID); err != nil {
-		return driversafety.CoachingItem{}, err
-	}
 	if in.AlertID != "" {
-		var exists bool
-		if err := s.Pool.QueryRow(ctx, `
-			SELECT EXISTS(SELECT 1 FROM alerts WHERE id=$1 AND tenant_id=$2)`,
-			in.AlertID, tenantID).Scan(&exists); err != nil {
+		driverID, alertType, err := s.resolveDriverFromAlert(ctx, tenantID, in.AlertID)
+		if err != nil {
 			return driversafety.CoachingItem{}, err
 		}
-		if !exists {
-			return driversafety.CoachingItem{}, apperr.NotFound("alert")
+		if in.DriverID == "" {
+			in.DriverID = driverID
+		} else if driverID != "" && in.DriverID != driverID {
+			// Prefer explicit driverId; still require the alert to exist (already validated).
 		}
+		if in.Notes == "" && alertType != "" {
+			in.Notes = "From alert: " + alertType
+		}
+	}
+	if in.DriverID == "" {
+		return driversafety.CoachingItem{}, apperr.Validation("could not resolve driver from alert", apperr.FieldIssue{Field: "driverId", Issue: "required"})
+	}
+	if err := s.requireDriver(ctx, tenantID, in.DriverID); err != nil {
+		return driversafety.CoachingItem{}, err
 	}
 	now := time.Now().UTC()
 	item := driversafety.CoachingItem{
@@ -157,6 +195,7 @@ func (s *Service) CreateCoaching(ctx context.Context, tenantID string, in driver
 		CreatedAt: now.Format(time.RFC3339),
 		UpdatedAt: now.Format(time.RFC3339),
 	}
+	driversafety.AttachSLA(&item, now)
 	var alertArg any
 	if in.AlertID != "" {
 		alertArg = in.AlertID
@@ -204,7 +243,164 @@ func (s *Service) PatchCoaching(ctx context.Context, tenantID, id string, in dri
 		return driversafety.CoachingItem{}, apperr.NotFound("coaching item")
 	}
 	item.UpdatedAt = now.Format(time.RFC3339)
+	driversafety.AttachSLA(&item, now)
 	return item, nil
+}
+
+func (s *Service) FleetSummary(ctx context.Context, tenantID string) (driversafety.FleetSummary, error) {
+	today := time.Now().UTC().Format("2006-01-02")
+	out := driversafety.FleetSummary{
+		Date:          today,
+		Explanation:   driversafety.FormulaExplanation(),
+		LowestScores:  []driversafety.DriverScoreBrief{},
+		Coaching: driversafety.FleetCoachingSummary{
+			AcknowledgeSLAHours: driversafety.AcknowledgeSLAHours,
+			CompleteSLAHours:    driversafety.CompleteSLAHours,
+		},
+	}
+	_ = s.Pool.QueryRow(ctx, `
+		SELECT COUNT(*)::int FROM drivers
+		WHERE tenant_id=$1 AND deleted_at IS NULL`, tenantID).Scan(&out.DriversActive)
+
+	rows, err := s.Pool.Query(ctx, `
+		SELECT dsd.driver_id, COALESCE(d.name,''), dsd.score, dsd.components, dsd.updated_at
+		FROM driver_score_daily dsd
+		LEFT JOIN drivers d ON d.id = dsd.driver_id AND d.tenant_id = dsd.tenant_id
+		WHERE dsd.tenant_id=$1 AND dsd.score_date=$2::date
+		ORDER BY dsd.score ASC, dsd.driver_id ASC`, tenantID, today)
+	if err != nil {
+		return driversafety.FleetSummary{}, err
+	}
+	defer rows.Close()
+
+	scores := make([]int, 0)
+	var sum int
+	var latest time.Time
+	for rows.Next() {
+		var driverID, name string
+		var score int
+		var raw []byte
+		var updatedAt time.Time
+		if err := rows.Scan(&driverID, &name, &score, &raw, &updatedAt); err != nil {
+			return driversafety.FleetSummary{}, err
+		}
+		comps := decodeComponents(raw)
+		out.Components.Overspeed += comps.Overspeed
+		out.Components.HarshBraking += comps.HarshBraking
+		out.Components.IdleTimeout += comps.IdleTimeout
+		out.Components.Deduction += comps.Deduction
+		scores = append(scores, score)
+		sum += score
+		if updatedAt.After(latest) {
+			latest = updatedAt
+		}
+		if score < driversafety.CoachingScoreThreshold {
+			out.BelowThreshold++
+		}
+		switch {
+		case score >= 90:
+			out.Bands.Excellent++
+		case score >= 70:
+			out.Bands.Good++
+		case score >= 50:
+			out.Bands.Fair++
+		default:
+			out.Bands.Poor++
+		}
+		if len(out.LowestScores) < 8 {
+			out.LowestScores = append(out.LowestScores, driversafety.DriverScoreBrief{
+				DriverID: driverID,
+				Name:     name,
+				Score:    score,
+				Date:     today,
+			})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return driversafety.FleetSummary{}, err
+	}
+	out.DriversScored = len(scores)
+	if len(scores) > 0 {
+		avg := float64(sum) / float64(len(scores))
+		avg = math.Round(avg*10) / 10
+		out.AverageScore = &avg
+		med := medianInt(scores)
+		out.MedianScore = &med
+	}
+	if !latest.IsZero() {
+		out.UpdatedAt = latest.UTC().Format(time.RFC3339)
+	}
+
+	statusRows, err := s.Pool.Query(ctx, `
+		SELECT status, COUNT(*)::int FROM driver_coaching_items
+		WHERE tenant_id=$1 GROUP BY status`, tenantID)
+	if err != nil {
+		return driversafety.FleetSummary{}, err
+	}
+	defer statusRows.Close()
+	for statusRows.Next() {
+		var st string
+		var n int
+		if err := statusRows.Scan(&st, &n); err != nil {
+			return driversafety.FleetSummary{}, err
+		}
+		switch st {
+		case driversafety.StatusOpen:
+			out.Coaching.Open = n
+		case driversafety.StatusAcknowledged:
+			out.Coaching.Acknowledged = n
+		case driversafety.StatusDone:
+			out.Coaching.Done = n
+		case driversafety.StatusDismissed:
+			out.Coaching.Dismissed = n
+		}
+	}
+	if err := statusRows.Err(); err != nil {
+		return driversafety.FleetSummary{}, err
+	}
+
+	openRows, err := s.Pool.Query(ctx, `
+		SELECT status, created_at FROM driver_coaching_items
+		WHERE tenant_id=$1 AND status IN ('open','acknowledged')`, tenantID)
+	if err != nil {
+		return driversafety.FleetSummary{}, err
+	}
+	defer openRows.Close()
+	now := time.Now().UTC()
+	for openRows.Next() {
+		var st string
+		var createdAt time.Time
+		if err := openRows.Scan(&st, &createdAt); err != nil {
+			return driversafety.FleetSummary{}, err
+		}
+		sla := driversafety.ComputeCoachingSLA(st, createdAt.UTC().Format(time.RFC3339), now)
+		switch sla.State {
+		case driversafety.SLAStateBreached:
+			out.Coaching.SlaBreached++
+		case driversafety.SLAStateDueSoon:
+			out.Coaching.SlaDueSoon++
+		}
+	}
+	return out, openRows.Err()
+}
+
+func (s *Service) resolveDriverFromAlert(ctx context.Context, tenantID, alertID string) (driverID, alertType string, err error) {
+	var vehicleID string
+	var createdAt time.Time
+	err = s.Pool.QueryRow(ctx, `
+		SELECT COALESCE(vehicle_id,''), type, created_at
+		FROM alerts WHERE id=$1 AND tenant_id=$2`, alertID, tenantID).Scan(&vehicleID, &alertType, &createdAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", apperr.NotFound("alert")
+	}
+	if err != nil {
+		return "", "", err
+	}
+	driverID, err = s.ResolveDriverForVehicle(ctx, tenantID, vehicleID, createdAt)
+	if err != nil {
+		return "", "", err
+	}
+	return driverID, alertType, nil
 }
 
 func (s *Service) getCoaching(ctx context.Context, tenantID, id string) (driversafety.CoachingItem, error) {
@@ -215,7 +411,23 @@ func (s *Service) getCoaching(ctx context.Context, tenantID, id string) (drivers
 	if errors.Is(err, pgx.ErrNoRows) {
 		return driversafety.CoachingItem{}, apperr.NotFound("coaching item")
 	}
-	return item, err
+	if err != nil {
+		return driversafety.CoachingItem{}, err
+	}
+	driversafety.AttachSLA(&item, time.Now().UTC())
+	return item, nil
+}
+
+func medianInt(scores []int) int {
+	n := len(scores)
+	if n == 0 {
+		return 0
+	}
+	// scores already sorted ascending from query
+	if n%2 == 1 {
+		return scores[n/2]
+	}
+	return (scores[n/2-1] + scores[n/2]) / 2
 }
 
 func (s *Service) requireDriver(ctx context.Context, tenantID, driverID string) error {

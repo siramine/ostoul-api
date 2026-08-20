@@ -56,7 +56,7 @@ Locked default **D12:** enforce sold add-ons **and** core `fleet` / `alerts` / `
 | `rental` | `/rental/*` | `requireRental` |
 | `school_transport` | `/school/*` (org + parent) | `requireSchool` / parent gate |
 | `immobilize` | `/immobilize/*` | `requireImmobilize` |
-| `driver_safety` | `/drivers/{id}/safety*`, `/coaching*` | `requireEntitlement` in driver safety handlers |
+| `driver_safety` | `/drivers/{id}/safety*`, `/safety/*`, `/coaching*` | `requireEntitlement` in driver safety handlers |
 | `cold_chain` | `/cold-chain/*`, `POST /jobs/{id}/cold-chain-profile`, `GET /jobs/{id}/cold-chain` | `requireColdChain` |
 | `construction` | `/construction/*` | `requireConstruction` |
 | `waste` | `/waste/*` (O13 WM1–WM3 — contracts, routes, stops, runs/progress, service/skip, misses) | `requireWaste` |

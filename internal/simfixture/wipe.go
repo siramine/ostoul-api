@@ -97,6 +97,8 @@ func Wipe(ctx context.Context, tx pgx.Tx) error {
 		`DELETE FROM work_order_lines WHERE id LIKE 'seed_%' OR work_order_id LIKE 'seed_%'`,
 		`DELETE FROM positions WHERE id LIKE 'seed_%' OR id LIKE 'traccar:%' OR device_id LIKE 'seed_%' OR vehicle_id LIKE 'seed_%' OR tenant_id = 'org_atlas'`,
 		`DELETE FROM webhook_deliveries WHERE id LIKE 'seed_%' OR webhook_id LIKE 'seed_%'`,
+		`DELETE FROM driver_coaching_items WHERE id LIKE 'seed_%' OR driver_id LIKE 'seed_%' OR tenant_id = 'org_atlas'`,
+		`DELETE FROM driver_score_daily WHERE driver_id LIKE 'seed_%' OR tenant_id = 'org_atlas'`,
 		`DELETE FROM alerts WHERE id LIKE 'seed_%' OR vehicle_id LIKE 'seed_%' OR tenant_id = 'org_atlas'`,
 		`DELETE FROM trips WHERE id LIKE 'seed_%' OR vehicle_id LIKE 'seed_%' OR tenant_id = 'org_atlas'`,
 		`DELETE FROM geofence_events WHERE id LIKE 'seed_%' OR tenant_id = 'org_atlas'`,

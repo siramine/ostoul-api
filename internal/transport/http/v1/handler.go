@@ -753,6 +753,7 @@ func (h *Handler) routes() {
 	h.mux.Handle("DELETE /api/v1/drivers/{id}/incidents/{incidentId}", h.withWrite(h.deleteDriverIncident))
 	h.mux.Handle("GET /api/v1/drivers/{id}/safety", h.withAuth(h.getDriverSafety))
 	h.mux.Handle("GET /api/v1/drivers/{id}/safety/history", h.withAuth(h.getDriverSafetyHistory))
+	h.mux.Handle("GET /api/v1/safety/summary", h.withAuth(h.getSafetyFleetSummary))
 	h.mux.Handle("GET /api/v1/coaching", h.withAuth(h.listCoaching))
 	h.mux.Handle("POST /api/v1/coaching", h.withWrite(h.createCoaching))
 	h.mux.Handle("PATCH /api/v1/coaching/{id}", h.withWrite(h.patchCoaching))

@@ -1,230 +1,95 @@
-# Feature: Driver safety scoring (IPC W4)
+# Feature: Driver safety scoring & coaching program (COMP-07)
 
 | Field | Value |
 |-------|-------|
-| **Status** | implemented |
+| **Status** | done |
 | **Owner** | platform |
 | **Created** | 2026-08-13 |
-| **Updated** | 2026-08-13 |
-| **Wave** | IPC W4 |
-| **Related** | [alert-rules-webpush](alert-rules-webpush.md) · [trip-alert](trip-alert.md) · [incomplete-present-closure-plan](../incomplete-present-closure-plan.md) (P4, D5) · [competitive-implementation-plan](../competitive-implementation-plan.md) (W1-07) |
+| **Updated** | 2026-08-20 |
+| **Wave** | IPC W4 → Competitive Wave 1 — COMP-07 (W1-07) |
+| **Related** | [alert-rules-webpush](alert-rules-webpush.md) · [trip-alert](trip-alert.md) · [competitive-implementation-plan](../competitive-implementation-plan.md) (W1-07) |
 
 ## Goal / problem statement
 
-Driver Safety UI is a “coming soon” stub. Catalog `drivers.safety` / OpenAPI `safetyScore` can show static seed numbers with no engine behind them — a false differentiator.
+IPC W4 shipped deterministic daily scores and a coaching queue. Operators still lacked a **fleet-wide safety program**: dashboard rollup, coaching SLA clocks, report-ready score explanations, and one-click coaching from alerts.
 
-Operators need an **honest, entitlement-gated** daily score from real alert events, history for coaching, and a queue to track follow-ups — without ML or invented scores.
+COMP-07 extends the existing `/drivers/{id}/safety` + `/coaching` model — no second coaching engine.
 
-## Locked decisions (D5 + open Q4)
+## Locked decisions (carry forward from W4)
 
 | # | Decision |
 |---|----------|
-| **D5** | Deterministic event rules (overspeed / harsh / idle) → **daily** score 0–100. **No ML.** Entitlement `driver_safety` on **Enterprise** only (already in `PlanEntitlements`). |
-| Weights (Q4) | Deduction pool per UTC day from scored alert types only: **overspeed 40%**, **harsh_braking 40%**, **idle_timeout 20%** of the total deduction budget. |
-| Formula | Start at **100**. Each scored alert of type *t* subtracts `weight_t × min(count_t, cap_t) / cap_t × 100` points from that day’s score, then clamp `[0, 100]`. Caps: overspeed **5**, harsh **5**, idle **10** events/day. Integer score = `round`. |
-| Input events | Consume **`alert.created`** where `type` ∈ `{overspeed, harsh_braking, idle_timeout}` and the alert’s vehicle has an assigned `driver_id` for that day (prefer trip `driver_id` at alert time; else vehicle’s current assigned driver). Other alert types **do not** affect score. |
-| Attribution | If no driver can be attributed → skip (no anonymous score row). |
-| Rollup | Worker: on each matching `alert.created`, bump that driver’s **UTC date** component counters; recompute that day’s score; upsert `driver_score_daily`; emit `driver.score.updated`. Optional nightly reconcile job may recompute from `alerts` table for the prior UTC day (idempotent). |
-| Catalog honesty | **Stop serving fake scores.** `GET /drivers` / create/update must **not** invent a display score from seed `drivers.safety`. Prefer: omit `safetyScore` from list responses **or** set `null` / omit when no `driver_score_daily` row for “today” (UTC). Latest daily score may be mirrored to `drivers.safety` **only** by the scoring worker (never client/catalog mutation as source of truth). |
-| Coaching | Auto-create `driver_coaching_items` when a day’s score drops **below 70** (one open item per driver per day max) or Manager creates manually from an alert. Status: `open` → `acknowledged` → `done` (or `dismissed`). |
-| Authz | Viewer+ **read** safety + coaching list; Manager+ (Write) **PATCH** coaching. Entitlement `driver_safety` on all safety/coaching routes. |
-| Out of W4 | Distance/vehicle normalization, confidence intervals, disputes, weekly aggregates as primary model, ML, school safety alerts. |
-
-### Score example
-
-UTC day with 2 overspeed, 1 harsh, 0 idle:
-
-- overspeed contrib = `0.40 × min(2,5)/5 × 100` = 16  
-- harsh contrib = `0.40 × min(1,5)/5 × 100` = 8  
-- idle contrib = 0  
-- score = `round(100 − 24)` = **76**
+| **D5** | Deterministic event rules → daily score 0–100. **No ML.** Entitlement `driver_safety` on **Enterprise** only. |
+| Weights | Overspeed 40%, harsh braking 40%, idle timeout 20%; caps 5 / 5 / 10. |
+| Coaching | Auto-open below 70; manual create from alert; statuses `open` → `acknowledged` → `done` / `dismissed`. |
+| **COMP-07 SLA** | Computed on read (no new columns): acknowledge within **24h** while `open`; complete within **168h** while `open`/`acknowledged`. States: `ok` \| `due_soon` \| `breached` \| `none`. |
+| Authz | Viewer+ read; Manager+ write coaching. |
 
 ## Scope
 
 ### In scope
 
-- Feature doc (this file)
-- Entitlement wiring: handlers + `EntitlementPathGates` + matrix (constant already on Enterprise)
-- Migration `driver_score_daily` + `driver_coaching_items`
-- Scoring worker on `alert.created` (+ optional daily reconcile ticker)
-- API: safety summary, history, coaching list/patch (+ optional create)
-- Events: `driver.score.updated`, `driver.coaching.created`
-- Web: replace coming-soon Safety tab with score + history + coaching; hide without entitlement
-- Tests + OpenAPI + `docs/api/implemented.md`; mark W4 done in closure plan
+1. **Fleet safety rollup** — `GET /safety/summary` (bands, averages, lowest scores, coaching + SLA counts, formula explanation).
+2. **Coaching SLA fields** — attached on list/create/patch; optional `?sla=` filter.
+3. **Score explanation** — on per-driver safety + fleet summary; reporting hub catalog card.
+4. **Alert → coaching one-click** — `POST /coaching` with `alertId` alone resolves driver; web Alert drawer CTA.
+5. **Web** — Driver Safety dashboard + coaching queue (People nav); i18n en/fr/ar.
+6. **Seed** — `simfixture` daily scores + coaching SLA rows + scored alerts (`make seed`).
 
 ### Out of scope
 
-- W7 fuel probes, W9 PWA, W11 OTel
-- Distance-normalized / peer-relative scores
+- Video / AI coaching (COMP-15)
+- Distance-normalized / peer benchmarks (COMP-18)
 - Driver-facing coaching app
-- Changing alert rule catalog (W8 stays source of scored event types)
+- Durable SLA breach events / Kafka notifications
 
-## Dependencies
+## API changes
 
-- Domains: alerts (`alert.created`), trips/vehicles for driver attribution, billing `driver_safety`
-- Workers: alerts engine (W8) already producing scored types
-- Web: driver record Safety tab, entitlement maps / Billing labels (already have `driver_safety`)
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/api/v1/safety/summary` | Fleet rollup + coaching SLA counts + formula explanation (Slice A) |
+| GET | `/api/v1/drivers/{id}/safety` | Adds `explanation` when a daily score exists |
+| GET | `/api/v1/coaching` | Each item includes `sla`; optional `sla=ok\|due_soon\|breached` |
+| POST | `/api/v1/coaching` | `alertId` alone allowed (resolves driver from alert vehicle/trip) |
 
-## API
+**Auth / tenant:** Viewer+; entitlement `driver_safety`.
 
-All under `/api/v1`. Auth: org JWT + `X-Org-Id`. Entitlement: `driver_safety`.
+## Database changes
 
-| Method | Path | Auth | Behavior |
-|--------|------|------|----------|
-| GET | `/drivers/{driverId}/safety` | Viewer+ | Latest daily score + today’s components + open coaching count |
-| GET | `/drivers/{driverId}/safety/history` | Viewer+ | Query `from`/`to` (date) or `days` (default 30); ascending by date |
-| GET | `/coaching` | Viewer+ | Query `driverId?`, `status?` (`open`\|`acknowledged`\|`done`\|`dismissed`), paging |
-| POST | `/coaching` | Write | Optional manual item (`driverId`, `alertId?`, `notes?`) → `open`; emits `driver.coaching.created` |
-| PATCH | `/coaching/{id}` | Write | `status`, `notes`; audit |
-
-### `GET /drivers/{id}/safety` response
-
-```json
-{
-  "driverId": "drv_…",
-  "date": "2026-08-13",
-  "score": 76,
-  "components": {
-    "overspeed": 2,
-    "harshBraking": 1,
-    "idleTimeout": 0,
-    "deduction": 24
-  },
-  "updatedAt": "2026-08-13T14:02:00Z",
-  "openCoachingCount": 1
-}
-```
-
-When no row for today: `score` **null**, `components` zeroed, `updatedAt` omitted — UI shows “No score yet” (not a fake 0/100 from catalog).
-
-### History item
-
-```json
-{ "date": "2026-08-12", "score": 81, "components": { "overspeed": 1, "harshBraking": 0, "idleTimeout": 2, "deduction": 12 } }
-```
-
-### Coaching item
-
-```json
-{
-  "id": "dci_…",
-  "driverId": "drv_…",
-  "alertId": "alt_…",
-  "status": "open",
-  "scoreDate": "2026-08-13",
-  "notes": "",
-  "createdAt": "…",
-  "updatedAt": "…"
-}
-```
-
-### Catalog `Driver.safetyScore`
-
-- OpenAPI: `safetyScore` becomes **nullable** (breaking honesty fix vs required fake number).
-- List/detail: prefer latest **today** score from `driver_score_daily`; else `null`. Do not fall back to arbitrary seed integers as “live” scores.
-
-## Database
-
-Migration `000077_driver_safety_scoring.sql`:
-
-```sql
-CREATE TABLE IF NOT EXISTS driver_score_daily (
-  tenant_id   TEXT NOT NULL REFERENCES tenants(id),
-  driver_id   TEXT NOT NULL REFERENCES drivers(id) ON DELETE CASCADE,
-  score_date  DATE NOT NULL,
-  score       INT NOT NULL CHECK (score >= 0 AND score <= 100),
-  components  JSONB NOT NULL DEFAULT '{}'::jsonb,
-  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY (tenant_id, driver_id, score_date)
-);
-
-CREATE INDEX IF NOT EXISTS driver_score_daily_tenant_date_idx
-  ON driver_score_daily (tenant_id, score_date DESC);
-
-CREATE TABLE IF NOT EXISTS driver_coaching_items (
-  id          TEXT PRIMARY KEY,
-  tenant_id   TEXT NOT NULL REFERENCES tenants(id),
-  driver_id   TEXT NOT NULL REFERENCES drivers(id) ON DELETE CASCADE,
-  alert_id    TEXT REFERENCES alerts(id) ON DELETE SET NULL,
-  score_date  DATE,
-  status      TEXT NOT NULL DEFAULT 'open'
-                CHECK (status IN ('open', 'acknowledged', 'done', 'dismissed')),
-  notes       TEXT NOT NULL DEFAULT '',
-  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-CREATE INDEX IF NOT EXISTS driver_coaching_tenant_status_idx
-  ON driver_coaching_items (tenant_id, status, updated_at DESC);
-
-CREATE INDEX IF NOT EXISTS driver_coaching_driver_idx
-  ON driver_coaching_items (tenant_id, driver_id, created_at DESC);
-
--- At most one auto-open coaching row per driver per score day (manual rows use NULL score_date or distinct alert).
-CREATE UNIQUE INDEX IF NOT EXISTS driver_coaching_auto_day_uq
-  ON driver_coaching_items (tenant_id, driver_id, score_date)
-  WHERE score_date IS NOT NULL AND status IN ('open', 'acknowledged');
-```
-
-`components` JSON shape:
-
-```json
-{
-  "overspeed": 2,
-  "harshBraking": 1,
-  "idleTimeout": 0,
-  "deduction": 24
-}
-```
-
-## Worker
-
-Package: `internal/driversafety` (+ `postgres` + `worker`).
-
-1. Subscribe to `alert.created`.
-2. If `type` not in scored set → return.
-3. Resolve `driverId` (trip active for vehicle at `occurredAt`, else assigned driver on vehicle).
-4. Upsert counters for `(tenant, driver, UTC date)`; recompute score; UPDATE `drivers.safety` mirror to that score (optional compat).
-5. If score &lt; 70 and no open/acked auto item for that `score_date` → insert coaching item; emit `driver.coaching.created`.
-6. Emit `driver.score.updated` (`driverId`, `date`, `score`, `components`).
-
-Nightly reconcile (same process, ticker ~01:10 UTC): for prior day, recount scored alerts per attributed driver and upsert (idempotent).
+None — SLA clocks and explanations are computed from existing `driver_score_daily` / `driver_coaching_items`.
 
 ## Event changes
 
-| Type | Producer | Consumers | Payload |
-|------|----------|-----------|---------|
-| `driver.score.updated` | scoring worker | (webhooks later; audit optional) | `driverId`, `date`, `score`, `components` |
-| `driver.coaching.created` | scoring worker / coaching API | notifications (optional later) | `coachingId`, `driverId`, `alertId?`, `scoreDate?` |
+None (reuse `driver.score.updated`, `driver.coaching.created`).
 
-Document in `events.md` in the same PR as first producer.
+## UI changes (ostoul-web)
 
-## UI (ostoul-web)
-
-- Driver record **Safety** tab: when `driver_safety` entitled → current score (or “No score yet”), small history spark/table (last 14–30 days), coaching list with status actions for Write roles.
-- Without entitlement → hide Safety tab (or keep tab but plan-required empty state — **locked: hide tab** when entitlement missing to avoid coming-soon clutter).
-- Stop mapping seed `safetyScore` as meaningful list badge when null; show “—” .
-- i18n: en / fr / ar.
-
-## Edge cases
-
-- Alert without attributable driver → no score update.
-- Multiple alerts same type same day → count toward cap; over-cap does not deepen deduction further.
-- Soft-deleted driver → coaching/score reads 404.
-- Professional / Starter → 403 `plan_required` on safety/coaching APIs.
-- Replayed `alert.created` (same idempotency) → consumer must not double-count (prefer recount-from-alerts for that day on each event, or store applied `alert_id` set — **locked: recount day’s scored alerts for that driver** on each event for simplicity/correctness).
+| Surface | Change |
+|---------|--------|
+| People → Driver Safety | Fleet dashboard + coaching queue with SLA filters (Slice B) |
+| Alert drawer | One-click **Create coaching** when entitled (Slice C) |
+| Driver record Safety tab | Score explanation + SLA hint on coaching rows (Slice C) |
+| Reports hub | Catalog card → Driver Safety (Slice C) |
+| i18n | en / fr / ar |
 
 ## Rollout
 
-- Feature flag: entitlement only
-- Migration additive
-- Rollback: stop worker consumer; routes 404/remove; tables remain
+1. **Slice A** — fleet summary + SLA fields + OpenAPI + `api/implemented.md` ✅
+2. **Slice B** — web dashboard + coaching queue ✅
+3. **Slice C** — alert → coaching; score explanation on driver + reports hub ✅
+4. **Slice D** — i18n + competitive plan §9 + this feature doc ✅
 
-## Acceptance criteria
+## Acceptance (COMP-07 exit)
 
-1. Seeded/simulated overspeed + harsh alerts for an attributed driver move that day’s score below 100 per the locked formula.
-2. No static fake `safetyScore` from catalog seed presented as live score when no daily row exists.
-3. Starter/Pro → 403 on safety/coaching; Enterprise with entitlement → Viewer read / Manager patch coaching.
-4. `driver.score.updated` / `driver.coaching.created` documented and produced.
-5. Web: no “coming soon”; history + coaching visible when entitled; tab hidden otherwise.
-6. W7 / W9 / W11 untouched.
+- [x] Fleet safety dashboard shows today's scores, bands, and coaching SLA counts
+- [x] Coaching queue shows acknowledge/complete due clocks and breach/due-soon filters
+- [x] Driver safety / reports surfaces explain the score formula honestly
+- [x] Alert drawer creates coaching in one click (resolves driver from alert)
+- [x] en / fr / ar chrome shipped
+- [x] Entitlement `driver_safety` gates all routes; Starter/Pro → 403 / plan empty state
+
+---
+
+## IPC W4 baseline (historical)
+
+The original W4 scoring formula, migrations (`000077_driver_safety_scoring.sql`), worker, and per-driver APIs remain authoritative for score math. See git history of this file prior to 2026-08-20 for the full W4 acceptance checklist.

@@ -74,6 +74,27 @@ func (h *Handler) getDriverSafetyHistory(w http.ResponseWriter, r *http.Request)
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
+func (h *Handler) getSafetyFleetSummary(w http.ResponseWriter, r *http.Request) {
+	if !h.requireDriverSafety(w, r) {
+		return
+	}
+	svc := h.driverSafetySvc(w)
+	if svc == nil {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	out, err := svc.FleetSummary(r.Context(), tid)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
 func parseSafetyHistoryRange(r *http.Request) (from, to time.Time, err error) {
 	q := r.URL.Query()
 	fromS := strings.TrimSpace(q.Get("from"))
@@ -125,9 +146,15 @@ func (h *Handler) listCoaching(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, apperr.Validation("invalid status", apperr.FieldIssue{Field: "status", Issue: "invalid"}))
 		return
 	}
+	sla := strings.TrimSpace(r.URL.Query().Get("sla"))
+	if !driversafety.ValidSLAFilter(sla) {
+		httpx.WriteError(w, apperr.Validation("invalid sla", apperr.FieldIssue{Field: "sla", Issue: "invalid"}))
+		return
+	}
 	res, err := svc.ListCoaching(r.Context(), tid, driversafety.CoachingFilter{
 		DriverID: strings.TrimSpace(r.URL.Query().Get("driverId")),
 		Status:   status,
+		SLA:      sla,
 		Params:   httpx.PageParams(r),
 	})
 	if err != nil {
