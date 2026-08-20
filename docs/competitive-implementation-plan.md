@@ -320,14 +320,14 @@ flowchart LR
 
 | Field | Value |
 |-------|-------|
-| **Missing today** | Traffic-aware ETA option, truck/weight/bridge restrictions, multi-depot routing, route profitability hints |
+| **Missing today** | ~~Traffic-aware ETA option, truck/weight/bridge restrictions, multi-depot routing, route profitability hints~~ **done** — see [dispatch-intel-v2.md](features/dispatch-intel-v2.md) (traffic remains honest unavailable until provider ADR). **UX follow-on:** ~~COMP-10b job editor~~ **done** · ~~COMP-10c template multi-stop editor~~ **done** — [job-template-editor.md](features/job-template-editor.md) |
 | **Why it matters** | Dispatch is Ostoul’s expansion surface |
 | **Competitor pressure** | High |
 | **Type** | Medium build |
 | **Complexity** | High |
 | **Repos** | `ostoul-api`, `ostoul-web` |
 | **Dependencies** | [job-stops-eta.md](features/job-stops-eta.md), [osrm-integration-plan.md](osrm-integration-plan.md), routing provider decision |
-| **Timing** | Next |
+| **Timing** | ~~Next~~ **intel done**; **10b done** |
 
 ### W2-04 Compliance workspace lite
 
@@ -605,7 +605,9 @@ Each row: **missing → commercial why → pressure → type → complexity → 
 | COMP-07 | 1 | P1 | Safety coaching program | **done** — [driver-safety-scoring.md](features/driver-safety-scoring.md) | Credible safety upsell | M |
 | COMP-08 | 2 | P1 | Diagnostic → WO intelligence | **done** — [diagnostic-wo-intelligence.md](features/diagnostic-wo-intelligence.md) | Reduced downtime story | L |
 | COMP-09 | 2 | P1 | Fuel fraud / spend heuristics | **done** — [fuel-fraud-heuristics.md](features/fuel-fraud-heuristics.md) | Cost control | L |
-| COMP-10 | 2 | P1 | Dispatch intel v2 | Partial | Better ETA + restrictions | L |
+| COMP-10 | 2 | P1 | Dispatch intel v2 | **done** — [dispatch-intel-v2.md](features/dispatch-intel-v2.md) | Better ETA + restrictions | L |
+| COMP-10b | 2 | P1 | ↳ Job editor + multi-stop UX | **done** — [job-editor-multistop.md](features/job-editor-multistop.md) | Unlock multi-stop dispatch | M |
+| COMP-10c | 2 | P1 | ↳ Job template multi-stop editor | **done** — [job-template-editor.md](features/job-template-editor.md) | Align templates with job editor | S |
 | COMP-11 | 2 | P1 | Compliance workspace lite | Partial | Audit-ready | L |
 | COMP-12 | 2 | P1 | Enterprise governance | Partial | Enterprise deals | M |
 | COMP-13 | 2 | P2 | Portal + proof polish | Partial | Customer-visible value | M |
@@ -631,7 +633,7 @@ Each row: **missing → commercial why → pressure → type → complexity → 
 7. ~~Extend safety scoring into coaching program (COMP-07)~~ **done**
 8. ~~Add diagnostic-driven maintenance triage (COMP-08)~~ **done**
 9. ~~Fuel fraud / spend heuristics on import (COMP-09)~~ **done**
-10. Improve dispatch intelligence + routing provider strategy (COMP-10) / compliance workspace lite (COMP-11)
+10. ~~Improve dispatch intelligence + routing provider strategy (COMP-10)~~ **done** / ~~job editor + multi-stop UX (COMP-10b)~~ **done** / ~~template multi-stop editor (COMP-10c)~~ **done** / compliance workspace lite (COMP-11)
 
 ### Top 5 quickest wins
 
@@ -647,7 +649,7 @@ Each row: **missing → commercial why → pressure → type → complexity → 
 2. Fuel analytics + transaction matching (COMP-02)
 3. ~~Diagnostic maintenance intelligence (COMP-08)~~ **done**
 4. ~~Fuel fraud / spend heuristics (COMP-09)~~ **done**
-5. Dispatch intelligence v2 (COMP-10) / enterprise governance (COMP-12)
+5. ~~Dispatch intelligence v2 (COMP-10)~~ **done** / enterprise governance (COMP-12)
 
 ### Top 3 major bets
 

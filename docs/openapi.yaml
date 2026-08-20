@@ -1555,6 +1555,41 @@ paths:
         '200':
           description: Updated
 
+  /jobs/{jobId}/route:
+    parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: etaMode
+        in: query
+        description: |
+          COMP-10. `free_flow` (default) or `traffic`. Traffic mode never invents live traffic —
+          returns free-flow geometry when OSRM is up with `freeFlow: true` and
+          `options.trafficAwareAvailable: false` until a provider ADR lands.
+        schema:
+          type: string
+          enum: [free_flow, traffic]
+          default: free_flow
+    get:
+      operationId: getJobRoute
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      summary: Job route geometry + dispatch intel (COMP-10)
+      description: |
+        Free-flow OSRM polyline when `OSTOUL_OSRM_URL` is set. Always marks `freeFlow: true`.
+        Includes restriction checks, multi-depot ETA hints, and profitability when cost basis exists.
+        Requires entitlement `dispatch`.
+      responses:
+        '200':
+          description: Route + intel
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobRouteResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /jobs/{jobId}/assign:
     post:
       operationId: assignJob
@@ -11921,6 +11956,89 @@ components:
         volumeMismatchPct: { type: number }
         maxLitersPerTxn: { type: number }
         updatedAt: { type: string, format: date-time }
+
+    JobRouteResponse:
+      type: object
+      description: GET /jobs/{id}/route — free-flow geometry + COMP-10 dispatch intel
+      required: [geometry, freeFlow, options, restrictions, depots, profitability]
+      properties:
+        distanceM: { type: number }
+        durationS: { type: number }
+        geometry:
+          type: array
+          items:
+            type: array
+            items: { type: number }
+            minItems: 2
+            maxItems: 2
+          description: "[[lng,lat],…] free-flow road path when OSRM up"
+        legs:
+          type: array
+          items:
+            type: object
+            properties:
+              distanceM: { type: number }
+              durationS: { type: number }
+        source: { type: string, enum: [osrm] }
+        etaSource: { type: string, enum: [osrm, haversine] }
+        freeFlow:
+          type: boolean
+          description: Always true until a real traffic provider is configured
+        options:
+          type: object
+          required: [etaMode, trafficAwareAvailable, routingProvider, freeFlowDefault]
+          properties:
+            etaMode: { type: string, enum: [free_flow, traffic] }
+            trafficAwareAvailable: { type: boolean }
+            trafficAwareReason: { type: string }
+            routingProvider: { type: string, enum: [osrm] }
+            freeFlowDefault: { type: boolean }
+        restrictions:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobRouteRestriction'
+        depots:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobRouteDepotHint'
+        profitability:
+          $ref: '#/components/schemas/JobRouteProfitability'
+
+    JobRouteRestriction:
+      type: object
+      required: [code, severity, status, message]
+      properties:
+        code: { type: string, enum: [weight, truck_profile, bridge, hazmat] }
+        severity: { type: string, enum: [ok, warn, block, unavailable] }
+        status: { type: string, enum: [ok, warn, block, unavailable] }
+        message: { type: string }
+
+    JobRouteDepotHint:
+      type: object
+      required: [branchId, name, distanceM, durationS, etaSource, freeFlow]
+      properties:
+        branchId: { type: string }
+        name: { type: string }
+        role: { type: string, enum: [home, nearby] }
+        distanceM: { type: number }
+        durationS: { type: number }
+        etaSource: { type: string, enum: [osrm, haversine] }
+        freeFlow: { type: boolean }
+        lat: { type: number }
+        lng: { type: number }
+
+    JobRouteProfitability:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [unavailable, cost_only, margin] }
+        distanceKm: { type: number }
+        estimatedCost: { type: number }
+        quotedRevenue: { type: number }
+        margin: { type: number }
+        currency: { type: string }
+        basis: { type: string }
+        unavailableReason: { type: string }
 
     Alert:
       type: object

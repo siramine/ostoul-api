@@ -199,6 +199,7 @@ func (h *Handler) createJob(w http.ResponseWriter, r *http.Request) {
 		BranchID             string `json:"branchId"`
 		RequiredPayloadKg    float64 `json:"requiredPayloadKg"`
 		RequiredLicenseClass string  `json:"requiredLicenseClass"`
+		QuotedRevenue        float64 `json:"quotedRevenue"`
 		ScheduledStart       string `json:"scheduledStart"`
 		ScheduledEnd         string `json:"scheduledEnd"`
 		Stops                []struct {
@@ -227,6 +228,7 @@ func (h *Handler) createJob(w http.ResponseWriter, r *http.Request) {
 		BranchID:             body.BranchID,
 		RequiredPayloadKg:    body.RequiredPayloadKg,
 		RequiredLicenseClass: body.RequiredLicenseClass,
+		QuotedRevenue:        body.QuotedRevenue,
 		ScheduledStart:       parseOptTime(body.ScheduledStart),
 		ScheduledEnd:         parseOptTime(body.ScheduledEnd),
 		CreatedBy:            p.UserID,
@@ -257,13 +259,14 @@ func (h *Handler) updateJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Reference      *string `json:"reference"`
-		CustomerName   *string `json:"customerName"`
-		Priority       *string `json:"priority"`
-		Notes          *string `json:"notes"`
-		AssetID        *string `json:"assetId"`
-		ScheduledStart *string `json:"scheduledStart"`
-		ScheduledEnd   *string `json:"scheduledEnd"`
+		Reference      *string  `json:"reference"`
+		CustomerName   *string  `json:"customerName"`
+		Priority       *string  `json:"priority"`
+		Notes          *string  `json:"notes"`
+		AssetID        *string  `json:"assetId"`
+		QuotedRevenue  *float64 `json:"quotedRevenue"`
+		ScheduledStart *string  `json:"scheduledStart"`
+		ScheduledEnd   *string  `json:"scheduledEnd"`
 	}
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		httpx.WriteError(w, err)
@@ -272,6 +275,7 @@ func (h *Handler) updateJob(w http.ResponseWriter, r *http.Request) {
 	in := dispatch.UpdateJobInput{
 		Reference: body.Reference, CustomerName: body.CustomerName,
 		Priority: body.Priority, Notes: body.Notes, AssetID: body.AssetID,
+		QuotedRevenue: body.QuotedRevenue,
 	}
 	if body.ScheduledStart != nil {
 		in.ScheduledStart = parseOptTime(*body.ScheduledStart)
@@ -1049,6 +1053,9 @@ func (h *Handler) patchDispatchSettings(w http.ResponseWriter, r *http.Request) 
 	if v, ok := raw["detourMinMinutes"].(float64); ok {
 		n := int(v)
 		in.DetourMinMinutes = &n
+	}
+	if v, ok := raw["routeCostPerKm"].(float64); ok {
+		in.RouteCostPerKm = &v
 	}
 	item, err := h.deps.Dispatch.PatchSettings(r.Context(), tid, in)
 	if err != nil {

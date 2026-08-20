@@ -16,7 +16,7 @@ Every product capability starts as a document in `docs/features/`.
 
 **Competitive Wave 1 (COMP-*):** [maintenance-ops-v2.md](maintenance-ops-v2.md) (COMP-01, done), [fuel-reconciliation-v2.md](fuel-reconciliation-v2.md) (COMP-02, done), [reliability-support-loop.md](reliability-support-loop.md) (COMP-03, done), [reporting-hub.md](reporting-hub.md) (COMP-04, done), [integration-admin.md](integration-admin.md) (COMP-06, done), [driver-safety-scoring.md](driver-safety-scoring.md) (COMP-07, done), [commercial-saas-signoff.md](commercial-saas-signoff.md) (COMP-05a/05b).
 
-**Competitive Wave 2:** [diagnostic-wo-intelligence.md](diagnostic-wo-intelligence.md) (COMP-08, done), [fuel-fraud-heuristics.md](fuel-fraud-heuristics.md) (COMP-09, done).
+**Competitive Wave 2:** [diagnostic-wo-intelligence.md](diagnostic-wo-intelligence.md) (COMP-08, done), [fuel-fraud-heuristics.md](fuel-fraud-heuristics.md) (COMP-09, done), [dispatch-intel-v2.md](dispatch-intel-v2.md) (COMP-10, done), [job-editor-multistop.md](job-editor-multistop.md) (COMP-10b, done), [job-template-editor.md](job-template-editor.md) (COMP-10c, done).
 
 **Local full-ops simulation:** [simday.md](simday.md) — wipe+seed+Traccar+HTTP packs (`make simday`).
 

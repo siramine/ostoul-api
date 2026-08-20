@@ -47,6 +47,7 @@ type Job struct {
 	RequiredPayloadKg    float64    `json:"requiredPayloadKg,omitempty"`
 	RequiredLicenseClass string     `json:"requiredLicenseClass,omitempty"`
 	FailureReasonCode    string     `json:"failureReasonCode,omitempty"`
+	QuotedRevenue        float64    `json:"quotedRevenue,omitempty"` // COMP-10 optional revenue for margin hint
 	ScheduledStart       *time.Time `json:"scheduledStart,omitempty"`
 	ScheduledEnd         *time.Time `json:"scheduledEnd,omitempty"`
 	Notes                string     `json:"notes,omitempty"`
@@ -124,6 +125,7 @@ type CreateJobInput struct {
 	TemplateID           string
 	RequiredPayloadKg    float64
 	RequiredLicenseClass string
+	QuotedRevenue        float64
 	ScheduledStart       *time.Time
 	ScheduledEnd         *time.Time
 	CreatedBy            string
@@ -151,6 +153,7 @@ type UpdateJobInput struct {
 	Priority       *string
 	Notes          *string
 	AssetID        *string
+	QuotedRevenue  *float64
 	ScheduledStart *time.Time
 	ScheduledEnd   *time.Time
 }
@@ -265,20 +268,22 @@ const (
 	DefaultDetourMinMinutes      = 5
 )
 
-// TenantSettings holds dispatch policy (detour alert opt-in).
+// TenantSettings holds dispatch policy (detour alert opt-in + COMP-10 cost basis).
 type TenantSettings struct {
 	TenantID              string    `json:"tenantId"`
 	DetourAlertEnabled    bool      `json:"detourAlertEnabled"`
 	DetourCorridorRadiusM int       `json:"detourCorridorRadiusM"`
 	DetourMinMinutes      int       `json:"detourMinMinutes"`
+	RouteCostPerKm        float64   `json:"routeCostPerKm"` // COMP-10; 0 = profitability cost unavailable
 	UpdatedAt             time.Time `json:"updatedAt"`
 }
 
 // PatchSettingsInput updates dispatch tenant settings (nil = leave unchanged).
 type PatchSettingsInput struct {
-	DetourAlertEnabled    *bool `json:"detourAlertEnabled"`
-	DetourCorridorRadiusM *int  `json:"detourCorridorRadiusM"`
-	DetourMinMinutes      *int  `json:"detourMinMinutes"`
+	DetourAlertEnabled    *bool    `json:"detourAlertEnabled"`
+	DetourCorridorRadiusM *int     `json:"detourCorridorRadiusM"`
+	DetourMinMinutes      *int     `json:"detourMinMinutes"`
+	RouteCostPerKm        *float64 `json:"routeCostPerKm"`
 }
 
 // DefaultSettings returns opt-in-off detour defaults for a tenant with no row.
@@ -288,6 +293,7 @@ func DefaultSettings(tenantID string) TenantSettings {
 		DetourAlertEnabled:    false,
 		DetourCorridorRadiusM: DefaultDetourCorridorRadiusM,
 		DetourMinMinutes:      DefaultDetourMinMinutes,
+		RouteCostPerKm:        0,
 		UpdatedAt:             time.Now().UTC(),
 	}
 }
@@ -345,6 +351,8 @@ type Service interface {
 	GetPOD(ctx context.Context, tenantID, podID string) (POD, error)
 
 	CanAssign(ctx context.Context, tenantID, vehicleID, driverID string) ([]Blocker, error)
+	// VehiclePayloadCapacity returns vehicles.payload_capacity_kg (0 when unknown/missing).
+	VehiclePayloadCapacity(ctx context.Context, tenantID, vehicleID string) (float64, error)
 	ListExceptions(ctx context.Context, tenantID string, day time.Time) ([]ExceptionItem, error)
 
 	ListDVIRTemplates(ctx context.Context, tenantID string) ([]DVIRTemplate, error)

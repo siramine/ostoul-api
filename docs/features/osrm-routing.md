@@ -92,10 +92,11 @@ See parent plan §§6–9.
 **R5:** `POST /jobs/{id}/optimize` (suggest; optional `apply=true`) and `POST /jobs/{id}/optimize/apply` reorder pending stops via OSRM `/table` + Held–Karp open path (≤12 stops → else 400). Empty URL / OSRM down → 503. `GET /ops/can-assign?jobId=` may include `roadEtaSec` (omit when routing off). Entitlement `dispatch` only (no new sold flag). Assessment C3 stays **partial** (no multi-vehicle VRP).
 
 **R6:**
-- `GET/PATCH /dispatch/settings` — `detourAlertEnabled` (default **false**), `detourCorridorRadiusM` (300), `detourMinMinutes` (5). Worker `dispatch-detour` on `position.received` → alert `route_deviation` + event `route.deviated` after continuous off-corridor dwell. Corridor = ordered job stop polyline (no OSRM required; works when routing off).
+- `GET/PATCH /dispatch/settings` — `detourAlertEnabled` (default **false**), `detourCorridorRadiusM` (300), `detourMinMinutes` (5); COMP-10 adds `routeCostPerKm` (0 = profitability cost unavailable). Worker `dispatch-detour` on `position.received` → alert `route_deviation` + event `route.deviated` after continuous off-corridor dwell. Corridor = ordered job stop polyline (no OSRM required; works when routing off).
 - Job complete: `job.status_changed` may include `plannedDistanceM` / `actualDistanceM` (stop-chain haversine vs GPS track; **not** traffic-aware). Timeline may add `job.route_report`.
 - Ops: [osrm-extract-refresh.md](../ops/osrm-extract-refresh.md); `make osrm-build-truck` / `osrm-build-bus` + `deploy/osrm/*.lua`; `OSTOUL_OSRM_PROFILE`.
 - Return-to-depot: nullable `branches.lat` / `branches.lng` (migration `000084`); `GET /branches/{id}/return-eta?vehicleId=` and `GET /vehicles/{id}/return-to-depot` use `routing.EstimateApproach` (OSRM free-flow → haversine fallback); response includes `etaSource` + `freeFlow: true`. Map chip when branches entitlement + selected vehicle has home branch + live fix. Browser never calls OSRM (D9).
+- **COMP-10** dispatch intel on `GET /jobs/{id}/route`: locked provider = OSRM; `etaMode=traffic` honest unavailable; weight/truck checks + bridge/hazmat unavailable stubs; multi-depot hints; profitability — see [dispatch-intel-v2.md](dispatch-intel-v2.md).
 
 ## Edge cases
 

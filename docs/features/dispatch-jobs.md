@@ -40,7 +40,7 @@ Dispatchers need a first-class job lifecycle (create → assign → progress →
 - `POST /jobs/{id}/optimize` — suggest better stop order (R5); optional `apply=true`
 - `POST /jobs/{id}/optimize/apply` — confirm reorder (R5); optional `Idempotency-Key`
 - `GET /ops/can-assign?jobId=` — optional `roadEtaSec` when routing up (R5)
-- `GET/PATCH /dispatch/settings` — detour alert opt-in (R6; default off)
+- `GET/PATCH /dispatch/settings` — detour alert opt-in (R6; default off) + COMP-10 `routeCostPerKm`
 
 ## Database changes
 
@@ -60,6 +60,8 @@ Dispatchers need a first-class job lifecycle (create → assign → progress →
 - Driver entity: Jobs / Messages / Activity tabs load live jobs + messages (open job deep-link)
 - Vehicle entity: Jobs tab + hitch asset on overview
 - Job detail: “Suggest better order” (OSRM free-flow; confirm before apply)
+- **COMP-10b:** full-page create/edit at `/jobs/new` and `/jobs/:id/edit` with N ordered stops + optional vehicle/driver — see [job-editor-multistop.md](job-editor-multistop.md)
+- Dispatch → **Dispatch settings** (detour alerts + route cost/km); Trips moved under Fleet
 
 ## Edge cases
 

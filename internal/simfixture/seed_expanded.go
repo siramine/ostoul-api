@@ -230,11 +230,11 @@ func seedExpandedFixtures(must seedFn, tenant string, now time.Time, plate map[s
 		INSERT INTO jobs (
 			id, tenant_id, reference, customer_name, priority, status, vehicle_id, driver_id, asset_id,
 			scheduled_start, scheduled_end, notes, created_by, updated_at, branch_id,
-			template_id, required_payload_kg, required_license_class
+			template_id, required_payload_kg, required_license_class, quoted_revenue
 		) VALUES
 		('seed_job_1',$1,'JOB-SEED-001','Atlas Pharma','High','assigned','seed_veh_1','seed_drv_1','seed_ast_1',
 		 $2,$3,'Dispatch seed with tracking/POD coverage','user_dispatcher',$4,'seed_br_casa',
-		 'seed_jtpl_1',500,'B')`,
+		 'seed_jtpl_1',500,'B',850)`,
 		tenant, dispatchStart, dispatchEnd, now); err != nil {
 		return err
 	}
@@ -243,7 +243,8 @@ func seedExpandedFixtures(must seedFn, tenant string, now time.Time, plate map[s
 			id, tenant_id, job_id, seq, kind, site_id, address, lat, lng, window_start, window_end, status, eta_at, geofence_id, late_notified
 		) VALUES
 		('seed_jstop_1',$1,'seed_job_1',0,'pickup','seed_site_1','Casablanca DC',33.5892,-7.6328,$2,$2,'completed',$2,'seed_gf_1',false),
-		('seed_jstop_2',$1,'seed_job_1',1,'delivery','seed_site_3','Rabat Hub',34.0181,-6.8355,$3,$4,'pending',$3,'seed_gf_stop_rabat',false)`,
+		('seed_jstop_2',$1,'seed_job_1',1,'waypoint','','Mohammedia waypoint',33.6866,-7.3830,$3,$3,'pending',$3,'',false),
+		('seed_jstop_3',$1,'seed_job_1',2,'delivery','seed_site_3','Rabat Hub',34.0181,-6.8355,$3,$4,'pending',$3,'seed_gf_stop_rabat',false)`,
 		tenant, dispatchStart, dispatchStart.Add(45*time.Minute), dispatchEnd); err != nil {
 		return err
 	}
@@ -648,6 +649,18 @@ func seedExpandedFixtures(must seedFn, tenant string, now time.Time, plate map[s
 			allowed_hours_start=EXCLUDED.allowed_hours_start,
 			allowed_hours_end=EXCLUDED.allowed_hours_end,
 			max_liters_per_txn=EXCLUDED.max_liters_per_txn,
+			updated_at=EXCLUDED.updated_at`,
+		tenant, now); err != nil {
+		return err
+	}
+
+	// COMP-10: route cost/km for profitability hints on job route intel.
+	if err := must(`
+		INSERT INTO dispatch_tenant_settings (
+			tenant_id, detour_alert_enabled, detour_corridor_radius_m, detour_min_minutes, route_cost_per_km, updated_at
+		) VALUES ($1, false, 300, 5, 2.5, $2)
+		ON CONFLICT (tenant_id) DO UPDATE SET
+			route_cost_per_km=EXCLUDED.route_cost_per_km,
 			updated_at=EXCLUDED.updated_at`,
 		tenant, now); err != nil {
 		return err

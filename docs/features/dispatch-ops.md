@@ -58,7 +58,8 @@ Dispatchers need job templates, recurring materialization, CSV bulk import, a fa
 
 ## UI changes
 
-- ostoul-web Dispatch → templates, schedules, failure reasons, job import FormSpecs/nav
+- ostoul-web Dispatch → jobs, templates (full-page multi-stop editor), schedules, failure reasons, job import, **dispatch settings**
+- Trips live under Fleet (GPS journeys), not Dispatch
 
 ## Edge cases
 

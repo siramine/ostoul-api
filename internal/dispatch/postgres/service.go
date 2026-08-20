@@ -52,7 +52,8 @@ func (s *Service) appendEvent(ctx context.Context, tenantID, jobID, stopID, typ,
 
 const jobCols = `id, tenant_id, reference, customer_name, priority, status, vehicle_id, driver_id, asset_id,
 	scheduled_start, scheduled_end, notes, created_by, created_at, updated_at, COALESCE(branch_id,''),
-	COALESCE(template_id,''), COALESCE(required_payload_kg,0), COALESCE(required_license_class,''), COALESCE(failure_reason_code,'')`
+	COALESCE(template_id,''), COALESCE(required_payload_kg,0), COALESCE(required_license_class,''), COALESCE(failure_reason_code,''),
+	COALESCE(quoted_revenue,0)`
 
 func scanJob(scan func(dest ...any) error) (dispatch.Job, error) {
 	var j dispatch.Job
@@ -60,7 +61,7 @@ func scanJob(scan func(dest ...any) error) (dispatch.Job, error) {
 	err := scan(
 		&j.ID, &j.TenantID, &j.Reference, &j.CustomerName, &j.Priority, &j.Status,
 		&j.VehicleID, &j.DriverID, &j.AssetID, &start, &end, &j.Notes, &j.CreatedBy, &j.CreatedAt, &j.UpdatedAt, &j.BranchID,
-		&j.TemplateID, &j.RequiredPayloadKg, &j.RequiredLicenseClass, &j.FailureReasonCode,
+		&j.TemplateID, &j.RequiredPayloadKg, &j.RequiredLicenseClass, &j.FailureReasonCode, &j.QuotedRevenue,
 	)
 	if err != nil {
 		return j, err
@@ -243,6 +244,7 @@ func (s *Service) CreateJob(ctx context.Context, tenantID string, in dispatch.Cr
 		TemplateID:     in.TemplateID,
 		RequiredPayloadKg: in.RequiredPayloadKg,
 		RequiredLicenseClass: in.RequiredLicenseClass,
+		QuotedRevenue:        in.QuotedRevenue,
 		ScheduledStart: in.ScheduledStart,
 		ScheduledEnd:   in.ScheduledEnd,
 		Notes:          in.Notes,
@@ -256,11 +258,11 @@ func (s *Service) CreateJob(ctx context.Context, tenantID string, in dispatch.Cr
 	_, err := s.Repo.Pool.Exec(ctx, `
 		INSERT INTO jobs (id, tenant_id, reference, customer_name, priority, status, vehicle_id, driver_id, asset_id,
 			scheduled_start, scheduled_end, notes, created_by, created_at, updated_at, branch_id,
-			template_id, required_payload_kg, required_license_class)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+			template_id, required_payload_kg, required_license_class, quoted_revenue)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
 		j.ID, j.TenantID, j.Reference, j.CustomerName, j.Priority, j.Status, j.VehicleID, j.DriverID, j.AssetID,
 		j.ScheduledStart, j.ScheduledEnd, j.Notes, j.CreatedBy, j.CreatedAt, j.UpdatedAt, j.BranchID,
-		j.TemplateID, j.RequiredPayloadKg, j.RequiredLicenseClass)
+		j.TemplateID, j.RequiredPayloadKg, j.RequiredLicenseClass, j.QuotedRevenue)
 	if err != nil {
 		return dispatch.Job{}, err
 	}
@@ -329,6 +331,12 @@ func (s *Service) UpdateJob(ctx context.Context, tenantID, id string, in dispatc
 	if in.AssetID != nil {
 		j.AssetID = *in.AssetID
 	}
+	if in.QuotedRevenue != nil {
+		if *in.QuotedRevenue < 0 {
+			return j, apperr.Validation("quotedRevenue must be >= 0", apperr.FieldIssue{Field: "quotedRevenue", Issue: "invalid"})
+		}
+		j.QuotedRevenue = *in.QuotedRevenue
+	}
 	if in.ScheduledStart != nil {
 		j.ScheduledStart = in.ScheduledStart
 	}
@@ -338,10 +346,10 @@ func (s *Service) UpdateJob(ctx context.Context, tenantID, id string, in dispatc
 	j.UpdatedAt = time.Now().UTC()
 	_, err = s.Repo.Pool.Exec(ctx, `
 		UPDATE jobs SET reference=$3, customer_name=$4, priority=$5, notes=$6, asset_id=$7,
-			scheduled_start=$8, scheduled_end=$9, updated_at=$10
+			scheduled_start=$8, scheduled_end=$9, updated_at=$10, quoted_revenue=$11
 		WHERE id=$1 AND tenant_id=$2`,
 		j.ID, tenantID, j.Reference, j.CustomerName, j.Priority, j.Notes, j.AssetID,
-		j.ScheduledStart, j.ScheduledEnd, j.UpdatedAt)
+		j.ScheduledStart, j.ScheduledEnd, j.UpdatedAt, j.QuotedRevenue)
 	if err != nil {
 		return j, err
 	}

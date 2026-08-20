@@ -77,6 +77,9 @@ func (s *jobRouteDispatchStub) GetPOD(context.Context, string, string) (dispatch
 func (s *jobRouteDispatchStub) CanAssign(context.Context, string, string, string) ([]dispatch.Blocker, error) {
 	return s.blockers, nil
 }
+func (s *jobRouteDispatchStub) VehiclePayloadCapacity(context.Context, string, string) (float64, error) {
+	return 0, nil
+}
 func (s *jobRouteDispatchStub) ListExceptions(context.Context, string, time.Time) ([]dispatch.ExceptionItem, error) {
 	return nil, nil
 }
@@ -194,11 +197,53 @@ func TestGetJobRoute_OSRMGeometry(t *testing.T) {
 	if out.Source != "osrm" || len(out.Geometry) != 3 {
 		t.Fatalf("got %+v", out)
 	}
+	if !out.FreeFlow {
+		t.Fatal("freeFlow must be true")
+	}
+	if out.Options.RoutingProvider != "osrm" || out.Options.TrafficAwareAvailable {
+		t.Fatalf("options %+v", out.Options)
+	}
+	if out.EtaSource != routing.EtaSourceOSRM {
+		t.Fatalf("etaSource=%s", out.EtaSource)
+	}
+	if len(out.Restrictions) == 0 {
+		t.Fatal("want restrictions")
+	}
 	if out.Geometry[0][0] != -7.59 || out.Geometry[0][1] != 33.57 {
 		t.Fatalf("first coord %+v", out.Geometry[0])
 	}
 	if out.DistanceM != 3200 || out.DurationS != 420 {
 		t.Fatalf("aggregates %+v", out)
+	}
+}
+
+func TestGetJobRoute_TrafficModeUnavailable(t *testing.T) {
+	job := dispatch.Job{
+		ID: "job_1", TenantID: "t1",
+		Stops: []dispatch.Stop{
+			{ID: "s1", Status: dispatch.StopPending, Lat: 33.57, Lng: -7.59},
+			{ID: "s2", Status: dispatch.StopPending, Lat: 33.58, Lng: -7.58},
+		},
+	}
+	h := NewHandler(Dependencies{
+		Env:      "test",
+		Dispatch: &jobRouteDispatchStub{job: job},
+	})
+	rec := httptest.NewRecorder()
+	h.getJobRoute(rec, authedJobRouteReq(http.MethodGet, "/api/v1/jobs/job_1/route?etaMode=traffic"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d", rec.Code)
+	}
+	var out jobRouteResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	if out.Options.EtaMode != "traffic" {
+		t.Fatalf("etaMode %+v", out.Options)
+	}
+	if out.Options.TrafficAwareAvailable || out.Options.TrafficAwareReason == "" {
+		t.Fatalf("traffic must be unavailable: %+v", out.Options)
+	}
+	if !out.FreeFlow {
+		t.Fatal("must not claim live traffic via freeFlow=false")
 	}
 }
 

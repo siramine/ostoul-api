@@ -192,7 +192,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 |--------|------|--------|-------|
 | GET/POST | `/jobs` | implemented | Entitlement `dispatch`; list/create jobs; optional requiredPayloadKg / requiredLicenseClass |
 | GET/PATCH | `/jobs/{id}` | implemented | |
-| GET | `/jobs/{id}/route` | implemented | OSRM road geometry when `OSTOUL_OSRM_URL` set; empty `geometry` on fallback |
+| GET | `/jobs/{id}/route` | implemented | OSRM free-flow geometry when `OSTOUL_OSRM_URL` set; COMP-10 intel: `etaSource`/`freeFlow`/`options` (`?etaMode=free_flow\|traffic` — traffic unavailable until provider ADR), restrictions (weight/truck + bridge unavailable), multi-depot hints, profitability when `routeCostPerKm`/quoted revenue set; empty `geometry` on fallback |
 | POST | `/jobs/{id}/optimize` | implemented | Suggest stop order via OSRM `/table` (≤12); optional `apply=true`; 503 when routing off |
 | POST | `/jobs/{id}/optimize/apply` | implemented | Apply suggested order via `ReorderStops`; optional `Idempotency-Key` |
 | POST | `/jobs/{id}/assign` | implemented | Gates → 409 + blockers (incl. capacity/licence O8) |
@@ -205,7 +205,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET/POST | `/dispatch/failure-reasons` | implemented | Failure-reason catalog |
 | PATCH/DELETE | `/dispatch/failure-reasons/{id}` | implemented | |
 | POST | `/dispatch/jobs/import` | implemented | CSV → CreateJob per row |
-| GET/PATCH | `/dispatch/settings` | implemented | OSRM R6 detour policy: `detourAlertEnabled` (default false), `detourCorridorRadiusM`, `detourMinMinutes` |
+| GET/PATCH | `/dispatch/settings` | implemented | OSRM R6 detour policy + COMP-10 `routeCostPerKm` (0 = profitability cost unavailable) |
 | GET | `/jobs/{id}/timeline` | implemented | |
 | POST | `/jobs/{id}/stops` | implemented | |
 | PUT | `/jobs/{id}/stops/order` | implemented | |

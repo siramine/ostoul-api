@@ -25,10 +25,11 @@ Jobs need ordered stops with time windows and live ETAs so dispatchers see at-ri
 - Public tracking: `GET /public/track/{token}` may include snapped `routeGeometry` (link `locationPrecisionM`; free-flow honesty; TTL-cached; omit when OSRM off)
 - Free-flow honesty: UI labels road path as free-flow (not traffic-aware)
 - Single-job stop optimize: `POST /jobs/{id}/optimize` (+ `/optimize/apply` or `apply=true`) suggests a shorter free-flow order (≤12 pending stops); web confirms before apply
+- COMP-10 dispatch intel on `GET /jobs/{id}/route`: `etaSource` / `freeFlow` / restriction + depot + profitability hints — traffic mode stays honest unavailable ([dispatch-intel-v2.md](dispatch-intel-v2.md))
 
 ### Out of scope (current ship)
 
-- Live traffic / commercial providers (OSRM is **free-flow OSM** — do not claim “traffic-aware” in UI copy)
+- Live traffic / commercial providers (OSRM is **free-flow OSM** — do not claim “traffic-aware” in UI copy; COMP-10 exposes `etaMode=traffic` as unavailable until a provider ADR)
 - Browser → OSRM (all routing via ostoul-api)
 - Multi-vehicle VRP / capacity solver (assessment C3 full)
 

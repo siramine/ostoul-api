@@ -198,7 +198,7 @@ type DLQOperator interface {
 type Handler struct {
 	deps             Dependencies
 	mux              *http.ServeMux
-	jobRouteCache    *ttlcache.Cache[jobRouteResponse]
+	jobRouteCache    *ttlcache.Cache[jobRouteGeometryCache]
 	schoolRouteCache *ttlcache.Cache[schoolRouteResponse]
 }
 

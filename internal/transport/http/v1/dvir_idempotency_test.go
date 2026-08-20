@@ -92,6 +92,9 @@ func (s *stubDispatchDVIR) GetPOD(context.Context, string, string) (dispatch.POD
 func (s *stubDispatchDVIR) CanAssign(context.Context, string, string, string) ([]dispatch.Blocker, error) {
 	return nil, nil
 }
+func (s *stubDispatchDVIR) VehiclePayloadCapacity(context.Context, string, string) (float64, error) {
+	return 0, nil
+}
 func (s *stubDispatchDVIR) ListExceptions(context.Context, string, time.Time) ([]dispatch.ExceptionItem, error) {
 	return nil, nil
 }
