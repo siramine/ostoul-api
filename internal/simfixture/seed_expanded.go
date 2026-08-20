@@ -606,6 +606,7 @@ func seedExpandedFixtures(must seedFn, tenant string, now time.Time, plate map[s
 	// COMP-02 Slice A–D: fuel reconciliation seeds.
 	yesterday := now.Add(-24 * time.Hour)
 	twoDaysAgo := now.Add(-48 * time.Hour)
+	nightFill := yesterday.UTC().Truncate(24 * time.Hour).Add(2 * time.Hour) // 02:00 UTC → outside 06–22 policy
 	if err := must(`
 		INSERT INTO fuel_card_transactions (
 			id, tenant_id, import_id, fuel_log_id, vehicle_id, plate, logged_at,
@@ -622,9 +623,33 @@ func seedExpandedFixtures(must seedFn, tenant string, now time.Time, plate map[s
 		('seed_ftx_5',$1,'seed_imp_1','','seed_veh_5','88710-A-7',$4,
 			95.0, 1140.0, 342100, 'Shell Marrakech','4532-XXXX-1005','','matched'),
 		('seed_ftx_6',$1,'seed_imp_1','','seed_veh_8','19002-A-16',$2,
-			55.0, 660.0, 67800, 'TotalEnergies Agadir','4532-XXXX-1006','','dismissed')
+			55.0, 660.0, 67800, 'TotalEnergies Agadir','4532-XXXX-1006','','dismissed'),
+		('seed_ftx_7',$1,'seed_imp_1','','seed_veh_2','22841-B-1',$5,
+			120.0, 1440.0, 87500, 'Unknown Station','4532-XXXX-1002','night fill','unmatched')
 		ON CONFLICT (id) DO NOTHING`,
-		tenant, yesterday, now.Add(-6*time.Hour), twoDaysAgo); err != nil {
+		tenant, yesterday, now.Add(-6*time.Hour), twoDaysAgo, nightFill); err != nil {
+		return err
+	}
+
+	// COMP-09: resolve one fraud row; leave night/unmatched open for exception queue.
+	if err := must(`
+		UPDATE fuel_card_transactions
+		SET fraud_status='resolved', fraud_resolve_note='seed: false positive', fraud_resolved_at=$2, fraud_resolved_by='seed'
+		WHERE tenant_id=$1 AND id='seed_ftx_6'`,
+		tenant, yesterday); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO fuel_spend_policies (
+			tenant_id, allowed_hours_start, allowed_hours_end, allowed_geofence_ids,
+			max_odometer_jump_km, volume_mismatch_pct, max_liters_per_txn, updated_at
+		) VALUES ($1, 6, 22, '[]'::jsonb, 2000, 30, 100, $2)
+		ON CONFLICT (tenant_id) DO UPDATE SET
+			allowed_hours_start=EXCLUDED.allowed_hours_start,
+			allowed_hours_end=EXCLUDED.allowed_hours_end,
+			max_liters_per_txn=EXCLUDED.max_liters_per_txn,
+			updated_at=EXCLUDED.updated_at`,
+		tenant, now); err != nil {
 		return err
 	}
 

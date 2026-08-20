@@ -61,6 +61,7 @@ var EntitlementPathGates = []EntitlementPathGate{
 	{Prefix: "/api/v1/fuel/analytics", Entitlement: billing.EntitlementFuelAnalytics, ProbePath: "/api/v1/fuel/analytics/summary"},
 	{Prefix: "/api/v1/fuel/probe", Entitlement: billing.EntitlementFuelAnalytics, ProbePath: "/api/v1/fuel/probe/series?vehicleId=veh_probe"},
 	{Prefix: "/api/v1/fuel/reconciliation", Entitlement: billing.EntitlementFuelAnalytics, ProbePath: "/api/v1/fuel/reconciliation/transactions"},
+	{Prefix: "/api/v1/fuel/fraud", Entitlement: billing.EntitlementFuelAnalytics, ProbePath: "/api/v1/fuel/fraud/exceptions"},
 	{Prefix: "/api/v1/onboarding", Entitlement: billing.EntitlementOnboarding, ProbePath: "/api/v1/onboarding"},
 	{Prefix: "/api/v1/installations", Entitlement: billing.EntitlementInstallWorkflow, ProbePath: "/api/v1/installations"},
 	{Prefix: "/api/v1/hardware-stock", Entitlement: billing.EntitlementHardwareStock, ProbePath: "/api/v1/hardware-stock/items"},

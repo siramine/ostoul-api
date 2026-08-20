@@ -2252,6 +2252,122 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  /fuel/fraud/exceptions:
+    get:
+      operationId: listFuelFraudExceptions
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      summary: Fuel fraud / spend exception queue
+      description: |
+        COMP-09. Read model over imported fuel-card transactions with telematics match score
+        and heuristic spend flags. Requires entitlement `fuel_analytics`.
+      parameters:
+        - name: vehicleId
+          in: query
+          schema: { type: string }
+        - name: risk
+          in: query
+          schema:
+            type: string
+            enum: [critical, high, medium, low, all]
+        - name: status
+          in: query
+          description: open (default) | resolved | any
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 50 }
+      responses:
+        '200':
+          description: Exception queue
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FuelFraudExceptionsResult'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /fuel/fraud/summary:
+    get:
+      operationId: getFuelFraudSummary
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      summary: Open fuel fraud exception summary
+      description: COMP-09. Requires entitlement `fuel_analytics`.
+      responses:
+        '200':
+          description: Summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FuelFraudSummary'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /fuel/fraud/exceptions/{id}/resolve:
+    post:
+      operationId: resolveFuelFraudException
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      summary: Resolve a fuel fraud exception
+      description: |
+        COMP-09. Marks fraud_status resolved; does not change reconciliation status.
+        Write role required. Requires entitlement `fuel_analytics`.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note: { type: string }
+      responses:
+        '204': { description: Resolved }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /fuel/fraud/policies:
+    get:
+      operationId: getFuelSpendPolicy
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      summary: Fuel spend / card-auth heuristic policy
+      description: COMP-09. Requires entitlement `fuel_analytics`.
+      responses:
+        '200':
+          description: Policy (defaults when unset)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FuelSpendPolicy'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      operationId: putFuelSpendPolicy
+      x-ostoul-status: implemented
+      tags: [Dispatch]
+      summary: Upsert fuel spend / card-auth heuristic policy
+      description: COMP-09. Write role required. Requires entitlement `fuel_analytics`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FuelSpendPolicy'
+      responses:
+        '200':
+          description: Saved policy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FuelSpendPolicy'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /map/cities:
     get:
       operationId: listMapCities
@@ -11734,6 +11850,77 @@ components:
         idleCostMad: { type: number }
         idleHours: { type: number }
         idleDataQuality: { type: string }
+
+    FuelFraudException:
+      type: object
+      required: [transactionId, vehicleId, plate, loggedAt, liters, costMad, reconciliationStatus, telematicsMatchScore, risk, flags, fraudStatus]
+      properties:
+        transactionId: { type: string }
+        importId: { type: string }
+        vehicleId: { type: string }
+        plate: { type: string }
+        loggedAt: { type: string, format: date-time }
+        liters: { type: number }
+        costMad: { type: number }
+        odometer: { type: number }
+        station: { type: string }
+        cardNumber: { type: string }
+        reconciliationStatus:
+          type: string
+          enum: [unmatched, matched, volume_mismatch, dismissed]
+        matchedFillEventId: { type: string }
+        telematicsMatchScore: { type: integer, minimum: 0, maximum: 100 }
+        risk:
+          type: string
+          enum: [critical, high, medium, low]
+        flags:
+          type: array
+          items: { type: string }
+        fraudStatus:
+          type: string
+          enum: [open, resolved]
+        fraudResolveNote: { type: string }
+        fillDetectedAt: { type: string, format: date-time }
+        fillEstLiters: { type: number }
+        fillLat: { type: number }
+        fillLng: { type: number }
+
+    FuelFraudSummary:
+      type: object
+      properties:
+        openTotal: { type: integer }
+        openCostMad: { type: number }
+        byRisk:
+          type: object
+          additionalProperties: { type: integer }
+        byFlag:
+          type: object
+          additionalProperties: { type: integer }
+
+    FuelFraudExceptionsResult:
+      type: object
+      required: [summary, items]
+      properties:
+        summary:
+          $ref: '#/components/schemas/FuelFraudSummary'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/FuelFraudException'
+
+    FuelSpendPolicy:
+      type: object
+      properties:
+        tenantId: { type: string }
+        allowedHoursStart: { type: integer, minimum: 0, maximum: 23 }
+        allowedHoursEnd: { type: integer, minimum: 0, maximum: 24 }
+        allowedGeofenceIds:
+          type: array
+          items: { type: string }
+        maxOdometerJumpKm: { type: number }
+        volumeMismatchPct: { type: number }
+        maxLitersPerTxn: { type: number }
+        updatedAt: { type: string, format: date-time }
 
     Alert:
       type: object

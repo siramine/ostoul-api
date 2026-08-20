@@ -178,8 +178,14 @@ type Transaction struct {
 	Station              string    `json:"station,omitempty"`
 	CardNumber           string    `json:"cardNumber,omitempty"`
 	Notes                string    `json:"notes,omitempty"`
-	ReconciliationStatus string    `json:"reconciliationStatus"`
-	CreatedAt            time.Time `json:"createdAt"`
+	ReconciliationStatus string     `json:"reconciliationStatus"`
+	MatchedFillEventID   string     `json:"matchedFillEventId,omitempty"`
+	DismissNote          string     `json:"dismissNote,omitempty"`
+	FraudStatus          string     `json:"fraudStatus,omitempty"`
+	FraudResolveNote     string     `json:"fraudResolveNote,omitempty"`
+	FraudResolvedAt      *time.Time `json:"fraudResolvedAt,omitempty"`
+	FraudResolvedBy      string     `json:"fraudResolvedBy,omitempty"`
+	CreatedAt            time.Time  `json:"createdAt"`
 }
 
 // ListTransactionsOpts filters the reconciliation queue.
@@ -279,4 +285,11 @@ type Service interface {
 	DetectFillEvents(ctx context.Context, tenantID string, from, to time.Time) (int, error)
 	MatchTransaction(ctx context.Context, tenantID, transactionID, fillEventID string) error
 	DismissTransaction(ctx context.Context, tenantID, transactionID, note string) error
+
+	// COMP-09 fuel fraud / spend heuristics
+	ListFraudExceptions(ctx context.Context, tenantID string, opts ListFraudOpts) (FraudExceptionsResult, error)
+	FraudSummary(ctx context.Context, tenantID string) (FraudSummary, error)
+	ResolveFraudException(ctx context.Context, tenantID, transactionID, note, actorID string) error
+	GetSpendPolicy(ctx context.Context, tenantID string) (SpendPolicy, error)
+	UpsertSpendPolicy(ctx context.Context, tenantID string, policy SpendPolicy) (SpendPolicy, error)
 }

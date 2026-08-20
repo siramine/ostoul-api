@@ -37,7 +37,7 @@ COMP-02 turns existing fuel analytics into a **reconciliation + exception workfl
 ### Out of scope
 
 - Real-time card-network integrations or issuer webhooks
-- Receipt OCR / fraud scoring (reserved for COMP-09)
+- Receipt OCR (still deferred); fraud / spend heuristics → [fuel-fraud-heuristics.md](fuel-fraud-heuristics.md) (COMP-09)
 - New mobile workflows
 - Replacing existing `fuel_logs` or probe-series endpoints
 - Perfect geospatial station cataloging for every supplier on day one

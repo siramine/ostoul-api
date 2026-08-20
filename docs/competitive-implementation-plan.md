@@ -313,8 +313,8 @@ flowchart LR
 | **Complexity** | High |
 | **Repos** | `ostoul-api`, `ostoul-web` |
 | **Dependencies** | W1-02, fuel import normalization, alerting |
-| **Timing** | Next |
-| **Note** | Start with **import + heuristic fraud**, not native fleet card, unless partnership lands |
+| **Timing** | ~~Next~~ **done** — [fuel-fraud-heuristics.md](features/fuel-fraud-heuristics.md) |
+| **Note** | Shipped as **import + heuristic fraud** (not native fleet card) |
 
 ### W2-03 Dispatch intelligence v2
 
@@ -604,7 +604,7 @@ Each row: **missing → commercial why → pressure → type → complexity → 
 | COMP-06 | 1 | P0 | Integration admin UX | **done** — [integration-admin.md](features/integration-admin.md) | Partner-ready | S–M |
 | COMP-07 | 1 | P1 | Safety coaching program | **done** — [driver-safety-scoring.md](features/driver-safety-scoring.md) | Credible safety upsell | M |
 | COMP-08 | 2 | P1 | Diagnostic → WO intelligence | **done** — [diagnostic-wo-intelligence.md](features/diagnostic-wo-intelligence.md) | Reduced downtime story | L |
-| COMP-09 | 2 | P1 | Fuel fraud / spend heuristics | Missing | Cost control | L |
+| COMP-09 | 2 | P1 | Fuel fraud / spend heuristics | **done** — [fuel-fraud-heuristics.md](features/fuel-fraud-heuristics.md) | Cost control | L |
 | COMP-10 | 2 | P1 | Dispatch intel v2 | Partial | Better ETA + restrictions | L |
 | COMP-11 | 2 | P1 | Compliance workspace lite | Partial | Audit-ready | L |
 | COMP-12 | 2 | P1 | Enterprise governance | Partial | Enterprise deals | M |
@@ -630,8 +630,8 @@ Each row: **missing → commercial why → pressure → type → complexity → 
 6. ~~Harden integration admin + partner docs (COMP-06)~~ **done**
 7. ~~Extend safety scoring into coaching program (COMP-07)~~ **done**
 8. ~~Add diagnostic-driven maintenance triage (COMP-08)~~ **done**
-9. Improve dispatch intelligence + routing provider strategy (COMP-10)
-10. Build compliance workspace lite before ELD (COMP-11)
+9. ~~Fuel fraud / spend heuristics on import (COMP-09)~~ **done**
+10. Improve dispatch intelligence + routing provider strategy (COMP-10) / compliance workspace lite (COMP-11)
 
 ### Top 5 quickest wins
 
@@ -646,8 +646,8 @@ Each row: **missing → commercial why → pressure → type → complexity → 
 1. Maintenance operations v2 (COMP-01)
 2. Fuel analytics + transaction matching (COMP-02)
 3. ~~Diagnostic maintenance intelligence (COMP-08)~~ **done**
-4. Dispatch intelligence v2 (COMP-10)
-5. Enterprise governance depth (COMP-12)
+4. ~~Fuel fraud / spend heuristics (COMP-09)~~ **done**
+5. Dispatch intelligence v2 (COMP-10) / enterprise governance (COMP-12)
 
 ### Top 3 major bets
 

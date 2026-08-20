@@ -283,6 +283,11 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | POST | `/fuel/reconciliation/detect` | implemented | Scan positions for probe-jump fill events and auto-match; write role; entitlement `fuel_analytics` (COMP-02 Slice B) |
 | POST | `/fuel/reconciliation/transactions/{id}/match` | implemented | Manually match a transaction to a fill event; write role; entitlement `fuel_analytics` (COMP-02 Slice B) |
 | POST | `/fuel/reconciliation/transactions/{id}/dismiss` | implemented | Dismiss a transaction with optional note; write role; entitlement `fuel_analytics` (COMP-02 Slice B) |
+| GET | `/fuel/fraud/exceptions` | implemented | Fraud exception queue over imported txns + telematics match score / heuristic flags; entitlement `fuel_analytics` (COMP-09) |
+| GET | `/fuel/fraud/summary` | implemented | Open fraud exception counts by risk/flag; entitlement `fuel_analytics` (COMP-09) |
+| POST | `/fuel/fraud/exceptions/{id}/resolve` | implemented | Resolve fraud exception with optional note; write role; entitlement `fuel_analytics` (COMP-09) |
+| GET | `/fuel/fraud/policies` | implemented | Tenant spend / card-auth heuristic policy; entitlement `fuel_analytics` (COMP-09) |
+| PUT | `/fuel/fraud/policies` | implemented | Upsert spend policy; write role; entitlement `fuel_analytics` (COMP-09) |
 | GET | `/cold-chain/live` | implemented | VCS temp/humidity/door/engine_hours snapshot; entitlement `cold_chain` (O13 CC0) |
 | GET | `/cold-chain/series` | implemented | Temp/humidity buckets + doorIntervals + excursion overlays; entitlement `cold_chain` (O13 CC0/CC2) |
 | GET/POST | `/cold-chain/channels` | implemented | Channel CRUD; entitlement `cold_chain` (O13 CC1) |

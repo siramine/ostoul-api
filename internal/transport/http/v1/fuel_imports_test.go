@@ -206,6 +206,107 @@ func (s *isolatingFuelAnalytics) DismissTransaction(_ context.Context, tenantID,
 	return apperr.NotFound("transaction")
 }
 
+func (s *isolatingFuelAnalytics) ListFraudExceptions(_ context.Context, tenantID string, opts fuelanalytics.ListFraudOpts) (fuelanalytics.FraudExceptionsResult, error) {
+	s.ensure(tenantID)
+	out := fuelanalytics.FraudExceptionsResult{
+		Summary: fuelanalytics.FraudSummary{ByRisk: map[string]int{}, ByFlag: map[string]int{}},
+		Items:   []fuelanalytics.FraudException{},
+	}
+	status := opts.Status
+	if status == "" {
+		status = fuelanalytics.FraudStatusOpen
+	}
+	for _, tr := range s.transactions[tenantID] {
+		if opts.VehicleID != "" && tr.VehicleID != opts.VehicleID {
+			continue
+		}
+		fraudStatus := tr.FraudStatus
+		if fraudStatus == "" {
+			fraudStatus = fuelanalytics.FraudStatusOpen
+		}
+		if status != "any" && fraudStatus != status {
+			continue
+		}
+		score := fuelanalytics.ScoreTelematicsMatch(fuelanalytics.TelematicsMatchInput{
+			ReconciliationStatus: tr.ReconciliationStatus,
+			Liters:               tr.Liters,
+			LoggedAt:             tr.LoggedAt,
+			HasFill:              tr.ReconciliationStatus == fuelanalytics.TransactionStatusMatched,
+			FillDetectedAt:       tr.LoggedAt,
+			FillLinked:           tr.ReconciliationStatus == fuelanalytics.TransactionStatusMatched,
+		})
+		flags := fuelanalytics.EvaluateFraudFlags(fuelanalytics.FraudEvalContext{
+			Policy:      fuelanalytics.DefaultSpendPolicy(tenantID),
+			Score:       score,
+			ReconStatus: tr.ReconciliationStatus,
+			LoggedAt:    tr.LoggedAt,
+			Liters:      tr.Liters,
+		})
+		if status == fuelanalytics.FraudStatusOpen && !fuelanalytics.IsOpenFraudCandidate(fraudStatus, tr.ReconciliationStatus, score, flags) {
+			continue
+		}
+		risk := fuelanalytics.RiskFromFlags(flags, score)
+		item := fuelanalytics.FraudException{
+			TransactionID:        tr.ID,
+			ImportID:             tr.ImportID,
+			VehicleID:            tr.VehicleID,
+			Plate:                tr.Plate,
+			LoggedAt:             tr.LoggedAt,
+			Liters:               tr.Liters,
+			CostMad:              tr.CostMad,
+			ReconciliationStatus: tr.ReconciliationStatus,
+			TelematicsMatchScore: score,
+			Risk:                 risk,
+			Flags:                flags,
+			FraudStatus:          fraudStatus,
+		}
+		out.Summary.OpenTotal++
+		out.Summary.OpenCostMad += tr.CostMad
+		out.Summary.ByRisk[risk]++
+		for _, f := range flags {
+			out.Summary.ByFlag[f]++
+		}
+		if opts.Risk != "" && opts.Risk != "all" && risk != opts.Risk {
+			continue
+		}
+		out.Items = append(out.Items, item)
+	}
+	return out, nil
+}
+
+func (s *isolatingFuelAnalytics) FraudSummary(ctx context.Context, tenantID string) (fuelanalytics.FraudSummary, error) {
+	res, err := s.ListFraudExceptions(ctx, tenantID, fuelanalytics.ListFraudOpts{Status: fuelanalytics.FraudStatusOpen})
+	if err != nil {
+		return fuelanalytics.FraudSummary{}, err
+	}
+	return res.Summary, nil
+}
+
+func (s *isolatingFuelAnalytics) ResolveFraudException(_ context.Context, tenantID, transactionID, note, actorID string) error {
+	s.ensure(tenantID)
+	for i, tr := range s.transactions[tenantID] {
+		if tr.ID == transactionID {
+			now := time.Now().UTC()
+			s.transactions[tenantID][i].FraudStatus = fuelanalytics.FraudStatusResolved
+			s.transactions[tenantID][i].FraudResolveNote = note
+			s.transactions[tenantID][i].FraudResolvedAt = &now
+			s.transactions[tenantID][i].FraudResolvedBy = actorID
+			return nil
+		}
+	}
+	return apperr.NotFound("transaction")
+}
+
+func (s *isolatingFuelAnalytics) GetSpendPolicy(_ context.Context, tenantID string) (fuelanalytics.SpendPolicy, error) {
+	return fuelanalytics.DefaultSpendPolicy(tenantID), nil
+}
+
+func (s *isolatingFuelAnalytics) UpsertSpendPolicy(_ context.Context, tenantID string, policy fuelanalytics.SpendPolicy) (fuelanalytics.SpendPolicy, error) {
+	policy.TenantID = tenantID
+	policy.UpdatedAt = time.Now().UTC()
+	return policy, nil
+}
+
 func TestFuelImportsEntitlementAndIsolation(t *testing.T) {
 	jwt := auth.NewJWTManager("fuel-import-test-secret", time.Hour)
 	tokA, err := jwt.Sign(auth.Principal{
@@ -367,6 +468,73 @@ func TestFuelImportsEntitlementAndIsolation(t *testing.T) {
 			if item.TenantID != "org_a" || item.ID == "ftr_secret" {
 				t.Fatalf("cross-tenant leak %+v", item)
 			}
+		}
+	})
+
+	t.Run("fraud exceptions and resolve", func(t *testing.T) {
+		svc.transactions["org_a"] = append(svc.transactions["org_a"], fuelanalytics.Transaction{
+			ID: "ftr_fraud", TenantID: "org_a", ImportID: "fim_org_a", VehicleID: "veh_a",
+			Plate: "ABC123", Liters: 40, CostMad: 500,
+			ReconciliationStatus: fuelanalytics.TransactionStatusUnmatched,
+			FraudStatus:          fuelanalytics.FraudStatusOpen,
+			LoggedAt:             time.Now().UTC(),
+			CreatedAt:            time.Now().UTC(),
+		})
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/fuel/fraud/exceptions", nil)
+		req.Header.Set("Authorization", "Bearer "+tokA.AccessToken)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+		}
+		var listed fuelanalytics.FraudExceptionsResult
+		if err := json.Unmarshal(rec.Body.Bytes(), &listed); err != nil {
+			t.Fatal(err)
+		}
+		if listed.Summary.OpenTotal < 1 || len(listed.Items) < 1 {
+			t.Fatalf("expected open exceptions, got %+v", listed)
+		}
+		found := false
+		for _, it := range listed.Items {
+			if it.TransactionID == "ftr_fraud" {
+				found = true
+				if it.TelematicsMatchScore >= fuelanalytics.DefaultLowMatchThreshold {
+					t.Fatalf("expected low match score, got %d", it.TelematicsMatchScore)
+				}
+			}
+		}
+		if !found {
+			t.Fatal("missing ftr_fraud in exceptions")
+		}
+
+		resReq := httptest.NewRequest(http.MethodPost, "/api/v1/fuel/fraud/exceptions/ftr_fraud/resolve",
+			strings.NewReader(`{"note":"ok"}`))
+		resReq.Header.Set("Authorization", "Bearer "+tokA.AccessToken)
+		resReq.Header.Set("Content-Type", "application/json")
+		resRec := httptest.NewRecorder()
+		h.ServeHTTP(resRec, resReq)
+		if resRec.Code != http.StatusNoContent {
+			t.Fatalf("resolve status %d body %s", resRec.Code, resRec.Body.String())
+		}
+
+		req2 := httptest.NewRequest(http.MethodGet, "/api/v1/fuel/fraud/exceptions", nil)
+		req2.Header.Set("Authorization", "Bearer "+tokA.AccessToken)
+		rec2 := httptest.NewRecorder()
+		h.ServeHTTP(rec2, req2)
+		var listed2 fuelanalytics.FraudExceptionsResult
+		_ = json.Unmarshal(rec2.Body.Bytes(), &listed2)
+		for _, it := range listed2.Items {
+			if it.TransactionID == "ftr_fraud" {
+				t.Fatal("resolved exception still in open queue")
+			}
+		}
+
+		polReq := httptest.NewRequest(http.MethodGet, "/api/v1/fuel/fraud/policies", nil)
+		polReq.Header.Set("Authorization", "Bearer "+tokA.AccessToken)
+		polRec := httptest.NewRecorder()
+		h.ServeHTTP(polRec, polReq)
+		if polRec.Code != http.StatusOK {
+			t.Fatalf("policy status %d", polRec.Code)
 		}
 	})
 }

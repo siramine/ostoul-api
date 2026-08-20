@@ -397,6 +397,132 @@ func (h *Handler) dismissFuelTransaction(w http.ResponseWriter, r *http.Request)
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (h *Handler) listFuelFraudExceptions(w http.ResponseWriter, r *http.Request) {
+	if !h.requireFuelAnalytics(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.FuelAnalytics == nil {
+		httpx.WriteError(w, apperr.Unavailable("fuel analytics unavailable"))
+		return
+	}
+	limit := 50
+	if v := r.URL.Query().Get("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	out, err := h.deps.FuelAnalytics.ListFraudExceptions(r.Context(), tid, fuelanalytics.ListFraudOpts{
+		VehicleID: r.URL.Query().Get("vehicleId"),
+		Risk:      r.URL.Query().Get("risk"),
+		Status:    r.URL.Query().Get("status"),
+		Limit:     limit,
+	})
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) getFuelFraudSummary(w http.ResponseWriter, r *http.Request) {
+	if !h.requireFuelAnalytics(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.FuelAnalytics == nil {
+		httpx.WriteError(w, apperr.Unavailable("fuel analytics unavailable"))
+		return
+	}
+	out, err := h.deps.FuelAnalytics.FraudSummary(r.Context(), tid)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) resolveFuelFraudException(w http.ResponseWriter, r *http.Request) {
+	if !h.requireFuelAnalytics(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.FuelAnalytics == nil {
+		httpx.WriteError(w, apperr.Unavailable("fuel analytics unavailable"))
+		return
+	}
+	var body struct {
+		Note string `json:"note"`
+	}
+	_ = httpx.DecodeJSON(r, &body)
+	if err := h.deps.FuelAnalytics.ResolveFraudException(r.Context(), tid, r.PathValue("id"), body.Note, principalUserID(r)); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.recordAudit(r, tid, "fuel.fraud.resolve", r.PathValue("id"))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) getFuelSpendPolicy(w http.ResponseWriter, r *http.Request) {
+	if !h.requireFuelAnalytics(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.FuelAnalytics == nil {
+		httpx.WriteError(w, apperr.Unavailable("fuel analytics unavailable"))
+		return
+	}
+	out, err := h.deps.FuelAnalytics.GetSpendPolicy(r.Context(), tid)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) putFuelSpendPolicy(w http.ResponseWriter, r *http.Request) {
+	if !h.requireFuelAnalytics(w, r) {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.FuelAnalytics == nil {
+		httpx.WriteError(w, apperr.Unavailable("fuel analytics unavailable"))
+		return
+	}
+	var body fuelanalytics.SpendPolicy
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	out, err := h.deps.FuelAnalytics.UpsertSpendPolicy(r.Context(), tid, body)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.recordAudit(r, tid, "fuel.fraud.policy.upsert", tid)
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
 func parseBoolForm(v string, def bool) bool {
 	switch strings.ToLower(strings.TrimSpace(v)) {
 	case "1", "true", "yes", "on":

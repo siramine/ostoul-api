@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ostoul/ostoul-api/internal/dispatch"
 	"github.com/ostoul/ostoul-api/internal/fuelanalytics"
+	"github.com/ostoul/ostoul-api/internal/geofences"
 	"github.com/ostoul/ostoul-api/internal/platform/storage"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
@@ -961,6 +962,376 @@ func scanImport(row scannable) (fuelanalytics.Import, error) {
 		imp.Errors = []fuelanalytics.ImportRowError{}
 	}
 	return imp, nil
+}
+
+func (s *Service) GetSpendPolicy(ctx context.Context, tenantID string) (fuelanalytics.SpendPolicy, error) {
+	p := fuelanalytics.DefaultSpendPolicy(tenantID)
+	var geoRaw []byte
+	var updatedAt time.Time
+	err := s.Pool.QueryRow(ctx, `
+		SELECT allowed_hours_start, allowed_hours_end, allowed_geofence_ids,
+		       max_odometer_jump_km, volume_mismatch_pct, max_liters_per_txn, updated_at
+		FROM fuel_spend_policies WHERE tenant_id=$1`, tenantID).Scan(
+		&p.AllowedHoursStart, &p.AllowedHoursEnd, &geoRaw,
+		&p.MaxOdometerJumpKm, &p.VolumeMismatchPct, &p.MaxLitersPerTxn, &updatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return p, nil
+	}
+	if err != nil {
+		return p, err
+	}
+	p.UpdatedAt = updatedAt
+	p.AllowedGeofenceIDs = []string{}
+	if len(geoRaw) > 0 {
+		_ = json.Unmarshal(geoRaw, &p.AllowedGeofenceIDs)
+	}
+	return p, nil
+}
+
+func (s *Service) UpsertSpendPolicy(ctx context.Context, tenantID string, in fuelanalytics.SpendPolicy) (fuelanalytics.SpendPolicy, error) {
+	p := fuelanalytics.DefaultSpendPolicy(tenantID)
+	if in.AllowedHoursStart >= 0 && in.AllowedHoursStart <= 23 {
+		p.AllowedHoursStart = in.AllowedHoursStart
+	}
+	if in.AllowedHoursEnd >= 0 && in.AllowedHoursEnd <= 24 {
+		p.AllowedHoursEnd = in.AllowedHoursEnd
+	}
+	if in.AllowedGeofenceIDs != nil {
+		p.AllowedGeofenceIDs = in.AllowedGeofenceIDs
+	}
+	if in.MaxOdometerJumpKm > 0 {
+		p.MaxOdometerJumpKm = in.MaxOdometerJumpKm
+	}
+	if in.VolumeMismatchPct > 0 {
+		p.VolumeMismatchPct = in.VolumeMismatchPct
+	}
+	if in.MaxLitersPerTxn >= 0 {
+		p.MaxLitersPerTxn = in.MaxLitersPerTxn
+	}
+	if p.AllowedGeofenceIDs == nil {
+		p.AllowedGeofenceIDs = []string{}
+	}
+	geoRaw, err := json.Marshal(p.AllowedGeofenceIDs)
+	if err != nil {
+		return p, err
+	}
+	now := time.Now().UTC()
+	_, err = s.Pool.Exec(ctx, `
+		INSERT INTO fuel_spend_policies (
+			tenant_id, allowed_hours_start, allowed_hours_end, allowed_geofence_ids,
+			max_odometer_jump_km, volume_mismatch_pct, max_liters_per_txn, updated_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+		ON CONFLICT (tenant_id) DO UPDATE SET
+			allowed_hours_start=EXCLUDED.allowed_hours_start,
+			allowed_hours_end=EXCLUDED.allowed_hours_end,
+			allowed_geofence_ids=EXCLUDED.allowed_geofence_ids,
+			max_odometer_jump_km=EXCLUDED.max_odometer_jump_km,
+			volume_mismatch_pct=EXCLUDED.volume_mismatch_pct,
+			max_liters_per_txn=EXCLUDED.max_liters_per_txn,
+			updated_at=EXCLUDED.updated_at`,
+		tenantID, p.AllowedHoursStart, p.AllowedHoursEnd, geoRaw,
+		p.MaxOdometerJumpKm, p.VolumeMismatchPct, p.MaxLitersPerTxn, now)
+	if err != nil {
+		return p, err
+	}
+	p.UpdatedAt = now
+	return p, nil
+}
+
+func (s *Service) ResolveFraudException(ctx context.Context, tenantID, transactionID, note, actorID string) error {
+	tag, err := s.Pool.Exec(ctx, `
+		UPDATE fuel_card_transactions
+		SET fraud_status=$3, fraud_resolve_note=$4, fraud_resolved_at=$5, fraud_resolved_by=$6
+		WHERE tenant_id=$1 AND id=$2`,
+		tenantID, transactionID, fuelanalytics.FraudStatusResolved,
+		strings.TrimSpace(note), time.Now().UTC(), strings.TrimSpace(actorID))
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("transaction")
+	}
+	return nil
+}
+
+func (s *Service) FraudSummary(ctx context.Context, tenantID string) (fuelanalytics.FraudSummary, error) {
+	res, err := s.ListFraudExceptions(ctx, tenantID, fuelanalytics.ListFraudOpts{Status: fuelanalytics.FraudStatusOpen, Limit: 500})
+	if err != nil {
+		return fuelanalytics.FraudSummary{}, err
+	}
+	return res.Summary, nil
+}
+
+func (s *Service) ListFraudExceptions(ctx context.Context, tenantID string, opts fuelanalytics.ListFraudOpts) (fuelanalytics.FraudExceptionsResult, error) {
+	out := fuelanalytics.FraudExceptionsResult{
+		Summary: fuelanalytics.FraudSummary{ByRisk: map[string]int{}, ByFlag: map[string]int{}},
+		Items:   []fuelanalytics.FraudException{},
+	}
+	policy, err := s.GetSpendPolicy(ctx, tenantID)
+	if err != nil {
+		return out, err
+	}
+	statusFilter := strings.TrimSpace(opts.Status)
+	if statusFilter == "" {
+		statusFilter = fuelanalytics.FraudStatusOpen
+	}
+	limit := opts.Limit
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+
+	rows, err := s.Pool.Query(ctx, `
+		SELECT t.id, t.import_id, t.vehicle_id, t.plate, t.logged_at, t.liters, t.cost_mad, t.odometer,
+		       COALESCE(t.station,''), COALESCE(t.card_number,''), t.reconciliation_status,
+		       COALESCE(t.matched_fill_event_id,''), COALESCE(t.fraud_status,'open'),
+		       COALESCE(t.fraud_resolve_note,''),
+		       fe.id, fe.detected_at, fe.est_liters, fe.lat, fe.lng
+		FROM fuel_card_transactions t
+		LEFT JOIN fuel_fill_events fe ON fe.tenant_id = t.tenant_id AND (
+			fe.id = t.matched_fill_event_id
+			OR (t.matched_fill_event_id = '' AND fe.vehicle_id = t.vehicle_id
+			    AND fe.detected_at BETWEEN t.logged_at - interval '2 hours' AND t.logged_at + interval '2 hours')
+		)
+		WHERE t.tenant_id=$1
+		  AND ($2='' OR t.vehicle_id=$2)
+		  AND ($3='any' OR COALESCE(t.fraud_status,'open')=$3)
+		ORDER BY t.logged_at DESC, t.created_at DESC
+		LIMIT 500`,
+		tenantID, strings.TrimSpace(opts.VehicleID), statusFilter)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+
+	type rawRow struct {
+		ex           fuelanalytics.FraudException
+		fillID       *string
+		fillAt       *time.Time
+		fillEst      *float64
+		fillLat      *float64
+		fillLng      *float64
+	}
+	// Dedupe join (nearest fill wins): keep first per transaction (ordered by time already; refine below).
+	byTxn := map[string]*rawRow{}
+	order := make([]string, 0)
+	for rows.Next() {
+		var r rawRow
+		var fillID *string
+		var fillAt *time.Time
+		var fillEst, fillLat, fillLng *float64
+		if err := rows.Scan(
+			&r.ex.TransactionID, &r.ex.ImportID, &r.ex.VehicleID, &r.ex.Plate, &r.ex.LoggedAt,
+			&r.ex.Liters, &r.ex.CostMad, &r.ex.Odometer, &r.ex.Station, &r.ex.CardNumber,
+			&r.ex.ReconciliationStatus, &r.ex.MatchedFillEventID, &r.ex.FraudStatus, &r.ex.FraudResolveNote,
+			&fillID, &fillAt, &fillEst, &fillLat, &fillLng,
+		); err != nil {
+			return out, err
+		}
+		r.fillID, r.fillAt, r.fillEst, r.fillLat, r.fillLng = fillID, fillAt, fillEst, fillLat, fillLng
+		if prev, ok := byTxn[r.ex.TransactionID]; ok {
+			// Prefer linked fill, else closer in time.
+			prevDelta := math.MaxFloat64
+			curDelta := math.MaxFloat64
+			if prev.fillAt != nil {
+				prevDelta = math.Abs(prev.ex.LoggedAt.Sub(*prev.fillAt).Hours())
+			}
+			if fillAt != nil {
+				curDelta = math.Abs(r.ex.LoggedAt.Sub(*fillAt).Hours())
+			}
+			preferCur := false
+			if r.ex.MatchedFillEventID != "" && fillID != nil && *fillID == r.ex.MatchedFillEventID {
+				preferCur = true
+			} else if prev.ex.MatchedFillEventID == "" && curDelta < prevDelta {
+				preferCur = true
+			}
+			if preferCur {
+				byTxn[r.ex.TransactionID] = &r
+			}
+			continue
+		}
+		byTxn[r.ex.TransactionID] = &r
+		order = append(order, r.ex.TransactionID)
+	}
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+
+	priorOdo, err := s.priorOdometers(ctx, tenantID)
+	if err != nil {
+		return out, err
+	}
+	allowedFences, err := s.loadAllowedGeofences(ctx, tenantID, policy.AllowedGeofenceIDs)
+	if err != nil {
+		return out, err
+	}
+
+	riskFilter := strings.TrimSpace(strings.ToLower(opts.Risk))
+	for _, id := range order {
+		r := byTxn[id]
+		hasFill := r.fillAt != nil
+		fillLinked := r.ex.MatchedFillEventID != "" && r.fillID != nil && *r.fillID == r.ex.MatchedFillEventID
+		var fillAt time.Time
+		var est float64
+		if hasFill {
+			fillAt = r.fillAt.UTC()
+			if r.fillEst != nil {
+				est = *r.fillEst
+			}
+			r.ex.FillDetectedAt = r.fillAt
+			r.ex.FillEstLiters = est
+			if r.fillLat != nil {
+				r.ex.FillLat = *r.fillLat
+			}
+			if r.fillLng != nil {
+				r.ex.FillLng = *r.fillLng
+			}
+		}
+		score := fuelanalytics.ScoreTelematicsMatch(fuelanalytics.TelematicsMatchInput{
+			ReconciliationStatus: r.ex.ReconciliationStatus,
+			Liters:               r.ex.Liters,
+			LoggedAt:             r.ex.LoggedAt.UTC(),
+			HasFill:              hasFill,
+			FillDetectedAt:       fillAt,
+			FillEstLiters:        est,
+			FillLinked:           fillLinked,
+		})
+		r.ex.TelematicsMatchScore = score
+
+		lat, lng := r.ex.FillLat, r.ex.FillLng
+		hasLoc := hasFill && (lat != 0 || lng != 0)
+		if !hasLoc {
+			if plat, plng, ok := s.nearestPosition(ctx, tenantID, r.ex.VehicleID, r.ex.LoggedAt); ok {
+				lat, lng = plat, plng
+				hasLoc = true
+			}
+		}
+		inside := len(allowedFences) == 0
+		if len(allowedFences) > 0 && hasLoc {
+			for _, g := range allowedFences {
+				if geofences.Contains(g, lat, lng) {
+					inside = true
+					break
+				}
+			}
+		}
+
+		var volPct float64
+		hasVol := false
+		if est > 0 && r.ex.Liters > 0 {
+			volPct = math.Abs(r.ex.Liters-est) / r.ex.Liters * 100
+			hasVol = true
+		}
+		prior, hasPrior := priorOdo[r.ex.VehicleID+"|"+r.ex.TransactionID]
+
+		flags := fuelanalytics.EvaluateFraudFlags(fuelanalytics.FraudEvalContext{
+			Policy:           policy,
+			Score:            score,
+			ReconStatus:      r.ex.ReconciliationStatus,
+			LoggedAt:         r.ex.LoggedAt.UTC(),
+			Liters:           r.ex.Liters,
+			Odometer:         r.ex.Odometer,
+			PriorOdometer:    prior,
+			HasPriorOdometer: hasPrior,
+			Lat:              lat,
+			Lng:              lng,
+			HasLocation:      hasLoc,
+			InsideAllowedGeo: inside,
+			VolumeMismatchPct: volPct,
+			HasVolumeCompare: hasVol,
+		})
+		r.ex.Flags = flags
+		r.ex.Risk = fuelanalytics.RiskFromFlags(flags, score)
+
+		if statusFilter == fuelanalytics.FraudStatusOpen || statusFilter == "" {
+			if !fuelanalytics.IsOpenFraudCandidate(r.ex.FraudStatus, r.ex.ReconciliationStatus, score, flags) {
+				continue
+			}
+		}
+
+		out.Summary.OpenTotal++
+		out.Summary.OpenCostMad += r.ex.CostMad
+		out.Summary.ByRisk[r.ex.Risk]++
+		for _, f := range flags {
+			out.Summary.ByFlag[f]++
+		}
+
+		if riskFilter != "" && riskFilter != "all" && r.ex.Risk != riskFilter {
+			continue
+		}
+		if len(out.Items) < limit {
+			out.Items = append(out.Items, r.ex)
+		}
+	}
+	return out, nil
+}
+
+func (s *Service) priorOdometers(ctx context.Context, tenantID string) (map[string]float64, error) {
+	// Map transactionID -> prior odometer for same vehicle (previous logged_at).
+	rows, err := s.Pool.Query(ctx, `
+		SELECT id, vehicle_id, odometer, logged_at
+		FROM fuel_card_transactions
+		WHERE tenant_id=$1 AND odometer > 0
+		ORDER BY vehicle_id, logged_at ASC`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]float64{}
+	lastByVehicle := map[string]float64{}
+	for rows.Next() {
+		var id, vid string
+		var odo float64
+		var at time.Time
+		if err := rows.Scan(&id, &vid, &odo, &at); err != nil {
+			return nil, err
+		}
+		if prev, ok := lastByVehicle[vid]; ok {
+			out[vid+"|"+id] = prev
+		}
+		lastByVehicle[vid] = odo
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) loadAllowedGeofences(ctx context.Context, tenantID string, fenceIDs []string) ([]geofences.Geofence, error) {
+	if len(fenceIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := s.Pool.Query(ctx, `
+		SELECT id, tenant_id, name, shape, active, center_lat, center_lng, radius_m, ring
+		FROM geofences
+		WHERE tenant_id=$1 AND deleted_at IS NULL AND id = ANY($2)`, tenantID, fenceIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]geofences.Geofence, 0)
+	for rows.Next() {
+		var g geofences.Geofence
+		var ringRaw []byte
+		if err := rows.Scan(&g.ID, &g.TenantID, &g.Name, &g.Shape, &g.Active,
+			&g.CenterLat, &g.CenterLng, &g.RadiusM, &ringRaw); err != nil {
+			return nil, err
+		}
+		if len(ringRaw) > 0 {
+			_ = json.Unmarshal(ringRaw, &g.Ring)
+		}
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) nearestPosition(ctx context.Context, tenantID, vehicleID string, at time.Time) (lat, lng float64, ok bool) {
+	err := s.Pool.QueryRow(ctx, `
+		SELECT lat, lng FROM positions
+		WHERE tenant_id=$1 AND vehicle_id=$2
+		  AND recorded_at BETWEEN $3 - interval '30 minutes' AND $3 + interval '30 minutes'
+		ORDER BY ABS(EXTRACT(EPOCH FROM recorded_at - $3))
+		LIMIT 1`, tenantID, vehicleID, at.UTC()).Scan(&lat, &lng)
+	if err != nil {
+		return 0, 0, false
+	}
+	return lat, lng, true
 }
 
 func normalizeRange(from, to time.Time) (time.Time, time.Time) {
