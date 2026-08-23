@@ -36,7 +36,7 @@ Locked default **D12:** enforce sold add-ons **and** core `fleet` / `alerts` / `
 | `ota` | `/ota/campaigns*` | `requireEntitlement` |
 | `gdpr` | `/gdpr/requests*` | `requireEntitlement` |
 | `reliability` | `/reliability/*` | `requireEntitlement` |
-| `tracking_links` | job tracking-links + revoke | `requireEntitlement` (+ `requireDispatch`) |
+| `tracking_links` | job tracking-links + revoke; `/portal/settings`; share analytics (COMP-13) | `requireEntitlement` (+ `requireDispatch` on job-scoped) |
 | `scheduled_reports` | `/report-schedules`, `/report-runs` | `requireEntitlement` |
 | `fuel_analytics` | `/fuel/analytics/*`, `/fuel/probe/*`, `/fuel/imports*`, supplier-mappings | `requireEntitlement` |
 | `onboarding` | `/onboarding*` | `requireEntitlement` |
@@ -60,7 +60,7 @@ Locked default **D12:** enforce sold add-ons **and** core `fleet` / `alerts` / `
 | `cold_chain` | `/cold-chain/*`, `POST /jobs/{id}/cold-chain-profile`, `GET /jobs/{id}/cold-chain` | `requireColdChain` |
 | `construction` | `/construction/*` | `requireConstruction` |
 | `waste` | `/waste/*` (O13 WM1–WM3 — contracts, routes, stops, runs/progress, service/skip, misses) | `requireWaste` |
-| `field_service` | `/field-service/*` (O13 FS1–FS3 — presets, jobs-from-preset, board, tracking-link defaults, proof-pack, SLA report; core `/jobs*` stay on `dispatch`) | `requireFieldService` |
+| `field_service` | `/field-service/*` (O13 FS1–FS3 + COMP-13 proof-pack-templates — presets, board, tracking-link defaults, proof-pack, SLA report; core `/jobs*` stay on `dispatch`) | `requireFieldService` |
 
 ## Intentionally ungated (not sold flags)
 

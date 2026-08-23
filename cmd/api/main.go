@@ -62,6 +62,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/platform/ratelimit"
 	"github.com/ostoul/ostoul-api/internal/platform/secrets"
 	"github.com/ostoul/ostoul-api/internal/platform/storage"
+	portalpg "github.com/ostoul/ostoul-api/internal/portal/postgres"
 	"github.com/ostoul/ostoul-api/internal/realtime"
 	reliabilitypg "github.com/ostoul/ostoul-api/internal/reliability/postgres"
 	rentalpg "github.com/ostoul/ostoul-api/internal/rental/postgres"
@@ -320,8 +321,9 @@ func main() {
 		trackingLinksSvc := &trackinglinkspg.Service{
 			Pool: pool, Routing: router, GeometryCacheTTL: cfg.OSRM.GeometryTTL,
 		}
+		portalSvc := &portalpg.Service{Pool: pool}
 		fieldServiceSvc := &fieldservicepg.Service{
-			Pool: pool, Bus: outBus, Jobs: dispatchSvc, Links: trackingLinksSvc, Storage: blobStore,
+			Pool: pool, Bus: outBus, Jobs: dispatchSvc, Links: trackingLinksSvc, Storage: blobStore, Portal: portalSvc,
 		}
 		wasteSvc := &wastepg.Service{Pool: pool, Bus: outBus, Alerts: &alertspg.AlertRepo{Pool: pool}}
 		complianceFilingsSvc := &compliancefilingpg.Service{
@@ -354,6 +356,7 @@ func main() {
 			Analytics:     &analyticspg.AnalyticsService{Pool: pool},
 			Reliability:   &reliabilitypg.Service{Pool: pool},
 			TrackingLinks: trackingLinksSvc,
+			Portal:        portalSvc,
 			Onboarding:    &onboardingpg.Service{Pool: pool},
 			Reports:       reportsSvc,
 			FuelAnalytics: &fuelanalyticspg.Service{

@@ -11,14 +11,15 @@ import (
 	"time"
 )
 
-// BuildProofPackArchive builds a ZIP with summary.json, summary.pdf, and POD blobs.
-func BuildProofPackArchive(meta ProofPackMeta, blobs map[string][]byte) (ProofPack, error) {
+// BuildProofPackArchive builds a ZIP with summary.json, optional summary.pdf, and POD blobs.
+func BuildProofPackArchive(meta ProofPackMeta, blobs map[string][]byte, tmpl ProofPackTemplate) (ProofPack, error) {
 	if meta.GeneratedAt.IsZero() {
 		meta.GeneratedAt = time.Now().UTC()
 	}
 	if meta.PODs == nil {
 		meta.PODs = []PODEvidence{}
 	}
+	meta = ApplyTemplateToMeta(meta, tmpl)
 
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
@@ -31,10 +32,12 @@ func BuildProofPackArchive(meta ProofPackMeta, blobs map[string][]byte) (ProofPa
 		_ = zw.Close()
 		return ProofPack{}, err
 	}
-	pdf := BuildProofPackPDF(meta)
-	if err := writeZipFile(zw, "summary.pdf", pdf); err != nil {
-		_ = zw.Close()
-		return ProofPack{}, err
+	if tmpl.IncludeSummaryPdf {
+		pdf := BuildProofPackPDF(meta, tmpl)
+		if err := writeZipFile(zw, "summary.pdf", pdf); err != nil {
+			_ = zw.Close()
+			return ProofPack{}, err
+		}
 	}
 	for name, data := range blobs {
 		name = strings.TrimPrefix(strings.ReplaceAll(name, "\\", "/"), "/")
@@ -59,6 +62,44 @@ func BuildProofPackArchive(meta ProofPackMeta, blobs map[string][]byte) (ProofPa
 		ContentType: "application/zip",
 		Body:        buf.Bytes(),
 	}, nil
+}
+
+// ApplyTemplateToMeta clears omitted fields per template include flags.
+func ApplyTemplateToMeta(meta ProofPackMeta, tmpl ProofPackTemplate) ProofPackMeta {
+	if meta.Locale == "" {
+		meta.Locale = tmpl.Locale
+	}
+	if tmpl.ID != "" {
+		meta.TemplateID = tmpl.ID
+	}
+	if !tmpl.IncludeBranding {
+		meta.TenantName = ""
+		meta.ReportHeader = ""
+		meta.ReportFooter = ""
+	}
+	if !tmpl.IncludeCustomer {
+		meta.CustomerName = ""
+		meta.CustomerRef = ""
+	}
+	if !tmpl.IncludeReference {
+		meta.Reference = ""
+	}
+	if !tmpl.IncludePriority {
+		meta.Priority = ""
+	}
+	pods := make([]PODEvidence, 0, len(meta.PODs))
+	for _, p := range meta.PODs {
+		if !tmpl.IncludePodNotes {
+			p.Notes = ""
+		}
+		if !tmpl.IncludePodGeo {
+			p.Lat = 0
+			p.Lng = 0
+		}
+		pods = append(pods, p)
+	}
+	meta.PODs = pods
+	return meta
 }
 
 func writeZipFile(zw *zip.Writer, name string, data []byte) error {
@@ -110,43 +151,81 @@ func guessExt(objectKey, kind string) string {
 	return ".jpg"
 }
 
+type pdfLabels struct {
+	Title, Org, Job, Reference, Customer, CustomerRef, Status, Priority, Generated, PODCount, Stop, SignedBy, Captured, Photo, Signature, Notes string
+}
+
+func labelsForLocale(locale string) pdfLabels {
+	switch strings.ToLower(strings.TrimSpace(locale)) {
+	case "fr":
+		return pdfLabels{
+			Title: "Pack de preuve service terrain", Org: "Org", Job: "Mission", Reference: "Reference",
+			Customer: "Client", CustomerRef: "Ref client", Status: "Statut", Priority: "Priorite",
+			Generated: "Genere", PODCount: "Nombre de POD", Stop: "Arret", SignedBy: "Signe par",
+			Captured: "Capture", Photo: "Photo", Signature: "Signature", Notes: "Notes",
+		}
+	case "ar":
+		// ASCII-safe labels (Helvetica PDF); UI still i18n elsewhere.
+		return pdfLabels{
+			Title: "Field service proof pack", Org: "Org", Job: "Job", Reference: "Reference",
+			Customer: "Customer", CustomerRef: "Customer ref", Status: "Status", Priority: "Priority",
+			Generated: "Generated", PODCount: "POD count", Stop: "Stop", SignedBy: "Signed by",
+			Captured: "Captured", Photo: "Photo", Signature: "Signature", Notes: "Notes",
+		}
+	default:
+		return pdfLabels{
+			Title: "Field service proof pack", Org: "Org", Job: "Job", Reference: "Reference",
+			Customer: "Customer", CustomerRef: "Customer ref", Status: "Status", Priority: "Priority",
+			Generated: "Generated", PODCount: "POD count", Stop: "Stop", SignedBy: "Signed by",
+			Captured: "Captured", Photo: "Photo", Signature: "Signature", Notes: "Notes",
+		}
+	}
+}
+
 // BuildProofPackPDF returns a minimal single-page PDF summarizing the proof pack.
-func BuildProofPackPDF(meta ProofPackMeta) []byte {
+func BuildProofPackPDF(meta ProofPackMeta, tmpl ProofPackTemplate) []byte {
+	L := labelsForLocale(meta.Locale)
+	if meta.Locale == "" {
+		L = labelsForLocale(tmpl.Locale)
+	}
 	var b strings.Builder
-	b.WriteString("Field service proof pack\n")
+	b.WriteString(L.Title + "\n")
 	b.WriteString("========================\n\n")
 	if meta.TenantName != "" {
-		b.WriteString("Org: " + meta.TenantName + "\n")
+		b.WriteString(L.Org + ": " + meta.TenantName + "\n")
 	}
 	if meta.ReportHeader != "" {
 		b.WriteString(meta.ReportHeader + "\n")
 	}
-	b.WriteString(fmt.Sprintf("Job: %s\n", meta.JobID))
+	b.WriteString(fmt.Sprintf("%s: %s\n", L.Job, meta.JobID))
 	if meta.Reference != "" {
-		b.WriteString("Reference: " + meta.Reference + "\n")
+		b.WriteString(L.Reference + ": " + meta.Reference + "\n")
 	}
 	if meta.CustomerName != "" {
-		b.WriteString("Customer: " + meta.CustomerName + "\n")
+		b.WriteString(L.Customer + ": " + meta.CustomerName + "\n")
 	}
 	if meta.CustomerRef != "" {
-		b.WriteString("Customer ref: " + meta.CustomerRef + "\n")
+		b.WriteString(L.CustomerRef + ": " + meta.CustomerRef + "\n")
 	}
-	b.WriteString("Status: " + meta.Status + "\n")
+	b.WriteString(L.Status + ": " + meta.Status + "\n")
 	if meta.Priority != "" {
-		b.WriteString("Priority: " + meta.Priority + "\n")
+		b.WriteString(L.Priority + ": " + meta.Priority + "\n")
 	}
-	b.WriteString("Generated: " + meta.GeneratedAt.UTC().Format(time.RFC3339) + "\n\n")
-	b.WriteString(fmt.Sprintf("POD count: %d\n", len(meta.PODs)))
+	b.WriteString(L.Generated + ": " + meta.GeneratedAt.UTC().Format(time.RFC3339) + "\n\n")
+	b.WriteString(fmt.Sprintf("%s: %d\n", L.PODCount, len(meta.PODs)))
 	for i, p := range meta.PODs {
 		b.WriteString(fmt.Sprintf("\n[%d] POD %s\n", i+1, p.ID))
-		b.WriteString("  Stop: " + p.StopID + "\n")
+		b.WriteString("  " + L.Stop + ": " + p.StopID + "\n")
 		if p.SignedBy != "" {
-			b.WriteString("  Signed by: " + p.SignedBy + "\n")
+			b.WriteString("  " + L.SignedBy + ": " + p.SignedBy + "\n")
 		}
-		b.WriteString("  Captured: " + p.CapturedAt.UTC().Format(time.RFC3339) + "\n")
-		b.WriteString(fmt.Sprintf("  Photo: %v  Signature: %v\n", p.HasPhoto, p.HasSignature))
+		b.WriteString("  " + L.Captured + ": " + p.CapturedAt.UTC().Format(time.RFC3339) + "\n")
+		b.WriteString(fmt.Sprintf("  %s: %v  %s: %v\n", L.Photo, p.HasPhoto, L.Signature, p.HasSignature))
 		if p.Notes != "" {
-			b.WriteString("  Notes: " + p.Notes + "\n")
+			b.WriteString("  " + L.Notes + ": " + p.Notes + "\n")
+		}
+		if tmpl.IncludePodGeo && (p.Lat != 0 || p.Lng != 0) {
+			b.WriteString(fmt.Sprintf("  Geo: %.5f, %.5f\n", p.Lat, p.Lng))
 		}
 	}
 	if meta.ReportFooter != "" {
@@ -203,7 +282,6 @@ func pdfEscape(s string) string {
 	s = strings.ReplaceAll(s, "\\", "\\\\")
 	s = strings.ReplaceAll(s, "(", "\\(")
 	s = strings.ReplaceAll(s, ")", "\\)")
-	// Keep PDF ASCII-ish for Helvetica.
 	var b strings.Builder
 	for _, r := range s {
 		if r < 32 || r > 126 {

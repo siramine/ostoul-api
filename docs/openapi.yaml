@@ -8251,6 +8251,130 @@ paths:
         '200':
           description: Catalog
 
+  /portal/settings:
+    get:
+      operationId: getPortalSettings
+      tags: [Dispatch]
+      summary: Tenant customer-portal defaults
+      description: Entitlement `tracking_links`. Viewer+.
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Portal settings
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PortalSettings' }
+    patch:
+      operationId: patchPortalSettings
+      tags: [Dispatch]
+      summary: Update portal defaults
+      description: Admin + entitlement `tracking_links`. Syncs `tenants.default_locale`.
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PortalSettingsPatch' }
+      responses:
+        '200':
+          description: Updated settings
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PortalSettings' }
+
+  /tracking-links/analytics:
+    get:
+      operationId: getTrackingLinksAnalytics
+      tags: [Dispatch]
+      summary: Tenant share-open rollup
+      description: Entitlement `tracking_links`. Opens are page loads, not unique customers.
+      x-ostoul-status: implemented
+      parameters:
+        - name: days
+          in: query
+          schema: { type: integer, enum: [7, 30], default: 7 }
+      responses:
+        '200':
+          description: Rollup
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TrackingLinksTenantAnalytics' }
+
+  /tracking-links/by-job/{id}/analytics:
+    get:
+      operationId: getJobTrackingLinksAnalytics
+      tags: [Dispatch]
+      summary: Per-job tracking link open stats
+      description: Entitlement `tracking_links` + dispatch access to job.
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Per-link stats
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TrackingLinksJobAnalytics' }
+
+  /field-service/proof-pack-templates:
+    get:
+      operationId: listProofPackTemplates
+      tags: [FieldService]
+      summary: List proof pack templates
+      x-ostoul-status: implemented
+      responses:
+        '200':
+          description: Templates
+    post:
+      operationId: createProofPackTemplate
+      tags: [FieldService]
+      summary: Create proof pack template
+      x-ostoul-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProofPackTemplateCreate' }
+      responses:
+        '201':
+          description: Created
+
+  /field-service/proof-pack-templates/{id}:
+    patch:
+      operationId: patchProofPackTemplate
+      tags: [FieldService]
+      summary: Update proof pack template
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProofPackTemplatePatch' }
+      responses:
+        '200':
+          description: Updated
+    delete:
+      operationId: deleteProofPackTemplate
+      tags: [FieldService]
+      summary: Delete proof pack template
+      x-ostoul-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '204':
+          description: Deleted
+
   /governance/break-glass:
     get:
       operationId: listBreakGlassGrants
@@ -15585,3 +15709,90 @@ components:
           type: object
           properties:
             mutationsLast24h: { type: integer }
+
+    PortalSettings:
+      type: object
+      properties:
+        defaultLocale: { type: string, enum: [en, fr, ar] }
+        visibilityHours: { type: integer }
+        locationPrecisionM: { type: integer }
+        showPod: { type: boolean }
+        showVehicleApprox: { type: boolean }
+        showCustomerName: { type: boolean }
+        showEtaWindow: { type: boolean }
+        updatedAt: { type: string, format: date-time }
+
+    PortalSettingsPatch:
+      type: object
+      properties:
+        defaultLocale: { type: string, enum: [en, fr, ar] }
+        visibilityHours: { type: integer }
+        locationPrecisionM: { type: integer }
+        showPod: { type: boolean }
+        showVehicleApprox: { type: boolean }
+        showCustomerName: { type: boolean }
+        showEtaWindow: { type: boolean }
+
+    TrackingLinksTenantAnalytics:
+      type: object
+      properties:
+        days: { type: integer }
+        asOf: { type: string, format: date-time }
+        opens: { type: integer }
+        linksOpened: { type: integer }
+        linksActive: { type: integer }
+        topJobs:
+          type: array
+          items:
+            type: object
+            properties:
+              jobId: { type: string }
+              reference: { type: string }
+              opens: { type: integer }
+        honesty: { type: string }
+
+    TrackingLinksJobAnalytics:
+      type: object
+      properties:
+        jobId: { type: string }
+        links:
+          type: array
+          items:
+            type: object
+            properties:
+              linkId: { type: string }
+              label: { type: string }
+              createdAt: { type: string, format: date-time }
+              expiresAt: { type: string, format: date-time }
+              revokedAt: { type: string, format: date-time }
+              opens: { type: integer }
+              lastViewedAt: { type: string, format: date-time }
+
+    ProofPackTemplateCreate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        locale: { type: string, enum: [en, fr, ar] }
+        isDefault: { type: boolean }
+        includeBranding: { type: boolean }
+        includeCustomer: { type: boolean }
+        includeReference: { type: boolean }
+        includePriority: { type: boolean }
+        includePodNotes: { type: boolean }
+        includePodGeo: { type: boolean }
+        includeSummaryPdf: { type: boolean }
+
+    ProofPackTemplatePatch:
+      type: object
+      properties:
+        name: { type: string }
+        locale: { type: string, enum: [en, fr, ar] }
+        isDefault: { type: boolean }
+        includeBranding: { type: boolean }
+        includeCustomer: { type: boolean }
+        includeReference: { type: boolean }
+        includePriority: { type: boolean }
+        includePodNotes: { type: boolean }
+        includePodGeo: { type: boolean }
+        includeSummaryPdf: { type: boolean }

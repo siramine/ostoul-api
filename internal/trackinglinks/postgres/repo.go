@@ -151,19 +151,27 @@ func (s *Service) PublicView(ctx context.Context, rawToken string) (trackinglink
 	_ = s.recordView(ctx, link)
 
 	var tenantName, reference, customerName, status, vehicleID string
-	var reportHeader, reportFooter, logoKey string
+	var reportHeader, reportFooter, logoKey, localeDefault string
+	var showCustomerName, showETAWindow bool
 	err = s.Pool.QueryRow(ctx, `
 		SELECT t.name, j.reference, j.customer_name, j.status, COALESCE(j.vehicle_id, ''),
-		       COALESCE(t.report_header, ''), COALESCE(t.report_footer, ''), COALESCE(t.logo_storage_key, '')
+		       COALESCE(t.report_header, ''), COALESCE(t.report_footer, ''), COALESCE(t.logo_storage_key, ''),
+		       COALESCE(NULLIF(t.default_locale,''), 'en'),
+		       COALESCE(ps.show_customer_name, true), COALESCE(ps.show_eta_window, true)
 		FROM tracking_links tl
 		JOIN jobs j ON j.id = tl.job_id AND j.tenant_id = tl.tenant_id
 		JOIN tenants t ON t.id = tl.tenant_id
+		LEFT JOIN tenant_portal_settings ps ON ps.tenant_id = tl.tenant_id
 		WHERE tl.id=$1`, link.ID).Scan(
 		&tenantName, &reference, &customerName, &status, &vehicleID,
-		&reportHeader, &reportFooter, &logoKey,
+		&reportHeader, &reportFooter, &logoKey, &localeDefault,
+		&showCustomerName, &showETAWindow,
 	)
 	if err != nil {
 		return trackinglinks.PublicView{}, publicNotFound()
+	}
+	if !showCustomerName {
+		customerName = ""
 	}
 
 	stopRows, err := s.Pool.Query(ctx, `
@@ -179,13 +187,14 @@ func (s *Service) PublicView(ctx context.Context, rawToken string) (trackinglink
 	defer stopRows.Close()
 
 	view := trackinglinks.PublicView{
-		TenantName:   tenantName,
-		Reference:    reference,
-		CustomerName: customerName,
-		Status:       status,
-		Stops:        make([]trackinglinks.PublicStop, 0),
-		ExpiresAt:    link.ExpiresAt,
-		PODAvailable: false,
+		TenantName:    tenantName,
+		Reference:     reference,
+		CustomerName:  customerName,
+		Status:        status,
+		Stops:         make([]trackinglinks.PublicStop, 0),
+		ExpiresAt:     link.ExpiresAt,
+		PODAvailable:  false,
+		LocaleDefault: localeDefault,
 	}
 	if reportHeader != "" || reportFooter != "" || logoKey != "" {
 		brand := &trackinglinks.PublicBranding{
@@ -235,7 +244,7 @@ func (s *Service) PublicView(ctx context.Context, rawToken string) (trackinglink
 	if err := stopRows.Err(); err != nil {
 		return trackinglinks.PublicView{}, err
 	}
-	if earliest != nil {
+	if showETAWindow && earliest != nil {
 		lo := earliest.Add(-15 * time.Minute)
 		hi := earliest.Add(15 * time.Minute)
 		if latest != nil && latest.After(hi) {
@@ -395,6 +404,101 @@ func (s *Service) recordView(ctx context.Context, link resolvedLink) error {
 		INSERT INTO tracking_link_views (id, link_id, tenant_id, viewed_at)
 		VALUES ($1,$2,$3,now())`, ids.New("tlv"), link.ID, link.TenantID)
 	return err
+}
+
+const analyticsHonesty = "Opens are page loads, not unique customers."
+
+func (s *Service) TenantAnalytics(ctx context.Context, tenantID string, days int) (trackinglinks.TenantAnalytics, error) {
+	if days != 30 {
+		days = 7
+	}
+	now := time.Now().UTC()
+	since := now.AddDate(0, 0, -days)
+	out := trackinglinks.TenantAnalytics{
+		Days:    days,
+		AsOf:    now,
+		TopJobs: make([]trackinglinks.TenantAnalyticsJob, 0),
+		Honesty: analyticsHonesty,
+	}
+	if err := s.Pool.QueryRow(ctx, `
+		SELECT COUNT(*), COUNT(DISTINCT link_id)
+		FROM tracking_link_views
+		WHERE tenant_id=$1 AND viewed_at >= $2`, tenantID, since).Scan(&out.Opens, &out.LinksOpened); err != nil {
+		return trackinglinks.TenantAnalytics{}, err
+	}
+	if err := s.Pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM tracking_links
+		WHERE tenant_id=$1 AND revoked_at IS NULL AND expires_at > now()`, tenantID).Scan(&out.LinksActive); err != nil {
+		return trackinglinks.TenantAnalytics{}, err
+	}
+	rows, err := s.Pool.Query(ctx, `
+		SELECT j.id, j.reference, COUNT(*)::int AS opens
+		FROM tracking_link_views v
+		JOIN tracking_links tl ON tl.id = v.link_id AND tl.tenant_id = v.tenant_id
+		JOIN jobs j ON j.id = tl.job_id AND j.tenant_id = tl.tenant_id
+		WHERE v.tenant_id=$1 AND v.viewed_at >= $2
+		GROUP BY j.id, j.reference
+		ORDER BY opens DESC, j.reference ASC
+		LIMIT 10`, tenantID, since)
+	if err != nil {
+		return trackinglinks.TenantAnalytics{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var row trackinglinks.TenantAnalyticsJob
+		if err := rows.Scan(&row.JobID, &row.Reference, &row.Opens); err != nil {
+			return trackinglinks.TenantAnalytics{}, err
+		}
+		out.TopJobs = append(out.TopJobs, row)
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) JobAnalytics(ctx context.Context, tenantID, jobID string) (trackinglinks.JobAnalytics, error) {
+	var exists bool
+	if err := s.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM jobs WHERE id=$1 AND tenant_id=$2)`, jobID, tenantID).Scan(&exists); err != nil {
+		return trackinglinks.JobAnalytics{}, err
+	}
+	if !exists {
+		return trackinglinks.JobAnalytics{}, apperr.NotFound("job")
+	}
+	rows, err := s.Pool.Query(ctx, `
+		SELECT tl.id, tl.label, tl.created_at, tl.expires_at, tl.revoked_at,
+		       COALESCE(v.opens, 0)::int, v.last_viewed_at
+		FROM tracking_links tl
+		LEFT JOIN (
+			SELECT link_id, COUNT(*)::int AS opens, MAX(viewed_at) AS last_viewed_at
+			FROM tracking_link_views
+			WHERE tenant_id=$1
+			GROUP BY link_id
+		) v ON v.link_id = tl.id
+		WHERE tl.tenant_id=$1 AND tl.job_id=$2
+		ORDER BY tl.created_at DESC`, tenantID, jobID)
+	if err != nil {
+		return trackinglinks.JobAnalytics{}, err
+	}
+	defer rows.Close()
+	out := trackinglinks.JobAnalytics{JobID: jobID, Links: make([]trackinglinks.JobAnalyticsLink, 0)}
+	for rows.Next() {
+		var l trackinglinks.JobAnalyticsLink
+		var revoked sql.NullTime
+		var last sql.NullTime
+		if err := rows.Scan(&l.LinkID, &l.Label, &l.CreatedAt, &l.ExpiresAt, &revoked, &l.Opens, &last); err != nil {
+			return trackinglinks.JobAnalytics{}, err
+		}
+		if revoked.Valid {
+			t := revoked.Time.UTC()
+			l.RevokedAt = &t
+		}
+		if last.Valid {
+			t := last.Time.UTC()
+			l.LastViewedAt = &t
+		}
+		l.CreatedAt = l.CreatedAt.UTC()
+		l.ExpiresAt = l.ExpiresAt.UTC()
+		out.Links = append(out.Links, l)
+	}
+	return out, rows.Err()
 }
 
 func publicNotFound() error {

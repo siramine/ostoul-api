@@ -79,7 +79,7 @@ type PublicBranding struct {
 type PublicView struct {
 	TenantName   string               `json:"tenantName"`
 	Reference    string               `json:"reference"`
-	CustomerName string               `json:"customerName"`
+	CustomerName string               `json:"customerName,omitempty"`
 	Status       string               `json:"status"`
 	DelayNotice  string               `json:"delayNotice,omitempty"`
 	ETAEarliest  *time.Time           `json:"etaEarliest,omitempty"`
@@ -89,6 +89,8 @@ type PublicView struct {
 	PODAvailable bool                 `json:"podAvailable"`
 	ExpiresAt    time.Time            `json:"expiresAt"`
 	Branding     *PublicBranding      `json:"branding,omitempty"`
+	// LocaleDefault is tenant portal default locale (en|fr|ar) for first visit.
+	LocaleDefault string `json:"localeDefault,omitempty"`
 
 	// RouteGeometry is OSRM free-flow [[lng,lat],…] snapped to LocationPrecisionM (R2 public).
 	// Omitted when routing off, Match/Route failure, or fewer than 2 waypoints.
@@ -97,6 +99,41 @@ type PublicView struct {
 	RouteSource string `json:"routeSource,omitempty"`
 	// FreeFlow is true when RouteGeometry is present (honesty: not traffic-aware).
 	FreeFlow bool `json:"freeFlow,omitempty"`
+}
+
+// TenantAnalytics is a share-open rollup over tracking_link_views (COMP-13).
+type TenantAnalytics struct {
+	Days         int                    `json:"days"`
+	AsOf         time.Time              `json:"asOf"`
+	Opens        int                    `json:"opens"`
+	LinksOpened  int                    `json:"linksOpened"`
+	LinksActive  int                    `json:"linksActive"`
+	TopJobs      []TenantAnalyticsJob   `json:"topJobs"`
+	Honesty      string                 `json:"honesty"`
+}
+
+// TenantAnalyticsJob is one top job by open count.
+type TenantAnalyticsJob struct {
+	JobID     string `json:"jobId"`
+	Reference string `json:"reference,omitempty"`
+	Opens     int    `json:"opens"`
+}
+
+// JobAnalytics is per-link open stats for one job.
+type JobAnalytics struct {
+	JobID string              `json:"jobId"`
+	Links []JobAnalyticsLink  `json:"links"`
+}
+
+// JobAnalyticsLink is open stats for one tracking link.
+type JobAnalyticsLink struct {
+	LinkID       string     `json:"linkId"`
+	Label        string     `json:"label,omitempty"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	ExpiresAt    time.Time  `json:"expiresAt"`
+	RevokedAt    *time.Time `json:"revokedAt,omitempty"`
+	Opens        int        `json:"opens"`
+	LastViewedAt *time.Time `json:"lastViewedAt,omitempty"`
 }
 
 // Service is the tracking-links application boundary.
@@ -108,6 +145,8 @@ type Service interface {
 	PublicPOD(ctx context.Context, rawToken, stopSeqKind string) (objectKey string, contentType string, err error)
 	// PublicLogo returns the org logo object key for an active tracking token (empty key = no logo).
 	PublicLogo(ctx context.Context, rawToken string) (objectKey string, err error)
+	TenantAnalytics(ctx context.Context, tenantID string, days int) (TenantAnalytics, error)
+	JobAnalytics(ctx context.Context, tenantID, jobID string) (JobAnalytics, error)
 }
 
 // HashToken returns hex SHA-256 of the raw token.

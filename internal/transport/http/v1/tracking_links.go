@@ -9,6 +9,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/auth"
 	"github.com/ostoul/ostoul-api/internal/billing"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
+	"github.com/ostoul/ostoul-api/internal/portal"
 	"github.com/ostoul/ostoul-api/internal/trackinglinks"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 )
@@ -58,14 +59,20 @@ func (h *Handler) createTrackingLink(w http.ResponseWriter, r *http.Request) {
 			actor = p.Email
 		}
 	}
-	link, err := h.deps.TrackingLinks.Create(r.Context(), tid, jobID, actor, trackinglinks.CreateInput{
+	in := trackinglinks.CreateInput{
 		VisibilityHours:    body.VisibilityHours,
 		LocationPrecisionM: body.LocationPrecisionM,
 		ShowPOD:            body.ShowPOD,
 		ShowVehicleApprox:  body.ShowVehicleApprox,
 		Label:              body.Label,
 		ExpiresAt:          body.ExpiresAt,
-	})
+	}
+	if h.deps.Portal != nil {
+		if settings, err := h.deps.Portal.GetSettings(r.Context(), tid); err == nil {
+			in = portal.ApplyToCreate(in, settings)
+		}
+	}
+	link, err := h.deps.TrackingLinks.Create(r.Context(), tid, jobID, actor, in)
 	if err != nil {
 		httpx.WriteError(w, err)
 		return
@@ -206,6 +213,65 @@ func (h *Handler) publicTrackLogo(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Cache-Control", "private, max-age=60")
 	_, _ = io.Copy(w, obj.Body)
+}
+
+func (h *Handler) trackingLinksTenantAnalytics(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementTrackingLinks) {
+		return
+	}
+	if h.deps.TrackingLinks == nil {
+		httpx.WriteError(w, apperr.Unavailable("tracking links unavailable"))
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	days := 7
+	if v := strings.TrimSpace(r.URL.Query().Get("days")); v == "30" {
+		days = 30
+	}
+	out, err := h.deps.TrackingLinks.TenantAnalytics(r.Context(), tid, days)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) trackingLinksJobAnalytics(w http.ResponseWriter, r *http.Request) {
+	if !h.requireEntitlement(w, r, billing.EntitlementTrackingLinks) {
+		return
+	}
+	if !h.requireDispatch(w, r) {
+		return
+	}
+	if h.deps.TrackingLinks == nil {
+		httpx.WriteError(w, apperr.Unavailable("tracking links unavailable"))
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	jobID := r.PathValue("id")
+	j, err := h.deps.Dispatch.GetJob(r.Context(), tid, jobID)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if err := h.assertJobAccess(r, j); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	out, err := h.deps.TrackingLinks.JobAnalytics(r.Context(), tid, jobID)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 func clientIP(r *http.Request) string {

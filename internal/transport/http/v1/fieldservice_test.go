@@ -91,12 +91,29 @@ func (s *fieldServiceStub) CreateCustomerTrackingLink(_ context.Context, tenantI
 		URLPath: "/t/tok", Token: "tok", ShowPOD: true, ShowVehicleApprox: true,
 	}, nil
 }
-func (s *fieldServiceStub) BuildProofPack(_ context.Context, _, jobID string) (fieldservice.ProofPack, error) {
+func (s *fieldServiceStub) BuildProofPack(_ context.Context, _, jobID, _ string) (fieldservice.ProofPack, error) {
 	return fieldservice.BuildProofPackArchive(fieldservice.ProofPackMeta{
 		JobID: jobID, Reference: "R1", Status: "completed",
 		PODs: []fieldservice.PODEvidence{{ID: "pod_1", StopID: "stop_1", HasPhoto: true}},
-	}, map[string][]byte{"pods/pod_1/photo.jpg": []byte("img")})
+	}, map[string][]byte{"pods/pod_1/photo.jpg": []byte("img")}, fieldservice.LegacyProofPackTemplate())
 }
+func (s *fieldServiceStub) ListProofPackTemplates(context.Context, string) ([]fieldservice.ProofPackTemplate, error) {
+	return []fieldservice.ProofPackTemplate{}, nil
+}
+func (s *fieldServiceStub) GetProofPackTemplate(context.Context, string, string) (fieldservice.ProofPackTemplate, error) {
+	return fieldservice.ProofPackTemplate{}, apperr.NotFound("proof pack template")
+}
+func (s *fieldServiceStub) CreateProofPackTemplate(_ context.Context, tenantID string, in fieldservice.CreateProofPackTemplateInput) (fieldservice.ProofPackTemplate, error) {
+	return fieldservice.ProofPackTemplate{ID: "ppt_1", TenantID: tenantID, Name: in.Name, Locale: "en"}, nil
+}
+func (s *fieldServiceStub) PatchProofPackTemplate(_ context.Context, _, id string, in fieldservice.PatchProofPackTemplateInput) (fieldservice.ProofPackTemplate, error) {
+	name := id
+	if in.Name != nil {
+		name = *in.Name
+	}
+	return fieldservice.ProofPackTemplate{ID: id, Name: name, Locale: "en"}, nil
+}
+func (s *fieldServiceStub) DeleteProofPackTemplate(context.Context, string, string) error { return nil }
 func (s *fieldServiceStub) SLAReport(_ context.Context, _ string, opts fieldservice.SLAReportOpts) (fieldservice.SLAReport, error) {
 	onTime := 1
 	rate := 100.0

@@ -225,10 +225,13 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET | `/reliability/vehicles/{id}/ops-context` | implemented | Vehicle health + open tickets + active installs + warranty/RMA hints + suggested actions; entitlement `reliability` (COMP-03) |
 | POST | `/reliability/vehicles/{id}/support-ticket` | implemented | Create support ticket from health snapshot; write role; entitlements `reliability` + `support` (COMP-03 Slice B) |
 | GET | `/reliability/vehicles/{id}/timeline` | implemented | Diagnostic events (`presence_*`); optional `limit` |
-| POST | `/jobs/{id}/tracking-links` | implemented | Create public tracking link; entitlement `tracking_links` |
+| POST | `/jobs/{id}/tracking-links` | implemented | Create public tracking link; entitlement `tracking_links`; merges tenant portal defaults when body omits fields (COMP-13) |
 | GET | `/jobs/{id}/tracking-links` | implemented | List tracking links |
 | POST | `/tracking-links/{id}/revoke` | implemented | Revoke tracking link |
-| GET | `/public/track/{token}` | implemented | Public job tracking (no auth); optional branding (logo/header/footer); optional snapped `routeGeometry` when OSRM on (free-flow; TTL-cached like job route; omit on OSRM off/failure — never 5xx) |
+| GET | `/tracking-links/analytics` | implemented | Tenant share-open rollup `?days=7\|30`; entitlement `tracking_links` (COMP-13) |
+| GET | `/tracking-links/by-job/{id}/analytics` | implemented | Per-job link open stats; entitlement `tracking_links` (COMP-13) |
+| GET/PATCH | `/portal/settings` | implemented | Tenant portal defaults (locale, visibility, field flags); GET Viewer+ / PATCH Admin; entitlement `tracking_links` (COMP-13) |
+| GET | `/public/track/{token}` | implemented | Public job tracking (no auth); optional branding; `localeDefault` + field visibility from portal settings; optional snapped `routeGeometry` when OSRM on (free-flow; TTL-cached; omit on OSRM off/failure — never 5xx) |
 | GET | `/public/track/{token}/pod/{kind}` | implemented | Public POD photo\|signature |
 | GET | `/public/track/{token}/logo` | implemented | Public org logo for active tracking token (FS2 branding) |
 | GET | `/cold-chain/reports/compliance` | implemented | CSV excursion + calibration export; entitlement `cold_chain` (O13 CC4) |
@@ -246,7 +249,9 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | POST | `/field-service/jobs` | implemented | Create core job + `field_service_job_ext` from preset; entitlement `field_service` (O13 FS1) |
 | GET | `/field-service/board` | implemented | Board by date/branchId/status/priority; optional sla filter; entitlement `field_service` (O13 FS1–FS2) |
 | POST | `/field-service/jobs/{id}/tracking-link` | implemented | Customer tracking link with FS defaults; entitlement `field_service` (O13 FS2) |
-| GET | `/field-service/jobs/{id}/proof-pack` | implemented | ZIP (or `format=pdf`) POD + photos; entitlement `field_service` (O13 FS2) |
+| GET | `/field-service/jobs/{id}/proof-pack` | implemented | ZIP (or `format=pdf`) POD + photos; optional `templateId`; entitlement `field_service` (O13 FS2 / COMP-13) |
+| GET/POST | `/field-service/proof-pack-templates` | implemented | Proof pack template list/create; entitlement `field_service` (COMP-13) |
+| PATCH/DELETE | `/field-service/proof-pack-templates/{id}` | implemented | Template update/delete; entitlement `field_service` (COMP-13) |
 | GET | `/field-service/reports/sla` | implemented | SLA outcomes `?from=&to=`; entitlement `field_service` (O13 FS3) |
 | GET/POST | `/waste/contracts` | implemented | Municipal contracts list/create; entitlement `waste` (O13 WM1) |
 | GET/PATCH | `/waste/contracts/{id}` | implemented | Contract get/patch; entitlement `waste` (O13 WM1) |

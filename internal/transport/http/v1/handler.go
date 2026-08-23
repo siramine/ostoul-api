@@ -45,6 +45,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/platform/ratelimit"
 	"github.com/ostoul/ostoul-api/internal/platform/storage"
 	"github.com/ostoul/ostoul-api/internal/platform/ttlcache"
+	"github.com/ostoul/ostoul-api/internal/portal"
 	"github.com/ostoul/ostoul-api/internal/realtime"
 	"github.com/ostoul/ostoul-api/internal/reliability"
 	"github.com/ostoul/ostoul-api/internal/rental"
@@ -99,6 +100,7 @@ type Dependencies struct {
 	Analytics     analytics.Service
 	Reliability   reliability.Service
 	TrackingLinks trackinglinks.Service
+	Portal        portal.Service
 	Onboarding    onboarding.Service
 	Reports       reports.Service
 	FuelAnalytics fuelanalytics.Service
@@ -347,6 +349,10 @@ func (h *Handler) routes() {
 	h.mux.Handle("POST /api/v1/jobs/{id}/tracking-links", h.withWrite(h.createTrackingLink))
 	h.mux.Handle("GET /api/v1/jobs/{id}/tracking-links", h.withAuth(h.listTrackingLinks))
 	h.mux.Handle("POST /api/v1/tracking-links/{id}/revoke", h.withWrite(h.revokeTrackingLink))
+	h.mux.Handle("GET /api/v1/tracking-links/analytics", h.withAuth(h.trackingLinksTenantAnalytics))
+	h.mux.Handle("GET /api/v1/tracking-links/by-job/{id}/analytics", h.withAuth(h.trackingLinksJobAnalytics))
+	h.mux.Handle("GET /api/v1/portal/settings", h.withAuth(h.getPortalSettings))
+	h.mux.Handle("PATCH /api/v1/portal/settings", h.withAdmin(h.patchPortalSettings))
 	h.mux.HandleFunc("GET /api/v1/public/track/{token}", h.publicTrack)
 	h.mux.HandleFunc("GET /api/v1/public/track/{token}/pod/{kind}", h.publicTrackPOD)
 	h.mux.HandleFunc("GET /api/v1/public/track/{token}/logo", h.publicTrackLogo)
@@ -408,6 +414,10 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/field-service/board", h.withAuth(h.fieldServiceBoard))
 	h.mux.Handle("POST /api/v1/field-service/jobs/{id}/tracking-link", h.withWrite(h.createFieldServiceTrackingLink))
 	h.mux.Handle("GET /api/v1/field-service/jobs/{id}/proof-pack", h.withAuth(h.fieldServiceProofPack))
+	h.mux.Handle("GET /api/v1/field-service/proof-pack-templates", h.withAuth(h.listProofPackTemplates))
+	h.mux.Handle("POST /api/v1/field-service/proof-pack-templates", h.withWrite(h.createProofPackTemplate))
+	h.mux.Handle("PATCH /api/v1/field-service/proof-pack-templates/{id}", h.withWrite(h.patchProofPackTemplate))
+	h.mux.Handle("DELETE /api/v1/field-service/proof-pack-templates/{id}", h.withWrite(h.deleteProofPackTemplate))
 	h.mux.Handle("GET /api/v1/field-service/reports/sla", h.withAuth(h.fieldServiceSLAReport))
 
 	h.mux.Handle("GET /api/v1/waste/contracts", h.withAuth(h.listWasteContracts))

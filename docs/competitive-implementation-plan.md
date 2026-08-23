@@ -366,7 +366,7 @@ flowchart LR
 | **Complexity** | Medium |
 | **Repos** | `ostoul-api`, `ostoul-web` |
 | **Dependencies** | Public track, field-service proof pack, org branding |
-| **Timing** | Next |
+| **Timing** | ~~Next~~ **done** — [customer-portal-polish.md](features/customer-portal-polish.md) |
 
 ### W2-07 Hardware lifecycle management
 
@@ -610,7 +610,7 @@ Each row: **missing → commercial why → pressure → type → complexity → 
 | COMP-10c | 2 | P1 | ↳ Job template multi-stop editor | **done** — [job-template-editor.md](features/job-template-editor.md) | Align templates with job editor | S |
 | COMP-11 | 2 | P1 | Compliance workspace lite | **done** — [compliance-workspace-lite.md](features/compliance-workspace-lite.md) | Audit-ready | L |
 | COMP-12 | 2 | P1 | Enterprise governance | **done** — [enterprise-governance-depth.md](features/enterprise-governance-depth.md) | Enterprise deals | M |
-| COMP-13 | 2 | P2 | Portal + proof polish | Partial | Customer-visible value | M |
+| COMP-13 | 2 | P2 | Portal + proof polish | **done** — [customer-portal-polish.md](features/customer-portal-polish.md) | Customer-visible value | M |
 | COMP-14 | 2 | P2 | Hardware lifecycle analytics | Partial | Field-ops differentiator | M |
 | COMP-15 | 3 | P2 | Video safety phase 3a–3c | Missing | Competitive parity (partial) | XL |
 | COMP-16 | 3 | P3 | ELD/HOS stack | Missing | Regulated segment | XL |
@@ -633,7 +633,7 @@ Each row: **missing → commercial why → pressure → type → complexity → 
 7. ~~Extend safety scoring into coaching program (COMP-07)~~ **done**
 8. ~~Add diagnostic-driven maintenance triage (COMP-08)~~ **done**
 9. ~~Fuel fraud / spend heuristics on import (COMP-09)~~ **done**
-10. ~~Improve dispatch intelligence + routing provider strategy (COMP-10)~~ **done** / ~~job editor + multi-stop UX (COMP-10b)~~ **done** / ~~template multi-stop editor (COMP-10c)~~ **done** / ~~compliance workspace lite (COMP-11)~~ **done** / ~~enterprise governance (COMP-12)~~ **done**
+10. ~~Improve dispatch intelligence + routing provider strategy (COMP-10)~~ **done** / ~~job editor + multi-stop UX (COMP-10b)~~ **done** / ~~template multi-stop editor (COMP-10c)~~ **done** / ~~compliance workspace lite (COMP-11)~~ **done** / ~~enterprise governance (COMP-12)~~ **done** / ~~portal + proof polish (COMP-13)~~ **done**
 
 ### Top 5 quickest wins
 

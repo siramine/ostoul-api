@@ -15,18 +15,21 @@ import (
 	"github.com/ostoul/ostoul-api/internal/eventbus"
 	"github.com/ostoul/ostoul-api/internal/fieldservice"
 	"github.com/ostoul/ostoul-api/internal/platform/storage"
+	"github.com/ostoul/ostoul-api/internal/portal"
 	"github.com/ostoul/ostoul-api/internal/trackinglinks"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 	"github.com/ostoul/ostoul-api/pkg/ids"
 )
 
-// Service implements fieldservice.Service (O13 FS1–FS3).
+// Service implements fieldservice.Service (O13 FS1–FS3 + COMP-13 templates).
 type Service struct {
 	Pool    *pgxpool.Pool
 	Bus     eventbus.Bus
 	Jobs    fieldservice.JobCreator
 	Links   fieldservice.TrackingLinkCreator
 	Storage storage.Store
+	// Portal is optional; when set, customer tracking links inherit tenant portal defaults.
+	Portal portal.Service
 }
 
 func (s *Service) publish(ctx context.Context, typ eventbus.Type, tenantID, idem string, payload map[string]any) {
@@ -416,6 +419,11 @@ func (s *Service) CreateCustomerTrackingLink(ctx context.Context, tenantID, jobI
 	if err != nil {
 		return trackinglinks.Link{}, err
 	}
+	if s.Portal != nil {
+		if settings, err := s.Portal.GetSettings(ctx, tenantID); err == nil {
+			in = portal.ApplyToCreate(in, settings)
+		}
+	}
 	var reference string
 	_ = s.Pool.QueryRow(ctx, `SELECT reference FROM jobs WHERE id=$1 AND tenant_id=$2`, jobID, tenantID).Scan(&reference)
 	defaults := fieldservice.CustomerTrackingDefaults(ext.CustomerRef, reference)
@@ -437,7 +445,7 @@ func (s *Service) CreateCustomerTrackingLink(ctx context.Context, tenantID, jobI
 	return s.Links.Create(ctx, tenantID, jobID, actorID, in)
 }
 
-func (s *Service) BuildProofPack(ctx context.Context, tenantID, jobID string) (fieldservice.ProofPack, error) {
+func (s *Service) BuildProofPack(ctx context.Context, tenantID, jobID, templateID string) (fieldservice.ProofPack, error) {
 	ext, err := s.GetJobExt(ctx, tenantID, jobID)
 	if err != nil {
 		return fieldservice.ProofPack{}, err
@@ -504,6 +512,11 @@ func (s *Service) BuildProofPack(ctx context.Context, tenantID, jobID string) (f
 		return fieldservice.ProofPack{}, err
 	}
 
+	tmpl, err := s.resolveProofPackTemplate(ctx, tenantID, templateID)
+	if err != nil {
+		return fieldservice.ProofPack{}, err
+	}
+
 	meta := fieldservice.ProofPackMeta{
 		JobID:        jobID,
 		Reference:    reference,
@@ -516,8 +529,9 @@ func (s *Service) BuildProofPack(ctx context.Context, tenantID, jobID string) (f
 		ReportFooter: reportFooter,
 		GeneratedAt:  time.Now().UTC(),
 		PODs:         pods,
+		Locale:       tmpl.Locale,
 	}
-	return fieldservice.BuildProofPackArchive(meta, blobs)
+	return fieldservice.BuildProofPackArchive(meta, blobs, tmpl)
 }
 
 func (s *Service) readBlob(ctx context.Context, key string) ([]byte, error) {
@@ -780,4 +794,235 @@ func scanPreset(row rowScanner) (fieldservice.Preset, error) {
 func (s *Service) scanPresetRow(ctx context.Context, q string, args ...any) (fieldservice.Preset, error) {
 	row := s.Pool.QueryRow(ctx, q, args...)
 	return scanPreset(row)
+}
+
+func (s *Service) resolveProofPackTemplate(ctx context.Context, tenantID, templateID string) (fieldservice.ProofPackTemplate, error) {
+	templateID = strings.TrimSpace(templateID)
+	if templateID != "" {
+		return s.GetProofPackTemplate(ctx, tenantID, templateID)
+	}
+	var id string
+	err := s.Pool.QueryRow(ctx, `
+		SELECT id FROM field_service_proof_pack_templates
+		WHERE tenant_id=$1 AND is_default=true LIMIT 1`, tenantID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fieldservice.LegacyProofPackTemplate(), nil
+	}
+	if err != nil {
+		return fieldservice.ProofPackTemplate{}, err
+	}
+	return s.GetProofPackTemplate(ctx, tenantID, id)
+}
+
+func (s *Service) ListProofPackTemplates(ctx context.Context, tenantID string) ([]fieldservice.ProofPackTemplate, error) {
+	rows, err := s.Pool.Query(ctx, `
+		SELECT id, tenant_id, name, locale, is_default, include_branding, include_customer,
+		       include_reference, include_priority, include_pod_notes, include_pod_geo,
+		       include_summary_pdf, created_at, updated_at
+		FROM field_service_proof_pack_templates
+		WHERE tenant_id=$1
+		ORDER BY is_default DESC, name ASC
+		LIMIT 100`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]fieldservice.ProofPackTemplate, 0)
+	for rows.Next() {
+		t, err := scanProofPackTemplate(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) GetProofPackTemplate(ctx context.Context, tenantID, id string) (fieldservice.ProofPackTemplate, error) {
+	row := s.Pool.QueryRow(ctx, `
+		SELECT id, tenant_id, name, locale, is_default, include_branding, include_customer,
+		       include_reference, include_priority, include_pod_notes, include_pod_geo,
+		       include_summary_pdf, created_at, updated_at
+		FROM field_service_proof_pack_templates
+		WHERE tenant_id=$1 AND id=$2`, tenantID, id)
+	t, err := scanProofPackTemplate(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fieldservice.ProofPackTemplate{}, apperr.NotFound("proof pack template")
+	}
+	return t, err
+}
+
+func (s *Service) CreateProofPackTemplate(ctx context.Context, tenantID string, in fieldservice.CreateProofPackTemplateInput) (fieldservice.ProofPackTemplate, error) {
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		return fieldservice.ProofPackTemplate{}, apperr.Validation("name is required", apperr.FieldIssue{Field: "name", Issue: "required"})
+	}
+	if len(name) > 120 {
+		return fieldservice.ProofPackTemplate{}, apperr.Validation("name is too long", apperr.FieldIssue{Field: "name", Issue: "too_long"})
+	}
+	locale, err := normalizeTemplateLocale(in.Locale)
+	if err != nil {
+		return fieldservice.ProofPackTemplate{}, err
+	}
+	var count int
+	if err := s.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM field_service_proof_pack_templates WHERE tenant_id=$1`, tenantID).Scan(&count); err != nil {
+		return fieldservice.ProofPackTemplate{}, err
+	}
+	if count >= fieldservice.MaxProofPackTemplates {
+		return fieldservice.ProofPackTemplate{}, apperr.Validation("too many proof pack templates", apperr.FieldIssue{Field: "name", Issue: "limit"})
+	}
+	tmpl := fieldservice.LegacyProofPackTemplate()
+	tmpl.ID = ids.New("ppt")
+	tmpl.TenantID = tenantID
+	tmpl.Name = name
+	tmpl.Locale = locale
+	tmpl.IsDefault = in.IsDefault != nil && *in.IsDefault
+	applyBoolPtr := func(dst *bool, src *bool) {
+		if src != nil {
+			*dst = *src
+		}
+	}
+	applyBoolPtr(&tmpl.IncludeBranding, in.IncludeBranding)
+	applyBoolPtr(&tmpl.IncludeCustomer, in.IncludeCustomer)
+	applyBoolPtr(&tmpl.IncludeReference, in.IncludeReference)
+	applyBoolPtr(&tmpl.IncludePriority, in.IncludePriority)
+	applyBoolPtr(&tmpl.IncludePodNotes, in.IncludePodNotes)
+	applyBoolPtr(&tmpl.IncludePodGeo, in.IncludePodGeo)
+	applyBoolPtr(&tmpl.IncludeSummaryPdf, in.IncludeSummaryPdf)
+	now := time.Now().UTC()
+	tmpl.CreatedAt = now
+	tmpl.UpdatedAt = now
+
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return fieldservice.ProofPackTemplate{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if tmpl.IsDefault {
+		if _, err := tx.Exec(ctx, `UPDATE field_service_proof_pack_templates SET is_default=false WHERE tenant_id=$1 AND is_default=true`, tenantID); err != nil {
+			return fieldservice.ProofPackTemplate{}, err
+		}
+	}
+	_, err = tx.Exec(ctx, `
+		INSERT INTO field_service_proof_pack_templates (
+			id, tenant_id, name, locale, is_default, include_branding, include_customer,
+			include_reference, include_priority, include_pod_notes, include_pod_geo,
+			include_summary_pdf, created_at, updated_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+		tmpl.ID, tenantID, tmpl.Name, tmpl.Locale, tmpl.IsDefault, tmpl.IncludeBranding, tmpl.IncludeCustomer,
+		tmpl.IncludeReference, tmpl.IncludePriority, tmpl.IncludePodNotes, tmpl.IncludePodGeo,
+		tmpl.IncludeSummaryPdf, now, now,
+	)
+	if err != nil {
+		return fieldservice.ProofPackTemplate{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fieldservice.ProofPackTemplate{}, err
+	}
+	return tmpl, nil
+}
+
+func (s *Service) PatchProofPackTemplate(ctx context.Context, tenantID, id string, in fieldservice.PatchProofPackTemplateInput) (fieldservice.ProofPackTemplate, error) {
+	cur, err := s.GetProofPackTemplate(ctx, tenantID, id)
+	if err != nil {
+		return fieldservice.ProofPackTemplate{}, err
+	}
+	if in.Name != nil {
+		name := strings.TrimSpace(*in.Name)
+		if name == "" {
+			return fieldservice.ProofPackTemplate{}, apperr.Validation("name is required", apperr.FieldIssue{Field: "name", Issue: "required"})
+		}
+		cur.Name = name
+	}
+	if in.Locale != nil {
+		loc, err := normalizeTemplateLocale(*in.Locale)
+		if err != nil {
+			return fieldservice.ProofPackTemplate{}, err
+		}
+		cur.Locale = loc
+	}
+	if in.IsDefault != nil {
+		cur.IsDefault = *in.IsDefault
+	}
+	apply := func(dst *bool, src *bool) {
+		if src != nil {
+			*dst = *src
+		}
+	}
+	apply(&cur.IncludeBranding, in.IncludeBranding)
+	apply(&cur.IncludeCustomer, in.IncludeCustomer)
+	apply(&cur.IncludeReference, in.IncludeReference)
+	apply(&cur.IncludePriority, in.IncludePriority)
+	apply(&cur.IncludePodNotes, in.IncludePodNotes)
+	apply(&cur.IncludePodGeo, in.IncludePodGeo)
+	apply(&cur.IncludeSummaryPdf, in.IncludeSummaryPdf)
+	now := time.Now().UTC()
+
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return fieldservice.ProofPackTemplate{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if cur.IsDefault {
+		if _, err := tx.Exec(ctx, `UPDATE field_service_proof_pack_templates SET is_default=false WHERE tenant_id=$1 AND is_default=true AND id<>$2`, tenantID, id); err != nil {
+			return fieldservice.ProofPackTemplate{}, err
+		}
+	}
+	_, err = tx.Exec(ctx, `
+		UPDATE field_service_proof_pack_templates SET
+			name=$3, locale=$4, is_default=$5, include_branding=$6, include_customer=$7,
+			include_reference=$8, include_priority=$9, include_pod_notes=$10, include_pod_geo=$11,
+			include_summary_pdf=$12, updated_at=$13
+		WHERE tenant_id=$1 AND id=$2`,
+		tenantID, id, cur.Name, cur.Locale, cur.IsDefault, cur.IncludeBranding, cur.IncludeCustomer,
+		cur.IncludeReference, cur.IncludePriority, cur.IncludePodNotes, cur.IncludePodGeo,
+		cur.IncludeSummaryPdf, now,
+	)
+	if err != nil {
+		return fieldservice.ProofPackTemplate{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fieldservice.ProofPackTemplate{}, err
+	}
+	cur.UpdatedAt = now
+	return cur, nil
+}
+
+func (s *Service) DeleteProofPackTemplate(ctx context.Context, tenantID, id string) error {
+	tag, err := s.Pool.Exec(ctx, `DELETE FROM field_service_proof_pack_templates WHERE tenant_id=$1 AND id=$2`, tenantID, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("proof pack template")
+	}
+	return nil
+}
+
+func scanProofPackTemplate(row rowScanner) (fieldservice.ProofPackTemplate, error) {
+	var t fieldservice.ProofPackTemplate
+	err := row.Scan(
+		&t.ID, &t.TenantID, &t.Name, &t.Locale, &t.IsDefault, &t.IncludeBranding, &t.IncludeCustomer,
+		&t.IncludeReference, &t.IncludePriority, &t.IncludePodNotes, &t.IncludePodGeo,
+		&t.IncludeSummaryPdf, &t.CreatedAt, &t.UpdatedAt,
+	)
+	if err != nil {
+		return fieldservice.ProofPackTemplate{}, err
+	}
+	t.CreatedAt = t.CreatedAt.UTC()
+	t.UpdatedAt = t.UpdatedAt.UTC()
+	return t, nil
+}
+
+func normalizeTemplateLocale(v string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "", "en":
+		return "en", nil
+	case "fr":
+		return "fr", nil
+	case "ar":
+		return "ar", nil
+	default:
+		return "", apperr.Validation("locale must be en, fr, or ar", apperr.FieldIssue{Field: "locale", Issue: "invalid"})
+	}
 }

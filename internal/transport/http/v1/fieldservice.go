@@ -286,7 +286,8 @@ func (h *Handler) fieldServiceProofPack(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	jobID := r.PathValue("id")
-	pack, err := svc.BuildProofPack(r.Context(), tid, jobID)
+	templateID := strings.TrimSpace(r.URL.Query().Get("templateId"))
+	pack, err := svc.BuildProofPack(r.Context(), tid, jobID, templateID)
 	if err != nil {
 		httpx.WriteError(w, err)
 		return
@@ -339,6 +340,103 @@ func (h *Handler) fieldServiceSLAReport(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) listProofPackTemplates(w http.ResponseWriter, r *http.Request) {
+	if !h.requireFieldService(w, r) {
+		return
+	}
+	svc := h.fieldServiceSvc(w)
+	if svc == nil {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	items, err := svc.ListProofPackTemplates(r.Context(), tid)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) createProofPackTemplate(w http.ResponseWriter, r *http.Request) {
+	if !h.requireFieldService(w, r) {
+		return
+	}
+	svc := h.fieldServiceSvc(w)
+	if svc == nil {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var in fieldservice.CreateProofPackTemplateInput
+	if err := httpx.DecodeJSON(r, &in); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	item, err := svc.CreateProofPackTemplate(r.Context(), tid, in)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.recordAudit(r, tid, "fieldservice.proof_pack_template.create", item.ID)
+	httpx.WriteJSON(w, http.StatusCreated, item)
+}
+
+func (h *Handler) patchProofPackTemplate(w http.ResponseWriter, r *http.Request) {
+	if !h.requireFieldService(w, r) {
+		return
+	}
+	svc := h.fieldServiceSvc(w)
+	if svc == nil {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var in fieldservice.PatchProofPackTemplateInput
+	if err := httpx.DecodeJSON(r, &in); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	item, err := svc.PatchProofPackTemplate(r.Context(), tid, r.PathValue("id"), in)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.recordAudit(r, tid, "fieldservice.proof_pack_template.update", item.ID)
+	httpx.WriteJSON(w, http.StatusOK, item)
+}
+
+func (h *Handler) deleteProofPackTemplate(w http.ResponseWriter, r *http.Request) {
+	if !h.requireFieldService(w, r) {
+		return
+	}
+	svc := h.fieldServiceSvc(w)
+	if svc == nil {
+		return
+	}
+	tid, err := tenant(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	id := r.PathValue("id")
+	if err := svc.DeleteProofPackTemplate(r.Context(), tid, id); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.recordAudit(r, tid, "fieldservice.proof_pack_template.delete", id)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func extractZipNamed(zipBody []byte, name string) ([]byte, bool) {

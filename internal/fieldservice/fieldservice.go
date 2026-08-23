@@ -253,7 +253,7 @@ type PODEvidence struct {
 // ProofPackMeta is the JSON manifest inside a proof-pack archive.
 type ProofPackMeta struct {
 	JobID        string        `json:"jobId"`
-	Reference    string        `json:"reference"`
+	Reference    string        `json:"reference,omitempty"`
 	CustomerName string        `json:"customerName,omitempty"`
 	CustomerRef  string        `json:"customerRef,omitempty"`
 	Status       string        `json:"status"`
@@ -263,6 +263,72 @@ type ProofPackMeta struct {
 	ReportFooter string        `json:"reportFooter,omitempty"`
 	GeneratedAt  time.Time     `json:"generatedAt"`
 	PODs         []PODEvidence `json:"pods"`
+	// Locale drives PDF label language (en|fr|ar); empty = en.
+	Locale string `json:"locale,omitempty"`
+	// TemplateID is set when a named template was applied.
+	TemplateID string `json:"templateId,omitempty"`
+}
+
+// ProofPackTemplate is a named include/locale profile for proof packs (COMP-13).
+type ProofPackTemplate struct {
+	ID                string    `json:"id"`
+	TenantID          string    `json:"tenantId"`
+	Name              string    `json:"name"`
+	Locale            string    `json:"locale"`
+	IsDefault         bool      `json:"isDefault"`
+	IncludeBranding   bool      `json:"includeBranding"`
+	IncludeCustomer   bool      `json:"includeCustomer"`
+	IncludeReference  bool      `json:"includeReference"`
+	IncludePriority   bool      `json:"includePriority"`
+	IncludePodNotes   bool      `json:"includePodNotes"`
+	IncludePodGeo     bool      `json:"includePodGeo"`
+	IncludeSummaryPdf bool      `json:"includeSummaryPdf"`
+	CreatedAt         time.Time `json:"createdAt"`
+	UpdatedAt         time.Time `json:"updatedAt"`
+}
+
+// CreateProofPackTemplateInput creates a template.
+type CreateProofPackTemplateInput struct {
+	Name              string `json:"name"`
+	Locale            string `json:"locale"`
+	IsDefault         *bool  `json:"isDefault"`
+	IncludeBranding   *bool  `json:"includeBranding"`
+	IncludeCustomer   *bool  `json:"includeCustomer"`
+	IncludeReference  *bool  `json:"includeReference"`
+	IncludePriority   *bool  `json:"includePriority"`
+	IncludePodNotes   *bool  `json:"includePodNotes"`
+	IncludePodGeo     *bool  `json:"includePodGeo"`
+	IncludeSummaryPdf *bool  `json:"includeSummaryPdf"`
+}
+
+// PatchProofPackTemplateInput updates a template.
+type PatchProofPackTemplateInput struct {
+	Name              *string `json:"name"`
+	Locale            *string `json:"locale"`
+	IsDefault         *bool   `json:"isDefault"`
+	IncludeBranding   *bool   `json:"includeBranding"`
+	IncludeCustomer   *bool   `json:"includeCustomer"`
+	IncludeReference  *bool   `json:"includeReference"`
+	IncludePriority   *bool   `json:"includePriority"`
+	IncludePodNotes   *bool   `json:"includePodNotes"`
+	IncludePodGeo     *bool   `json:"includePodGeo"`
+	IncludeSummaryPdf *bool   `json:"includeSummaryPdf"`
+}
+
+const MaxProofPackTemplates = 20
+
+// LegacyProofPackTemplate returns the pre-COMP-13 hardcoded include set.
+func LegacyProofPackTemplate() ProofPackTemplate {
+	return ProofPackTemplate{
+		Locale:            "en",
+		IncludeBranding:   true,
+		IncludeCustomer:   true,
+		IncludeReference:  true,
+		IncludePriority:   true,
+		IncludePodNotes:   true,
+		IncludePodGeo:     true,
+		IncludeSummaryPdf: true,
+	}
 }
 
 // ProofPack is a downloadable customer-evidence package (ZIP with PDF summary + photos).
@@ -297,7 +363,14 @@ type Service interface {
 	// CreateCustomerTrackingLink applies field-service branded defaults via tracking_links.
 	CreateCustomerTrackingLink(ctx context.Context, tenantID, jobID, actorID string, in trackinglinks.CreateInput) (trackinglinks.Link, error)
 	// BuildProofPack returns a ZIP (POD metadata + PDF summary + photo/signature blobs).
-	BuildProofPack(ctx context.Context, tenantID, jobID string) (ProofPack, error)
+	// templateID empty uses tenant default template when set, else legacy layout.
+	BuildProofPack(ctx context.Context, tenantID, jobID, templateID string) (ProofPack, error)
+
+	ListProofPackTemplates(ctx context.Context, tenantID string) ([]ProofPackTemplate, error)
+	GetProofPackTemplate(ctx context.Context, tenantID, id string) (ProofPackTemplate, error)
+	CreateProofPackTemplate(ctx context.Context, tenantID string, in CreateProofPackTemplateInput) (ProofPackTemplate, error)
+	PatchProofPackTemplate(ctx context.Context, tenantID, id string, in PatchProofPackTemplateInput) (ProofPackTemplate, error)
+	DeleteProofPackTemplate(ctx context.Context, tenantID, id string) error
 
 	// SLAReport returns SLA outcomes for jobs with sla_due_at in [from, to).
 	SLAReport(ctx context.Context, tenantID string, opts SLAReportOpts) (SLAReport, error)
