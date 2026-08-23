@@ -65,6 +65,7 @@ var EntitlementPathGates = []EntitlementPathGate{
 	{Prefix: "/api/v1/onboarding", Entitlement: billing.EntitlementOnboarding, ProbePath: "/api/v1/onboarding"},
 	{Prefix: "/api/v1/installations", Entitlement: billing.EntitlementInstallWorkflow, ProbePath: "/api/v1/installations"},
 	{Prefix: "/api/v1/hardware-stock", Entitlement: billing.EntitlementHardwareStock, ProbePath: "/api/v1/hardware-stock/items"},
+	{Prefix: "/api/v1/hardware-lifecycle", Entitlement: billing.EntitlementHardwareStock, ProbePath: "/api/v1/hardware-lifecycle/summary"},
 	{Prefix: "/api/v1/warranties", Entitlement: billing.EntitlementWarranty, ProbePath: "/api/v1/warranties"},
 	{Prefix: "/api/v1/support/tickets", Entitlement: billing.EntitlementSupport, ProbePath: "/api/v1/support/tickets"},
 	{Prefix: "/api/v1/branches", Entitlement: billing.EntitlementBranches, ProbePath: "/api/v1/branches"},

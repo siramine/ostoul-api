@@ -335,6 +335,11 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET/PATCH | `/hardware-stock/sims/{id}` | implemented | |
 | POST | `/hardware-stock/sims/{id}/reserve\|assign\|return\|retire` | implemented | Audited transitions |
 | GET | `/hardware-stock/summary` | implemented | Counts by site/status |
+| GET | `/hardware-lifecycle/summary` | implemented | Tenant rollup `?days=7\|30`; entitlement `hardware_stock` (COMP-14) |
+| GET | `/hardware-lifecycle/devices/{id}` | implemented | Per-device stage + timeline |
+| GET | `/hardware-lifecycle/sim-alerts` | implemented | SIM connectivity heuristics `?kind=&agingDays=` |
+| GET/POST | `/hardware-lifecycle/accessories` | implemented | Accessory registry CRUD |
+| PATCH/DELETE | `/hardware-lifecycle/accessories/{id}` | implemented | Update / soft-remove |
 | GET/POST | `/warranties` | implemented | Entitlement `warranty` (Pro+) |
 | GET/PATCH | `/warranties/{id}` | implemented | |
 | GET/POST | `/rma` | implemented | RMA cases |

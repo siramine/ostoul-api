@@ -379,7 +379,7 @@ flowchart LR
 | **Complexity** | Medium |
 | **Repos** | `ostoul-api`, `ostoul-web` |
 | **Dependencies** | W1-03, [warranty-rma.md](features/warranty-rma.md), OTA, install workflow |
-| **Timing** | Next |
+| **Timing** | ~~Next~~ **done** — [hardware-lifecycle-analytics.md](features/hardware-lifecycle-analytics.md) |
 
 ---
 
@@ -611,7 +611,7 @@ Each row: **missing → commercial why → pressure → type → complexity → 
 | COMP-11 | 2 | P1 | Compliance workspace lite | **done** — [compliance-workspace-lite.md](features/compliance-workspace-lite.md) | Audit-ready | L |
 | COMP-12 | 2 | P1 | Enterprise governance | **done** — [enterprise-governance-depth.md](features/enterprise-governance-depth.md) | Enterprise deals | M |
 | COMP-13 | 2 | P2 | Portal + proof polish | **done** — [customer-portal-polish.md](features/customer-portal-polish.md) | Customer-visible value | M |
-| COMP-14 | 2 | P2 | Hardware lifecycle analytics | Partial | Field-ops differentiator | M |
+| COMP-14 | 2 | P2 | Hardware lifecycle analytics | **done** — [hardware-lifecycle-analytics.md](features/hardware-lifecycle-analytics.md) | Field-ops differentiator | M |
 | COMP-15 | 3 | P2 | Video safety phase 3a–3c | Missing | Competitive parity (partial) | XL |
 | COMP-16 | 3 | P3 | ELD/HOS stack | Missing | Regulated segment | XL |
 | COMP-17 | 3 | P3 | EV platform | Missing | Sustainability segment | L |

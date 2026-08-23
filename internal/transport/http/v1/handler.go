@@ -32,6 +32,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/gdpr"
 	"github.com/ostoul/ostoul-api/internal/geofences"
 	"github.com/ostoul/ostoul-api/internal/governance"
+	"github.com/ostoul/ostoul-api/internal/hardwarelifecycle"
 	"github.com/ostoul/ostoul-api/internal/immobilize"
 	"github.com/ostoul/ostoul-api/internal/ingestion"
 	"github.com/ostoul/ostoul-api/internal/installations"
@@ -106,6 +107,7 @@ type Dependencies struct {
 	FuelAnalytics fuelanalytics.Service
 	Installations installations.Service
 	Inventory     inventory.Service
+	HardwareLifecycle hardwarelifecycle.Service
 	Warranty      warranty.Service
 	Support       support.Service
 	Rental        rental.Service
@@ -492,6 +494,14 @@ func (h *Handler) routes() {
 	h.mux.Handle("POST /api/v1/hardware-stock/sims/{id}/return", h.withWrite(h.returnHardwareStockSIM))
 	h.mux.Handle("POST /api/v1/hardware-stock/sims/{id}/retire", h.withWrite(h.retireHardwareStockSIM))
 	h.mux.Handle("GET /api/v1/hardware-stock/summary", h.withAuth(h.hardwareStockSummary))
+
+	h.mux.Handle("GET /api/v1/hardware-lifecycle/summary", h.withAuth(h.getHardwareLifecycleSummary))
+	h.mux.Handle("GET /api/v1/hardware-lifecycle/devices/{id}", h.withAuth(h.getHardwareLifecycleDevice))
+	h.mux.Handle("GET /api/v1/hardware-lifecycle/sim-alerts", h.withAuth(h.listHardwareLifecycleSIMAlerts))
+	h.mux.Handle("GET /api/v1/hardware-lifecycle/accessories", h.withAuth(h.listHardwareLifecycleAccessories))
+	h.mux.Handle("POST /api/v1/hardware-lifecycle/accessories", h.withWrite(h.createHardwareLifecycleAccessory))
+	h.mux.Handle("PATCH /api/v1/hardware-lifecycle/accessories/{id}", h.withWrite(h.patchHardwareLifecycleAccessory))
+	h.mux.Handle("DELETE /api/v1/hardware-lifecycle/accessories/{id}", h.withWrite(h.deleteHardwareLifecycleAccessory))
 
 	h.mux.Handle("GET /api/v1/warranties", h.withAuth(h.listWarranties))
 	h.mux.Handle("POST /api/v1/warranties", h.withWrite(h.createWarranty))

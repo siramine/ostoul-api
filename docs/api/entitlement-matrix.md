@@ -41,7 +41,7 @@ Locked default **D12:** enforce sold add-ons **and** core `fleet` / `alerts` / `
 | `fuel_analytics` | `/fuel/analytics/*`, `/fuel/probe/*`, `/fuel/imports*`, supplier-mappings | `requireEntitlement` |
 | `onboarding` | `/onboarding*` | `requireEntitlement` |
 | `install_workflow` | `/installations*` | `requireInstall` |
-| `hardware_stock` | `/hardware-stock/*` | `requireHardwareStock` |
+| `hardware_stock` | `/hardware-stock/*`, `/hardware-lifecycle/*` | `requireHardwareStock` |
 | `warranty` | `/warranties`, `/rma` | `requireWarranty` |
 | `support` | `/support/tickets*` | `requireSupport` |
 | `branches` | `/branches*`, `/me/branches` | `requireBranches` |

@@ -43,6 +43,7 @@ import (
 	gdprworker "github.com/ostoul/ostoul-api/internal/gdpr/worker"
 	geopg "github.com/ostoul/ostoul-api/internal/geofences/postgres"
 	governancepg "github.com/ostoul/ostoul-api/internal/governance/postgres"
+	hardwarelifecyclepg "github.com/ostoul/ostoul-api/internal/hardwarelifecycle/postgres"
 	immobilizepg "github.com/ostoul/ostoul-api/internal/immobilize/postgres"
 	"github.com/ostoul/ostoul-api/internal/ingestion"
 	installationpg "github.com/ostoul/ostoul-api/internal/installations/postgres"
@@ -297,6 +298,7 @@ func main() {
 		deviceSvc := &devicespg.DeviceService{Repo: &devicespg.DeviceRepo{Pool: pool}, Mapper: mapper, Commands: deviceCmds}
 		installSvc := &installationpg.Service{Pool: pool, Devices: deviceSvc, Storage: blobStore}
 		inventorySvc := &inventorypg.Service{Pool: pool, Devices: deviceSvc}
+		hardwareLifecycleSvc := &hardwarelifecyclepg.Service{Pool: pool}
 		warrantySvc := &warrantypg.Service{Pool: pool, Devices: deviceSvc}
 		supportSvc := &supportpg.Service{Pool: pool}
 		vehicleSvc := &vehiclespg.VehicleService{Repo: &vehiclespg.VehicleRepo{Pool: pool}}
@@ -364,6 +366,7 @@ func main() {
 			},
 			Installations:         installSvc,
 			Inventory:             inventorySvc,
+			HardwareLifecycle:       hardwareLifecycleSvc,
 			Warranty:              warrantySvc,
 			Support:               supportSvc,
 			Rental:                rentalSvc,

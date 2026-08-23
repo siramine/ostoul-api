@@ -4544,6 +4544,156 @@ paths:
                     items:
                       $ref: '#/components/schemas/HardwareStockBucket'
 
+  /hardware-lifecycle/summary:
+    get:
+      operationId: hardwareLifecycleSummary
+      tags: [HardwareLifecycle]
+      summary: Tenant hardware lifecycle rollup (COMP-14)
+      description: Requires entitlement `hardware_stock` (Professional+). Install/RMA sections omitted when entitlements missing.
+      parameters:
+        - name: days
+          in: query
+          schema: { type: integer, enum: [7, 30], default: 7 }
+      responses:
+        '200':
+          description: Rollup
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /hardware-lifecycle/devices/{id}:
+    get:
+      operationId: hardwareLifecycleDevice
+      tags: [HardwareLifecycle]
+      summary: Per-device lifecycle timeline
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Device lifecycle
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /hardware-lifecycle/sim-alerts:
+    get:
+      operationId: hardwareLifecycleSimAlerts
+      tags: [HardwareLifecycle]
+      summary: SIM connectivity heuristic alerts
+      parameters:
+        - name: kind
+          in: query
+          schema: { type: string }
+        - name: agingDays
+          in: query
+          schema: { type: integer, default: 90 }
+      responses:
+        '200':
+          description: Alerts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+
+  /hardware-lifecycle/accessories:
+    get:
+      operationId: listHardwareLifecycleAccessories
+      tags: [HardwareLifecycle]
+      summary: List accessory registry rows
+      parameters:
+        - name: deviceId
+          in: query
+          schema: { type: string }
+        - name: vehicleId
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Accessories
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+    post:
+      operationId: createHardwareLifecycleAccessory
+      tags: [HardwareLifecycle]
+      summary: Register an installed accessory
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [accessoryType]
+              properties:
+                deviceId: { type: string }
+                vehicleId: { type: string }
+                accessoryType: { type: string }
+                label: { type: string }
+                serial: { type: string }
+                deviceModelId: { type: string }
+                notes: { type: string }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /hardware-lifecycle/accessories/{id}:
+    patch:
+      operationId: patchHardwareLifecycleAccessory
+      tags: [HardwareLifecycle]
+      summary: Update accessory registry row
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+    delete:
+      operationId: deleteHardwareLifecycleAccessory
+      tags: [HardwareLifecycle]
+      summary: Soft-remove accessory
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '204':
+          description: Removed
+
   /warranties:
     get:
       operationId: listWarranties
