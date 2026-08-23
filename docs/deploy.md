@@ -573,7 +573,22 @@ Enterprise tenants with `custom_roles` can manage least-privilege and audited em
 | Trust summary | `GET /governance/trust-summary` — 24h export / immobilize / break-glass / audit counts only (**not** Kafka lag or platform SLO) |
 | Review trail | Administration → Audit Log |
 
-**Out of scope here:** Ostoul staff cross-tenant impersonation (Deferred), staging VPS evidence (COMP-05b), Prometheus/Grafana product UI.
+**Out of scope here:** Ostoul staff cross-tenant impersonation (Deferred — see [platform-control.md](features/platform-control.md) Phase 7), staging VPS evidence (COMP-05b), Prometheus/Grafana product UI.
+
+### 13.0.1 Platform control (`ostoul-control`)
+
+SaaS-owner operator UI — **separate hostname** from fleet web (e.g. `control.example.com`). Spec: [features/platform-control.md](features/platform-control.md), ADR: [0016-platform-operator-trust-boundary.md](adr/0016-platform-operator-trust-boundary.md).
+
+| Topic | Operator action |
+|-------|-----------------|
+| Enable API routes | `OSTOUL_PLATFORM_ENABLED=true` |
+| CORS | `OSTOUL_PLATFORM_CORS_ORIGINS=https://control.example.com` only |
+| IP allowlist (optional) | `OSTOUL_PLATFORM_IP_ALLOWLIST` — CIDR list at edge or middleware |
+| First operator | `go run ./cmd/bootstrap-platform-operator` (after migration) — no public signup |
+| Tenant onboarding | Use control **Provision tenant** — retire manual `cmd/bootstrap` for production |
+| Kafka lag / Prometheus | Still ops-only (`§13.1`); platform health MVP uses DB aggregates + `/ready` |
+
+**Out of scope:** shared session with ostoul-web; tenant JWT on platform routes; SQL from control UI.
 
 ### 13.1 Prometheus scrape + alert stubs (go-live §8)
 

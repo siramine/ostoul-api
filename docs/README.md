@@ -10,6 +10,7 @@ Ostoul is a multi-repo fleet telematics platform. Product truth lives in **ostou
 |------|------|------------|
 | **ostoul-api** | Backend, OpenAPI, workers, billing | This folder |
 | **ostoul-web** | Desktop Fleet Control UI | [`../ostoul-web/README.md`](../../ostoul-web/README.md) — defers to api docs for contracts |
+| **ostoul-control** | Platform operator control plane | [`../ostoul-control/README.md`](../../ostoul-control/README.md) — defers to [features/platform-control.md](features/platform-control.md) |
 | **ostoul-manager** | Native fleet manager app | `ostoul-manager/docs/` |
 | **ostoul-driver** | Native driver app | `ostoul-driver/docs/` |
 | **ostoul-guardian** | School parent app | `ostoul-guardian/docs/` |
@@ -61,6 +62,7 @@ flowchart TD
 - **“What gates this route by plan?”** → [api/entitlement-matrix.md](api/entitlement-matrix.md) + `internal/billing/billing.go`
 - **“System shape / event bus / Traccar boundary”** → [architecture.md](architecture.md) + [adr/](adr/)
 - **“Native app screen or UX”** → that app’s `docs/` (Manager: [layout.md](../../ostoul-manager/docs/layout.md) wins on chrome)
+- **“Platform operator / tenant onboarding / ostoul-control”** → [features/platform-control.md](features/platform-control.md) + [adr/0016-platform-operator-trust-boundary.md](adr/0016-platform-operator-trust-boundary.md)
 
 ---
 
@@ -95,6 +97,7 @@ Use these for **scoped execution** within a domain. Forward **cross-cutting prio
 | OSRM routing | [osrm-integration-plan.md](osrm-integration-plan.md) | ETA, match, optimize |
 | Web UX | [ui-enhancement-plan.md](ui-enhancement-plan.md) | ostoul-web shell and IA |
 | Native apps | [mobile-four-apps-implementation-plan.md](mobile-four-apps-implementation-plan.md) | Manager, Driver, Guardian, Installer |
+| Platform control (`ostoul-control`) | [features/platform-control.md](features/platform-control.md) | SaaS owner tenant ops — separate trust boundary |
 
 ---
 

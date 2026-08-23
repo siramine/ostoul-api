@@ -5,6 +5,7 @@ Domain models are owned by Ostoul packages under `internal/`. Postgres is the sy
 | Doc | Domain |
 |-----|--------|
 | [tenant.md](tenant.md) | Tenants / orgs |
+| [platform-operator.md](platform-operator.md) | Platform operators / control-plane audit |
 | [device.md](device.md) | Devices + Traccar mapping |
 | [telemetry.md](telemetry.md) | Positions |
 | [vehicle.md](vehicle.md) | Vehicles / fleets |

@@ -87,7 +87,7 @@ See [`events.md`](events.md).
 - Request tenant resolved primarily from JWT; `X-Org-Id` / `?org=` override requires membership (403 otherwise).
 - Repositories must filter by tenant on every query.
 - Event envelopes always carry `tenantId`.
-- No cross-tenant reads without an explicit admin break-glass path (future ADR).
+- No cross-tenant reads from **tenant** principals. Cross-tenant administration for Ostoul staff uses a separate platform operator domain ([ADR-0016](adr/0016-platform-operator-trust-boundary.md), [platform-control](features/platform-control.md)) — not tenant JWT or membership.
 
 ## Non-goals of early scaffolding (now addressed or deferred)
 

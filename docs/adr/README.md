@@ -25,3 +25,4 @@ Use ADRs for irreversible or hard-to-change choices (tenancy model, event bus, T
 | [0013](0013-kafka-positions-topic.md) | Kafka raw positions for async webhooks | accepted |
 | [0014](0014-timescale-position-history.md) | TimescaleDB for position history | accepted |
 | [0015](0015-redis-webhook-caches.md) | In-process hot-path caches (not Redis) | accepted |
+| [0016](0016-platform-operator-trust-boundary.md) | Platform operator trust boundary (`ostoul-control`) | accepted |

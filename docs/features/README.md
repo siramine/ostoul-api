@@ -18,6 +18,8 @@ Every product capability starts as a document in `docs/features/`.
 
 **Competitive Wave 2:** [diagnostic-wo-intelligence.md](diagnostic-wo-intelligence.md) (COMP-08, done), [fuel-fraud-heuristics.md](fuel-fraud-heuristics.md) (COMP-09, done), [dispatch-intel-v2.md](dispatch-intel-v2.md) (COMP-10, done), [job-editor-multistop.md](job-editor-multistop.md) (COMP-10b, done), [job-template-editor.md](job-template-editor.md) (COMP-10c, done), [compliance-workspace-lite.md](compliance-workspace-lite.md) (COMP-11, done), [enterprise-governance-depth.md](enterprise-governance-depth.md) (COMP-12, done), [customer-portal-polish.md](customer-portal-polish.md) (COMP-13, done), [hardware-lifecycle-analytics.md](hardware-lifecycle-analytics.md) (COMP-14, done).
 
+**Platform ops (SaaS owner):** [platform-control.md](platform-control.md) — `ostoul-control` + `/api/v1/platform/*` (approved, not shipped).
+
 **Local full-ops simulation:** [simday.md](simday.md) — wipe+seed+Traccar+HTTP packs (`make simday`).
 
 ## Lifecycle statuses
