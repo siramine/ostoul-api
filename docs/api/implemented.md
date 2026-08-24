@@ -545,3 +545,19 @@ I15 scale-realtime: Postgres LISTEN/NOTIFY → SSE/WS; optional Traccar position
 - `make seed` also loads daily-ops fixtures: jobs/stops, Inbox messages, shifts, fuel variance tip, hitch on `seed_veh_1`, DVIR pass/OOS, blocking WO, late-stop exception, COMP-07 driver safety scores + coaching SLA queue + scored alerts, plus guide/screenshot coverage for vertical menus (waste runs/misses, cold excursions, rental overdue/stolen, immobilize, field-service board/SLA/POD, construction hours/movement, school safety, governance break-glass, retention, DLQ).
 
 Conventions: [overview.md](overview.md).
+
+## Platform routes (`/api/v1/platform`)
+
+Gated by `OSTOUL_PLATFORM_ENABLED=true`. Platform JWT `aud=ostoul_platform` (no `tenant_id`). Mandatory MFA (15m access / 8h refresh). See [platform-control.md](../features/platform-control.md) · ADR-0016.
+
+| Method | Path | Status | Notes |
+|--------|------|--------|-------|
+| POST | `/platform/auth/login` | implemented | Rate-limited; returns `{ mfaRequired \| mfaEnrollmentRequired, mfaToken }` or session |
+| POST | `/platform/auth/mfa/setup` | implemented | Enroll token Bearer → `{ secret, otpauthUri }` |
+| POST | `/platform/auth/mfa/verify` | implemented | Challenge or enroll token + TOTP → access + refresh |
+| POST | `/platform/auth/refresh` | implemented | Rotate refresh → new access + refresh |
+| POST | `/platform/auth/logout` | implemented | Denylist JWT `jti` + revoke operator refresh tokens |
+| POST | `/platform/auth/revoke-all` | implemented | Revoke all refresh for caller (`platform.operators` for others — self always) |
+| GET | `/platform/auth/me` | implemented | Requires MFA-verified platform JWT |
+
+Tenant JWT / API keys / SCIM tokens are rejected on `/platform/*`; platform JWT is rejected on tenant fleet routes (CI: `platform_auth_boundary_test.go`).

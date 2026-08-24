@@ -577,7 +577,7 @@ Enterprise tenants with `custom_roles` can manage least-privilege and audited em
 
 ### 13.0.1 Platform control (`ostoul-control`)
 
-SaaS-owner operator UI — **separate hostname** from fleet web (e.g. `control.example.com`). Spec: [features/platform-control.md](features/platform-control.md), ADR: [0016-platform-operator-trust-boundary.md](adr/0016-platform-operator-trust-boundary.md).
+SaaS-owner operator UI — **separate hostname** from fleet web (e.g. `control.example.com`). Spec: [features/platform-control.md](features/platform-control.md), ADR: [0016-platform-operator-trust-boundary.md](adr/0016-platform-operator-trust-boundary.md). Client deploy notes: [ostoul-control/docs/deploy.md](../../ostoul-control/docs/deploy.md).
 
 | Topic | Operator action |
 |-------|-----------------|
@@ -587,6 +587,26 @@ SaaS-owner operator UI — **separate hostname** from fleet web (e.g. `control.e
 | First operator | `go run ./cmd/bootstrap-platform-operator` (after migration) — no public signup |
 | Tenant onboarding | Use control **Provision tenant** — retire manual `cmd/bootstrap` for production |
 | Kafka lag / Prometheus | Still ops-only (`§13.1`); platform health MVP uses DB aggregates + `/ready` |
+| Local compose UI | `docker compose -f deploy/docker/docker-compose.yml up -d control` → http://localhost:5174 |
+| Prod compose UI | `control` service in `docker-compose.prod.yml` — bind `127.0.0.1:5174:80` |
+| TLS edge | Caddy `reverse_proxy 127.0.0.1:5174` on `control.example.com` (not fleet hostname) |
+| Image build | `ostoul-control/Dockerfile`; context `OSTOUL_CONTROL_CONTEXT` in prod compose |
+
+**Local stack (dev compose):** `control` nginx proxies `/api/` → `api:8080` (same-origin SPA). API defaults `OSTOUL_PLATFORM_ENABLED=true` and CORS for `http://localhost:5174`.
+
+**Production edge (second vhost):**
+
+```caddy
+control.example.com {
+    encode gzip
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    }
+    reverse_proxy 127.0.0.1:5174
+}
+```
+
+Do **not** serve ostoul-control from `fleet.example.com` or share localStorage with ostoul-web.
 
 **Out of scope:** shared session with ostoul-web; tenant JWT on platform routes; SQL from control UI.
 
@@ -633,4 +653,5 @@ See [features/otel-tracing.md](features/otel-tracing.md).
 - [x] `make staging-a10` runbook driver (A10 staging Done only after real PASS)
 - [x] Prometheus alert stubs — `deploy/prometheus/alerts.yml`
 - [x] JWT rotate drill — §10.1
+- [x] ostoul-control Dockerfile + compose `control` service + [ostoul-control/docs/deploy.md](../../ostoul-control/docs/deploy.md)
 - [ ] Staging VPS evidence: TLS/HSTS smoke PASS, staging A10 PASS, on-call contacts

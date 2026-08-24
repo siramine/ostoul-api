@@ -10,8 +10,8 @@ Tenant
   currency        string   # migration 000072
   logo_storage_key, report_header, report_footer  # branding (000056)
   mfa_required    bool     # migration 000073
-  country_code    string   # planned: platform-control migration
-  timezone        string   # planned: default UTC; platform-control migration
+  country_code    string   # migration 000106; ISO 3166-1 alpha-2 when set
+  timezone        string   # migration 000106; IANA default UTC
   internal_notes  string   # operator-only; never tenant-visible API
 
 Subscription (status mirror)

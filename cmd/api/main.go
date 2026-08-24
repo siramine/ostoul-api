@@ -62,6 +62,8 @@ import (
 	"github.com/ostoul/ostoul-api/internal/platform/observ"
 	"github.com/ostoul/ostoul-api/internal/platform/ratelimit"
 	"github.com/ostoul/ostoul-api/internal/platform/secrets"
+	platformauth "github.com/ostoul/ostoul-api/internal/platformcontrol/auth"
+	platformpg "github.com/ostoul/ostoul-api/internal/platformcontrol/postgres"
 	"github.com/ostoul/ostoul-api/internal/platform/storage"
 	portalpg "github.com/ostoul/ostoul-api/internal/portal/postgres"
 	"github.com/ostoul/ostoul-api/internal/realtime"
@@ -343,6 +345,24 @@ func main() {
 			maintenanceSvc.Mailer = smtp
 			driverComplianceSvc.Mailer = smtp
 		}
+		var platformAuthSvc *platformauth.AppService
+		var platformJWT *platformauth.JWTManager
+		var platformAuditor *platformpg.AuditRepo
+		if cfg.PlatformEnabled {
+			platformJWT = platformauth.NewJWTManager(cfg.JWTSecret, cfg.PlatformAccessTTL)
+			platformDenylist := &platformpg.DenylistRepo{Pool: pool}
+			platformJWT.Denylist = platformDenylist
+			platformAuthSvc = &platformauth.AppService{
+				Operators:         &platformpg.OperatorRepo{Pool: pool},
+				JWT:               platformJWT,
+				Denylist:          platformDenylist,
+				Refresh:           &platformpg.RefreshRepo{Pool: pool},
+				RefreshTTL:        cfg.PlatformRefreshTTL,
+				Secrets:           catalogSecrets,
+				RequireSecretsKey: cfg.Env == "production",
+			}
+			platformAuditor = &platformpg.AuditRepo{Pool: pool}
+		}
 		apiDeps = v1.Dependencies{
 			Auth:          composite,
 			AuthSvc:       authSvc,
@@ -428,6 +448,12 @@ func main() {
 			MaxDocumentBytes: cfg.Storage.MaxDocumentBytes,
 			Routing:          router,
 			JobRouteCacheTTL: cfg.OSRM.GeometryTTL,
+			PlatformEnabled:         cfg.PlatformEnabled,
+			PlatformAuth:            platformAuthSvc,
+			PlatformAuthenticator:   platformJWT,
+			PlatformLoginLimiter:    ratelimit.NewShared(pool, time.Minute, 5, "platform-login:"),
+			PlatformIPAllowlist:     cfg.PlatformIPAllowlist,
+			PlatformAuditor:         platformAuditor,
 		}
 
 		go rtHub.RunListen(ctx, pool)

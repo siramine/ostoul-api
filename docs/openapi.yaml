@@ -82,6 +82,8 @@ tags:
     description: Operator tooling (Admin role)
   - name: Realtime
     description: WebSocket / SSE streams (documented as HTTP upgrade or SSE)
+  - name: Platform
+    description: Ostoul SaaS operator control plane (`ostoul-control`; ADR-0016)
 
 security:
   - bearerAuth: []
@@ -101,6 +103,179 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HealthResponse'
+
+  /platform/auth/login:
+    post:
+      operationId: platformLogin
+      tags: [Platform]
+      security: []
+      summary: Platform operator password login
+      description: |
+        Returns MFA challenge or enroll intermediate token (mandatory MFA — D9).
+        Requires `OSTOUL_PLATFORM_ENABLED=true`. Rate-limited per IP + email.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, format: password }
+      responses:
+        '200':
+          description: MFA intermediate or full session (legacy path when MFA already satisfied)
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/PlatformAuthTokenResponse'
+                  - type: object
+                    required: [mfaToken, expiresIn]
+                    properties:
+                      mfaRequired: { type: boolean }
+                      mfaEnrollmentRequired: { type: boolean }
+                      mfaToken: { type: string }
+                      expiresIn: { type: integer }
+                      tokenType: { type: string }
+                      operator:
+                        type: object
+                        properties:
+                          operatorId: { type: string }
+                          email: { type: string }
+                          name: { type: string }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /platform/auth/mfa/setup:
+    post:
+      operationId: platformMfaSetup
+      tags: [Platform]
+      security: []
+      summary: Start platform TOTP enrollment
+      description: Bearer must be enroll-scoped `mfaToken` (`aud=ostoul_platform_mfa`).
+      parameters:
+        - in: header
+          name: Authorization
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Pending secret + otpauth URI
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [secret, otpauthUri]
+                properties:
+                  secret: { type: string }
+                  otpauthUri: { type: string }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /platform/auth/mfa/verify:
+    post:
+      operationId: platformMfaVerify
+      tags: [Platform]
+      security: []
+      summary: Complete platform MFA login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mfaToken, code]
+              properties:
+                mfaToken: { type: string }
+                code: { type: string }
+      responses:
+        '200':
+          description: Platform access + refresh tokens
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformAuthTokenResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /platform/auth/refresh:
+    post:
+      operationId: platformRefresh
+      tags: [Platform]
+      security: []
+      summary: Rotate platform refresh token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken: { type: string }
+      responses:
+        '200':
+          description: New access + refresh pair
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformAuthTokenResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /platform/auth/logout:
+    post:
+      operationId: platformLogout
+      tags: [Platform]
+      summary: Platform logout (denylist + refresh revoke)
+      responses:
+        '204':
+          description: Logged out
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /platform/auth/revoke-all:
+    post:
+      operationId: platformRevokeAll
+      tags: [Platform]
+      summary: Revoke all platform refresh tokens for caller (or operators role)
+      responses:
+        '204':
+          description: Revoked
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /platform/auth/me:
+    get:
+      operationId: platformMe
+      tags: [Platform]
+      summary: Current platform operator profile
+      responses:
+        '200':
+          description: Operator + roles
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  operator:
+                    $ref: '#/components/schemas/PlatformOperator'
+                  roles:
+                    type: array
+                    items: { type: string }
+                  mfaEnabled: { type: boolean }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: MFA verification required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
 
   /auth/login:
     post:
@@ -11647,6 +11822,31 @@ components:
           description: Seconds until refresh token expiry
         user:
           $ref: '#/components/schemas/AuthPrincipal'
+
+    PlatformAuthTokenResponse:
+      type: object
+      required: [accessToken, tokenType, expiresIn, operator]
+      properties:
+        accessToken: { type: string }
+        tokenType: { type: string, enum: [Bearer] }
+        expiresIn: { type: integer }
+        refreshToken: { type: string }
+        refreshExpiresIn: { type: integer }
+        operator:
+          $ref: '#/components/schemas/PlatformOperator'
+
+    PlatformOperator:
+      type: object
+      required: [operatorId, email, roles]
+      properties:
+        operatorId: { type: string, example: pop_a1b2c3d4 }
+        email: { type: string, format: email }
+        name: { type: string }
+        roles:
+          type: array
+          items: { type: string }
+          example: [PlatformOwner]
+        mfaVerified: { type: boolean }
 
     AuthPrincipal:
       type: object

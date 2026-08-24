@@ -289,6 +289,19 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  control:
+    build:
+      context: ${OSTOUL_CONTROL_CONTEXT:-../../../ostoul-control}
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE: ${VITE_CONTROL_API_BASE:-/api/v1}
+    ports:
+      - "127.0.0.1:5174:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   ostoul_pg:
   ostoul_traccar:

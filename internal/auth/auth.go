@@ -252,6 +252,8 @@ func (m *JWTManager) Authenticate(ctx context.Context, token string) (Principal,
 	roles := claims.Roles
 	if claimsHasAudience(claims, AudienceSchoolParent) {
 		roles = []string{RoleSchoolParent}
+	} else if !claimsHasAudience(claims, AudienceOstoul) {
+		return Principal{}, apperr.Unauthorized("invalid token audience")
 	}
 	return Principal{
 		UserID:   claims.Subject,

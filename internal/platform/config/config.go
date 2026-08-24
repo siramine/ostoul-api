@@ -63,6 +63,12 @@ type Config struct {
 	AllowQueryAccessToken bool
 	// SessionCookies enables Phase B HttpOnly refresh cookie (OSTOUL_SESSION_COOKIES).
 	SessionCookies bool
+	// Platform control plane (ostoul-control). Routes gated by PlatformEnabled.
+	PlatformEnabled            bool
+	PlatformCORSAllowedOrigins []string
+	PlatformIPAllowlist        []string
+	PlatformAccessTTL          time.Duration
+	PlatformRefreshTTL         time.Duration
 }
 
 // StripeConfig enables Checkout + Customer Portal when SecretKey is set.
@@ -219,6 +225,11 @@ func Load() (Config, error) {
 		// Org query JWT: default on in development only; staging/prod default off (prod hard-rejects).
 		AllowQueryAccessToken: boolEnv("OSTOUL_ALLOW_QUERY_ACCESS_TOKEN", strings.EqualFold(env, "development")),
 		SessionCookies:        boolEnv("OSTOUL_SESSION_COOKIES", false),
+		PlatformEnabled:       boolEnv("OSTOUL_PLATFORM_ENABLED", false),
+		PlatformCORSAllowedOrigins: splitCSV(os.Getenv("OSTOUL_PLATFORM_CORS_ORIGINS")),
+		PlatformIPAllowlist:   splitCSV(os.Getenv("OSTOUL_PLATFORM_IP_ALLOWLIST")),
+		PlatformAccessTTL:     durationEnv("OSTOUL_PLATFORM_ACCESS_TTL", 15*time.Minute),
+		PlatformRefreshTTL:    durationEnv("OSTOUL_PLATFORM_REFRESH_TTL", 8*time.Hour),
 		Traccar: TraccarConfig{
 			BaseURL:          getenv("OSTOUL_TRACCAR_BASE_URL", "http://localhost:8082"),
 			APIToken:         os.Getenv("OSTOUL_TRACCAR_API_TOKEN"),
@@ -342,6 +353,7 @@ func Load() (Config, error) {
 	if len(cfg.CORSAllowedOrigins) == 0 {
 		cfg.CORSAllowedOrigins = append([]string(nil), cfg.WSAllowedOrigins...)
 	}
+	cfg.CORSAllowedOrigins = mergeOrigins(cfg.CORSAllowedOrigins, cfg.PlatformCORSAllowedOrigins)
 	if cfg.AuthLoginRatePerMin <= 0 {
 		cfg.AuthLoginRatePerMin = 10
 	}
@@ -479,6 +491,37 @@ func splitCSV(s string) []string {
 		if p != "" {
 			out = append(out, p)
 		}
+	}
+	return out
+}
+
+func mergeOrigins(base, extra []string) []string {
+	if len(extra) == 0 {
+		return base
+	}
+	seen := make(map[string]struct{}, len(base)+len(extra))
+	out := make([]string, 0, len(base)+len(extra))
+	for _, o := range base {
+		o = strings.TrimSpace(o)
+		if o == "" {
+			continue
+		}
+		if _, ok := seen[o]; ok {
+			continue
+		}
+		seen[o] = struct{}{}
+		out = append(out, o)
+	}
+	for _, o := range extra {
+		o = strings.TrimSpace(o)
+		if o == "" {
+			continue
+		}
+		if _, ok := seen[o]; ok {
+			continue
+		}
+		seen[o] = struct{}{}
+		out = append(out, o)
 	}
 	return out
 }

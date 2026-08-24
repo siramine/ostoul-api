@@ -46,6 +46,8 @@ import (
 	"github.com/ostoul/ostoul-api/internal/platform/ratelimit"
 	"github.com/ostoul/ostoul-api/internal/platform/storage"
 	"github.com/ostoul/ostoul-api/internal/platform/ttlcache"
+	"github.com/ostoul/ostoul-api/internal/platformcontrol"
+	platformauth "github.com/ostoul/ostoul-api/internal/platformcontrol/auth"
 	"github.com/ostoul/ostoul-api/internal/portal"
 	"github.com/ostoul/ostoul-api/internal/realtime"
 	"github.com/ostoul/ostoul-api/internal/reliability"
@@ -178,6 +180,13 @@ type Dependencies struct {
 	Idempotency      IdempotencyClaimer
 	MaxImageBytes    int64
 	MaxDocumentBytes int64
+	// Platform control plane (ADR-0016). Nil/disabled when OSTOUL_PLATFORM_ENABLED=false.
+	PlatformEnabled         bool
+	PlatformAuth            *platformauth.AppService
+	PlatformAuthenticator   *platformauth.JWTManager
+	PlatformLoginLimiter    ratelimit.KeyLimiter
+	PlatformIPAllowlist     []string
+	PlatformAuditor         platformcontrol.Auditor
 }
 
 // LocaleStore persists user UI locale preference.
@@ -931,6 +940,8 @@ func (h *Handler) routes() {
 	h.mux.Handle("GET /api/v1/admin/dlq", h.withAdmin(h.listDLQ))
 	h.mux.Handle("POST /api/v1/admin/dlq/{id}/replay", h.withAdmin(h.replayDLQ))
 	h.mux.Handle("POST /api/v1/admin/dlq/{id}/discard", h.withAdmin(h.discardDLQ))
+
+	h.registerPlatformRoutes()
 }
 
 func (h *Handler) health(w http.ResponseWriter, _ *http.Request) {

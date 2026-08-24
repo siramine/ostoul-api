@@ -1,4 +1,4 @@
-.PHONY: run run-api run-ingest run-ingest-http run-worker test tidy lint compose-up compose-down compose-logs compose-sim compose-sim-heavy compose-sim-stress compose-prod-config compose-osrm fmt vet migrate seed seed-heavy bootstrap purge-dev-seed simulate simulate-heavy simday simday-waste dlq reset-telemetry prune-telemetry test-integration check-boundaries smoke-traccar smoke-security smoke-pilot load-acceptance backup-restore-drill staging-a10 osrm-build osrm-build-truck osrm-build-bus osrm-up osrm-down
+.PHONY: run run-api run-ingest run-ingest-http run-worker test tidy lint compose-up compose-down compose-logs compose-sim compose-sim-heavy compose-sim-stress compose-prod-config compose-osrm fmt vet migrate seed seed-heavy bootstrap bootstrap-platform-operator purge-dev-seed simulate simulate-heavy simday simday-waste dlq reset-telemetry prune-telemetry test-integration check-boundaries smoke-traccar smoke-security smoke-pilot load-acceptance backup-restore-drill staging-a10 osrm-build osrm-build-truck osrm-build-bus osrm-up osrm-down
 
 run: run-api
 
@@ -120,6 +120,11 @@ migrate:
 # Example: make bootstrap ARGS='-tenant-name "Pilot Co" -email admin@pilot.ma -name "Ada" -password "…"'
 bootstrap:
 	go run ./cmd/bootstrap $(ARGS)
+
+# First platform operator for ostoul-control (after migration 000106). No public signup.
+# Example: make bootstrap-platform-operator ARGS='-email ops@ostoul.com -name "Ops" -password "…"'
+bootstrap-platform-operator:
+	go run ./cmd/bootstrap-platform-operator $(ARGS)
 
 # Idempotent cutover helper (same deletes as migration 000040). Prefer `make migrate`.
 purge-dev-seed:

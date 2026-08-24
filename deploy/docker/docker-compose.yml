@@ -170,6 +170,8 @@ services:
       OSTOUL_OSRM_URL: ${OSTOUL_OSRM_URL:-}
       OSTOUL_OSRM_TIMEOUT: ${OSTOUL_OSRM_TIMEOUT:-2s}
       OSTOUL_OSRM_PROFILE: ${OSTOUL_OSRM_PROFILE:-driving}
+      OSTOUL_PLATFORM_ENABLED: ${OSTOUL_PLATFORM_ENABLED:-true}
+      OSTOUL_PLATFORM_CORS_ORIGINS: ${OSTOUL_PLATFORM_CORS_ORIGINS:-http://localhost:5174,http://127.0.0.1:5174}
     depends_on:
       postgres:
         condition: service_healthy
@@ -295,6 +297,17 @@ services:
         VITE_ALLOW_DEFAULT_MAP_TILES: ${VITE_ALLOW_DEFAULT_MAP_TILES:-true}
     ports:
       - "3000:80"
+    depends_on:
+      - api
+
+  control:
+    build:
+      context: ../../../ostoul-control
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE: ${VITE_CONTROL_API_BASE:-/api/v1}
+    ports:
+      - "5174:80"
     depends_on:
       - api
 
