@@ -6,7 +6,7 @@
 | **Owner** | platform |
 | **Created** | 2026-08-23 |
 | **Updated** | 2026-08-24 |
-| **Related** | [ADR-0016](../adr/0016-platform-operator-trust-boundary.md) · [enterprise-governance-depth.md](enterprise-governance-depth.md) · [billing-trials.md](billing-trials.md) · [deploy.md](../deploy.md) · [data-models/platform-operator.md](../data-models/platform-operator.md) · [ostoul-control README](../../ostoul-control/README.md) |
+| **Related** | [ADR-0016](../adr/0016-platform-operator-trust-boundary.md) · [enterprise-governance-depth.md](enterprise-governance-depth.md) · [billing-trials.md](billing-trials.md) · [deploy.md](../deploy.md) · [data-models/platform-operator.md](../data-models/platform-operator.md) · [ostoul-control README](../../ostoul-control/README.md) · [ostoul-control product-gaps](../../ostoul-control/docs/product-gaps.md) |
 
 ## Goal / problem statement
 
@@ -79,6 +79,8 @@ The Ostoul SaaS owner today cannot **onboard, inspect, manage, or monitor tenant
 | Operator auth | Platform JWT + MFA + CRUD (`/operators`) | — |
 | Platform health | Summary + degraded + ingestion | — |
 | Support access | Sessions + scoped GET proxies (`/support`) | — |
+
+**Control UI post-MVP gaps:** Client-side shipped vs deferred work (role nav, billing ops UI, audit export, etc.) lives in [ostoul-control/docs/product-gaps.md](../../ostoul-control/docs/product-gaps.md) — not duplicated here.
 
 ## API design
 
@@ -263,7 +265,7 @@ Table `platform_support_sessions`: operator, tenant, reason, expiry, optional te
 | Operators | 6 | Manage platform users |
 | Support sessions | 7 | Start/end sessions + scoped read proxies + active banner |
 
-Layout: [ostoul-control/docs/layout.md](../../ostoul-control/docs/layout.md).
+Layout: [ostoul-control/docs/layout.md](../../ostoul-control/docs/layout.md). Post-MVP UI gaps and roadmap: [ostoul-control/docs/product-gaps.md](../../ostoul-control/docs/product-gaps.md).
 
 ## Event changes
 
@@ -412,6 +414,24 @@ Execute in order. Each phase has a **Definition of Done** — do not start the n
 - [x] Tenant JWT cannot call `/platform/*`; platform JWT cannot call tenant fleet routes
 - [x] No silent tenant JWT impersonation — Phase 7 support sessions use scoped read proxies only
 - [x] ADR-0016 + this doc + OpenAPI + `api/implemented.md` updated on ship
+
+## Control UI — post-MVP (client)
+
+MVP **API + screen wiring** is complete (Phases 0–7). Remaining **operator UX and product** work is tracked in **[ostoul-control/docs/product-gaps.md](../../ostoul-control/docs/product-gaps.md)** (authoritative for Control-only scope).
+
+Summary (see that doc for detail, API dependencies, and priority):
+
+| Theme | Examples |
+|-------|----------|
+| **Permissions UX** | Role-aware sidebar; gate Provision / Operators / DLQ by Owner/Billing/Support/Ops matrix |
+| **Billing ops** | Stripe links, past_due triage, post–plan-change checklist (manual Stripe until Q2 stretch) |
+| **Support console** | Read-only session map, plate-first proxies, export snapshot — no tenant JWT |
+| **Audit / health** | Date range, CSV export, tenant name on entries; ingestion trends / Grafana links |
+| **Operator self-service** | Password, MFA re-enroll, `revoke-all` |
+| **Polish** | Session idle warning ([layout.md](../../ostoul-control/docs/layout.md)), toasts, full fr/ar, Playwright in CI |
+| **Engineering** | `@ostoul/web-core`, Sentry, UI tests |
+
+**Explicitly remain out of Control:** tenant JWT minting, fleet routes, entitlement overrides, auto-Stripe sync (MVP), Kafka lag product UI — see [Out of scope (MVP)](#out-of-scope-mvp) and [product-gaps.md §Explicitly out of scope](../../ostoul-control/docs/product-gaps.md#explicitly-out-of-scope-do-not-build-in-control).
 
 ## Open questions
 
@@ -769,12 +789,12 @@ Kafka lag: ops runbook (`deploy.md` §13.1) — not product UI in MVP.
 
 ### C7 — Support session (Phase 7)
 
-**Entry:** `/support` or tenant id on start form.
+**Entry:** `/support` — tenant **picker** (searchable directory; not raw id field).
 
-1. Operator enters `tenantId` (+ optional approval ref / TTL).
-2. **RiskConfirmModal**: reason + type tenant id + MFA step-up.
+1. Operator selects tenant (+ optional approval ref / TTL).
+2. **RiskConfirmModal**: reason + type **tenant name** to confirm + MFA step-up.
 3. `POST /platform/support/sessions` → shell **banner** appears.
 4. Detail `/support/{id}` loads scoped GET proxies (vehicles, devices, positions, alerts).
-5. End: RiskConfirmModal → `POST …/end` → banner clears; audits `platform.support.session.end`.
+5. End: RiskConfirmModal (confirm tenant name) → `POST …/end` → banner clears; audits `platform.support.session.end`.
 
 **Never:** mint `aud=ostoul` JWTs; call immobilize / exports / GDPR from control.

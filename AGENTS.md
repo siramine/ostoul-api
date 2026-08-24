@@ -12,6 +12,7 @@ Read **[docs/README.md](docs/README.md)** first. It explains which document is a
 | Launch blockers (Tier C) | [docs/go-live-feature-gaps.md](docs/go-live-feature-gaps.md) + [docs/go-live-plan.md](docs/go-live-plan.md) |
 | Feature behavior | [docs/features/](docs/features/) |
 | Entitlements | [docs/api/entitlement-matrix.md](docs/api/entitlement-matrix.md) |
+| Control UI gaps (ostoul-control client) | [ostoul-control/docs/product-gaps.md](../ostoul-control/docs/product-gaps.md) — API/feature spec: [docs/features/platform-control.md](docs/features/platform-control.md) |
 
 ## Rules
 

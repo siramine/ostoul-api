@@ -577,7 +577,7 @@ Enterprise tenants with `custom_roles` can manage least-privilege and audited em
 
 ### 13.0.1 Platform control (`ostoul-control`)
 
-SaaS-owner operator UI — **separate hostname** from fleet web (e.g. `control.example.com`). Spec: [features/platform-control.md](features/platform-control.md), ADR: [0016-platform-operator-trust-boundary.md](adr/0016-platform-operator-trust-boundary.md). Client deploy notes: [ostoul-control/docs/deploy.md](../../ostoul-control/docs/deploy.md).
+SaaS-owner operator UI — **separate hostname** from fleet web (e.g. `control.example.com`). Spec: [features/platform-control.md](features/platform-control.md), ADR: [0016-platform-operator-trust-boundary.md](adr/0016-platform-operator-trust-boundary.md). Client deploy notes: [ostoul-control/docs/deploy.md](../../ostoul-control/docs/deploy.md). Post-MVP UI gaps: [ostoul-control/docs/product-gaps.md](../../ostoul-control/docs/product-gaps.md).
 
 | Topic | Operator action |
 |-------|-----------------|
