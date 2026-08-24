@@ -317,7 +317,7 @@ paths:
       tags: [Platform]
       summary: List all tenants (directory read-model)
       description: |
-        Requires `platform.read`. Query params: `q`, `status`, `plan`,
+        Requires `platform.read`. Query params: `q`, `status`, `plan`, `billingAlert`,
         `sort` (`createdAt` | `name` | `lastActivity`), `page`, `pageSize`.
       parameters:
         - in: query
@@ -326,6 +326,12 @@ paths:
         - in: query
           name: status
           schema: { type: string }
+        - in: query
+          name: billingAlert
+          schema:
+            type: string
+            enum: [past_due, suspended, trial_ending]
+          description: Billing ops triage — past_due, suspended, or trialing with trial ending within 7 days
         - in: query
           name: plan
           schema: { type: string, enum: [starter, professional, enterprise] }
@@ -13033,6 +13039,9 @@ components:
         operatorEmail: { type: string }
         action: { type: string, example: platform.tenant.suspend }
         targetTenantId: { type: string }
+        targetTenantName:
+          type: string
+          description: Resolved from tenants.name when targetTenantId is set
         targetResource: { type: string }
         reason: { type: string }
         beforeData:
@@ -16140,6 +16149,15 @@ components:
             type: string
         provider:
           type: string
+        providerCustomerId:
+          type: string
+          description: Stripe customer id when provider is stripe
+        providerSubscriptionId:
+          type: string
+          description: Stripe subscription id when provider is stripe
+        stripeTestMode:
+          type: boolean
+          description: True when API Stripe secret is sk_test_ (dashboard link prefix)
         providerConfigured:
           type: boolean
         currentPeriodEnd:

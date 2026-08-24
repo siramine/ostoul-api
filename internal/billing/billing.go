@@ -66,6 +66,9 @@ type Subscription struct {
 	Status             string       `json:"status"`
 	Entitlements       []string     `json:"entitlements"`
 	Provider           string       `json:"provider,omitempty"`
+	ProviderCustomerID string       `json:"providerCustomerId,omitempty"`
+	ProviderSubscriptionID string   `json:"providerSubscriptionId,omitempty"`
+	StripeTestMode     bool         `json:"stripeTestMode,omitempty"`
 	ProviderConfigured bool         `json:"providerConfigured"`
 	CurrentPeriodEnd   string       `json:"currentPeriodEnd,omitempty"`
 	CancelAtPeriodEnd  bool         `json:"cancelAtPeriodEnd,omitempty"`
@@ -288,6 +291,11 @@ func SubscriptionStatusForInvoiceEvent(eventType string) (status string, ok bool
 	default:
 		return "", false
 	}
+}
+
+// StripeTestMode reports whether the Stripe secret key is test mode (sk_test_).
+func StripeTestMode(secretKey string) bool {
+	return strings.HasPrefix(strings.TrimSpace(secretKey), "sk_test_")
 }
 
 // PlanRequired returns a forbidden error with plan meta.

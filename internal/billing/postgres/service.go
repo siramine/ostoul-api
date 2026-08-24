@@ -74,15 +74,20 @@ func (s *Service) GetSubscription(ctx context.Context, tenantID string) (billing
 		status = "expired"
 	}
 	out := billing.Subscription{
-		TenantID:           tenantID,
-		Plan:               plan,
-		Status:             status,
-		Entitlements:       billing.PlanEntitlements(plan),
-		Provider:           provider,
-		ProviderConfigured: s.ProviderConfigured(),
-		CancelAtPeriodEnd:  cancelAt,
-		CheckoutAvailable:  s.ProviderConfigured() && s.anyPriceConfigured(),
-		PortalAvailable:    s.ProviderConfigured() && customerID != "",
+		TenantID:               tenantID,
+		Plan:                   plan,
+		Status:                 status,
+		Entitlements:           billing.PlanEntitlements(plan),
+		Provider:               provider,
+		ProviderCustomerID:     customerID,
+		ProviderSubscriptionID: subID,
+		ProviderConfigured:     s.ProviderConfigured(),
+		CancelAtPeriodEnd:      cancelAt,
+		CheckoutAvailable:      s.ProviderConfigured() && s.anyPriceConfigured(),
+		PortalAvailable:        s.ProviderConfigured() && customerID != "",
+	}
+	if s.ProviderConfigured() {
+		out.StripeTestMode = billing.StripeTestMode(s.Stripe.SecretKey)
 	}
 	if periodEnd != nil {
 		out.CurrentPeriodEnd = periodEnd.UTC().Format(time.RFC3339)

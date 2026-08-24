@@ -42,10 +42,11 @@ type TenantSummary struct {
 
 // ListTenantsFilter narrows the platform tenant directory.
 type ListTenantsFilter struct {
-	Query  string // q — name or id substring
-	Status string // subscriptions.status
-	Plan   string
-	Sort   string // createdAt | name | lastActivity (prefix - for desc)
+	Query        string // q — name or id substring
+	Status       string // subscriptions.status
+	Plan         string
+	BillingAlert string // past_due | suspended | trial_ending
+	Sort         string // createdAt | name | lastActivity (prefix - for desc)
 	paging.Params
 }
 

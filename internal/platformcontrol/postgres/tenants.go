@@ -84,10 +84,21 @@ func (r *TenantRepo) List(ctx context.Context, f platformcontrol.ListTenantsFilt
 		args = append(args, "%"+q+"%")
 		argN++
 	}
-	if status := strings.TrimSpace(strings.ToLower(f.Status)); status != "" {
+	if status := strings.TrimSpace(strings.ToLower(f.Status)); status != "" && strings.TrimSpace(strings.ToLower(f.BillingAlert)) == "" {
 		where = append(where, fmt.Sprintf("lower(COALESCE(sub.status, 'active')) = $%d", argN))
 		args = append(args, status)
 		argN++
+	}
+	switch strings.TrimSpace(strings.ToLower(f.BillingAlert)) {
+	case "past_due":
+		where = append(where, "lower(COALESCE(sub.status, 'active')) = 'past_due'")
+	case "suspended":
+		where = append(where, "lower(COALESCE(sub.status, 'active')) = 'suspended'")
+	case "trial_ending":
+		where = append(where, "lower(COALESCE(sub.status, 'active')) = 'trialing'")
+		where = append(where, "sub.trial_ends_at IS NOT NULL")
+		where = append(where, "sub.trial_ends_at > now()")
+		where = append(where, "sub.trial_ends_at <= now() + interval '7 days'")
 	}
 	if plan := strings.TrimSpace(strings.ToLower(f.Plan)); plan != "" {
 		plan = billing.NormalizePlan(plan)

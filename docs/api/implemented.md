@@ -560,11 +560,11 @@ Gated by `OSTOUL_PLATFORM_ENABLED=true`. Platform JWT `aud=ostoul_platform` (no 
 | POST | `/platform/auth/logout` | implemented | Denylist JWT `jti` + revoke operator refresh tokens |
 | POST | `/platform/auth/revoke-all` | implemented | Revoke all refresh for caller (`platform.operators` for others — self always) |
 | GET | `/platform/auth/me` | implemented | Requires MFA-verified platform JWT |
-| GET | `/platform/tenants` | implemented | Directory: `q`, `status`, `plan`, `sort` (`createdAt`\|`name`\|`lastActivity`), page/pageSize; counts + lastActivityAt + quotaUtilization |
+| GET | `/platform/tenants` | implemented | Directory: `q`, `status`, `plan`, `billingAlert` (`past_due`\|`suspended`\|`trial_ending`), `sort` (`createdAt`\|`name`\|`lastActivity`), page/pageSize; counts + lastActivityAt + quotaUtilization |
 | POST | `/platform/tenants` | implemented | Provision via `bootstrap.CreateTenantAdmin` (locale/tz/country/currency/trial + invite-only); reason + MFA step-up; audit `platform.tenant.create` |
 | GET | `/platform/tenants/{tenantId}` | implemented | Detail read-model (includes `internalNotes`) |
 | PATCH | `/platform/tenants/{tenantId}` | implemented | Metadata patch (name, locale, timezone, country, currency, internalNotes); audit `platform.tenant.update` (medium risk — no MFA step-up) |
-| GET | `/platform/tenants/{tenantId}/subscription` | implemented | Wraps `billing.GetSubscription` (read-only entitlements) |
+| GET | `/platform/tenants/{tenantId}/subscription` | implemented | Wraps `billing.GetSubscription` (read-only entitlements; includes `providerCustomerId`, `providerSubscriptionId`, `stripeTestMode` when Stripe configured) |
 | PATCH | `/platform/tenants/{tenantId}/subscription` | implemented | Wraps `billing.SetPlan` (plan only, keeps status); reason + MFA step-up; audit `platform.tenant.subscription.update` |
 | POST | `/platform/tenants/{tenantId}/suspend` | implemented | `subscriptions.status=suspended`; reason + MFA step-up; audit before/after `platform.tenant.suspend` |
 | POST | `/platform/tenants/{tenantId}/reactivate` | implemented | `subscriptions.status=active`; reason + MFA step-up; audit `platform.tenant.reactivate` |
@@ -580,7 +580,7 @@ Gated by `OSTOUL_PLATFORM_ENABLED=true`. Platform JWT `aud=ostoul_platform` (no 
 | GET | `/platform/dlq` | implemented | Cross-tenant DLQ list (`DLQStore.List("", …)`); `platform.ops` |
 | POST | `/platform/dlq/{id}/replay` | implemented | Cross-tenant replay; reason + MFA step-up; audit `platform.dlq.replay` |
 | POST | `/platform/dlq/{id}/discard` | implemented | Cross-tenant discard; reason + MFA step-up; audit `platform.dlq.discard` |
-| GET | `/platform/audit` | implemented | Platform `platform_audit_entries`; filters `action`, `operatorId`, `targetTenantId`, `from`, `to`, page/pageSize; `platform.audit` |
+| GET | `/platform/audit` | implemented | Platform `platform_audit_entries`; filters `action`, `operatorId`, `targetTenantId`, `from`, `to`, page/pageSize; list includes `targetTenantName`; `platform.audit` |
 | GET | `/platform/audit/{id}` | implemented | Single platform audit entry; `platform.audit` |
 | GET | `/platform/operators` | implemented | Operator directory (`q`, `status`, page); `platform.operators` (Owner) |
 | POST | `/platform/operators` | implemented | Create operator; reason + MFA step-up; audit `platform.operator.create` |
@@ -592,8 +592,8 @@ Gated by `OSTOUL_PLATFORM_ENABLED=true`. Platform JWT `aud=ostoul_platform` (no 
 | GET | `/platform/support/sessions/{id}` | implemented | Session detail |
 | POST | `/platform/support/sessions/{id}/end` | implemented | End session; reason + MFA step-up; audit `platform.support.session.end` |
 | GET | `/platform/support/sessions/{id}/vehicles` | implemented | Scoped read proxy (active own session) |
-| GET | `/platform/support/sessions/{id}/devices` | implemented | Scoped read proxy |
-| GET | `/platform/support/sessions/{id}/positions` | implemented | Latest positions proxy |
+| GET | `/platform/support/sessions/{id}/devices` | implemented | Scoped read proxy; includes `plate` when device has `vehicleId` |
+| GET | `/platform/support/sessions/{id}/positions` | implemented | Latest positions proxy; includes `plate` when `vehicleId` set |
 | GET | `/platform/support/sessions/{id}/alerts` | implemented | Alerts proxy (`?status=`) |
 
 Tenant JWT / API keys / SCIM tokens are rejected on `/platform/*`; platform JWT is rejected on tenant fleet routes (CI: `platform_auth_boundary_test.go`, `platform_phase6_test.go`, `platform_phase7_test.go`). Optional `OSTOUL_PLATFORM_IP_ALLOWLIST` + `OSTOUL_PLATFORM_CORS_ORIGINS` (Origin + `X-Ostoul-App` when CORS set) + login rate limit (5/min). Suspended tenants are blocked on fleet APIs via existing `subscription_inactive` gate. Support access = time-limited sessions + scoped GET proxies only — **no** silent tenant JWT minting, immobilize, exports, or GDPR under `/platform/support/*`.

@@ -265,3 +265,15 @@ func TestSubscriptionStatusForInvoiceEvent(t *testing.T) {
 		t.Fatal("unknown event should not map")
 	}
 }
+
+func TestStripeTestMode(t *testing.T) {
+	if !billing.StripeTestMode("sk_test_abc") {
+		t.Fatal("sk_test_ prefix should be test mode")
+	}
+	if billing.StripeTestMode("sk_live_abc") {
+		t.Fatal("sk_live_ prefix should not be test mode")
+	}
+	if billing.StripeTestMode("") {
+		t.Fatal("empty key should not be test mode")
+	}
+}

@@ -1,13 +1,17 @@
 package v1
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
 	"github.com/ostoul/ostoul-api/internal/alerts"
+	"github.com/ostoul/ostoul-api/internal/devices"
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
 	"github.com/ostoul/ostoul-api/internal/platformcontrol"
+	"github.com/ostoul/ostoul-api/internal/telemetry"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
+	"github.com/ostoul/ostoul-api/pkg/paging"
 )
 
 func (h *Handler) registerPlatformSupportRoutes() {
@@ -244,6 +248,57 @@ func (h *Handler) requireOwnActiveSupportSession(r *http.Request) (platformcontr
 	return h.deps.PlatformSupportSessions.RequireActive(r.Context(), id, p.OperatorID)
 }
 
+// supportPositionOut adds plate enrichment for support proxy rows.
+type supportPositionOut struct {
+	telemetry.Position
+	Plate string `json:"plate,omitempty"`
+}
+
+// supportDeviceOut adds plate enrichment for support proxy rows.
+type supportDeviceOut struct {
+	devices.Device
+	Plate string `json:"plate,omitempty"`
+}
+
+func (h *Handler) supportVehiclePlates(ctx context.Context, tenantID string) map[string]string {
+	plates := map[string]string{}
+	if h.deps.Vehicles == nil {
+		return plates
+	}
+	res, err := h.deps.Vehicles.List(ctx, tenantID, paging.Params{Page: 1, PageSize: 5000}.Normalize())
+	if err != nil {
+		return plates
+	}
+	for _, v := range res.Items {
+		if v.ID != "" && strings.TrimSpace(v.Plate) != "" {
+			plates[v.ID] = v.Plate
+		}
+	}
+	return plates
+}
+
+func enrichSupportPositions(items []telemetry.Position, plates map[string]string) []supportPositionOut {
+	out := make([]supportPositionOut, 0, len(items))
+	for _, p := range items {
+		out = append(out, supportPositionOut{
+			Position: p,
+			Plate:    plates[p.VehicleID],
+		})
+	}
+	return out
+}
+
+func enrichSupportDevices(items []devices.Device, plates map[string]string) []supportDeviceOut {
+	out := make([]supportDeviceOut, 0, len(items))
+	for _, d := range items {
+		out = append(out, supportDeviceOut{
+			Device: d,
+			Plate:  plates[d.VehicleID],
+		})
+	}
+	return out
+}
+
 func (h *Handler) platformSupportProxyVehicles(w http.ResponseWriter, r *http.Request) {
 	s, err := h.requireOwnActiveSupportSession(r)
 	if err != nil {
@@ -277,7 +332,9 @@ func (h *Handler) platformSupportProxyDevices(w http.ResponseWriter, r *http.Req
 		httpx.WriteError(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "total": len(items)})
+	plates := h.supportVehiclePlates(r.Context(), s.TenantID)
+	enriched := enrichSupportDevices(items, plates)
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": enriched, "total": len(enriched)})
 }
 
 func (h *Handler) platformSupportProxyPositions(w http.ResponseWriter, r *http.Request) {
@@ -296,7 +353,9 @@ func (h *Handler) platformSupportProxyPositions(w http.ResponseWriter, r *http.R
 		httpx.WriteError(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "total": len(items)})
+	plates := h.supportVehiclePlates(r.Context(), s.TenantID)
+	enriched := enrichSupportPositions(items, plates)
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": enriched, "total": len(enriched)})
 }
 
 func (h *Handler) platformSupportProxyAlerts(w http.ResponseWriter, r *http.Request) {

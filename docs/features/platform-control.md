@@ -117,7 +117,7 @@ All paths prefixed `/api/v1/platform`. Pagination: `page`, `pageSize`. Errors: e
 | POST | `/platform/tenants/{tenantId}/reactivate` | `platform.billing` | `platform.tenant.reactivate` | Implemented |
 | POST | `/platform/tenants/{tenantId}/admins/{userId}/resend-invite` | `platform.write` | `platform.tenant.invite.resend` | Implemented |
 
-**Directory query params:** `q`, `status`, `plan`, `sort` (`createdAt` \| `name` \| `lastActivity`), `page`, `pageSize`.
+**Directory query params:** `q`, `status`, `plan`, `billingAlert` (`past_due` \| `suspended` \| `trial_ending` — trialing with trial ending within 7 days), `sort` (`createdAt` \| `name` \| `lastActivity`), `page`, `pageSize`.
 
 **`PlatformTenantSummary`:** id, name, plan, status (from `subscriptions.status`), createdAt, countryCode, timezone, defaultLocale, counts (vehicles, devices, users, onlineDevices, offlineDevices), lastActivityAt (derived), quotaUtilization (vehicles/devices/seats vs `PlanLimits`).
 
@@ -138,6 +138,8 @@ All paths prefixed `/api/v1/platform`. Pagination: `page`, `pageSize`. Errors: e
 |--------|------|------------|---------|
 | GET | `/platform/audit` | `platform.audit` | Implemented |
 | GET | `/platform/audit/{id}` | `platform.audit` | Implemented |
+
+**Platform audit query params:** `action` (substring), `operatorId`, `targetTenantId`, `from` / `to` (ISO8601 / RFC3339, filter on `occurredAt`), `page`, `pageSize`. List responses include `targetTenantName` when `targetTenantId` is set (joined from `tenants.name`).
 | GET | `/platform/operators` | `platform.operators` | Implemented |
 | POST | `/platform/operators` | `platform.operators` | Implemented |
 | PATCH | `/platform/operators/{id}` | `platform.operators` | Implemented |
@@ -153,8 +155,8 @@ All paths prefixed `/api/v1/platform`. Pagination: `page`, `pageSize`. Errors: e
 | GET | `/platform/support/sessions/{id}` | `platform.support` | — | |
 | POST | `/platform/support/sessions/{id}/end` | `platform.support` | `platform.support.session.end` | Reason + MFA step-up |
 | GET | `/platform/support/sessions/{id}/vehicles` | `platform.support` | — | Active own-session proxy |
-| GET | `/platform/support/sessions/{id}/devices` | `platform.support` | — | Active own-session proxy |
-| GET | `/platform/support/sessions/{id}/positions` | `platform.support` | — | Latest positions proxy |
+| GET | `/platform/support/sessions/{id}/devices` | `platform.support` | — | Active own-session proxy; `plate` enriched from vehicles |
+| GET | `/platform/support/sessions/{id}/positions` | `platform.support` | — | Latest positions proxy; `plate` enriched from vehicles |
 | GET | `/platform/support/sessions/{id}/alerts` | `platform.support` | — | Alerts proxy |
 
 **Hard exclusions:** no immobilize, exports, GDPR, or tenant JWT minting under `/platform/support/*`.
@@ -424,11 +426,11 @@ Summary (see that doc for detail, API dependencies, and priority):
 | Theme | Examples |
 |-------|----------|
 | **Permissions UX** | Role-aware sidebar; gate Provision / Operators / DLQ by Owner/Billing/Support/Ops matrix |
-| **Billing ops** | Stripe links, past_due triage, post–plan-change checklist (manual Stripe until Q2 stretch) |
-| **Support console** | Read-only session map, plate-first proxies, export snapshot — no tenant JWT |
-| **Audit / health** | Date range, CSV export, tenant name on entries; ingestion trends / Grafana links |
+| **Billing ops** | ~~Stripe links, past_due triage, post–plan-change checklist~~ — auto-Stripe sync still deferred ([Q2](../../ostoul-api/docs/features/platform-control.md#open-questions)) |
+| **Support console** | ~~Read-only session map, plate-first proxies, export snapshot~~ — no tenant JWT |
+| **Audit / health** | ~~Date range, CSV export, tenant name on entries~~; ingestion trends / Grafana links |
 | **Operator self-service** | Password, MFA re-enroll, `revoke-all` |
-| **Polish** | Session idle warning ([layout.md](../../ostoul-control/docs/layout.md)), toasts, full fr/ar, Playwright in CI |
+| **Polish** | ~~Session idle warning~~, ~~toasts~~, ~~full fr/ar~~, ~~Playwright in CI~~ — see [product-gaps](../../ostoul-control/docs/product-gaps.md) |
 | **Engineering** | `@ostoul/web-core`, Sentry, UI tests |
 
 **Explicitly remain out of Control:** tenant JWT minting, fleet routes, entitlement overrides, auto-Stripe sync (MVP), Kafka lag product UI — see [Out of scope (MVP)](#out-of-scope-mvp) and [product-gaps.md §Explicitly out of scope](../../ostoul-control/docs/product-gaps.md#explicitly-out-of-scope-do-not-build-in-control).
@@ -609,6 +611,7 @@ WHERE t.id = $1
   "operatorEmail": "ops@ostoul.com",
   "action": "platform.tenant.suspend",
   "targetTenantId": "org_acme",
+  "targetTenantName": "Acme Logistics",
   "targetResource": "subscription",
   "reason": "Non-payment — invoice #4521",
   "beforeData": { "status": "past_due" },

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -45,7 +46,19 @@ func (m *phase6MemAudit) List(_ context.Context, f platformcontrol.PlatformAudit
 	defer m.mu.Unlock()
 	items := make([]platformcontrol.AuditEntry, 0, len(m.byID))
 	for _, e := range m.byID {
-		if f.Action != "" && e.Action != f.Action {
+		if f.Action != "" && !strings.Contains(strings.ToLower(e.Action), strings.ToLower(f.Action)) {
+			continue
+		}
+		if f.OperatorID != "" && e.OperatorID != f.OperatorID {
+			continue
+		}
+		if f.TargetTenantID != "" && e.TargetTenantID != f.TargetTenantID {
+			continue
+		}
+		if f.From != nil && !f.From.IsZero() && e.OccurredAt.Before(f.From.UTC()) {
+			continue
+		}
+		if f.To != nil && !f.To.IsZero() && e.OccurredAt.After(f.To.UTC()) {
 			continue
 		}
 		items = append(items, e)
@@ -225,6 +238,46 @@ func TestPlatformListAuditRBAC(t *testing.T) {
 	h.ServeHTTP(rec3, req3)
 	if rec3.Code != http.StatusForbidden {
 		t.Fatalf("no roles audit: want 403 got %d", rec3.Code)
+	}
+}
+
+func TestPlatformListAuditDateRangeFilter(t *testing.T) {
+	now := time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC)
+	audit := &phase6MemAudit{byID: map[string]platformcontrol.AuditEntry{
+		"pa_old": {
+			ID: "pa_old", Action: "platform.tenant.suspend", OperatorEmail: "ops@ostoul.com",
+			OccurredAt: now.Add(-72 * time.Hour),
+		},
+		"pa_mid": {
+			ID: "pa_mid", Action: "platform.tenant.create", OperatorEmail: "ops@ostoul.com",
+			OccurredAt: now.Add(-24 * time.Hour),
+		},
+		"pa_new": {
+			ID: "pa_new", Action: "platform.tenant.reactivate", OperatorEmail: "ops@ostoul.com",
+			OccurredAt: now,
+		},
+	}}
+	h, jwt, owner := phase6Handler(t, audit, &phase6MemOps{}, v1.Dependencies{})
+	access, _ := jwt.Sign(owner)
+
+	from := now.Add(-48 * time.Hour).Format(time.RFC3339)
+	to := now.Add(-1 * time.Hour).Format(time.RFC3339)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/platform/audit?from="+from+"&to="+to, nil)
+	req.Header.Set("Authorization", "Bearer "+access.AccessToken)
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("audit date range: %d %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Items []platformcontrol.AuditEntry `json:"items"`
+		Total int                          `json:"total"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Total != 1 || len(body.Items) != 1 || body.Items[0].ID != "pa_mid" {
+		t.Fatalf("want pa_mid only, got total=%d items=%v", body.Total, body.Items)
 	}
 }
 

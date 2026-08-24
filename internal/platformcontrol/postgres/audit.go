@@ -73,33 +73,35 @@ func (r *AuditRepo) List(ctx context.Context, f platformcontrol.PlatformAuditLis
 		argn++
 	}
 	if a := strings.TrimSpace(f.Action); a != "" {
-		add("action ILIKE '%%' || $%d || '%%'", a)
+		add("a.action ILIKE '%%' || $%d || '%%'", a)
 	}
 	if id := strings.TrimSpace(f.OperatorID); id != "" {
-		add("operator_id = $%d", id)
+		add("a.operator_id = $%d", id)
 	}
 	if tid := strings.TrimSpace(f.TargetTenantID); tid != "" {
-		add("target_tenant_id = $%d", tid)
+		add("a.target_tenant_id = $%d", tid)
 	}
 	if f.From != nil && !f.From.IsZero() {
-		add("occurred_at >= $%d", f.From.UTC())
+		add("a.occurred_at >= $%d", f.From.UTC())
 	}
 	if f.To != nil && !f.To.IsZero() {
-		add("occurred_at <= $%d", f.To.UTC())
+		add("a.occurred_at <= $%d", f.To.UTC())
 	}
 	w := strings.Join(where, " AND ")
 
 	var total int
-	if err := r.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM platform_audit_entries WHERE `+w, args...).Scan(&total); err != nil {
+	if err := r.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM platform_audit_entries a WHERE `+w, args...).Scan(&total); err != nil {
 		return paging.Result[platformcontrol.AuditEntry]{}, err
 	}
 
 	q := fmt.Sprintf(`
-		SELECT id, operator_id, operator_email, action, target_tenant_id, target_resource,
-		       reason, before_data, after_data, ip, user_agent, request_id, occurred_at
-		FROM platform_audit_entries
+		SELECT a.id, a.operator_id, a.operator_email, a.action, a.target_tenant_id,
+		       COALESCE(t.name, ''), a.target_resource,
+		       a.reason, a.before_data, a.after_data, a.ip, a.user_agent, a.request_id, a.occurred_at
+		FROM platform_audit_entries a
+		LEFT JOIN tenants t ON t.id = a.target_tenant_id
 		WHERE %s
-		ORDER BY occurred_at DESC, id DESC
+		ORDER BY a.occurred_at DESC, a.id DESC
 		LIMIT $%d OFFSET $%d`, w, argn, argn+1)
 	args = append(args, f.PageSize, f.Offset())
 	rows, err := r.Pool.Query(ctx, q, args...)
@@ -110,7 +112,7 @@ func (r *AuditRepo) List(ctx context.Context, f platformcontrol.PlatformAuditLis
 
 	items := make([]platformcontrol.AuditEntry, 0, f.PageSize)
 	for rows.Next() {
-		e, err := scanAuditEntry(rows)
+		e, err := scanAuditEntryWithTenant(rows)
 		if err != nil {
 			return paging.Result[platformcontrol.AuditEntry]{}, err
 		}
@@ -128,10 +130,13 @@ func (r *AuditRepo) Get(ctx context.Context, id string) (platformcontrol.AuditEn
 		return platformcontrol.AuditEntry{}, apperr.NotFound("platform audit entry")
 	}
 	row := r.Pool.QueryRow(ctx, `
-		SELECT id, operator_id, operator_email, action, target_tenant_id, target_resource,
-		       reason, before_data, after_data, ip, user_agent, request_id, occurred_at
-		FROM platform_audit_entries WHERE id=$1`, id)
-	e, err := scanAuditEntry(row)
+		SELECT a.id, a.operator_id, a.operator_email, a.action, a.target_tenant_id,
+		       COALESCE(t.name, ''), a.target_resource,
+		       a.reason, a.before_data, a.after_data, a.ip, a.user_agent, a.request_id, a.occurred_at
+		FROM platform_audit_entries a
+		LEFT JOIN tenants t ON t.id = a.target_tenant_id
+		WHERE a.id=$1`, id)
+	e, err := scanAuditEntryWithTenant(row)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return platformcontrol.AuditEntry{}, apperr.NotFound("platform audit entry")
@@ -145,11 +150,11 @@ type auditScanner interface {
 	Scan(dest ...any) error
 }
 
-func scanAuditEntry(row auditScanner) (platformcontrol.AuditEntry, error) {
+func scanAuditEntryWithTenant(row auditScanner) (platformcontrol.AuditEntry, error) {
 	var e platformcontrol.AuditEntry
 	var beforeRaw, afterRaw []byte
 	err := row.Scan(
-		&e.ID, &e.OperatorID, &e.OperatorEmail, &e.Action, &e.TargetTenantID, &e.TargetResource,
+		&e.ID, &e.OperatorID, &e.OperatorEmail, &e.Action, &e.TargetTenantID, &e.TargetTenantName, &e.TargetResource,
 		&e.Reason, &beforeRaw, &afterRaw, &e.IP, &e.UserAgent, &e.RequestID, &e.OccurredAt,
 	)
 	if err != nil {

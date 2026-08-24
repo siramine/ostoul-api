@@ -73,8 +73,9 @@ type AuditEntry struct {
 	OperatorID     string         `json:"operatorId"`
 	OperatorEmail  string         `json:"operatorEmail"`
 	Action         string         `json:"action"`
-	TargetTenantID string         `json:"targetTenantId,omitempty"`
-	TargetResource string         `json:"targetResource,omitempty"`
+	TargetTenantID   string         `json:"targetTenantId,omitempty"`
+	TargetTenantName string         `json:"targetTenantName,omitempty"`
+	TargetResource   string         `json:"targetResource,omitempty"`
 	Reason         string         `json:"reason,omitempty"`
 	BeforeData     map[string]any `json:"beforeData,omitempty"`
 	AfterData      map[string]any `json:"afterData,omitempty"`

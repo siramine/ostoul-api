@@ -182,11 +182,12 @@ func (h *Handler) platformListTenants(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	f := platformcontrol.ListTenantsFilter{
-		Query:  q.Get("q"),
-		Status: q.Get("status"),
-		Plan:   q.Get("plan"),
-		Sort:   q.Get("sort"),
-		Params: platformPaging(r),
+		Query:        q.Get("q"),
+		Status:       q.Get("status"),
+		Plan:         q.Get("plan"),
+		BillingAlert: q.Get("billingAlert"),
+		Sort:         q.Get("sort"),
+		Params:       platformPaging(r),
 	}
 	res, err := h.deps.PlatformTenants.List(r.Context(), f)
 	if err != nil {
