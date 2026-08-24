@@ -38,13 +38,15 @@ type MFASetupResult struct {
 
 // AppService is the platform operator auth boundary.
 type AppService struct {
-	Operators         OperatorStore
-	JWT               *JWTManager
-	Denylist          TokenDenylist
-	Refresh           RefreshStore
-	Secrets           SecretBox
+	Operators OperatorStore
+	JWT       *JWTManager
+	Denylist  TokenDenylist
+	Refresh   RefreshStore
+	Secrets   SecretBox
 	RequireSecretsKey bool
 	RefreshTTL        time.Duration
+	// DevLoginWithoutMFA skips MFA enroll/challenge for pop_dev_admin (OSTOUL_ENV=development only).
+	DevLoginWithoutMFA bool
 }
 
 func (s *AppService) Login(ctx context.Context, email, password string) (LoginResult, error) {
@@ -81,6 +83,9 @@ func (s *AppService) Login(ctx context.Context, email, password string) (LoginRe
 			Email:                   op.Email,
 			Name:                    op.Name,
 		}, nil
+	}
+	if s.DevLoginWithoutMFA && platformcontrol.IsDevPlatformOperator(op.ID) {
+		return s.loginDirect(ctx, p)
 	}
 	if op.MFAEnabled {
 		mfaTok, exp, err := s.JWT.SignMFA(p, TokenUseMFAChallenge)
@@ -197,6 +202,20 @@ func (s *AppService) CompleteEnrollment(ctx context.Context, mfaToken, code stri
 	}
 	p.MFAVerified = true
 	return s.issueSession(ctx, p)
+}
+
+func (s *AppService) loginDirect(ctx context.Context, p platformcontrol.Principal) (LoginResult, error) {
+	tok, pr, err := s.issueSession(ctx, p)
+	if err != nil {
+		return LoginResult{}, err
+	}
+	return LoginResult{
+		TokenPair:  tok,
+		Principal:  pr,
+		OperatorID: pr.OperatorID,
+		Email:      pr.Email,
+		Name:       pr.Name,
+	}, nil
 }
 
 func (s *AppService) issueSession(ctx context.Context, p platformcontrol.Principal) (platformcontrol.TokenPair, platformcontrol.Principal, error) {

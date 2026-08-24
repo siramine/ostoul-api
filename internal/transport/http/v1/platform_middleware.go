@@ -1,7 +1,6 @@
 package v1
 
 import (
-	"net"
 	"net/http"
 	"strings"
 
@@ -84,33 +83,12 @@ func (h *Handler) allowPlatformIP(w http.ResponseWriter, r *http.Request) bool {
 	if len(list) == 0 {
 		return true
 	}
-	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
-	if err != nil {
-		host = strings.TrimSpace(r.RemoteAddr)
-	}
-	ip := net.ParseIP(host)
-	if ip == nil {
+	ip := platformcontrol.ParseClientIP(r.Header.Get("X-Forwarded-For"), r.RemoteAddr)
+	if ip == nil || !platformcontrol.IPPermitted(ip, list) {
 		httpx.WriteError(w, apperr.Forbidden(""))
 		return false
 	}
-	for _, cidr := range list {
-		cidr = strings.TrimSpace(cidr)
-		if cidr == "" {
-			continue
-		}
-		if strings.Contains(cidr, "/") {
-			_, network, err := net.ParseCIDR(cidr)
-			if err == nil && network.Contains(ip) {
-				return true
-			}
-			continue
-		}
-		if ip.Equal(net.ParseIP(cidr)) {
-			return true
-		}
-	}
-	httpx.WriteError(w, apperr.Forbidden(""))
-	return false
+	return true
 }
 
 func (h *Handler) allowPlatformOrigin(w http.ResponseWriter, r *http.Request) bool {

@@ -561,7 +561,7 @@ Gated by `OSTOUL_PLATFORM_ENABLED=true`. Platform JWT `aud=ostoul_platform` (no 
 | POST | `/platform/auth/revoke-all` | implemented | Revoke all refresh for caller (any authenticated operator) |
 | POST | `/platform/auth/change-password` | implemented | Self-service `{ currentPassword, newPassword }` with MFA-verified JWT; forced reset uses `{ passwordChangeToken, currentPassword, newPassword }` from login |
 | POST | `/platform/auth/mfa/reset` | implemented | Re-enroll: verify TOTP → `{ mfaToken }` for setup/verify flow |
-| GET | `/platform/auth/me` | implemented | Requires MFA-verified platform JWT |
+| GET | `/platform/auth/me` | implemented | Requires MFA-verified platform JWT; includes `session.clientIp` + `session.ipAllowlist` readout when `OSTOUL_PLATFORM_IP_ALLOWLIST` is set |
 | GET | `/platform/tenants` | implemented | Directory: `q`, `status`, `plan`, `billingAlert` (`past_due`\|`suspended`\|`trial_ending`), `sort` (`createdAt`\|`name`\|`lastActivity`), page/pageSize; counts + lastActivityAt + quotaUtilization |
 | POST | `/platform/tenants` | implemented | Provision via `bootstrap.CreateTenantAdmin` (locale/tz/country/currency/trial + invite-only); reason + MFA step-up; audit `platform.tenant.create` |
 | GET | `/platform/tenants/{tenantId}` | implemented | Detail read-model (includes `internalNotes`) |

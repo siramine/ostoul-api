@@ -10,6 +10,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/platform/config"
 	"github.com/ostoul/ostoul-api/internal/platform/db"
 	"github.com/ostoul/ostoul-api/internal/platform/logx"
+	"github.com/ostoul/ostoul-api/internal/platformcontrol"
 	"github.com/ostoul/ostoul-api/internal/simfixture"
 )
 
@@ -43,5 +44,8 @@ func main() {
 	} else {
 		log.Info("traccar sync skipped (no API token) — run with Traccar credentials before simulate/simday")
 	}
-	log.Info("seed complete — run make simday for full ops, or make simulate for telemetry only")
+	log.Info("seed complete",
+		"controlLogin", platformcontrol.DevPlatformOperatorEmail+"/"+platformcontrol.DevPlatformOperatorPassword,
+		"fleetLogin", "dispatcher@atlas-transport.ma/password",
+	)
 }

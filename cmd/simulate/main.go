@@ -64,5 +64,15 @@ func main() {
 		log.Error("no seed devices — run make seed or make simday first")
 		os.Exit(1)
 	}
+	unmapped := 0
+	for _, d := range eng.Devices() {
+		if d.TraccarDeviceID == "" {
+			unmapped++
+		}
+	}
+	if unmapped > 0 {
+		log.Error("devices missing traccar mapping — set OSTOUL_TRACCAR_API_TOKEN and run make seed", "unmapped", unmapped)
+		os.Exit(1)
+	}
 	eng.Run(ctx)
 }

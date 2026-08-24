@@ -380,6 +380,8 @@ paths:
                     type: array
                     items: { type: string }
                   mfaEnabled: { type: boolean }
+                  session:
+                    $ref: '#/components/schemas/PlatformOperatorSession'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -13067,6 +13069,28 @@ components:
           items: { type: string }
           example: [PlatformOwner]
         mfaVerified: { type: boolean }
+
+    PlatformOperatorSession:
+      type: object
+      required: [clientIp, ipAllowlist]
+      properties:
+        clientIp:
+          type: string
+          description: Observed client IP (X-Forwarded-For first hop or RemoteAddr).
+        ipAllowlist:
+          type: object
+          required: [configured, permitted, ranges]
+          properties:
+            configured:
+              type: boolean
+              description: True when OSTOUL_PLATFORM_IP_ALLOWLIST is non-empty.
+            permitted:
+              type: boolean
+              description: Whether clientIp matches an allowlisted CIDR/IP (always true when not configured).
+            ranges:
+              type: array
+              items: { type: string }
+              description: Configured allowlist entries (CIDR or IP).
 
     PlatformOperatorAccount:
       type: object

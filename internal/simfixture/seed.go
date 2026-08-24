@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/ostoul/ostoul-api/internal/bootstrap"
+	"github.com/ostoul/ostoul-api/internal/platformcontrol"
 )
 
 const (
@@ -25,6 +26,9 @@ func SeedWorld(ctx context.Context, tx pgx.Tx) error {
 
 	if err := bootstrap.EnsureDevSeedLogins(ctx, tx); err != nil {
 		return fmt.Errorf("dev seed logins: %w", err)
+	}
+	if err := platformcontrol.EnsureDevPlatformOperator(ctx, tx); err != nil {
+		return fmt.Errorf("dev platform operator: %w", err)
 	}
 
 	must := func(sql string, args ...any) error {

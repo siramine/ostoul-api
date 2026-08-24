@@ -132,7 +132,8 @@ purge-dev-seed:
 
 # Insert demo fleets/vehicles/devices/drivers + related data (default 50 vehicles).
 # Requires Postgres (compose or local) and migrations applied. Idempotent for seed_* rows.
-# Recreates atlas demo logins (dispatcher/admin/viewer/driver) after migration 000040 purge.
+# Recreates atlas demo logins (dispatcher/admin/viewer/driver) and ostoul-control dev operator
+# (admin@ostoul.dev / password, no MFA when OSTOUL_ENV=development) after migration 000040 purge.
 # Local/dev only — do not run in production.
 seed:
 	go run ./cmd/seed

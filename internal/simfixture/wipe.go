@@ -11,6 +11,11 @@ import (
 // Safe for local/dev only — does not DROP DATABASE.
 func Wipe(ctx context.Context, tx pgx.Tx) error {
 	queries := []string{
+		// Local dev platform operator (ostoul-control) — not production bootstrap operators.
+		`DELETE FROM platform_support_sessions WHERE operator_id = 'pop_dev_admin'`,
+		`DELETE FROM platform_refresh_tokens WHERE operator_id = 'pop_dev_admin'`,
+		`DELETE FROM platform_audit_entries WHERE operator_id = 'pop_dev_admin'`,
+		`DELETE FROM platform_operators WHERE id = 'pop_dev_admin'`,
 		// O13 verticals first (FK-safe).
 		`DELETE FROM waste_stop_events WHERE tenant_id = 'org_atlas' OR id LIKE 'seed_%' OR run_id LIKE 'seed_%'`,
 		`DELETE FROM waste_misses WHERE tenant_id = 'org_atlas' OR id LIKE 'seed_%' OR run_id LIKE 'seed_%'`,

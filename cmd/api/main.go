@@ -355,13 +355,14 @@ func main() {
 			platformDenylist := &platformpg.DenylistRepo{Pool: pool}
 			platformJWT.Denylist = platformDenylist
 			platformAuthSvc = &platformauth.AppService{
-				Operators:         &platformpg.OperatorRepo{Pool: pool},
-				JWT:               platformJWT,
-				Denylist:          platformDenylist,
-				Refresh:           &platformpg.RefreshRepo{Pool: pool},
-				RefreshTTL:        cfg.PlatformRefreshTTL,
-				Secrets:           catalogSecrets,
-				RequireSecretsKey: cfg.Env == "production",
+				Operators:            &platformpg.OperatorRepo{Pool: pool},
+				JWT:                  platformJWT,
+				Denylist:             platformDenylist,
+				Refresh:              &platformpg.RefreshRepo{Pool: pool},
+				RefreshTTL:           cfg.PlatformRefreshTTL,
+				Secrets:              catalogSecrets,
+				RequireSecretsKey:    cfg.Env == "production",
+				DevLoginWithoutMFA:   cfg.Env == "development",
 			}
 			platformAuditor = &platformpg.AuditRepo{Pool: pool}
 			platformTenants = &platformpg.TenantRepo{Pool: pool}

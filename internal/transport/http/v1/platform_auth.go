@@ -345,7 +345,13 @@ func (h *Handler) platformMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	mfaEnabled, _ := h.deps.PlatformAuth.MFAEnabled(r.Context(), p.OperatorID)
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+	ip := platformcontrol.ParseClientIP(r.Header.Get("X-Forwarded-For"), r.RemoteAddr)
+	ipStr := ""
+	if ip != nil {
+		ipStr = ip.String()
+	}
+	allowlist := h.deps.PlatformIPAllowlist
+	resp := map[string]any{
 		"operator": map[string]any{
 			"operatorId":  p.OperatorID,
 			"email":       p.Email,
@@ -355,7 +361,16 @@ func (h *Handler) platformMe(w http.ResponseWriter, r *http.Request) {
 		},
 		"roles":      p.Roles,
 		"mfaEnabled": mfaEnabled,
-	})
+		"session": map[string]any{
+			"clientIp": ipStr,
+			"ipAllowlist": map[string]any{
+				"configured": len(allowlist) > 0,
+				"permitted":  platformcontrol.IPPermitted(ip, allowlist),
+				"ranges":     allowlist,
+			},
+		},
+	}
+	httpx.WriteJSON(w, http.StatusOK, resp)
 }
 
 func requestMeta(r *http.Request) (ip, userAgent string) {

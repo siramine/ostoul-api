@@ -98,7 +98,7 @@ All paths prefixed `/api/v1/platform`. Pagination: `page`, `pageSize`. Errors: e
 | POST | `/platform/auth/revoke-all` | Platform JWT | Self (any operator) |
 | POST | `/platform/auth/change-password` | Platform JWT + MFA **or** password-change token | Self |
 | POST | `/platform/auth/mfa/reset` | Platform JWT + MFA | Self — verify TOTP, returns enroll `mfaToken` |
-| GET | `/platform/auth/me` | Platform JWT + MFA | |
+| GET | `/platform/auth/me` | Platform JWT + MFA | Returns operator profile + `session.clientIp` + `session.ipAllowlist` readout |
 
 ### Tenants
 
