@@ -464,13 +464,16 @@ func (s *StateStore) ApplyPositionsInTxIngest(ctx context.Context, tx pgx.Tx, in
 		return nil
 	}
 	br := tx.SendBatch(ctx, b)
-	defer br.Close()
 	for i := 0; i < queued; i++ {
 		if _, err := br.Exec(); err != nil {
+			_ = br.Close()
 			return err
 		}
 	}
-	// Fault codes: update after position upsert (attrs present → VCS + timeline events).
+	if err := br.Close(); err != nil {
+		return err
+	}
+	// Fault codes: update after batch is closed (pgx rejects queries on a busy conn).
 	for i := range ins {
 		in := ins[i]
 		if in.VehicleID == "" || in.TenantID == "" {
