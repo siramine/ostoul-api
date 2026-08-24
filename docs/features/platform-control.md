@@ -51,7 +51,7 @@ The Ostoul SaaS owner today cannot **onboard, inspect, manage, or monitor tenant
 
 - Per-tenant entitlement overrides or quota overrides beyond plan tier
 - Support impersonation / tenant JWT minting (Phase 7+)
-- Platform operator CRUD UI (CLI bootstrap only until Phase 6 API)
+- Platform operator CRUD UI — **shipped Phase 6** (`/operators`); CLI remains for emergencies
 - Automatic Stripe subscription sync on platform plan change (manual ops note until stretch)
 - Kafka lag in product UI (Prometheus / `deploy.md` only)
 - Platform routes for immobilize, exports, GDPR, offboard
@@ -74,9 +74,9 @@ The Ostoul SaaS owner today cannot **onboard, inspect, manage, or monitor tenant
 | Plan change | Platform `PATCH /platform/tenants/{id}/subscription` | — |
 | Suspend | Platform `POST …/suspend` + `subscription_inactive` fleet gate | — |
 | Cross-tenant DLQ | Platform `/platform/dlq` (+ replay/discard) | — |
-| Audit | Tenant `audit_entries`; platform filtered read | Platform table + filters |
+| Audit | Platform `GET /platform/audit` + control `/audit` | — |
 | Reliability | Tenant + platform per-tenant summary | — |
-| Operator auth | Platform JWT + MFA | Operator CRUD UI (Phase 6) |
+| Operator auth | Platform JWT + MFA + CRUD (`/operators`) | — |
 | Platform health | Summary + degraded + ingestion | — |
 
 ## API design
@@ -133,12 +133,12 @@ All paths prefixed `/api/v1/platform`. Pagination: `page`, `pageSize`. Errors: e
 
 | Method | Path | Permission | Exists? |
 |--------|------|------------|---------|
-| GET | `/platform/audit` | `platform.audit` | New |
-| GET | `/platform/audit/{id}` | `platform.audit` | New |
-| GET | `/platform/operators` | `platform.operators` | Phase 6 |
-| POST | `/platform/operators` | `platform.operators` | Phase 6 |
-| PATCH | `/platform/operators/{id}` | `platform.operators` | Phase 6 |
-| POST | `/platform/operators/{id}/disable` | `platform.operators` | Phase 6 |
+| GET | `/platform/audit` | `platform.audit` | Implemented |
+| GET | `/platform/audit/{id}` | `platform.audit` | Implemented |
+| GET | `/platform/operators` | `platform.operators` | Implemented |
+| POST | `/platform/operators` | `platform.operators` | Implemented |
+| PATCH | `/platform/operators/{id}` | `platform.operators` | Implemented |
+| POST | `/platform/operators/{id}/disable` | `platform.operators` | Implemented |
 
 ### Provisioning request (`POST /platform/tenants`)
 
@@ -214,8 +214,8 @@ Update [tenant.md](../data-models/tenant.md).
 | Risk | Actions | Safeguards |
 |------|---------|------------|
 | **Low** | List/read tenants, health, audit | Platform JWT + MFA |
-| **Medium** | Patch tenant metadata, resend invite, read DLQ | Audit logged |
-| **High** | Create tenant, plan change, suspend/reactivate, DLQ replay/discard | **Reason required** + **MFA step-up** + before/after audit |
+| **Medium** | Patch tenant metadata, resend invite, read DLQ, patch operator name/roles | Audit logged |
+| **High** | Create tenant, plan change, suspend/reactivate, DLQ replay/discard, create/disable operator | **Reason required** + **MFA step-up** + before/after audit |
 
 ### Controls (MVP)
 
@@ -360,12 +360,12 @@ Execute in order. Each phase has a **Definition of Done** — do not start the n
 
 | Step | Work |
 |------|------|
-| P6-1 | `GET /platform/audit` |
-| P6-2 | Operator CRUD API |
-| P6-3 | IP allowlist + CORS + rate limits |
-| P6-4 | Security test suite in CI |
-| P6-5 | Control audit + operators views |
-| P6-6 | Production deploy notes |
+| P6-1 | `GET /platform/audit` (+ `{id}`) — **done** |
+| P6-2 | Operator CRUD API — **done** |
+| P6-3 | IP allowlist + CORS + rate limits — **done** |
+| P6-4 | Security test suite in CI — **done** (`platform_phase6_test.go`) |
+| P6-5 | Control audit + operators views — **done** |
+| P6-6 | Production deploy notes — **done** |
 
 **DoD:** Full audit trail; second operator creatable; staging deploy documented.
 
@@ -380,7 +380,7 @@ Not MVP. Requires ADR amendment + `platform_support_sessions` + scoped proxies +
 - [x] Operator views subscription (read-only entitlements), users, reliability, tenant audit
 - [x] Operator changes plan, suspends, reactivates, resends invite — with audit + MFA on high-risk
 - [x] Operator sees platform health + degraded tenants + cross-tenant DLQ
-- [ ] Platform audit log browsable
+- [x] Platform audit log browsable
 - [x] Tenant JWT cannot call `/platform/*`; platform JWT cannot call tenant fleet routes
 - [x] No cross-tenant impersonation API shipped
 - [x] ADR-0016 + this doc + OpenAPI + `api/implemented.md` updated on ship
@@ -453,7 +453,7 @@ Do **not** reimplement tenant business rules. Platform handlers orchestrate exis
 | `GET /platform/health/*` | ✓ | ✓ | ✓ | ✓ |
 | `GET /platform/dlq`, replay, discard | ✓ | — | — | ✓ |
 | `GET /platform/audit` | ✓ | ✓ | ✓ | ✓ |
-| Operator CRUD (Phase 6) | ✓ | — | — | — |
+| Operator CRUD | ✓ | — | — | — |
 
 ### `lastActivityAt` derivation (read-model)
 

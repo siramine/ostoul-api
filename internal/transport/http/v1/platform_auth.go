@@ -15,7 +15,7 @@ func (h *Handler) platformLogin(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, apperr.NotFound("not found"))
 		return
 	}
-	if !h.allowPlatformIP(w, r) {
+	if !h.allowPlatformHardening(w, r) {
 		return
 	}
 	var body struct {
@@ -57,7 +57,7 @@ func (h *Handler) platformMfaSetup(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, apperr.NotFound("not found"))
 		return
 	}
-	if !h.allowPlatformIP(w, r) {
+	if !h.allowPlatformHardening(w, r) {
 		return
 	}
 	p, use, err := h.platformPrincipalFromMFA(r, true)
@@ -82,7 +82,7 @@ func (h *Handler) platformMfaVerify(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, apperr.NotFound("not found"))
 		return
 	}
-	if !h.allowPlatformIP(w, r) {
+	if !h.allowPlatformHardening(w, r) {
 		return
 	}
 	var body struct {
@@ -156,7 +156,7 @@ func (h *Handler) platformRefresh(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, apperr.NotFound("not found"))
 		return
 	}
-	if !h.allowPlatformIP(w, r) {
+	if !h.allowPlatformHardening(w, r) {
 		return
 	}
 	var body struct {

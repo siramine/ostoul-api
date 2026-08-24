@@ -26,6 +26,8 @@ func (h *Handler) registerPlatformRoutes() {
 	h.registerPlatformTenantRoutes()
 	h.registerPlatformHealthRoutes()
 	h.registerPlatformDLQRoutes()
+	h.registerPlatformAuditRoutes()
+	h.registerPlatformOperatorRoutes()
 }
 
 func (h *Handler) requirePlatform(requireMFA bool, perm platformcontrol.Permission, next http.HandlerFunc) http.Handler {
@@ -34,7 +36,7 @@ func (h *Handler) requirePlatform(requireMFA bool, perm platformcontrol.Permissi
 			httpx.WriteError(w, apperr.NotFound("not found"))
 			return
 		}
-		if !h.allowPlatformIP(w, r) {
+		if !h.allowPlatformHardening(w, r) {
 			return
 		}
 		token := bearer(r.Header.Get("Authorization"))
@@ -58,6 +60,20 @@ func (h *Handler) requirePlatform(requireMFA bool, perm platformcontrol.Permissi
 		ctx := platformcontrol.WithPrincipal(r.Context(), p)
 		next(w, r.WithContext(ctx))
 	})
+}
+
+// allowPlatformHardening applies IP allowlist, optional Origin allowlist, and X-Ostoul-App gate.
+func (h *Handler) allowPlatformHardening(w http.ResponseWriter, r *http.Request) bool {
+	if !h.allowPlatformIP(w, r) {
+		return false
+	}
+	if !h.allowPlatformOrigin(w, r) {
+		return false
+	}
+	if !h.allowPlatformAppHeader(w, r) {
+		return false
+	}
+	return true
 }
 
 func (h *Handler) allowPlatformIP(w http.ResponseWriter, r *http.Request) bool {
@@ -91,6 +107,37 @@ func (h *Handler) allowPlatformIP(w http.ResponseWriter, r *http.Request) bool {
 		}
 	}
 	httpx.WriteError(w, apperr.Forbidden(""))
+	return false
+}
+
+func (h *Handler) allowPlatformOrigin(w http.ResponseWriter, r *http.Request) bool {
+	list := h.deps.PlatformCORSOrigins
+	if len(list) == 0 {
+		return true
+	}
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin == "" {
+		// Same-origin / non-browser clients (curl, server-side) omit Origin.
+		return true
+	}
+	if httpx.OriginAllowed(origin, list) {
+		return true
+	}
+	httpx.WriteError(w, apperr.Forbidden(""))
+	return false
+}
+
+func (h *Handler) allowPlatformAppHeader(w http.ResponseWriter, r *http.Request) bool {
+	// Enforce ostoul-control client header when platform CORS origins are configured (production / staging).
+	// Unit tests omit PlatformCORSOrigins so auth-boundary coverage stays focused on JWT audience.
+	if len(h.deps.PlatformCORSOrigins) == 0 {
+		return true
+	}
+	app := strings.TrimSpace(r.Header.Get("X-Ostoul-App"))
+	if strings.HasPrefix(strings.ToLower(app), "ostoul-control/") {
+		return true
+	}
+	httpx.WriteError(w, apperr.Forbidden("X-Ostoul-App ostoul-control/<semver> required"))
 	return false
 }
 

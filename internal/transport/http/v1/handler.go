@@ -187,8 +187,12 @@ type Dependencies struct {
 	PlatformLoginLimiter    ratelimit.KeyLimiter
 	PlatformIPAllowlist     []string
 	PlatformAuditor         platformcontrol.Auditor
+	PlatformAuditLog        platformcontrol.AuditLog
+	PlatformOperators       platformcontrol.OperatorDirectory
 	PlatformTenants         platformcontrol.TenantDirectory
 	PlatformHealth          platformcontrol.PlatformHealth
+	// PlatformCORSOrigins, when non-empty, restricts Origin on /platform/* (in addition to global CORS).
+	PlatformCORSOrigins []string
 	// PlatformBootstrap creates tenant+admin via bootstrap.CreateTenantAdmin (Phase 3).
 	PlatformBootstrap func(ctx context.Context, opts bootstrap.Options) (bootstrap.Result, error)
 	// PlatformIssueInvite overrides Identity.IssueInvite (tests / optional wiring).

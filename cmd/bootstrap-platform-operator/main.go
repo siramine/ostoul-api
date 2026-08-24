@@ -32,7 +32,7 @@ Env overrides: OSTOUL_PLATFORM_BOOTSTRAP_OPERATOR_ID, OSTOUL_PLATFORM_BOOTSTRAP_
   OSTOUL_PLATFORM_BOOTSTRAP_NAME, OSTOUL_PLATFORM_BOOTSTRAP_PASSWORD, OSTOUL_PLATFORM_BOOTSTRAP_ROLE
 
 Production: make migrate && go run ./cmd/bootstrap-platform-operator …
-Additional operators: Phase 6 API (MVP uses CLI for emergencies only)`)
+Additional operators: Phase 6 API / Control Operators UI (CLI remains for emergencies)`)
 		os.Exit(2)
 	}
 

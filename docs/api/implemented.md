@@ -580,5 +580,11 @@ Gated by `OSTOUL_PLATFORM_ENABLED=true`. Platform JWT `aud=ostoul_platform` (no 
 | GET | `/platform/dlq` | implemented | Cross-tenant DLQ list (`DLQStore.List("", …)`); `platform.ops` |
 | POST | `/platform/dlq/{id}/replay` | implemented | Cross-tenant replay; reason + MFA step-up; audit `platform.dlq.replay` |
 | POST | `/platform/dlq/{id}/discard` | implemented | Cross-tenant discard; reason + MFA step-up; audit `platform.dlq.discard` |
+| GET | `/platform/audit` | implemented | Platform `platform_audit_entries`; filters `action`, `operatorId`, `targetTenantId`, `from`, `to`, page/pageSize; `platform.audit` |
+| GET | `/platform/audit/{id}` | implemented | Single platform audit entry; `platform.audit` |
+| GET | `/platform/operators` | implemented | Operator directory (`q`, `status`, page); `platform.operators` (Owner) |
+| POST | `/platform/operators` | implemented | Create operator; reason + MFA step-up; audit `platform.operator.create` |
+| PATCH | `/platform/operators/{id}` | implemented | Patch name/roles; cannot demote last Owner; audit `platform.operator.update` |
+| POST | `/platform/operators/{id}/disable` | implemented | Disable + revoke refresh; reason + MFA step-up; cannot self/last Owner; audit `platform.operator.disable` |
 
-Tenant JWT / API keys / SCIM tokens are rejected on `/platform/*`; platform JWT is rejected on tenant fleet routes (CI: `platform_auth_boundary_test.go`). Suspended tenants are blocked on fleet APIs via existing `subscription_inactive` gate. Operator CRUD + platform audit browser = Phase 6.
+Tenant JWT / API keys / SCIM tokens are rejected on `/platform/*`; platform JWT is rejected on tenant fleet routes (CI: `platform_auth_boundary_test.go`, `platform_phase6_test.go`). Optional `OSTOUL_PLATFORM_IP_ALLOWLIST` + `OSTOUL_PLATFORM_CORS_ORIGINS` (Origin + `X-Ostoul-App` when CORS set) + login rate limit (5/min). Suspended tenants are blocked on fleet APIs via existing `subscription_inactive` gate. Support impersonation = Phase 7+.

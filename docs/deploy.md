@@ -582,15 +582,19 @@ SaaS-owner operator UI — **separate hostname** from fleet web (e.g. `control.e
 | Topic | Operator action |
 |-------|-----------------|
 | Enable API routes | `OSTOUL_PLATFORM_ENABLED=true` |
-| CORS | `OSTOUL_PLATFORM_CORS_ORIGINS=https://control.example.com` only |
-| IP allowlist (optional) | `OSTOUL_PLATFORM_IP_ALLOWLIST` — CIDR list at edge or middleware |
+| CORS | `OSTOUL_PLATFORM_CORS_ORIGINS=https://control.example.com` only (also enforces Origin on `/platform/*` + requires `X-Ostoul-App: ostoul-control/<semver>`) |
+| IP allowlist (optional) | `OSTOUL_PLATFORM_IP_ALLOWLIST` — CIDR/IP list checked in platform middleware |
+| Login rate limit | 5/min per IP + email (`platform-login:` shared limiter) |
 | First operator | `go run ./cmd/bootstrap-platform-operator` (after migration) — no public signup |
+| Additional operators | Control **Operators** UI (`POST /platform/operators`) or CLI emergency |
+| Platform audit | Control **Audit** (`GET /platform/audit`) |
 | Tenant onboarding | Use control **Provision tenant** — retire manual `cmd/bootstrap` for production |
 | Kafka lag / Prometheus | Still ops-only (`§13.1`); platform health MVP uses DB aggregates + `/ready` |
 | Local compose UI | `docker compose -f deploy/docker/docker-compose.yml up -d control` → http://localhost:5174 |
 | Prod compose UI | `control` service in `docker-compose.prod.yml` — bind `127.0.0.1:5174:80` |
 | TLS edge | Caddy `reverse_proxy 127.0.0.1:5174` on `control.example.com` (not fleet hostname) |
 | Image build | `ostoul-control/Dockerfile`; context `OSTOUL_CONTROL_CONTEXT` in prod compose |
+| CI hardening | `platform_auth_boundary_test.go` + `platform_phase6_test.go` (RBAC, IP, CORS/app header, login rate limit) |
 
 **Local stack (dev compose):** `control` nginx proxies `/api/` → `api:8080` (same-origin SPA). API defaults `OSTOUL_PLATFORM_ENABLED=true` and CORS for `http://localhost:5174`.
 

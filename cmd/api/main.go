@@ -457,7 +457,10 @@ func main() {
 			PlatformAuthenticator:   platformJWT,
 			PlatformLoginLimiter:    ratelimit.NewShared(pool, time.Minute, 5, "platform-login:"),
 			PlatformIPAllowlist:     cfg.PlatformIPAllowlist,
+			PlatformCORSOrigins:     cfg.PlatformCORSAllowedOrigins,
 			PlatformAuditor:         platformAuditor,
+			PlatformAuditLog:        platformAuditor,
+			PlatformOperators:       &platformpg.OperatorRepo{Pool: pool},
 			PlatformTenants:         platformTenants,
 			PlatformHealth:          platformHealth,
 			PlatformBootstrap: func(ctx context.Context, opts bootstrap.Options) (bootstrap.Result, error) {
