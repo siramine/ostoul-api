@@ -200,6 +200,40 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /platform/auth/mfa/step-up:
+    post:
+      operationId: platformMfaStepUp
+      tags: [Platform]
+      summary: Issue MFA step-up token for high-risk mutations
+      description: |
+        Requires MFA-verified platform access JWT. Verifies a fresh TOTP code and
+        returns a short-lived step-up token for the `X-Ostoul-Mfa-Step-Up` header.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, description: 6-digit TOTP }
+      responses:
+        '200':
+          description: Step-up token
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [stepUpToken, expiresIn]
+                properties:
+                  stepUpToken: { type: string }
+                  expiresIn: { type: integer }
+                  tokenType: { type: string, example: Bearer }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /platform/auth/refresh:
     post:
       operationId: platformRefresh
@@ -276,6 +310,465 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
+
+  /platform/tenants:
+    get:
+      operationId: platformListTenants
+      tags: [Platform]
+      summary: List all tenants (directory read-model)
+      description: |
+        Requires `platform.read`. Query params: `q`, `status`, `plan`,
+        `sort` (`createdAt` | `name` | `lastActivity`), `page`, `pageSize`.
+      parameters:
+        - in: query
+          name: q
+          schema: { type: string }
+        - in: query
+          name: status
+          schema: { type: string }
+        - in: query
+          name: plan
+          schema: { type: string, enum: [starter, professional, enterprise] }
+        - in: query
+          name: sort
+          schema: { type: string, enum: [createdAt, name, lastActivity, '-createdAt', '-name', '-lastActivity'] }
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: pageSize
+          schema: { type: integer, minimum: 1, maximum: 1000, default: 50 }
+      responses:
+        '200':
+          description: Paginated tenant summaries
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, pageSize]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PlatformTenantSummary'
+                  total: { type: integer }
+                  page: { type: integer }
+                  pageSize: { type: integer }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: platformCreateTenant
+      tags: [Platform]
+      summary: Provision a tenant (high-risk)
+      description: |
+        Requires `platform.write`, reason, and `X-Ostoul-Mfa-Step-Up`.
+        Single transaction via `bootstrap.CreateTenantAdmin`; invite-only Admin
+        uses `IdentityService.IssueInvite`. Audits `platform.tenant.create`.
+      parameters:
+        - in: header
+          name: X-Ostoul-Mfa-Step-Up
+          required: true
+          schema: { type: string }
+          description: Step-up token from POST /platform/auth/mfa/step-up
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlatformCreateTenantRequest'
+      responses:
+        '201':
+          description: Tenant created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tenant, adminUserId, inviteSent]
+                properties:
+                  tenant:
+                    $ref: '#/components/schemas/PlatformTenantSummary'
+                  adminUserId: { type: string }
+                  inviteSent: { type: boolean }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /platform/tenants/{tenantId}:
+    get:
+      operationId: platformGetTenant
+      tags: [Platform]
+      summary: Tenant detail read-model
+      parameters:
+        - $ref: '#/components/parameters/PlatformTenantId'
+      responses:
+        '200':
+          description: Tenant summary (includes operator-only internalNotes)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformTenantSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: platformPatchTenant
+      tags: [Platform]
+      summary: Patch tenant metadata
+      description: |
+        Medium risk — requires `platform.write`. Audits `platform.tenant.update` with before/after.
+        No MFA step-up in MVP.
+      parameters:
+        - $ref: '#/components/parameters/PlatformTenantId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlatformPatchTenantRequest'
+      responses:
+        '200':
+          description: Updated tenant summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformTenantSummary'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /platform/tenants/{tenantId}/subscription:
+    get:
+      operationId: platformGetTenantSubscription
+      tags: [Platform]
+      summary: Tenant subscription (wraps billing.GetSubscription)
+      parameters:
+        - $ref: '#/components/parameters/PlatformTenantId'
+      responses:
+        '200':
+          description: Subscription with plan-derived entitlements
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingSubscription'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: platformPatchTenantSubscription
+      tags: [Platform]
+      summary: Change tenant plan (wraps billing.SetPlan)
+      description: |
+        High risk — requires `platform.billing`, reason, and `X-Ostoul-Mfa-Step-Up`.
+        Updates plan only (keeps subscription status). Stripe sync is manual in MVP.
+        Audits `platform.tenant.subscription.update`.
+      parameters:
+        - $ref: '#/components/parameters/PlatformTenantId'
+        - $ref: '#/components/parameters/PlatformMfaStepUp'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlatformPatchSubscriptionRequest'
+      responses:
+        '200':
+          description: Updated subscription
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingSubscription'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /platform/tenants/{tenantId}/suspend:
+    post:
+      operationId: platformSuspendTenant
+      tags: [Platform]
+      summary: Suspend tenant subscription
+      description: |
+        High risk — sets `subscriptions.status=suspended`. Reason + MFA step-up required.
+        Fleet APIs return 403 `subscription_inactive` while suspended.
+        Audits `platform.tenant.suspend` with before/after.
+      parameters:
+        - $ref: '#/components/parameters/PlatformTenantId'
+        - $ref: '#/components/parameters/PlatformMfaStepUp'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlatformReasonRequest'
+      responses:
+        '200':
+          description: Updated subscription
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingSubscription'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /platform/tenants/{tenantId}/reactivate:
+    post:
+      operationId: platformReactivateTenant
+      tags: [Platform]
+      summary: Reactivate suspended tenant subscription
+      description: |
+        High risk — sets `subscriptions.status=active`. Reason + MFA step-up required.
+        Audits `platform.tenant.reactivate` with before/after.
+      parameters:
+        - $ref: '#/components/parameters/PlatformTenantId'
+        - $ref: '#/components/parameters/PlatformMfaStepUp'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlatformReasonRequest'
+      responses:
+        '200':
+          description: Updated subscription
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingSubscription'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /platform/tenants/{tenantId}/admins/{userId}/resend-invite:
+    post:
+      operationId: platformResendAdminInvite
+      tags: [Platform]
+      summary: Resend Admin invite email
+      description: |
+        Medium risk — wraps `IdentityService.IssueInvite`. Reason optional; no MFA step-up.
+        `userId` is org_users.id or auth users.id for an Admin.
+        Audits `platform.tenant.invite.resend`.
+      parameters:
+        - $ref: '#/components/parameters/PlatformTenantId'
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string }
+      responses:
+        '200':
+          description: Invite resent
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, userId, email, resent]
+                properties:
+                  ok: { type: boolean }
+                  userId: { type: string }
+                  email: { type: string }
+                  resent: { type: boolean }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          description: Invite email not configured
+
+  /platform/tenants/{tenantId}/usage:
+    get:
+      operationId: platformGetTenantUsage
+      tags: [Platform]
+      summary: Tenant plan usage and quota utilization
+      parameters:
+        - $ref: '#/components/parameters/PlatformTenantId'
+      responses:
+        '200':
+          description: Limits, usage, quota ratios
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tenantId, plan, limits, usage, quotaUtilization]
+                properties:
+                  tenantId: { type: string }
+                  plan: { type: string }
+                  limits:
+                    $ref: '#/components/schemas/BillingPlanLimits'
+                  usage:
+                    $ref: '#/components/schemas/BillingPlanUsage'
+                  quotaUtilization:
+                    $ref: '#/components/schemas/PlatformQuotaUtilization'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /platform/tenants/{tenantId}/health:
+    get:
+      operationId: platformGetTenantHealth
+      tags: [Platform]
+      summary: Tenant health indicator (transparent signals)
+      parameters:
+        - $ref: '#/components/parameters/PlatformTenantId'
+      responses:
+        '200':
+          description: Worst-signal status + signals[]
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformTenantHealth'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /platform/tenants/{tenantId}/users:
+    get:
+      operationId: platformGetTenantUsers
+      tags: [Platform]
+      summary: Tenant org users (catalog)
+      parameters:
+        - $ref: '#/components/parameters/PlatformTenantId'
+      responses:
+        '200':
+          description: Org user list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PlatformOrgUser'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /platform/tenants/{tenantId}/reliability/summary:
+    get:
+      operationId: platformGetTenantReliabilitySummary
+      tags: [Platform]
+      summary: Tenant reliability summary
+      description: Same SQL as tenant GET /reliability/summary; no tenant entitlement gate.
+      parameters:
+        - $ref: '#/components/parameters/PlatformTenantId'
+      responses:
+        '200':
+          description: Fleet presence counts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformReliabilitySummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /platform/tenants/{tenantId}/audit:
+    get:
+      operationId: platformGetTenantAudit
+      tags: [Platform]
+      summary: Tenant audit log with filters
+      parameters:
+        - $ref: '#/components/parameters/PlatformTenantId'
+        - in: query
+          name: action
+          schema: { type: string }
+        - in: query
+          name: actor
+          schema: { type: string }
+        - in: query
+          name: entity
+          schema: { type: string }
+        - in: query
+          name: from
+          schema: { type: string, format: date-time }
+        - in: query
+          name: to
+          schema: { type: string, format: date-time }
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: pageSize
+          schema: { type: integer, minimum: 1, maximum: 1000, default: 50 }
+      responses:
+        '200':
+          description: Paginated tenant audit entries
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, pageSize]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AuditEntry'
+                  total: { type: integer }
+                  page: { type: integer }
+                  pageSize: { type: integer }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /auth/login:
     post:
@@ -11603,6 +12096,19 @@ components:
       schema:
         type: string
         example: CMP-118
+    PlatformTenantId:
+      name: tenantId
+      in: path
+      required: true
+      schema:
+        type: string
+        example: org_acme
+    PlatformMfaStepUp:
+      name: X-Ostoul-Mfa-Step-Up
+      in: header
+      required: true
+      schema: { type: string }
+      description: Step-up token from POST /platform/auth/mfa/step-up
     OrgIdHeader:
       name: X-Org-Id
       in: header
@@ -11847,6 +12353,149 @@ components:
           items: { type: string }
           example: [PlatformOwner]
         mfaVerified: { type: boolean }
+
+    PlatformTenantSummary:
+      type: object
+      required: [id, name, plan, status, createdAt, counts, quotaUtilization]
+      properties:
+        id: { type: string, example: org_acme }
+        name: { type: string }
+        plan: { type: string, enum: [starter, professional, enterprise] }
+        status: { type: string }
+        createdAt: { type: string, format: date-time }
+        countryCode: { type: string }
+        timezone: { type: string }
+        defaultLocale: { type: string }
+        currency: { type: string }
+        internalNotes:
+          type: string
+          description: Operator-only; present on detail, omitted on directory list
+        counts:
+          type: object
+          required: [vehicles, devices, users, onlineDevices, offlineDevices]
+          properties:
+            vehicles: { type: integer }
+            devices: { type: integer }
+            users: { type: integer }
+            onlineDevices: { type: integer }
+            offlineDevices: { type: integer }
+        lastActivityAt: { type: string, format: date-time }
+        quotaUtilization:
+          $ref: '#/components/schemas/PlatformQuotaUtilization'
+
+    PlatformCreateTenantRequest:
+      type: object
+      required: [tenant, initialAdmin, reason]
+      properties:
+        tenant:
+          type: object
+          required: [name, plan]
+          properties:
+            name: { type: string, example: Acme Fleet }
+            plan: { type: string, enum: [starter, professional, enterprise] }
+            defaultLocale: { type: string, enum: [en, fr, ar] }
+            timezone: { type: string, example: Africa/Casablanca }
+            countryCode: { type: string, example: MA }
+            currency: { type: string, example: MAD }
+        subscription:
+          type: object
+          properties:
+            status: { type: string, enum: [active, trialing] }
+            trialEndsAt: { type: string, format: date-time }
+        initialAdmin:
+          type: object
+          required: [email, name]
+          properties:
+            email: { type: string, format: email }
+            name: { type: string }
+            inviteOnly: { type: boolean, default: true }
+            password:
+              type: string
+              format: password
+              description: Required when inviteOnly is false
+        reason:
+          type: string
+          description: Required for high-risk provision
+          example: Sales contract #1234
+
+    PlatformPatchTenantRequest:
+      type: object
+      description: At least one field required
+      properties:
+        name: { type: string }
+        countryCode: { type: string }
+        timezone: { type: string }
+        defaultLocale: { type: string, enum: [en, fr, ar] }
+        currency: { type: string }
+        internalNotes: { type: string }
+
+    PlatformPatchSubscriptionRequest:
+      type: object
+      required: [plan, reason]
+      properties:
+        plan: { type: string, enum: [starter, professional, enterprise] }
+        reason: { type: string, example: Contract upgrade to Professional }
+
+    PlatformReasonRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, example: Non-payment — invoice #4521 }
+
+    PlatformQuotaUtilization:
+      type: object
+      required: [vehicles, devices, seats]
+      properties:
+        vehicles: { type: number, format: float, description: used/limit; 0 when unlimited }
+        devices: { type: number, format: float }
+        seats: { type: number, format: float }
+
+    PlatformTenantHealth:
+      type: object
+      required: [status, asOf, signals]
+      properties:
+        status:
+          type: string
+          enum: [healthy, degraded, critical, unknown]
+        asOf: { type: string, format: date-time }
+        signals:
+          type: array
+          items:
+            type: object
+            required: [code, level, detail]
+            properties:
+              code: { type: string, enum: [subscription, connectivity, telemetry, dlq, quota] }
+              level: { type: string, enum: [ok, degraded, critical, unknown] }
+              detail: { type: string }
+        recommendedActions:
+          type: array
+          items: { type: string }
+
+    PlatformOrgUser:
+      type: object
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        userId: { type: string }
+        name: { type: string }
+        email: { type: string }
+        role: { type: string }
+        status: { type: string }
+        mfa: { type: boolean }
+        mfaEnabled: { type: boolean }
+        lastActive: { type: string }
+
+    PlatformReliabilitySummary:
+      type: object
+      properties:
+        totalVehicles: { type: integer }
+        online: { type: integer }
+        stale: { type: integer }
+        offline: { type: integer }
+        withDevice: { type: integer }
+        withoutDevice: { type: integer }
+        staleOrOffline: { type: integer }
+        openSupportTickets: { type: integer }
 
     AuthPrincipal:
       type: object

@@ -82,6 +82,8 @@ type PlanUpdate struct {
 	Plan        string
 	Status      string     // optional: active | trialing
 	TrialEndsAt *time.Time // required when Status=trialing
+	// KeepStatus updates plan only (platform plan change without reactivating).
+	KeepStatus bool
 }
 
 // CheckoutSession is a Stripe Checkout redirect.
@@ -145,6 +147,9 @@ type Service interface {
 	CreatePortalSession(ctx context.Context, tenantID, returnURL string) (PortalSession, error)
 	HandleStripeWebhook(ctx context.Context, payload []byte, sigHeader string) error
 	SetPlan(ctx context.Context, tenantID string, in PlanUpdate) (Subscription, error)
+	// SetSubscriptionStatus sets subscriptions.status (platform suspend/reactivate).
+	// Allowed: active | suspended.
+	SetSubscriptionStatus(ctx context.Context, tenantID, status string) (Subscription, error)
 	ProviderConfigured() bool
 }
 

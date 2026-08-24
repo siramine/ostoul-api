@@ -122,6 +122,35 @@ func (h *Handler) platformMfaVerify(w http.ResponseWriter, r *http.Request) {
 	h.writePlatformSession(w, http.StatusOK, tok, p, nil)
 }
 
+func (h *Handler) platformMfaStepUp(w http.ResponseWriter, r *http.Request) {
+	if h.deps.PlatformAuth == nil {
+		httpx.WriteError(w, apperr.NotFound("not found"))
+		return
+	}
+	p, ok := platformcontrol.FromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, apperr.Unauthorized(""))
+		return
+	}
+	var body struct {
+		Code string `json:"code"`
+	}
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	tok, exp, err := h.deps.PlatformAuth.IssueStepUp(r.Context(), p, body.Code)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"stepUpToken": tok,
+		"expiresIn":   exp,
+		"tokenType":   "Bearer",
+	})
+}
+
 func (h *Handler) platformRefresh(w http.ResponseWriter, r *http.Request) {
 	if h.deps.PlatformAuth == nil {
 		httpx.WriteError(w, apperr.NotFound("not found"))

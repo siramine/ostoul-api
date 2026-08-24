@@ -167,6 +167,9 @@ func (b fieldServiceBilling) EnsureQuota(context.Context, string, string) error 
 func (b fieldServiceBilling) SetPlan(context.Context, string, billing.PlanUpdate) (billing.Subscription, error) {
 	return billing.Subscription{}, apperr.Unavailable("n/a")
 }
+func (b fieldServiceBilling) SetSubscriptionStatus(context.Context, string, string) (billing.Subscription, error) {
+	return billing.Subscription{}, apperr.Unavailable("n/a")
+}
 func (b fieldServiceBilling) ProviderConfigured() bool { return false }
 
 func authedFieldServiceReq(method, path string) *http.Request {

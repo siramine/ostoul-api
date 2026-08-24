@@ -3,9 +3,11 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ostoul/ostoul-api/internal/billing"
 	"github.com/ostoul/ostoul-api/internal/billing/stripeclient"
@@ -181,6 +183,28 @@ func (s *Service) SetPlan(ctx context.Context, tenantID string, in billing.PlanU
 	if !billing.ValidPlan(plan) {
 		return billing.Subscription{}, apperr.Validation("invalid plan", apperr.FieldIssue{Field: "plan", Issue: "must be starter, professional, or enterprise"})
 	}
+
+	tag, err := s.Pool.Exec(ctx, `UPDATE tenants SET plan=$2 WHERE id=$1`, tenantID, plan)
+	if err != nil {
+		return billing.Subscription{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return billing.Subscription{}, apperr.NotFound("tenant")
+	}
+
+	if in.KeepStatus {
+		_, err = s.Pool.Exec(ctx, `
+			INSERT INTO subscriptions (tenant_id, plan, status, updated_at)
+			VALUES ($1, $2, 'active', now())
+			ON CONFLICT (tenant_id) DO UPDATE
+			SET plan = EXCLUDED.plan,
+			    updated_at = now()`, tenantID, plan)
+		if err != nil {
+			return billing.Subscription{}, err
+		}
+		return s.GetSubscription(ctx, tenantID)
+	}
+
 	status := strings.ToLower(strings.TrimSpace(in.Status))
 	var trialEnds *time.Time
 	switch status {
@@ -209,13 +233,6 @@ func (s *Service) SetPlan(ctx context.Context, tenantID string, in billing.PlanU
 		trialEnds = &t
 	}
 
-	tag, err := s.Pool.Exec(ctx, `UPDATE tenants SET plan=$2 WHERE id=$1`, tenantID, plan)
-	if err != nil {
-		return billing.Subscription{}, err
-	}
-	if tag.RowsAffected() == 0 {
-		return billing.Subscription{}, apperr.NotFound("tenant")
-	}
 	_, err = s.Pool.Exec(ctx, `
 		INSERT INTO subscriptions (tenant_id, plan, status, trial_ends_at, updated_at)
 		VALUES ($1, $2, $3, $4, now())
@@ -224,6 +241,37 @@ func (s *Service) SetPlan(ctx context.Context, tenantID string, in billing.PlanU
 		    status = EXCLUDED.status,
 		    trial_ends_at = EXCLUDED.trial_ends_at,
 		    updated_at = now()`, tenantID, plan, status, trialEnds)
+	if err != nil {
+		return billing.Subscription{}, err
+	}
+	return s.GetSubscription(ctx, tenantID)
+}
+
+func (s *Service) SetSubscriptionStatus(ctx context.Context, tenantID, status string) (billing.Subscription, error) {
+	tenantID = strings.TrimSpace(tenantID)
+	status = strings.ToLower(strings.TrimSpace(status))
+	switch status {
+	case "active", "suspended":
+	default:
+		return billing.Subscription{}, apperr.Validation("invalid status", apperr.FieldIssue{Field: "status", Issue: "must be active or suspended"})
+	}
+
+	var plan string
+	err := s.Pool.QueryRow(ctx, `SELECT COALESCE(NULLIF(lower(plan), ''), 'starter') FROM tenants WHERE id=$1`, tenantID).Scan(&plan)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return billing.Subscription{}, apperr.NotFound("tenant")
+		}
+		return billing.Subscription{}, err
+	}
+	plan = billing.NormalizePlan(plan)
+
+	_, err = s.Pool.Exec(ctx, `
+		INSERT INTO subscriptions (tenant_id, plan, status, updated_at)
+		VALUES ($1, $2, $3, now())
+		ON CONFLICT (tenant_id) DO UPDATE
+		SET status = EXCLUDED.status,
+		    updated_at = now()`, tenantID, plan, status)
 	if err != nil {
 		return billing.Subscription{}, err
 	}

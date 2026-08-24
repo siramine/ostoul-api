@@ -244,6 +244,9 @@ func (b statusBilling) EnsureQuota(context.Context, string, string) error       
 func (b statusBilling) SetPlan(context.Context, string, billing.PlanUpdate) (billing.Subscription, error) {
 	return billing.Subscription{}, apperr.Unavailable("not configured")
 }
+func (b statusBilling) SetSubscriptionStatus(context.Context, string, string) (billing.Subscription, error) {
+	return billing.Subscription{}, apperr.Unavailable("not configured")
+}
 func (b statusBilling) ProviderConfigured() bool { return false }
 
 func TestQueryAccessTokenRestrictedToStreams(t *testing.T) {

@@ -15,8 +15,13 @@ import (
 const (
 	TokenUseMFAChallenge = "mfa_challenge"
 	TokenUseMFAEnroll    = "mfa_enroll"
+	TokenUseMFAStepUp    = "mfa_step_up"
 
 	DefaultMFAChallengeTTL = 5 * time.Minute
+	DefaultMFAStepUpTTL    = 5 * time.Minute
+
+	// HeaderMFAStepUp is required on high-risk platform mutations.
+	HeaderMFAStepUp = "X-Ostoul-Mfa-Step-Up"
 )
 
 // Claims are platform operator JWT claims (no tenant_id).
@@ -80,12 +85,15 @@ func (m *JWTManager) Sign(p platformcontrol.Principal) (platformcontrol.TokenPai
 
 func (m *JWTManager) SignMFA(p platformcontrol.Principal, tokenUse string) (string, int, error) {
 	ttl := DefaultMFAChallengeTTL
+	if tokenUse == TokenUseMFAStepUp {
+		ttl = DefaultMFAStepUpTTL
+	}
 	now := time.Now()
 	roles := append([]string(nil), p.Roles...)
 	claims := Claims{
-		Email:  p.Email,
-		Name:   p.Name,
-		Roles:  roles,
+		Email:    p.Email,
+		Name:     p.Name,
+		Roles:    roles,
 		TokenUse: tokenUse,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ID:        newJTI(),
@@ -166,7 +174,7 @@ func (m *JWTManager) ParseMFAToken(raw string) (platformcontrol.Principal, strin
 		return platformcontrol.Principal{}, "", apperr.Unauthorized("invalid mfa token")
 	}
 	use := strings.TrimSpace(claims.TokenUse)
-	if use != TokenUseMFAChallenge && use != TokenUseMFAEnroll {
+	if use != TokenUseMFAChallenge && use != TokenUseMFAEnroll && use != TokenUseMFAStepUp {
 		return platformcontrol.Principal{}, "", apperr.Unauthorized("invalid mfa token")
 	}
 	return platformcontrol.Principal{

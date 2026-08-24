@@ -59,6 +59,9 @@ func (b planBilling) EnsureQuota(context.Context, string, string) error         
 func (b planBilling) SetPlan(context.Context, string, billing.PlanUpdate) (billing.Subscription, error) {
 	return billing.Subscription{}, apperr.Unavailable("not configured")
 }
+func (b planBilling) SetSubscriptionStatus(context.Context, string, string) (billing.Subscription, error) {
+	return billing.Subscription{}, apperr.Unavailable("not configured")
+}
 func (b planBilling) ProviderConfigured() bool { return false }
 
 type isolatingReliability struct {

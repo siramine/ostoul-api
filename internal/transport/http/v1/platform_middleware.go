@@ -18,10 +18,12 @@ func (h *Handler) registerPlatformRoutes() {
 	h.mux.HandleFunc("POST /api/v1/platform/auth/login", h.platformLogin)
 	h.mux.HandleFunc("POST /api/v1/platform/auth/mfa/verify", h.platformMfaVerify)
 	h.mux.HandleFunc("POST /api/v1/platform/auth/mfa/setup", h.platformMfaSetup)
+	h.mux.Handle("POST /api/v1/platform/auth/mfa/step-up", h.requirePlatform(true, platformcontrol.PermRead, h.platformMfaStepUp))
 	h.mux.HandleFunc("POST /api/v1/platform/auth/refresh", h.platformRefresh)
 	h.mux.Handle("POST /api/v1/platform/auth/logout", h.requirePlatform(false, platformcontrol.PermRead, h.platformLogout))
 	h.mux.Handle("POST /api/v1/platform/auth/revoke-all", h.requirePlatform(true, platformcontrol.PermOperators, h.platformRevokeAll))
 	h.mux.Handle("GET /api/v1/platform/auth/me", h.requirePlatform(true, platformcontrol.PermRead, h.platformMe))
+	h.registerPlatformTenantRoutes()
 }
 
 func (h *Handler) requirePlatform(requireMFA bool, perm platformcontrol.Permission, next http.HandlerFunc) http.Handler {
@@ -123,6 +125,18 @@ func (h *Handler) platformPrincipalFromMFA(r *http.Request, allowEnroll bool) (p
 		return platformcontrol.Principal{}, "", apperr.Forbidden("mfa enroll token not allowed")
 	}
 	return p, use, nil
+}
+
+// requireMFAStepUp enforces X-Ostoul-Mfa-Step-Up on high-risk platform mutations.
+func (h *Handler) requireMFAStepUp(r *http.Request) error {
+	p, ok := platformcontrol.FromContext(r.Context())
+	if !ok {
+		return apperr.Unauthorized("")
+	}
+	if h.deps.PlatformAuth == nil {
+		return apperr.Forbidden("mfa step-up required")
+	}
+	return h.deps.PlatformAuth.ValidateStepUpToken(r.Header.Get(platformauth.HeaderMFAStepUp), p.OperatorID)
 }
 
 func (h *Handler) writePlatformSession(w http.ResponseWriter, status int, tok platformcontrol.TokenPair, p platformcontrol.Principal, extra map[string]any) {

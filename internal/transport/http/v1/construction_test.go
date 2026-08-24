@@ -151,6 +151,9 @@ func (b constructionBilling) EnsureQuota(context.Context, string, string) error 
 func (b constructionBilling) SetPlan(context.Context, string, billing.PlanUpdate) (billing.Subscription, error) {
 	return billing.Subscription{}, apperr.Unavailable("n/a")
 }
+func (b constructionBilling) SetSubscriptionStatus(context.Context, string, string) (billing.Subscription, error) {
+	return billing.Subscription{}, apperr.Unavailable("n/a")
+}
 func (b constructionBilling) ProviderConfigured() bool { return false }
 
 func authedConstructionReq(method, path, plan string) *http.Request {

@@ -348,6 +348,7 @@ func main() {
 		var platformAuthSvc *platformauth.AppService
 		var platformJWT *platformauth.JWTManager
 		var platformAuditor *platformpg.AuditRepo
+		var platformTenants *platformpg.TenantRepo
 		if cfg.PlatformEnabled {
 			platformJWT = platformauth.NewJWTManager(cfg.JWTSecret, cfg.PlatformAccessTTL)
 			platformDenylist := &platformpg.DenylistRepo{Pool: pool}
@@ -362,6 +363,7 @@ func main() {
 				RequireSecretsKey: cfg.Env == "production",
 			}
 			platformAuditor = &platformpg.AuditRepo{Pool: pool}
+			platformTenants = &platformpg.TenantRepo{Pool: pool}
 		}
 		apiDeps = v1.Dependencies{
 			Auth:          composite,
@@ -454,6 +456,10 @@ func main() {
 			PlatformLoginLimiter:    ratelimit.NewShared(pool, time.Minute, 5, "platform-login:"),
 			PlatformIPAllowlist:     cfg.PlatformIPAllowlist,
 			PlatformAuditor:         platformAuditor,
+			PlatformTenants:         platformTenants,
+			PlatformBootstrap: func(ctx context.Context, opts bootstrap.Options) (bootstrap.Result, error) {
+				return bootstrap.CreateTenantAdmin(ctx, pool, opts)
+			},
 		}
 
 		go rtHub.RunListen(ctx, pool)

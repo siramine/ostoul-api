@@ -5,7 +5,7 @@
 | **Status** | approved |
 | **Owner** | platform |
 | **Created** | 2026-08-23 |
-| **Updated** | 2026-08-23 |
+| **Updated** | 2026-08-24 |
 | **Related** | [ADR-0016](../adr/0016-platform-operator-trust-boundary.md) · [enterprise-governance-depth.md](enterprise-governance-depth.md) · [billing-trials.md](billing-trials.md) · [deploy.md](../deploy.md) · [data-models/platform-operator.md](../data-models/platform-operator.md) · [ostoul-control README](../../ostoul-control/README.md) |
 
 ## Goal / problem statement
@@ -69,14 +69,14 @@ The Ostoul SaaS owner today cannot **onboard, inspect, manage, or monitor tenant
 
 | Capability | Today | Gap |
 |------------|-------|-----|
-| Tenant list | None | Platform read-model |
-| Provisioning | `cmd/bootstrap`, `POST /auth/signup` | Platform API + UI |
-| Plan change | Tenant Admin `PATCH /billing/plan` + break-glass | Platform billing permission |
-| Suspend | `subscriptions.status` via billing | Platform API |
+| Tenant list | `GET /platform/tenants` | — |
+| Provisioning | `POST /platform/tenants` + control `/tenants/new` | — |
+| Plan change | Platform `PATCH /platform/tenants/{id}/subscription` | — |
+| Suspend | Platform `POST …/suspend` + `subscription_inactive` fleet gate | — |
 | Cross-tenant DLQ | `DLQStore.List("", …)` exists; HTTP tenant-scoped | Platform ops route |
-| Audit | Tenant `audit_entries`; read API unfiltered | Platform table + filters |
-| Reliability | Tenant `GET /reliability/*` | Platform proxy per tenant |
-| Operator auth | None | Full platform domain |
+| Audit | Tenant `audit_entries`; platform filtered read | Platform table + filters |
+| Reliability | Tenant + platform per-tenant summary | — |
+| Operator auth | Platform JWT + MFA | Operator CRUD UI (Phase 6) |
 
 ## API design
 
@@ -98,20 +98,20 @@ All paths prefixed `/api/v1/platform`. Pagination: `page`, `pageSize`. Errors: e
 
 | Method | Path | Permission | Audit | Exists? |
 |--------|------|------------|-------|---------|
-| GET | `/platform/tenants` | `platform.read` | — | New |
-| POST | `/platform/tenants` | `platform.write` | `platform.tenant.create` | New |
-| GET | `/platform/tenants/{tenantId}` | `platform.read` | — | New |
-| PATCH | `/platform/tenants/{tenantId}` | `platform.write` | `platform.tenant.update` | New |
-| GET | `/platform/tenants/{tenantId}/subscription` | `platform.read` | — | New (wraps `billing.GetSubscription`) |
-| GET | `/platform/tenants/{tenantId}/usage` | `platform.read` | — | New |
-| GET | `/platform/tenants/{tenantId}/health` | `platform.read` | — | New |
-| GET | `/platform/tenants/{tenantId}/users` | `platform.read` | — | New |
-| GET | `/platform/tenants/{tenantId}/reliability/summary` | `platform.read` | — | New |
-| GET | `/platform/tenants/{tenantId}/audit` | `platform.read` | — | New (filters implemented) |
-| PATCH | `/platform/tenants/{tenantId}/subscription` | `platform.billing` | `platform.tenant.subscription.update` | New |
-| POST | `/platform/tenants/{tenantId}/suspend` | `platform.billing` | `platform.tenant.suspend` | New |
-| POST | `/platform/tenants/{tenantId}/reactivate` | `platform.billing` | `platform.tenant.reactivate` | New |
-| POST | `/platform/tenants/{tenantId}/admins/{userId}/resend-invite` | `platform.write` | `platform.tenant.invite.resend` | New |
+| GET | `/platform/tenants` | `platform.read` | — | Implemented |
+| POST | `/platform/tenants` | `platform.write` | `platform.tenant.create` | Implemented |
+| GET | `/platform/tenants/{tenantId}` | `platform.read` | — | Implemented |
+| PATCH | `/platform/tenants/{tenantId}` | `platform.write` | `platform.tenant.update` | Implemented |
+| GET | `/platform/tenants/{tenantId}/subscription` | `platform.read` | — | Implemented |
+| GET | `/platform/tenants/{tenantId}/usage` | `platform.read` | — | Implemented |
+| GET | `/platform/tenants/{tenantId}/health` | `platform.read` | — | Implemented |
+| GET | `/platform/tenants/{tenantId}/users` | `platform.read` | — | Implemented |
+| GET | `/platform/tenants/{tenantId}/reliability/summary` | `platform.read` | — | Implemented |
+| GET | `/platform/tenants/{tenantId}/audit` | `platform.read` | — | Implemented (filters implemented) |
+| PATCH | `/platform/tenants/{tenantId}/subscription` | `platform.billing` | `platform.tenant.subscription.update` | Implemented |
+| POST | `/platform/tenants/{tenantId}/suspend` | `platform.billing` | `platform.tenant.suspend` | Implemented |
+| POST | `/platform/tenants/{tenantId}/reactivate` | `platform.billing` | `platform.tenant.reactivate` | Implemented |
+| POST | `/platform/tenants/{tenantId}/admins/{userId}/resend-invite` | `platform.write` | `platform.tenant.invite.resend` | Implemented |
 
 **Directory query params:** `q`, `status`, `plan`, `sort` (`createdAt` \| `name` \| `lastActivity`), `page`, `pageSize`.
 
@@ -374,15 +374,15 @@ Not MVP. Requires ADR amendment + `platform_support_sessions` + scoped proxies +
 
 ## MVP exit criteria
 
-- [ ] Operator provisions tenant without SQL or `cmd/bootstrap`
-- [ ] Operator lists/searches all tenants with status, plan, counts, last activity
-- [ ] Operator views subscription (read-only entitlements), users, reliability, tenant audit
-- [ ] Operator changes plan, suspends, reactivates, resends invite — with audit + MFA on high-risk
+- [x] Operator provisions tenant without SQL or `cmd/bootstrap`
+- [x] Operator lists/searches all tenants with status, plan, counts, last activity
+- [x] Operator views subscription (read-only entitlements), users, reliability, tenant audit
+- [x] Operator changes plan, suspends, reactivates, resends invite — with audit + MFA on high-risk
 - [ ] Operator sees platform health + degraded tenants + cross-tenant DLQ
 - [ ] Platform audit log browsable
-- [ ] Tenant JWT cannot call `/platform/*`; platform JWT cannot call tenant fleet routes
-- [ ] No cross-tenant impersonation API shipped
-- [ ] ADR-0016 + this doc + OpenAPI + `api/implemented.md` updated on ship
+- [x] Tenant JWT cannot call `/platform/*`; platform JWT cannot call tenant fleet routes
+- [x] No cross-tenant impersonation API shipped
+- [x] ADR-0016 + this doc + OpenAPI + `api/implemented.md` updated on ship
 
 ## Open questions
 
@@ -462,7 +462,7 @@ Computed per tenant on list/detail — **not** stored in MVP. Worst-of:
 SELECT GREATEST(
   COALESCE((SELECT MAX(d.last_message_at) FROM devices d WHERE d.tenant_id = t.id), '-infinity'::timestamptz),
   COALESCE((SELECT MAX(ae.occurred_at) FROM audit_entries ae WHERE ae.tenant_id = t.id), '-infinity'::timestamptz),
-  COALESCE((SELECT MAX(u.updated_at) FROM users u
+  COALESCE((SELECT MAX(u.created_at) FROM users u
             JOIN tenant_memberships tm ON tm.user_id = u.id AND tm.tenant_id = t.id), '-infinity'::timestamptz)
 ) AS last_activity_at
 FROM tenants t

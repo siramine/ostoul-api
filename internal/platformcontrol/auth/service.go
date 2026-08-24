@@ -311,6 +311,54 @@ func (s *AppService) MFAEnabled(ctx context.Context, operatorID string) (bool, e
 	return op.MFAEnabled, nil
 }
 
+// IssueStepUp verifies a TOTP code for an already MFA-verified session and returns a short-lived step-up token.
+func (s *AppService) IssueStepUp(ctx context.Context, p platformcontrol.Principal, code string) (token string, expiresIn int, err error) {
+	if s.JWT == nil {
+		return "", 0, apperr.Internal("jwt unavailable", nil)
+	}
+	if !p.MFAVerified {
+		return "", 0, apperr.Forbidden("mfa verification required")
+	}
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return "", 0, apperr.Validation("code is required", apperr.FieldIssue{Field: "code", Issue: "required"})
+	}
+	ok, err := s.verifyEnrolledCode(ctx, p.OperatorID, code)
+	if err != nil {
+		return "", 0, err
+	}
+	if !ok {
+		return "", 0, apperr.Forbidden("invalid mfa code")
+	}
+	tok, exp, err := s.JWT.SignMFA(p, TokenUseMFAStepUp)
+	if err != nil {
+		return "", 0, err
+	}
+	return tok, exp, nil
+}
+
+// ValidateStepUpToken checks that raw is a step-up token for the given operator.
+func (s *AppService) ValidateStepUpToken(raw string, operatorID string) error {
+	if s == nil || s.JWT == nil {
+		return apperr.Forbidden("mfa step-up required")
+	}
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return apperr.Forbidden("mfa step-up required")
+	}
+	p, use, err := s.JWT.ParseMFAToken(raw)
+	if err != nil {
+		return apperr.Forbidden("mfa step-up required")
+	}
+	if use != TokenUseMFAStepUp {
+		return apperr.Forbidden("mfa step-up required")
+	}
+	if p.OperatorID == "" || p.OperatorID != operatorID {
+		return apperr.Forbidden("mfa step-up required")
+	}
+	return nil
+}
+
 func otpAuthURI(secret, accountEmail string) string {
 	label := url.PathEscape(totpIssuerName + ":" + strings.TrimSpace(accountEmail))
 	q := url.Values{}

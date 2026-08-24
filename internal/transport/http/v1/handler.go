@@ -187,6 +187,11 @@ type Dependencies struct {
 	PlatformLoginLimiter    ratelimit.KeyLimiter
 	PlatformIPAllowlist     []string
 	PlatformAuditor         platformcontrol.Auditor
+	PlatformTenants         platformcontrol.TenantDirectory
+	// PlatformBootstrap creates tenant+admin via bootstrap.CreateTenantAdmin (Phase 3).
+	PlatformBootstrap func(ctx context.Context, opts bootstrap.Options) (bootstrap.Result, error)
+	// PlatformIssueInvite overrides Identity.IssueInvite (tests / optional wiring).
+	PlatformIssueInvite func(ctx context.Context, userID, email, orgName, inviterName string) error
 }
 
 // LocaleStore persists user UI locale preference.

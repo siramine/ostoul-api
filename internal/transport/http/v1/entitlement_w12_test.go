@@ -49,6 +49,9 @@ func (b denyEntBilling) EnsureQuota(context.Context, string, string) error      
 func (b denyEntBilling) SetPlan(context.Context, string, billing.PlanUpdate) (billing.Subscription, error) {
 	return billing.Subscription{}, apperr.Unavailable("not configured")
 }
+func (b denyEntBilling) SetSubscriptionStatus(context.Context, string, string) (billing.Subscription, error) {
+	return billing.Subscription{}, apperr.Unavailable("not configured")
+}
 func (b denyEntBilling) ProviderConfigured() bool { return false }
 
 func TestEntitlementPathGatesDenyCoverage(t *testing.T) {

@@ -271,6 +271,9 @@ func (b wasteBilling) EnsureQuota(context.Context, string, string) error        
 func (b wasteBilling) SetPlan(context.Context, string, billing.PlanUpdate) (billing.Subscription, error) {
 	return billing.Subscription{}, apperr.Unavailable("n/a")
 }
+func (b wasteBilling) SetSubscriptionStatus(context.Context, string, string) (billing.Subscription, error) {
+	return billing.Subscription{}, apperr.Unavailable("n/a")
+}
 func (b wasteBilling) ProviderConfigured() bool { return false }
 
 func authedWasteReq(method, path string, body string) *http.Request {

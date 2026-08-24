@@ -555,9 +555,24 @@ Gated by `OSTOUL_PLATFORM_ENABLED=true`. Platform JWT `aud=ostoul_platform` (no 
 | POST | `/platform/auth/login` | implemented | Rate-limited; returns `{ mfaRequired \| mfaEnrollmentRequired, mfaToken }` or session |
 | POST | `/platform/auth/mfa/setup` | implemented | Enroll token Bearer → `{ secret, otpauthUri }` |
 | POST | `/platform/auth/mfa/verify` | implemented | Challenge or enroll token + TOTP → access + refresh |
+| POST | `/platform/auth/mfa/step-up` | implemented | MFA-verified access + TOTP → `{ stepUpToken }` for `X-Ostoul-Mfa-Step-Up` |
 | POST | `/platform/auth/refresh` | implemented | Rotate refresh → new access + refresh |
 | POST | `/platform/auth/logout` | implemented | Denylist JWT `jti` + revoke operator refresh tokens |
 | POST | `/platform/auth/revoke-all` | implemented | Revoke all refresh for caller (`platform.operators` for others — self always) |
 | GET | `/platform/auth/me` | implemented | Requires MFA-verified platform JWT |
+| GET | `/platform/tenants` | implemented | Directory: `q`, `status`, `plan`, `sort` (`createdAt`\|`name`\|`lastActivity`), page/pageSize; counts + lastActivityAt + quotaUtilization |
+| POST | `/platform/tenants` | implemented | Provision via `bootstrap.CreateTenantAdmin` (locale/tz/country/currency/trial + invite-only); reason + MFA step-up; audit `platform.tenant.create` |
+| GET | `/platform/tenants/{tenantId}` | implemented | Detail read-model (includes `internalNotes`) |
+| PATCH | `/platform/tenants/{tenantId}` | implemented | Metadata patch (name, locale, timezone, country, currency, internalNotes); audit `platform.tenant.update` (medium risk — no MFA step-up) |
+| GET | `/platform/tenants/{tenantId}/subscription` | implemented | Wraps `billing.GetSubscription` (read-only entitlements) |
+| PATCH | `/platform/tenants/{tenantId}/subscription` | implemented | Wraps `billing.SetPlan` (plan only, keeps status); reason + MFA step-up; audit `platform.tenant.subscription.update` |
+| POST | `/platform/tenants/{tenantId}/suspend` | implemented | `subscriptions.status=suspended`; reason + MFA step-up; audit before/after `platform.tenant.suspend` |
+| POST | `/platform/tenants/{tenantId}/reactivate` | implemented | `subscriptions.status=active`; reason + MFA step-up; audit `platform.tenant.reactivate` |
+| POST | `/platform/tenants/{tenantId}/admins/{userId}/resend-invite` | implemented | `IdentityService.IssueInvite`; reason optional; audit `platform.tenant.invite.resend` (medium — no step-up) |
+| GET | `/platform/tenants/{tenantId}/usage` | implemented | Limits + usage + quotaUtilization |
+| GET | `/platform/tenants/{tenantId}/health` | implemented | Transparent signals: subscription, connectivity, telemetry, dlq, quota |
+| GET | `/platform/tenants/{tenantId}/users` | implemented | Catalog `org_users` for path tenant |
+| GET | `/platform/tenants/{tenantId}/reliability/summary` | implemented | Wraps `reliability.Summary` (no tenant entitlement gate) |
+| GET | `/platform/tenants/{tenantId}/audit` | implemented | Tenant `audit_entries` with filters: `action`, `actor`, `entity`, `from`, `to`, page/pageSize |
 
-Tenant JWT / API keys / SCIM tokens are rejected on `/platform/*`; platform JWT is rejected on tenant fleet routes (CI: `platform_auth_boundary_test.go`).
+Tenant JWT / API keys / SCIM tokens are rejected on `/platform/*`; platform JWT is rejected on tenant fleet routes (CI: `platform_auth_boundary_test.go`). Suspended tenants are blocked on fleet APIs via existing `subscription_inactive` gate. Platform health / DLQ = Phase 5; operator CRUD = Phase 6.

@@ -94,11 +94,66 @@ func MapSignupError(err error) error {
 		return apperr.Validation("name is required", apperr.FieldIssue{Field: "name", Issue: "required"})
 	case strings.Contains(msg, "at least 12 characters"):
 		return apperr.Validation("password must be at least 12 characters", apperr.FieldIssue{Field: "password", Issue: "too_short"})
-	case strings.Contains(msg, "never allowed"):
+	case strings.Contains(msg, "never allowed"), strings.Contains(msg, "password must be empty"):
 		return apperr.Validation("password is not allowed", apperr.FieldIssue{Field: "password", Issue: "disallowed"})
 	case strings.Contains(msg, "invalid plan"):
 		return apperr.Validation("invalid plan", apperr.FieldIssue{Field: "plan", Issue: "invalid"})
+	case strings.Contains(msg, "defaultLocale"):
+		return apperr.Validation("defaultLocale must be en, fr, or ar", apperr.FieldIssue{Field: "defaultLocale", Issue: "invalid"})
+	case strings.Contains(msg, "timezone"):
+		return apperr.Validation("timezone must be a valid IANA timezone", apperr.FieldIssue{Field: "timezone", Issue: "invalid"})
+	case strings.Contains(msg, "countryCode"):
+		return apperr.Validation("countryCode must be ISO 3166-1 alpha-2", apperr.FieldIssue{Field: "countryCode", Issue: "invalid"})
+	case strings.Contains(msg, "currency"):
+		return apperr.Validation("currency must be ISO 4217", apperr.FieldIssue{Field: "currency", Issue: "invalid"})
+	case strings.Contains(msg, "trialEndsAt is required"):
+		return apperr.Validation("trialEndsAt is required when status is trialing", apperr.FieldIssue{Field: "trialEndsAt", Issue: "required"})
+	case strings.Contains(msg, "trialEndsAt must be in the future"):
+		return apperr.Validation("trialEndsAt must be in the future", apperr.FieldIssue{Field: "trialEndsAt", Issue: "invalid"})
+	case strings.Contains(msg, "subscription status"):
+		return apperr.Validation("subscription status must be active or trialing", apperr.FieldIssue{Field: "status", Issue: "invalid"})
 	default:
 		return apperr.Internal("signup failed", err)
+	}
+}
+
+// MapProvisionError maps bootstrap errors for platform POST /tenants (field paths under tenant/subscription/initialAdmin).
+func MapProvisionError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, ErrEmailExists) {
+		return apperr.Conflict("email already exists")
+	}
+	msg := err.Error()
+	switch {
+	case strings.Contains(msg, "tenant name or tenant id"):
+		return apperr.Validation("tenant name is required", apperr.FieldIssue{Field: "tenant.name", Issue: "required"})
+	case strings.Contains(msg, "email is required"), strings.Contains(msg, "email looks invalid"):
+		return apperr.Validation("valid email is required", apperr.FieldIssue{Field: "initialAdmin.email", Issue: "invalid"})
+	case strings.Contains(msg, "name is required"):
+		return apperr.Validation("admin name is required", apperr.FieldIssue{Field: "initialAdmin.name", Issue: "required"})
+	case strings.Contains(msg, "invalid plan"):
+		return apperr.Validation("invalid plan", apperr.FieldIssue{Field: "tenant.plan", Issue: "invalid"})
+	case strings.Contains(msg, "defaultLocale"):
+		return apperr.Validation("defaultLocale must be en, fr, or ar", apperr.FieldIssue{Field: "tenant.defaultLocale", Issue: "invalid"})
+	case strings.Contains(msg, "timezone"):
+		return apperr.Validation("timezone must be a valid IANA timezone", apperr.FieldIssue{Field: "tenant.timezone", Issue: "invalid"})
+	case strings.Contains(msg, "countryCode"):
+		return apperr.Validation("countryCode must be ISO 3166-1 alpha-2", apperr.FieldIssue{Field: "tenant.countryCode", Issue: "invalid"})
+	case strings.Contains(msg, "currency"):
+		return apperr.Validation("currency must be ISO 4217", apperr.FieldIssue{Field: "tenant.currency", Issue: "invalid"})
+	case strings.Contains(msg, "trialEndsAt is required"):
+		return apperr.Validation("trialEndsAt is required when status is trialing", apperr.FieldIssue{Field: "subscription.trialEndsAt", Issue: "required"})
+	case strings.Contains(msg, "trialEndsAt must be in the future"):
+		return apperr.Validation("trialEndsAt must be in the future", apperr.FieldIssue{Field: "subscription.trialEndsAt", Issue: "invalid"})
+	case strings.Contains(msg, "subscription status"):
+		return apperr.Validation("subscription status must be active or trialing", apperr.FieldIssue{Field: "subscription.status", Issue: "invalid"})
+	case strings.Contains(msg, "at least 12 characters"):
+		return apperr.Validation("password must be at least 12 characters", apperr.FieldIssue{Field: "initialAdmin.password", Issue: "too_short"})
+	case strings.Contains(msg, "never allowed"), strings.Contains(msg, "password must be empty"):
+		return apperr.Validation("password is not allowed", apperr.FieldIssue{Field: "initialAdmin.password", Issue: "disallowed"})
+	default:
+		return apperr.Internal("tenant provision failed", err)
 	}
 }
