@@ -349,6 +349,7 @@ func main() {
 		var platformJWT *platformauth.JWTManager
 		var platformAuditor *platformpg.AuditRepo
 		var platformTenants *platformpg.TenantRepo
+		var platformHealth *platformpg.HealthRepo
 		if cfg.PlatformEnabled {
 			platformJWT = platformauth.NewJWTManager(cfg.JWTSecret, cfg.PlatformAccessTTL)
 			platformDenylist := &platformpg.DenylistRepo{Pool: pool}
@@ -364,6 +365,7 @@ func main() {
 			}
 			platformAuditor = &platformpg.AuditRepo{Pool: pool}
 			platformTenants = &platformpg.TenantRepo{Pool: pool}
+			platformHealth = &platformpg.HealthRepo{Pool: pool}
 		}
 		apiDeps = v1.Dependencies{
 			Auth:          composite,
@@ -457,6 +459,7 @@ func main() {
 			PlatformIPAllowlist:     cfg.PlatformIPAllowlist,
 			PlatformAuditor:         platformAuditor,
 			PlatformTenants:         platformTenants,
+			PlatformHealth:          platformHealth,
 			PlatformBootstrap: func(ctx context.Context, opts bootstrap.Options) (bootstrap.Result, error) {
 				return bootstrap.CreateTenantAdmin(ctx, pool, opts)
 			},

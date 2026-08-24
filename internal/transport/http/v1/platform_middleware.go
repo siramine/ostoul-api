@@ -24,6 +24,8 @@ func (h *Handler) registerPlatformRoutes() {
 	h.mux.Handle("POST /api/v1/platform/auth/revoke-all", h.requirePlatform(true, platformcontrol.PermOperators, h.platformRevokeAll))
 	h.mux.Handle("GET /api/v1/platform/auth/me", h.requirePlatform(true, platformcontrol.PermRead, h.platformMe))
 	h.registerPlatformTenantRoutes()
+	h.registerPlatformHealthRoutes()
+	h.registerPlatformDLQRoutes()
 }
 
 func (h *Handler) requirePlatform(requireMFA bool, perm platformcontrol.Permission, next http.HandlerFunc) http.Handler {

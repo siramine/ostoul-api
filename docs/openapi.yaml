@@ -770,6 +770,169 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /platform/health/summary:
+    get:
+      operationId: platformHealthSummary
+      tags: [Platform]
+      summary: Fleet-wide platform health summary
+      description: Tenant/device tallies, ingestion backlog, and soft /ready service status. Requires platform.read.
+      responses:
+        '200':
+          description: Platform health summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformHealthSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /platform/health/tenants/degraded:
+    get:
+      operationId: platformHealthDegradedTenants
+      tags: [Platform]
+      summary: Tenants with degraded or critical health
+      description: Evaluates the same signal table as GET /platform/tenants/{id}/health. Requires platform.read.
+      responses:
+        '200':
+          description: Degraded/critical tenant list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, count]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PlatformDegradedTenant'
+                  count: { type: integer }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /platform/health/ingestion:
+    get:
+      operationId: platformHealthIngestion
+      tags: [Platform]
+      summary: Outbox + DLQ ingestion backlog
+      description: Requires platform.ops.
+      responses:
+        '200':
+          description: Ingestion stats
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformIngestionStats'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /platform/dlq:
+    get:
+      operationId: platformListDLQ
+      tags: [Platform]
+      summary: Cross-tenant event DLQ list
+      description: Empty-tenant List on DLQStore. Requires platform.ops.
+      parameters:
+        - in: query
+          name: status
+          schema: { type: string, default: pending }
+        - in: query
+          name: limit
+          schema: { type: integer, default: 50 }
+      responses:
+        '200':
+          description: DLQ entries
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, count]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PlatformDLQEntry'
+                  count: { type: integer }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /platform/dlq/{id}/replay:
+    post:
+      operationId: platformReplayDLQ
+      tags: [Platform]
+      summary: Replay a pending DLQ entry (high-risk)
+      description: Requires platform.ops, reason body, and X-Ostoul-Mfa-Step-Up. Audits platform.dlq.replay.
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlatformReasonRequest'
+      responses:
+        '200':
+          description: Replayed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status]
+                properties:
+                  id: { type: string }
+                  status: { type: string, enum: [replayed] }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /platform/dlq/{id}/discard:
+    post:
+      operationId: platformDiscardDLQ
+      tags: [Platform]
+      summary: Discard a pending DLQ entry (high-risk)
+      description: Requires platform.ops, reason body, and X-Ostoul-Mfa-Step-Up. Audits platform.dlq.discard.
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlatformReasonRequest'
+      responses:
+        '200':
+          description: Discarded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status]
+                properties:
+                  id: { type: string }
+                  status: { type: string, enum: [discarded] }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
   /auth/login:
     post:
       operationId: login
@@ -12470,6 +12633,98 @@ components:
         recommendedActions:
           type: array
           items: { type: string }
+
+    PlatformHealthSummary:
+      type: object
+      required: [asOf, tenants, devices, ingestion, services]
+      properties:
+        asOf: { type: string, format: date-time }
+        tenants:
+          type: object
+          required: [total, active, trialing, suspended, degraded, critical]
+          properties:
+            total: { type: integer }
+            active: { type: integer }
+            trialing: { type: integer }
+            suspended: { type: integer }
+            degraded: { type: integer }
+            critical: { type: integer }
+        devices:
+          type: object
+          required: [total, online, stale, offline]
+          properties:
+            total: { type: integer }
+            online: { type: integer }
+            stale: { type: integer }
+            offline: { type: integer }
+        ingestion:
+          $ref: '#/components/schemas/PlatformIngestionStats'
+        services:
+          type: object
+          required: [api, database, routing]
+          properties:
+            api: { type: string, enum: [ready, not_ready] }
+            database: { type: string, enum: [ready, not_ready] }
+            routing:
+              type: object
+              required: [configured]
+              properties:
+                configured: { type: boolean }
+                healthy: { type: boolean }
+
+    PlatformIngestionStats:
+      type: object
+      required: [outboxPending, dlqPending, oldestOutboxAgeSec]
+      properties:
+        outboxPending: { type: integer, format: int64 }
+        dlqPending: { type: integer, format: int64 }
+        oldestOutboxAgeSec: { type: integer, format: int64 }
+
+    PlatformDegradedTenant:
+      type: object
+      required: [id, name, plan, subscriptionStatus, status, asOf, signals, counts]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        plan: { type: string }
+        subscriptionStatus: { type: string }
+        status: { type: string, enum: [degraded, critical] }
+        asOf: { type: string, format: date-time }
+        signals:
+          type: array
+          items:
+            type: object
+            required: [code, level, detail]
+            properties:
+              code: { type: string }
+              level: { type: string }
+              detail: { type: string }
+        recommendedActions:
+          type: array
+          items: { type: string }
+        counts:
+          type: object
+          required: [vehicles, devices, users, onlineDevices, offlineDevices]
+          properties:
+            vehicles: { type: integer }
+            devices: { type: integer }
+            users: { type: integer }
+            onlineDevices: { type: integer }
+            offlineDevices: { type: integer }
+
+    PlatformDLQEntry:
+      type: object
+      required: [id, tenantId, reason, attempts, status, consumerName, createdAt]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        reason: { type: string }
+        attempts: { type: integer }
+        status: { type: string }
+        consumerName: { type: string }
+        createdAt: { type: string, format: date-time }
+        resolvedAt: { type: string, format: date-time }
+        payload: {}
 
     PlatformOrgUser:
       type: object

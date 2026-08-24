@@ -574,5 +574,11 @@ Gated by `OSTOUL_PLATFORM_ENABLED=true`. Platform JWT `aud=ostoul_platform` (no 
 | GET | `/platform/tenants/{tenantId}/users` | implemented | Catalog `org_users` for path tenant |
 | GET | `/platform/tenants/{tenantId}/reliability/summary` | implemented | Wraps `reliability.Summary` (no tenant entitlement gate) |
 | GET | `/platform/tenants/{tenantId}/audit` | implemented | Tenant `audit_entries` with filters: `action`, `actor`, `entity`, `from`, `to`, page/pageSize |
+| GET | `/platform/health/summary` | implemented | Fleet-wide tenant/device tallies + ingestion + soft `/ready` services; degraded/critical from signal evaluation |
+| GET | `/platform/health/tenants/degraded` | implemented | Tenants with health `degraded` \| `critical` (same signals as per-tenant health) |
+| GET | `/platform/health/ingestion` | implemented | Outbox pending + DLQ pending + oldest outbox age; `platform.ops` |
+| GET | `/platform/dlq` | implemented | Cross-tenant DLQ list (`DLQStore.List("", …)`); `platform.ops` |
+| POST | `/platform/dlq/{id}/replay` | implemented | Cross-tenant replay; reason + MFA step-up; audit `platform.dlq.replay` |
+| POST | `/platform/dlq/{id}/discard` | implemented | Cross-tenant discard; reason + MFA step-up; audit `platform.dlq.discard` |
 
-Tenant JWT / API keys / SCIM tokens are rejected on `/platform/*`; platform JWT is rejected on tenant fleet routes (CI: `platform_auth_boundary_test.go`). Suspended tenants are blocked on fleet APIs via existing `subscription_inactive` gate. Platform health / DLQ = Phase 5; operator CRUD = Phase 6.
+Tenant JWT / API keys / SCIM tokens are rejected on `/platform/*`; platform JWT is rejected on tenant fleet routes (CI: `platform_auth_boundary_test.go`). Suspended tenants are blocked on fleet APIs via existing `subscription_inactive` gate. Operator CRUD + platform audit browser = Phase 6.

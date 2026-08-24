@@ -188,6 +188,7 @@ type Dependencies struct {
 	PlatformIPAllowlist     []string
 	PlatformAuditor         platformcontrol.Auditor
 	PlatformTenants         platformcontrol.TenantDirectory
+	PlatformHealth          platformcontrol.PlatformHealth
 	// PlatformBootstrap creates tenant+admin via bootstrap.CreateTenantAdmin (Phase 3).
 	PlatformBootstrap func(ctx context.Context, opts bootstrap.Options) (bootstrap.Result, error)
 	// PlatformIssueInvite overrides Identity.IssueInvite (tests / optional wiring).
@@ -210,9 +211,10 @@ type IdempotencyClaimer interface {
 	Claim(ctx context.Context, consumer, key string) (bool, error)
 }
 
-// DLQOperator is the admin path for event_dlq list/replay/discard.
+// DLQOperator is the admin / platform path for event_dlq list/replay/discard.
 type DLQOperator interface {
 	List(ctx context.Context, tenantID, status string, limit int) ([]outbox.DLQEntry, error)
+	Get(ctx context.Context, id string) (outbox.DLQEntry, error)
 	Replay(ctx context.Context, tenantID, id string) error
 	Discard(ctx context.Context, tenantID, id string) error
 }

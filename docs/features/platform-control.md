@@ -73,10 +73,11 @@ The Ostoul SaaS owner today cannot **onboard, inspect, manage, or monitor tenant
 | Provisioning | `POST /platform/tenants` + control `/tenants/new` | — |
 | Plan change | Platform `PATCH /platform/tenants/{id}/subscription` | — |
 | Suspend | Platform `POST …/suspend` + `subscription_inactive` fleet gate | — |
-| Cross-tenant DLQ | `DLQStore.List("", …)` exists; HTTP tenant-scoped | Platform ops route |
+| Cross-tenant DLQ | Platform `/platform/dlq` (+ replay/discard) | — |
 | Audit | Tenant `audit_entries`; platform filtered read | Platform table + filters |
 | Reliability | Tenant + platform per-tenant summary | — |
 | Operator auth | Platform JWT + MFA | Operator CRUD UI (Phase 6) |
+| Platform health | Summary + degraded + ingestion | — |
 
 ## API design
 
@@ -121,12 +122,12 @@ All paths prefixed `/api/v1/platform`. Pagination: `page`, `pageSize`. Errors: e
 
 | Method | Path | Permission | Exists? |
 |--------|------|------------|---------|
-| GET | `/platform/health/summary` | `platform.read` | New |
-| GET | `/platform/health/tenants/degraded` | `platform.read` | New |
-| GET | `/platform/health/ingestion` | `platform.ops` | New |
-| GET | `/platform/dlq` | `platform.ops` | New |
-| POST | `/platform/dlq/{id}/replay` | `platform.ops` | New |
-| POST | `/platform/dlq/{id}/discard` | `platform.ops` | New |
+| GET | `/platform/health/summary` | `platform.read` | Implemented |
+| GET | `/platform/health/tenants/degraded` | `platform.read` | Implemented |
+| GET | `/platform/health/ingestion` | `platform.ops` | Implemented |
+| GET | `/platform/dlq` | `platform.ops` | Implemented |
+| POST | `/platform/dlq/{id}/replay` | `platform.ops` | Implemented |
+| POST | `/platform/dlq/{id}/discard` | `platform.ops` | Implemented |
 
 ### Platform audit & operators
 
@@ -378,7 +379,7 @@ Not MVP. Requires ADR amendment + `platform_support_sessions` + scoped proxies +
 - [x] Operator lists/searches all tenants with status, plan, counts, last activity
 - [x] Operator views subscription (read-only entitlements), users, reliability, tenant audit
 - [x] Operator changes plan, suspends, reactivates, resends invite — with audit + MFA on high-risk
-- [ ] Operator sees platform health + degraded tenants + cross-tenant DLQ
+- [x] Operator sees platform health + degraded tenants + cross-tenant DLQ
 - [ ] Platform audit log browsable
 - [x] Tenant JWT cannot call `/platform/*`; platform JWT cannot call tenant fleet routes
 - [x] No cross-tenant impersonation API shipped
