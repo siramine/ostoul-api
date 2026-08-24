@@ -26,21 +26,23 @@ type CreateOperatorInput struct {
 
 // PatchOperatorInput is PATCH /platform/operators/{id}.
 type PatchOperatorInput struct {
-	Name  *string
-	Roles *[]string
+	Name                  *string
+	Roles                 *[]string
+	ForcePasswordReset    *bool
 }
 
 // OperatorAccount is the API shape for operator directory (no secrets).
 type OperatorAccount struct {
-	ID          string     `json:"id"`
-	Email       string     `json:"email"`
-	Name        string     `json:"name"`
-	Roles       []string   `json:"roles"`
-	Status      string     `json:"status"`
-	MFAEnabled  bool       `json:"mfaEnabled"`
-	CreatedAt   time.Time  `json:"createdAt"`
-	UpdatedAt   time.Time  `json:"updatedAt"`
-	LastLoginAt *time.Time `json:"lastLoginAt,omitempty"`
+	ID                    string     `json:"id"`
+	Email                 string     `json:"email"`
+	Name                  string     `json:"name"`
+	Roles                 []string   `json:"roles"`
+	Status                string     `json:"status"`
+	MFAEnabled            bool       `json:"mfaEnabled"`
+	PasswordResetRequired bool       `json:"passwordResetRequired"`
+	CreatedAt             time.Time  `json:"createdAt"`
+	UpdatedAt             time.Time  `json:"updatedAt"`
+	LastLoginAt           *time.Time `json:"lastLoginAt,omitempty"`
 }
 
 // OperatorDirectory is Phase 6 operator CRUD (platform.operators permission).
@@ -56,15 +58,16 @@ type OperatorDirectory interface {
 // ToAccount strips secrets from an Operator row.
 func ToAccount(op Operator) OperatorAccount {
 	return OperatorAccount{
-		ID:          op.ID,
-		Email:       op.Email,
-		Name:        op.Name,
-		Roles:       append([]string(nil), op.Roles...),
-		Status:      op.Status,
-		MFAEnabled:  op.MFAEnabled,
-		CreatedAt:   op.CreatedAt,
-		UpdatedAt:   op.UpdatedAt,
-		LastLoginAt: op.LastLoginAt,
+		ID:                    op.ID,
+		Email:                 op.Email,
+		Name:                  op.Name,
+		Roles:                 append([]string(nil), op.Roles...),
+		Status:                op.Status,
+		MFAEnabled:            op.MFAEnabled,
+		PasswordResetRequired: op.PasswordResetRequired,
+		CreatedAt:             op.CreatedAt,
+		UpdatedAt:             op.UpdatedAt,
+		LastLoginAt:           op.LastLoginAt,
 	}
 }
 

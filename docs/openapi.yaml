@@ -274,10 +274,88 @@ paths:
     post:
       operationId: platformRevokeAll
       tags: [Platform]
-      summary: Revoke all platform refresh tokens for caller (or operators role)
+      summary: Revoke all platform refresh tokens for caller
       responses:
         '204':
           description: Revoked
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /platform/auth/change-password:
+    post:
+      operationId: platformChangePassword
+      tags: [Platform]
+      security: []
+      summary: Change platform operator password (self-service)
+      description: |
+        Authenticated path: MFA-verified platform JWT + `{ currentPassword, newPassword }`.
+        Forced-reset path: `{ passwordChangeToken, currentPassword, newPassword }` from login
+        when `passwordChangeRequired` is true. May return MFA intermediate after forced reset.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string, format: password }
+                newPassword: { type: string, format: password, minLength: 12 }
+                passwordChangeToken: { type: string, description: From login when passwordChangeRequired }
+      responses:
+        '200':
+          description: Password updated (may include MFA intermediate after forced reset)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  mfaRequired: { type: boolean }
+                  mfaEnrollmentRequired: { type: boolean }
+                  mfaToken: { type: string }
+                  expiresIn: { type: integer }
+                  operator:
+                    type: object
+                    properties:
+                      operatorId: { type: string }
+                      email: { type: string }
+                      name: { type: string }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /platform/auth/mfa/reset:
+    post:
+      operationId: platformMfaReset
+      tags: [Platform]
+      summary: Reset MFA and start re-enrollment (self-service)
+      description: Verifies current TOTP, clears MFA, revokes other sessions, returns enroll mfaToken.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, description: 6-digit TOTP }
+      responses:
+        '200':
+          description: Enroll token for setup/verify flow
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mfaToken, expiresIn]
+                properties:
+                  mfaEnrollmentRequired: { type: boolean }
+                  mfaToken: { type: string }
+                  expiresIn: { type: integer }
+                  tokenType: { type: string }
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -832,6 +910,34 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PlatformIngestionStats'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /platform/health/ingestion/history:
+    get:
+      operationId: platformHealthIngestionHistory
+      tags: [Platform]
+      summary: Hourly ingestion time series (derived)
+      description: |
+        Point-in-time outbox/DLQ pending and outbox processed counts per hourly bucket,
+        derived from `event_outbox` and `event_dlq` (no dedicated snapshot table).
+        Requires platform.ops.
+      parameters:
+        - in: query
+          name: hours
+          schema: { type: integer, minimum: 1, maximum: 168, default: 24 }
+          description: Lookback window in hours (hourly buckets).
+      responses:
+        '200':
+          description: Ingestion history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformIngestionHistory'
+        '400':
+          $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -13217,6 +13323,31 @@ components:
         outboxPending: { type: integer, format: int64 }
         dlqPending: { type: integer, format: int64 }
         oldestOutboxAgeSec: { type: integer, format: int64 }
+
+    PlatformIngestionHistoryBucket:
+      type: object
+      required: [start, end, outboxPending, dlqPending, outboxProcessed]
+      properties:
+        start: { type: string, format: date-time }
+        end: { type: string, format: date-time }
+        outboxPending: { type: integer, format: int64 }
+        dlqPending: { type: integer, format: int64 }
+        outboxProcessed: { type: integer, format: int64 }
+
+    PlatformIngestionHistory:
+      type: object
+      required: [asOf, hours, bucketSec, source, buckets]
+      properties:
+        asOf: { type: string, format: date-time }
+        hours: { type: integer }
+        bucketSec: { type: integer }
+        source:
+          type: string
+          description: Derivation source (event_outbox_event_dlq).
+        buckets:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlatformIngestionHistoryBucket'
 
     PlatformDegradedTenant:
       type: object

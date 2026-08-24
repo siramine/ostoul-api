@@ -13,9 +13,10 @@ import (
 )
 
 const (
-	TokenUseMFAChallenge = "mfa_challenge"
-	TokenUseMFAEnroll    = "mfa_enroll"
-	TokenUseMFAStepUp    = "mfa_step_up"
+	TokenUseMFAChallenge   = "mfa_challenge"
+	TokenUseMFAEnroll      = "mfa_enroll"
+	TokenUseMFAStepUp      = "mfa_step_up"
+	TokenUsePasswordChange = "password_change"
 
 	DefaultMFAChallengeTTL = 5 * time.Minute
 	DefaultMFAStepUpTTL    = 5 * time.Minute
@@ -174,7 +175,7 @@ func (m *JWTManager) ParseMFAToken(raw string) (platformcontrol.Principal, strin
 		return platformcontrol.Principal{}, "", apperr.Unauthorized("invalid mfa token")
 	}
 	use := strings.TrimSpace(claims.TokenUse)
-	if use != TokenUseMFAChallenge && use != TokenUseMFAEnroll && use != TokenUseMFAStepUp {
+	if use != TokenUseMFAChallenge && use != TokenUseMFAEnroll && use != TokenUseMFAStepUp && use != TokenUsePasswordChange {
 		return platformcontrol.Principal{}, "", apperr.Unauthorized("invalid mfa token")
 	}
 	return platformcontrol.Principal{

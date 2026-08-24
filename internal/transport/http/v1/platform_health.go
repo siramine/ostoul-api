@@ -3,6 +3,7 @@ package v1
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/ostoul/ostoul-api/internal/platform/httpx"
@@ -15,6 +16,7 @@ func (h *Handler) registerPlatformHealthRoutes() {
 	h.mux.Handle("GET /api/v1/platform/health/summary", h.requirePlatform(true, platformcontrol.PermRead, h.platformHealthSummary))
 	h.mux.Handle("GET /api/v1/platform/health/tenants/degraded", h.requirePlatform(true, platformcontrol.PermRead, h.platformHealthDegraded))
 	h.mux.Handle("GET /api/v1/platform/health/ingestion", h.requirePlatform(true, platformcontrol.PermOps, h.platformHealthIngestion))
+	h.mux.Handle("GET /api/v1/platform/health/ingestion/history", h.requirePlatform(true, platformcontrol.PermOps, h.platformHealthIngestionHistory))
 }
 
 func (h *Handler) platformHealthSummary(w http.ResponseWriter, r *http.Request) {
@@ -89,6 +91,28 @@ func (h *Handler) platformHealthIngestion(w http.ResponseWriter, r *http.Request
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, ing)
+}
+
+func (h *Handler) platformHealthIngestionHistory(w http.ResponseWriter, r *http.Request) {
+	if h.deps.PlatformHealth == nil {
+		httpx.WriteError(w, apperr.Internal("platform health unavailable", nil))
+		return
+	}
+	hours := 24
+	if raw := r.URL.Query().Get("hours"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > 168 {
+			httpx.WriteError(w, apperr.Validation("hours must be an integer between 1 and 168"))
+			return
+		}
+		hours = n
+	}
+	hist, err := h.deps.PlatformHealth.IngestionHistory(r.Context(), hours)
+	if err != nil {
+		httpx.WriteError(w, apperr.Internal("ingestion history", err))
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, hist)
 }
 
 func (h *Handler) platformServicesStatus(ctx context.Context) platformcontrol.PlatformServiceStatus {

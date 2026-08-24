@@ -143,6 +143,9 @@ func (m *phase6MemOps) Patch(_ context.Context, id string, in platformcontrol.Pa
 	if in.Roles != nil {
 		op.Roles = append([]string(nil), (*in.Roles)...)
 	}
+	if in.ForcePasswordReset != nil {
+		op.PasswordResetRequired = *in.ForcePasswordReset
+	}
 	op.UpdatedAt = time.Now().UTC()
 	m.byID[id] = op
 	return op, nil

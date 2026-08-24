@@ -558,7 +558,9 @@ Gated by `OSTOUL_PLATFORM_ENABLED=true`. Platform JWT `aud=ostoul_platform` (no 
 | POST | `/platform/auth/mfa/step-up` | implemented | MFA-verified access + TOTP → `{ stepUpToken }` for `X-Ostoul-Mfa-Step-Up` |
 | POST | `/platform/auth/refresh` | implemented | Rotate refresh → new access + refresh |
 | POST | `/platform/auth/logout` | implemented | Denylist JWT `jti` + revoke operator refresh tokens |
-| POST | `/platform/auth/revoke-all` | implemented | Revoke all refresh for caller (`platform.operators` for others — self always) |
+| POST | `/platform/auth/revoke-all` | implemented | Revoke all refresh for caller (any authenticated operator) |
+| POST | `/platform/auth/change-password` | implemented | Self-service `{ currentPassword, newPassword }` with MFA-verified JWT; forced reset uses `{ passwordChangeToken, currentPassword, newPassword }` from login |
+| POST | `/platform/auth/mfa/reset` | implemented | Re-enroll: verify TOTP → `{ mfaToken }` for setup/verify flow |
 | GET | `/platform/auth/me` | implemented | Requires MFA-verified platform JWT |
 | GET | `/platform/tenants` | implemented | Directory: `q`, `status`, `plan`, `billingAlert` (`past_due`\|`suspended`\|`trial_ending`), `sort` (`createdAt`\|`name`\|`lastActivity`), page/pageSize; counts + lastActivityAt + quotaUtilization |
 | POST | `/platform/tenants` | implemented | Provision via `bootstrap.CreateTenantAdmin` (locale/tz/country/currency/trial + invite-only); reason + MFA step-up; audit `platform.tenant.create` |
@@ -577,6 +579,7 @@ Gated by `OSTOUL_PLATFORM_ENABLED=true`. Platform JWT `aud=ostoul_platform` (no 
 | GET | `/platform/health/summary` | implemented | Fleet-wide tenant/device tallies + ingestion + soft `/ready` services; degraded/critical from signal evaluation |
 | GET | `/platform/health/tenants/degraded` | implemented | Tenants with health `degraded` \| `critical` (same signals as per-tenant health) |
 | GET | `/platform/health/ingestion` | implemented | Outbox pending + DLQ pending + oldest outbox age; `platform.ops` |
+| GET | `/platform/health/ingestion/history` | implemented | Hourly buckets (1–168h, default 24) derived from `event_outbox` + `event_dlq`; `platform.ops` |
 | GET | `/platform/dlq` | implemented | Cross-tenant DLQ list (`DLQStore.List("", …)`); `platform.ops` |
 | POST | `/platform/dlq/{id}/replay` | implemented | Cross-tenant replay; reason + MFA step-up; audit `platform.dlq.replay` |
 | POST | `/platform/dlq/{id}/discard` | implemented | Cross-tenant discard; reason + MFA step-up; audit `platform.dlq.discard` |

@@ -60,6 +60,80 @@ func (r *HealthRepo) Ingestion(ctx context.Context) (platformcontrol.IngestionSt
 	return out, err
 }
 
+func (r *HealthRepo) IngestionHistory(ctx context.Context, hours int) (platformcontrol.IngestionHistory, error) {
+	if hours < 1 {
+		hours = 1
+	}
+	if hours > 168 {
+		hours = 168
+	}
+	now := time.Now().UTC()
+	rows, err := r.Pool.Query(ctx, `
+		WITH bounds AS (
+			SELECT
+				date_trunc('hour', now() AT TIME ZONE 'UTC' - ($1::int - 1) * interval '1 hour') AS range_start,
+				date_trunc('hour', now() AT TIME ZONE 'UTC') AS range_end
+		),
+		buckets AS (
+			SELECT
+				gs AS bucket_start,
+				gs + interval '1 hour' AS bucket_end,
+				LEAST(gs + interval '1 hour', now() AT TIME ZONE 'UTC') AS as_of
+			FROM bounds b,
+			generate_series(b.range_start, b.range_end, interval '1 hour') AS gs
+		)
+		SELECT
+			b.bucket_start,
+			b.bucket_end,
+			(
+				SELECT count(*)::bigint
+				FROM event_outbox o
+				WHERE o.created_at <= b.as_of
+				  AND (o.published_at IS NULL OR o.published_at > b.as_of)
+			) AS outbox_pending,
+			(
+				SELECT count(*)::bigint
+				FROM event_dlq d
+				WHERE d.created_at <= b.as_of
+				  AND (d.resolved_at IS NULL OR d.resolved_at > b.as_of)
+			) AS dlq_pending,
+			(
+				SELECT count(*)::bigint
+				FROM event_outbox o
+				WHERE o.published_at >= b.bucket_start
+				  AND o.published_at < b.bucket_end
+			) AS outbox_processed
+		FROM buckets b
+		ORDER BY b.bucket_start ASC
+	`, hours)
+	if err != nil {
+		return platformcontrol.IngestionHistory{}, err
+	}
+	defer rows.Close()
+
+	out := platformcontrol.IngestionHistory{
+		AsOf:      now,
+		Hours:     hours,
+		BucketSec: 3600,
+		Source:    "event_outbox_event_dlq",
+		Buckets:   make([]platformcontrol.IngestionHistoryBucket, 0, hours),
+	}
+	for rows.Next() {
+		var b platformcontrol.IngestionHistoryBucket
+		if err := rows.Scan(
+			&b.Start,
+			&b.End,
+			&b.OutboxPending,
+			&b.DLQPending,
+			&b.OutboxProcessed,
+		); err != nil {
+			return platformcontrol.IngestionHistory{}, err
+		}
+		out.Buckets = append(out.Buckets, b)
+	}
+	return out, rows.Err()
+}
+
 func (r *HealthRepo) ListHealthCandidates(ctx context.Context) ([]platformcontrol.TenantHealthCandidate, error) {
 	rows, err := r.Pool.Query(ctx, `
 		SELECT

@@ -14,6 +14,7 @@ PlatformOperator
   status        string   # active | disabled
   mfa_secret    string?  # encrypted TOTP
   mfa_enabled   bool
+  password_reset_required bool
   created_at    timestamptz
   updated_at    timestamptz
   last_login_at timestamptz?

@@ -12,8 +12,11 @@ type OperatorStore interface {
 	FindByEmail(ctx context.Context, email string) (platformcontrol.Operator, error)
 	FindByID(ctx context.Context, id string) (platformcontrol.Operator, error)
 	UpdateLastLogin(ctx context.Context, id string, at time.Time) error
+	UpdatePasswordHash(ctx context.Context, id, passwordHash string, clearResetRequired bool) error
+	SetPasswordResetRequired(ctx context.Context, id string, required bool) error
 	SetMFAPending(ctx context.Context, id, secretEncrypted string) error
 	ConfirmMFA(ctx context.Context, id string, enabledAt time.Time) error
+	ResetMFA(ctx context.Context, id string) error
 }
 
 // TokenDenylist invalidates platform JWT ids before expiry.

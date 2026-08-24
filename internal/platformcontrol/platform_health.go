@@ -115,10 +115,29 @@ type FleetHealthAggregates struct {
 	DeviceOffline   int
 }
 
+// IngestionHistoryBucket is one hourly bucket in GET /platform/health/ingestion/history.
+type IngestionHistoryBucket struct {
+	Start            time.Time `json:"start"`
+	End              time.Time `json:"end"`
+	OutboxPending    int64     `json:"outboxPending"`
+	DLQPending       int64     `json:"dlqPending"`
+	OutboxProcessed  int64     `json:"outboxProcessed"`
+}
+
+// IngestionHistory is a derived time series from event_outbox + event_dlq (no snapshot table).
+type IngestionHistory struct {
+	AsOf      time.Time                `json:"asOf"`
+	Hours     int                      `json:"hours"`
+	BucketSec int                      `json:"bucketSec"`
+	Source    string                   `json:"source"`
+	Buckets   []IngestionHistoryBucket `json:"buckets"`
+}
+
 // PlatformHealth is the cross-tenant health read-model (Phase 5).
 type PlatformHealth interface {
 	FleetAggregates(ctx context.Context) (FleetHealthAggregates, error)
 	Ingestion(ctx context.Context) (IngestionStats, error)
+	IngestionHistory(ctx context.Context, hours int) (IngestionHistory, error)
 	ListHealthCandidates(ctx context.Context) ([]TenantHealthCandidate, error)
 }
 

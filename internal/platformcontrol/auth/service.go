@@ -18,10 +18,16 @@ const totpIssuerName = "Ostoul Control"
 type LoginResult struct {
 	platformcontrol.TokenPair
 	platformcontrol.Principal
-	MFARequired           bool
-	MFAEnrollmentRequired bool
-	MFAToken              string
-	MFAExpiresIn          int
+	MFARequired              bool
+	MFAEnrollmentRequired    bool
+	PasswordChangeRequired   bool
+	MFAToken                 string
+	MFAExpiresIn             int
+	PasswordChangeToken      string
+	PasswordChangeExpiresIn  int
+	OperatorID               string
+	Email                    string
+	Name                     string
 }
 
 // MFASetupResult is returned from TOTP setup.
@@ -61,6 +67,21 @@ func (s *AppService) Login(ctx context.Context, email, password string) (LoginRe
 		Name:       op.Name,
 		Roles:      append([]string(nil), op.Roles...),
 	}
+	if op.PasswordResetRequired {
+		changeTok, exp, err := s.JWT.SignMFA(p, TokenUsePasswordChange)
+		if err != nil {
+			return LoginResult{}, err
+		}
+		return LoginResult{
+			Principal:               p,
+			PasswordChangeRequired:  true,
+			PasswordChangeToken:     changeTok,
+			PasswordChangeExpiresIn: exp,
+			OperatorID:              op.ID,
+			Email:                   op.Email,
+			Name:                    op.Name,
+		}, nil
+	}
 	if op.MFAEnabled {
 		mfaTok, exp, err := s.JWT.SignMFA(p, TokenUseMFAChallenge)
 		if err != nil {
@@ -71,6 +92,9 @@ func (s *AppService) Login(ctx context.Context, email, password string) (LoginRe
 			MFARequired:  true,
 			MFAToken:     mfaTok,
 			MFAExpiresIn: exp,
+			OperatorID:   op.ID,
+			Email:        op.Email,
+			Name:         op.Name,
 		}, nil
 	}
 	// Mandatory MFA for all platform operators (D9).
@@ -83,6 +107,9 @@ func (s *AppService) Login(ctx context.Context, email, password string) (LoginRe
 		MFAEnrollmentRequired: true,
 		MFAToken:              mfaTok,
 		MFAExpiresIn:          exp,
+		OperatorID:            op.ID,
+		Email:                 op.Email,
+		Name:                  op.Name,
 	}, nil
 }
 
@@ -301,6 +328,138 @@ func (s *AppService) RevokeAll(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// ChangePassword updates the caller's password after verifying the current one.
+func (s *AppService) ChangePassword(ctx context.Context, currentPassword, newPassword string) error {
+	p, ok := platformcontrol.FromContext(ctx)
+	if !ok {
+		return apperr.Unauthorized("")
+	}
+	return s.changePasswordForOperator(ctx, p.OperatorID, currentPassword, newPassword, true)
+}
+
+// ChangePasswordWithToken completes a forced password reset using a login-scoped change token.
+func (s *AppService) ChangePasswordWithToken(ctx context.Context, changeToken, currentPassword, newPassword string) (LoginResult, error) {
+	if s.JWT == nil || s.Operators == nil {
+		return LoginResult{}, apperr.Unavailable("change password is not configured")
+	}
+	principal, use, err := s.JWT.ParseMFAToken(changeToken)
+	if err != nil {
+		return LoginResult{}, err
+	}
+	if use != TokenUsePasswordChange {
+		return LoginResult{}, apperr.Forbidden("password change token required")
+	}
+	if err := s.changePasswordForOperator(ctx, principal.OperatorID, currentPassword, newPassword, true); err != nil {
+		return LoginResult{}, err
+	}
+	op, err := s.Operators.FindByID(ctx, principal.OperatorID)
+	if err != nil {
+		return LoginResult{}, err
+	}
+	p := platformcontrol.Principal{
+		OperatorID: op.ID,
+		Email:      op.Email,
+		Name:       op.Name,
+		Roles:      append([]string(nil), op.Roles...),
+	}
+	if op.MFAEnabled {
+		mfaTok, exp, err := s.JWT.SignMFA(p, TokenUseMFAChallenge)
+		if err != nil {
+			return LoginResult{}, err
+		}
+		return LoginResult{
+			Principal:    p,
+			MFARequired:  true,
+			MFAToken:     mfaTok,
+			MFAExpiresIn: exp,
+			OperatorID:   op.ID,
+			Email:        op.Email,
+			Name:         op.Name,
+		}, nil
+	}
+	mfaTok, exp, err := s.JWT.SignMFA(p, TokenUseMFAEnroll)
+	if err != nil {
+		return LoginResult{}, err
+	}
+	return LoginResult{
+		Principal:             p,
+		MFAEnrollmentRequired: true,
+		MFAToken:              mfaTok,
+		MFAExpiresIn:          exp,
+		OperatorID:            op.ID,
+		Email:                 op.Email,
+		Name:                  op.Name,
+	}, nil
+}
+
+func (s *AppService) changePasswordForOperator(ctx context.Context, operatorID, currentPassword, newPassword string, revokeOtherSessions bool) error {
+	if s.Operators == nil {
+		return apperr.Unavailable("change password is not configured")
+	}
+	currentPassword = strings.TrimSpace(currentPassword)
+	newPassword = strings.TrimSpace(newPassword)
+	if currentPassword == "" {
+		return apperr.Validation("currentPassword is required", apperr.FieldIssue{Field: "currentPassword", Issue: "required"})
+	}
+	if err := auth.ValidateNewPassword(newPassword); err != nil {
+		return err
+	}
+	op, err := s.Operators.FindByID(ctx, operatorID)
+	if err != nil {
+		return err
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(op.PasswordHash), []byte(currentPassword)); err != nil {
+		return apperr.Unauthorized("current password is incorrect")
+	}
+	hash, err := auth.HashPassword(newPassword)
+	if err != nil {
+		return apperr.Internal("hash password", err)
+	}
+	if err := s.Operators.UpdatePasswordHash(ctx, operatorID, hash, true); err != nil {
+		return err
+	}
+	if revokeOtherSessions && s.Refresh != nil {
+		_ = s.Refresh.RevokeAllForOperator(ctx, operatorID)
+	}
+	return nil
+}
+
+// StartMFAReenroll verifies the current TOTP, clears MFA, and returns an enroll token.
+func (s *AppService) StartMFAReenroll(ctx context.Context, code string) (string, int, error) {
+	if s.JWT == nil || s.Operators == nil {
+		return "", 0, apperr.Unavailable("mfa is not configured")
+	}
+	p, ok := platformcontrol.FromContext(ctx)
+	if !ok {
+		return "", 0, apperr.Unauthorized("")
+	}
+	if !p.MFAVerified {
+		return "", 0, apperr.Forbidden("mfa verification required")
+	}
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return "", 0, apperr.Validation("code is required", apperr.FieldIssue{Field: "code", Issue: "required"})
+	}
+	okCode, err := s.verifyEnrolledCode(ctx, p.OperatorID, code)
+	if err != nil {
+		return "", 0, err
+	}
+	if !okCode {
+		return "", 0, apperr.Forbidden("invalid mfa code")
+	}
+	if err := s.Operators.ResetMFA(ctx, p.OperatorID); err != nil {
+		return "", 0, err
+	}
+	if s.Refresh != nil {
+		_ = s.Refresh.RevokeAllForOperator(ctx, p.OperatorID)
+	}
+	tok, exp, err := s.JWT.SignMFA(p, TokenUseMFAEnroll)
+	if err != nil {
+		return "", 0, err
+	}
+	return tok, exp, nil
 }
 
 func (s *AppService) MFAEnabled(ctx context.Context, operatorID string) (bool, error) {

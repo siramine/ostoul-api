@@ -24,17 +24,18 @@ const (
 
 // Operator is a platform staff identity (platform_operators row).
 type Operator struct {
-	ID           string     `json:"id"`
-	Email        string     `json:"email"`
-	Name         string     `json:"name"`
-	Roles        []string   `json:"roles"`
-	Status       string     `json:"status"`
-	MFAEnabled   bool       `json:"mfaEnabled"`
-	CreatedAt    time.Time  `json:"createdAt"`
-	UpdatedAt    time.Time  `json:"updatedAt"`
-	LastLoginAt  *time.Time `json:"lastLoginAt,omitempty"`
-	PasswordHash string     `json:"-"`
-	MFASecret    string     `json:"-"`
+	ID                    string     `json:"id"`
+	Email                 string     `json:"email"`
+	Name                  string     `json:"name"`
+	Roles                 []string   `json:"roles"`
+	Status                string     `json:"status"`
+	MFAEnabled            bool       `json:"mfaEnabled"`
+	PasswordResetRequired bool       `json:"passwordResetRequired"`
+	CreatedAt             time.Time  `json:"createdAt"`
+	UpdatedAt             time.Time  `json:"updatedAt"`
+	LastLoginAt           *time.Time `json:"lastLoginAt,omitempty"`
+	PasswordHash          string     `json:"-"`
+	MFASecret             string     `json:"-"`
 }
 
 // Principal is the authenticated platform operator for a request.

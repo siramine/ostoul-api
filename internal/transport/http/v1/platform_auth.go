@@ -49,6 +49,20 @@ func (h *Handler) platformLogin(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	if res.PasswordChangeRequired {
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{
+			"passwordChangeRequired":  true,
+			"passwordChangeToken":     res.PasswordChangeToken,
+			"expiresIn":               res.PasswordChangeExpiresIn,
+			"tokenType":               "Bearer",
+			"operator": map[string]any{
+				"operatorId": res.OperatorID,
+				"email":      res.Email,
+				"name":       res.Name,
+			},
+		})
+		return
+	}
 	h.writePlatformSession(w, http.StatusOK, res.TokenPair, res.Principal, nil)
 }
 
@@ -198,6 +212,126 @@ func (h *Handler) platformRevokeAll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) platformChangePassword(w http.ResponseWriter, r *http.Request) {
+	if h.deps.PlatformAuth == nil {
+		httpx.WriteError(w, apperr.NotFound("not found"))
+		return
+	}
+	if !h.allowPlatformHardening(w, r) {
+		return
+	}
+	var body struct {
+		CurrentPassword     string `json:"currentPassword"`
+		NewPassword         string `json:"newPassword"`
+		PasswordChangeToken string `json:"passwordChangeToken"`
+	}
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if strings.TrimSpace(body.PasswordChangeToken) != "" {
+		res, err := h.deps.PlatformAuth.ChangePasswordWithToken(r.Context(), body.PasswordChangeToken, body.CurrentPassword, body.NewPassword)
+		if err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		if res.MFARequired || res.MFAEnrollmentRequired {
+			httpx.WriteJSON(w, http.StatusOK, map[string]any{
+				"ok":                    true,
+				"mfaRequired":           res.MFARequired,
+				"mfaEnrollmentRequired": res.MFAEnrollmentRequired,
+				"mfaToken":              res.MFAToken,
+				"expiresIn":             res.MFAExpiresIn,
+				"tokenType":             "Bearer",
+				"operator": map[string]any{
+					"operatorId": res.OperatorID,
+					"email":      res.Email,
+					"name":       res.Name,
+				},
+			})
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return
+	}
+	token := bearer(r.Header.Get("Authorization"))
+	if token == "" || h.deps.PlatformAuthenticator == nil {
+		httpx.WriteError(w, apperr.Unauthorized(""))
+		return
+	}
+	p, err := h.deps.PlatformAuthenticator.Authenticate(r.Context(), token)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if !p.MFAVerified {
+		httpx.WriteError(w, apperr.Forbidden("mfa verification required"))
+		return
+	}
+	if !platformcontrol.HasPermission(p.Roles, platformcontrol.PermRead) {
+		httpx.WriteError(w, apperr.Forbidden(""))
+		return
+	}
+	ctx := platformcontrol.WithPrincipal(r.Context(), p)
+	if err := h.deps.PlatformAuth.ChangePassword(ctx, body.CurrentPassword, body.NewPassword); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if h.deps.PlatformAuditor != nil {
+		ip, ua := requestMeta(r)
+		_, _ = h.deps.PlatformAuditor.Record(ctx, platformcontrol.AuditRecordInput{
+			OperatorID:     p.OperatorID,
+			OperatorEmail:  p.Email,
+			Action:         "platform.operator.password_change",
+			TargetResource: "platform_operator:" + p.OperatorID,
+			AfterData:      map[string]any{"self": true},
+			IP:             ip,
+			UserAgent:      ua,
+			RequestID:      strings.TrimSpace(r.Header.Get("X-Request-Id")),
+		})
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (h *Handler) platformMfaReset(w http.ResponseWriter, r *http.Request) {
+	if h.deps.PlatformAuth == nil {
+		httpx.WriteError(w, apperr.NotFound("not found"))
+		return
+	}
+	var body struct {
+		Code string `json:"code"`
+	}
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	tok, exp, err := h.deps.PlatformAuth.StartMFAReenroll(r.Context(), body.Code)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	p, _ := platformcontrol.FromContext(r.Context())
+	if h.deps.PlatformAuditor != nil && p.OperatorID != "" {
+		ip, ua := requestMeta(r)
+		_, _ = h.deps.PlatformAuditor.Record(r.Context(), platformcontrol.AuditRecordInput{
+			OperatorID:     p.OperatorID,
+			OperatorEmail:  p.Email,
+			Action:         "platform.operator.mfa_reset",
+			TargetResource: "platform_operator:" + p.OperatorID,
+			AfterData:      map[string]any{"self": true},
+			IP:             ip,
+			UserAgent:      ua,
+			RequestID:      strings.TrimSpace(r.Header.Get("X-Request-Id")),
+		})
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"mfaEnrollmentRequired": true,
+		"mfaToken":              tok,
+		"expiresIn":             exp,
+		"tokenType":             "Bearer",
+	})
 }
 
 func (h *Handler) platformMe(w http.ResponseWriter, r *http.Request) {

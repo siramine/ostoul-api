@@ -23,14 +23,14 @@ type OperatorRepo struct{ Pool *pgxpool.Pool }
 func (r *OperatorRepo) FindByEmail(ctx context.Context, email string) (platformcontrol.Operator, error) {
 	return r.scanOne(ctx, `
 		SELECT id, email, name, password_hash, roles, status, mfa_secret, mfa_enabled,
-		       created_at, updated_at, last_login_at
+		       password_reset_required, created_at, updated_at, last_login_at
 		FROM platform_operators WHERE lower(email)=lower($1)`, email)
 }
 
 func (r *OperatorRepo) FindByID(ctx context.Context, id string) (platformcontrol.Operator, error) {
 	return r.scanOne(ctx, `
 		SELECT id, email, name, password_hash, roles, status, mfa_secret, mfa_enabled,
-		       created_at, updated_at, last_login_at
+		       password_reset_required, created_at, updated_at, last_login_at
 		FROM platform_operators WHERE id=$1`, id)
 }
 
@@ -38,6 +38,43 @@ func (r *OperatorRepo) UpdateLastLogin(ctx context.Context, id string, at time.T
 	_, err := r.Pool.Exec(ctx, `
 		UPDATE platform_operators SET last_login_at=$2, updated_at=now() WHERE id=$1`, id, at.UTC())
 	return err
+}
+
+func (r *OperatorRepo) UpdatePasswordHash(ctx context.Context, id, passwordHash string, clearResetRequired bool) error {
+	if clearResetRequired {
+		_, err := r.Pool.Exec(ctx, `
+			UPDATE platform_operators SET password_hash=$2, password_reset_required=false, updated_at=now()
+			WHERE id=$1`, id, passwordHash)
+		return err
+	}
+	_, err := r.Pool.Exec(ctx, `
+		UPDATE platform_operators SET password_hash=$2, updated_at=now() WHERE id=$1`, id, passwordHash)
+	return err
+}
+
+func (r *OperatorRepo) SetPasswordResetRequired(ctx context.Context, id string, required bool) error {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE platform_operators SET password_reset_required=$2, updated_at=now() WHERE id=$1`, id, required)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("platform operator")
+	}
+	return nil
+}
+
+func (r *OperatorRepo) ResetMFA(ctx context.Context, id string) error {
+	tag, err := r.Pool.Exec(ctx, `
+		UPDATE platform_operators SET mfa_secret='', mfa_enabled=false, updated_at=now()
+		WHERE id=$1`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("platform operator")
+	}
+	return nil
 }
 
 func (r *OperatorRepo) SetMFAPending(ctx context.Context, id, secretEncrypted string) error {
@@ -91,7 +128,7 @@ func (r *OperatorRepo) List(ctx context.Context, f platformcontrol.OperatorListF
 
 	q := fmt.Sprintf(`
 		SELECT id, email, name, password_hash, roles, status, mfa_secret, mfa_enabled,
-		       created_at, updated_at, last_login_at
+		       password_reset_required, created_at, updated_at, last_login_at
 		FROM platform_operators
 		WHERE %s
 		ORDER BY created_at DESC, email ASC
@@ -178,9 +215,13 @@ func (r *OperatorRepo) Patch(ctx context.Context, id string, in platformcontrol.
 		}
 		roles = normalized
 	}
+	resetRequired := op.PasswordResetRequired
+	if in.ForcePasswordReset != nil {
+		resetRequired = *in.ForcePasswordReset
+	}
 	_, err = r.Pool.Exec(ctx, `
-		UPDATE platform_operators SET name=$2, roles=$3, updated_at=now() WHERE id=$1`,
-		id, name, roles)
+		UPDATE platform_operators SET name=$2, roles=$3, password_reset_required=$4, updated_at=now() WHERE id=$1`,
+		id, name, roles, resetRequired)
 	if err != nil {
 		return platformcontrol.OperatorAccount{}, apperr.Internal("patch operator", err)
 	}
@@ -237,7 +278,8 @@ func scanOperator(row operatorScanner) (platformcontrol.Operator, error) {
 	var lastLogin *time.Time
 	err := row.Scan(
 		&op.ID, &op.Email, &op.Name, &op.PasswordHash, &op.Roles, &op.Status,
-		&op.MFASecret, &op.MFAEnabled, &op.CreatedAt, &op.UpdatedAt, &lastLogin,
+		&op.MFASecret, &op.MFAEnabled, &op.PasswordResetRequired,
+		&op.CreatedAt, &op.UpdatedAt, &lastLogin,
 	)
 	if err != nil {
 		return platformcontrol.Operator{}, err

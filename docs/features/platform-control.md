@@ -95,7 +95,9 @@ All paths prefixed `/api/v1/platform`. Pagination: `page`, `pageSize`. Errors: e
 | POST | `/platform/auth/mfa/setup` | Platform JWT (pre-MFA ok) | Enroll TOTP |
 | POST | `/platform/auth/refresh` | Refresh token | |
 | POST | `/platform/auth/logout` | Platform JWT | Denylist + revoke refresh |
-| POST | `/platform/auth/revoke-all` | Platform JWT | Self or `platform.operators` |
+| POST | `/platform/auth/revoke-all` | Platform JWT | Self (any operator) |
+| POST | `/platform/auth/change-password` | Platform JWT + MFA **or** password-change token | Self |
+| POST | `/platform/auth/mfa/reset` | Platform JWT + MFA | Self — verify TOTP, returns enroll `mfaToken` |
 | GET | `/platform/auth/me` | Platform JWT + MFA | |
 
 ### Tenants
@@ -128,6 +130,7 @@ All paths prefixed `/api/v1/platform`. Pagination: `page`, `pageSize`. Errors: e
 | GET | `/platform/health/summary` | `platform.read` | Implemented |
 | GET | `/platform/health/tenants/degraded` | `platform.read` | Implemented |
 | GET | `/platform/health/ingestion` | `platform.ops` | Implemented |
+| GET | `/platform/health/ingestion/history` | `platform.ops` | Implemented — hourly buckets from `event_outbox` + `event_dlq` (`hours` 1–168, default 24) |
 | GET | `/platform/dlq` | `platform.ops` | Implemented |
 | POST | `/platform/dlq/{id}/replay` | `platform.ops` | Implemented |
 | POST | `/platform/dlq/{id}/discard` | `platform.ops` | Implemented |
@@ -142,7 +145,7 @@ All paths prefixed `/api/v1/platform`. Pagination: `page`, `pageSize`. Errors: e
 **Platform audit query params:** `action` (substring), `operatorId`, `targetTenantId`, `from` / `to` (ISO8601 / RFC3339, filter on `occurredAt`), `page`, `pageSize`. List responses include `targetTenantName` when `targetTenantId` is set (joined from `tenants.name`).
 | GET | `/platform/operators` | `platform.operators` | Implemented |
 | POST | `/platform/operators` | `platform.operators` | Implemented |
-| PATCH | `/platform/operators/{id}` | `platform.operators` | Implemented |
+| PATCH | `/platform/operators/{id}` | `platform.operators` | Implemented — `name`, `roles`, `forcePasswordReset` |
 | POST | `/platform/operators/{id}/disable` | `platform.operators` | Implemented |
 
 ### Support sessions (Phase 7)
@@ -265,6 +268,7 @@ Table `platform_support_sessions`: operator, tenant, reason, expiry, optional te
 | Platform health | 5 | Ingestion + DLQ |
 | Platform audit | 6 | Operator action log |
 | Operators | 6 | Manage platform users |
+| Account & security | post-MVP | Self-service password, MFA re-enroll, revoke sessions |
 | Support sessions | 7 | Start/end sessions + scoped read proxies + active banner |
 
 Layout: [ostoul-control/docs/layout.md](../../ostoul-control/docs/layout.md). Post-MVP UI gaps and roadmap: [ostoul-control/docs/product-gaps.md](../../ostoul-control/docs/product-gaps.md).
@@ -428,8 +432,8 @@ Summary (see that doc for detail, API dependencies, and priority):
 | **Permissions UX** | Role-aware sidebar; gate Provision / Operators / DLQ by Owner/Billing/Support/Ops matrix |
 | **Billing ops** | ~~Stripe links, past_due triage, post–plan-change checklist~~ — auto-Stripe sync still deferred ([Q2](../../ostoul-api/docs/features/platform-control.md#open-questions)) |
 | **Support console** | ~~Read-only session map, plate-first proxies, export snapshot~~ — no tenant JWT |
-| **Audit / health** | ~~Date range, CSV export, tenant name on entries~~; ingestion trends / Grafana links |
-| **Operator self-service** | Password, MFA re-enroll, `revoke-all` |
+| **Audit / health** | ~~Date range, CSV export, tenant name on entries~~; ~~ingestion trends / Grafana links~~ |
+| **Operator self-service** | ~~Password, MFA re-enroll, `revoke-all`~~ — shipped in ostoul-control |
 | **Polish** | ~~Session idle warning~~, ~~toasts~~, ~~full fr/ar~~, ~~Playwright in CI~~ — see [product-gaps](../../ostoul-control/docs/product-gaps.md) |
 | **Engineering** | `@ostoul/web-core`, Sentry, UI tests |
 
@@ -780,6 +784,8 @@ sequenceDiagram
 2. `GET /platform/health/tenants/degraded` → table.
 3. Row click → tenant detail Overview (`GET …/health` signals).
 4. Ops role: DLQ section → replay/discard with RiskConfirmModal + audit.
+5. Ops role: ingestion trend chart from `GET /platform/health/ingestion/history` (hourly buckets from outbox/DLQ tables).
+6. Optional: **Open Grafana** when `VITE_GRAFANA_URL` is set (external observability — `deploy.md` §13.1).
 
 Kafka lag: ops runbook (`deploy.md` §13.1) — not product UI in MVP.
 

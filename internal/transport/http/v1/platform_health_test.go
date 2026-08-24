@@ -20,6 +20,7 @@ import (
 type memPlatformHealth struct {
 	agg   platformcontrol.FleetHealthAggregates
 	ing   platformcontrol.IngestionStats
+	hist  platformcontrol.IngestionHistory
 	cands []platformcontrol.TenantHealthCandidate
 }
 
@@ -28,6 +29,22 @@ func (m *memPlatformHealth) FleetAggregates(context.Context) (platformcontrol.Fl
 }
 func (m *memPlatformHealth) Ingestion(context.Context) (platformcontrol.IngestionStats, error) {
 	return m.ing, nil
+}
+func (m *memPlatformHealth) IngestionHistory(_ context.Context, hours int) (platformcontrol.IngestionHistory, error) {
+	h := m.hist
+	if h.Hours == 0 {
+		h.Hours = hours
+	}
+	if h.BucketSec == 0 {
+		h.BucketSec = 3600
+	}
+	if h.Source == "" {
+		h.Source = "event_outbox_event_dlq"
+	}
+	if h.AsOf.IsZero() {
+		h.AsOf = time.Now().UTC()
+	}
+	return h, nil
 }
 func (m *memPlatformHealth) ListHealthCandidates(context.Context) ([]platformcontrol.TenantHealthCandidate, error) {
 	return m.cands, nil
@@ -217,6 +234,52 @@ func TestPlatformHealthIngestionRequiresOps(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("ops expected 200, got %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestPlatformHealthIngestionHistory(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Hour)
+	health := &memPlatformHealth{
+		hist: platformcontrol.IngestionHistory{
+			AsOf:      now,
+			Hours:     24,
+			BucketSec: 3600,
+			Source:    "event_outbox_event_dlq",
+			Buckets: []platformcontrol.IngestionHistoryBucket{
+				{
+					Start:           now.Add(-23 * time.Hour),
+					End:             now.Add(-22 * time.Hour),
+					OutboxPending:   2,
+					DLQPending:      1,
+					OutboxProcessed: 10,
+				},
+			},
+		},
+	}
+	h, jwt, p := healthHandler(t, health, nil, nil, []string{platformcontrol.RoleOps})
+	access, _ := jwt.Sign(p)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/platform/health/ingestion/history?hours=24", nil)
+	req.Header.Set("Authorization", "Bearer "+access.AccessToken)
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("history status %d %s", rec.Code, rec.Body.String())
+	}
+	var out platformcontrol.IngestionHistory
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Source != "event_outbox_event_dlq" || len(out.Buckets) != 1 {
+		t.Fatalf("history %+v", out)
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/platform/health/ingestion/history?hours=0", nil)
+	req.Header.Set("Authorization", "Bearer "+access.AccessToken)
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest && rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid hours expected 400/422, got %d", rec.Code)
 	}
 }
 

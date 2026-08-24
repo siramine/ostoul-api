@@ -91,8 +91,9 @@ func (h *Handler) platformCreateOperator(w http.ResponseWriter, r *http.Request)
 }
 
 type platformPatchOperatorBody struct {
-	Name  *string   `json:"name"`
-	Roles *[]string `json:"roles"`
+	Name               *string   `json:"name"`
+	Roles              *[]string `json:"roles"`
+	ForcePasswordReset *bool     `json:"forcePasswordReset"`
 }
 
 func (h *Handler) platformPatchOperator(w http.ResponseWriter, r *http.Request) {
@@ -116,7 +117,7 @@ func (h *Handler) platformPatchOperator(w http.ResponseWriter, r *http.Request) 
 		httpx.WriteError(w, err)
 		return
 	}
-	if body.Name == nil && body.Roles == nil {
+	if body.Name == nil && body.Roles == nil && body.ForcePasswordReset == nil {
 		httpx.WriteError(w, apperr.Validation("no fields to update"))
 		return
 	}
@@ -127,7 +128,7 @@ func (h *Handler) platformPatchOperator(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	after, err := h.deps.PlatformOperators.Patch(r.Context(), id, platformcontrol.PatchOperatorInput{
-		Name: body.Name, Roles: body.Roles,
+		Name: body.Name, Roles: body.Roles, ForcePasswordReset: body.ForcePasswordReset,
 	})
 	if err != nil {
 		httpx.WriteError(w, err)
@@ -142,9 +143,11 @@ func (h *Handler) platformPatchOperator(w http.ResponseWriter, r *http.Request) 
 			TargetResource: "platform_operator:" + after.ID,
 			BeforeData: map[string]any{
 				"name": before.Name, "roles": before.Roles, "status": before.Status,
+				"passwordResetRequired": before.PasswordResetRequired,
 			},
 			AfterData: map[string]any{
 				"name": after.Name, "roles": after.Roles, "status": after.Status,
+				"passwordResetRequired": after.PasswordResetRequired,
 			},
 			IP: ip, UserAgent: ua, RequestID: strings.TrimSpace(r.Header.Get("X-Request-Id")),
 		})
