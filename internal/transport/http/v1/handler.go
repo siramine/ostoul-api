@@ -188,9 +188,10 @@ type Dependencies struct {
 	PlatformIPAllowlist     []string
 	PlatformAuditor         platformcontrol.Auditor
 	PlatformAuditLog        platformcontrol.AuditLog
-	PlatformOperators       platformcontrol.OperatorDirectory
-	PlatformTenants         platformcontrol.TenantDirectory
-	PlatformHealth          platformcontrol.PlatformHealth
+	PlatformOperators        platformcontrol.OperatorDirectory
+	PlatformTenants          platformcontrol.TenantDirectory
+	PlatformHealth           platformcontrol.PlatformHealth
+	PlatformSupportSessions  platformcontrol.SupportSessions
 	// PlatformCORSOrigins, when non-empty, restricts Origin on /platform/* (in addition to global CORS).
 	PlatformCORSOrigins []string
 	// PlatformBootstrap creates tenant+admin via bootstrap.CreateTenantAdmin (Phase 3).

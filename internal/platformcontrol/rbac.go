@@ -20,6 +20,7 @@ const (
 	PermOps       Permission = "platform.ops"
 	PermAudit     Permission = "platform.audit"
 	PermOperators Permission = "platform.operators"
+	PermSupport   Permission = "platform.support" // Phase 7 support sessions + read proxies
 )
 
 // NormalizeRole maps aliases onto canonical platform roles.
@@ -69,7 +70,7 @@ func roleHasPermission(role string, p Permission) bool {
 		}
 	case RoleSupport:
 		switch p {
-		case PermRead, PermAudit:
+		case PermRead, PermAudit, PermSupport:
 			return true
 		}
 	case RoleOps:

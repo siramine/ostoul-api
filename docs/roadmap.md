@@ -311,7 +311,7 @@ Close honesty / depth gaps that are already half-shipped (sessions web wiring, M
 Until a later iteration pulls them in:
 
 - Multi-cluster Kafka / schema registry
-- Admin cross-tenant break-glass (tenant JWT impersonation — distinct from [platform-control](features/platform-control.md) MVP; support sessions Phase 7+)
+- Admin cross-tenant break-glass via silent tenant JWT impersonation (rejected — use [platform-control](features/platform-control.md) Phase 7 support sessions + scoped proxies)
 - FCM/APNs push providers (**school / native**; org **Web Push** is in incomplete-present W8)
 - Generated OpenAPI clients under `api/`
 

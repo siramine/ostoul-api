@@ -45,7 +45,25 @@ PlatformAuditEntry (append-only)
   user_agent        string?
   request_id        string?
   occurred_at       timestamptz
+
+PlatformSupportSession (Phase 7 — time-limited scoped read access)
+  id                    string   # pss_…
+  operator_id           string   # FK platform_operators
+  tenant_id             string   # FK tenants
+  reason                string
+  status                string   # active | ended | expired
+  starts_at             timestamptz
+  expires_at            timestamptz
+  ended_at              timestamptz?
+  ended_by_operator_id  string?
+  tenant_approval_ref   string?  # optional customer ticket / approval
+  start_audit_id        string?  # platform_audit_entries id
+  end_audit_id          string?
+  created_at            timestamptz
+  updated_at            timestamptz
 ```
+
+At most one `active` session per operator. Proxies use the session’s `tenant_id` with existing tenant-scoped services — **never** mint `aud=ostoul` JWTs.
 
 ## Roles → permissions (coarse)
 
@@ -53,10 +71,10 @@ PlatformAuditEntry (append-only)
 |------|---------------------|
 | **PlatformOwner** | All platform permissions + operator management |
 | **PlatformBilling** | Read tenants; plan/status; suspend/reactivate |
-| **PlatformSupport** | Read tenants, users, health, tenant audit; no billing mutations |
+| **PlatformSupport** | Read tenants, users, health, tenant audit; support sessions + read proxies |
 | **PlatformOps** | Platform health, cross-tenant DLQ; read tenants |
 
-Permission keys: `platform.read`, `platform.write`, `platform.billing`, `platform.ops`, `platform.audit`, `platform.operators`.
+Permission keys: `platform.read`, `platform.write`, `platform.billing`, `platform.ops`, `platform.audit`, `platform.operators`, `platform.support`.
 
 ## JWT claims (platform)
 

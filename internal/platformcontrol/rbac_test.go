@@ -18,6 +18,10 @@ func TestHasPermission(t *testing.T) {
 		{[]string{RoleOps}, PermOps, true},
 		{[]string{RoleOps}, PermWrite, false},
 		{[]string{RoleSupport}, PermAudit, true},
+		{[]string{RoleSupport}, PermSupport, true},
+		{[]string{RoleBilling}, PermSupport, false},
+		{[]string{RoleOps}, PermSupport, false},
+		{[]string{RoleOwner}, PermSupport, true},
 		{nil, PermRead, false},
 	}
 	for _, tc := range cases {

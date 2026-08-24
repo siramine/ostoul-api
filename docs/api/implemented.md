@@ -586,5 +586,14 @@ Gated by `OSTOUL_PLATFORM_ENABLED=true`. Platform JWT `aud=ostoul_platform` (no 
 | POST | `/platform/operators` | implemented | Create operator; reason + MFA step-up; audit `platform.operator.create` |
 | PATCH | `/platform/operators/{id}` | implemented | Patch name/roles; cannot demote last Owner; audit `platform.operator.update` |
 | POST | `/platform/operators/{id}/disable` | implemented | Disable + revoke refresh; reason + MFA step-up; cannot self/last Owner; audit `platform.operator.disable` |
+| GET | `/platform/support/sessions` | implemented | List support sessions (`status`, `tenantId`, `operatorId`, page); `platform.support`; non-owners see own only |
+| POST | `/platform/support/sessions` | implemented | Start session; reason + MFA step-up; one active per operator; audit `platform.support.session.start` |
+| GET | `/platform/support/sessions/active` | implemented | Caller’s active session or `{session:null}` |
+| GET | `/platform/support/sessions/{id}` | implemented | Session detail |
+| POST | `/platform/support/sessions/{id}/end` | implemented | End session; reason + MFA step-up; audit `platform.support.session.end` |
+| GET | `/platform/support/sessions/{id}/vehicles` | implemented | Scoped read proxy (active own session) |
+| GET | `/platform/support/sessions/{id}/devices` | implemented | Scoped read proxy |
+| GET | `/platform/support/sessions/{id}/positions` | implemented | Latest positions proxy |
+| GET | `/platform/support/sessions/{id}/alerts` | implemented | Alerts proxy (`?status=`) |
 
-Tenant JWT / API keys / SCIM tokens are rejected on `/platform/*`; platform JWT is rejected on tenant fleet routes (CI: `platform_auth_boundary_test.go`, `platform_phase6_test.go`). Optional `OSTOUL_PLATFORM_IP_ALLOWLIST` + `OSTOUL_PLATFORM_CORS_ORIGINS` (Origin + `X-Ostoul-App` when CORS set) + login rate limit (5/min). Suspended tenants are blocked on fleet APIs via existing `subscription_inactive` gate. Support impersonation = Phase 7+.
+Tenant JWT / API keys / SCIM tokens are rejected on `/platform/*`; platform JWT is rejected on tenant fleet routes (CI: `platform_auth_boundary_test.go`, `platform_phase6_test.go`, `platform_phase7_test.go`). Optional `OSTOUL_PLATFORM_IP_ALLOWLIST` + `OSTOUL_PLATFORM_CORS_ORIGINS` (Origin + `X-Ostoul-App` when CORS set) + login rate limit (5/min). Suspended tenants are blocked on fleet APIs via existing `subscription_inactive` gate. Support access = time-limited sessions + scoped GET proxies only — **no** silent tenant JWT minting, immobilize, exports, or GDPR under `/platform/support/*`.

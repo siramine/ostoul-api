@@ -4,6 +4,7 @@
 |-------|-------|
 | **Status** | accepted |
 | **Date** | 2026-08-23 |
+| **Updated** | 2026-08-24 (Phase 7 support sessions) |
 | **Deciders** | Ostoul platform |
 | **Related** | [ADR-0003](0003-multi-tenant-row-model.md) · [ADR-0006](0006-jwt-and-oidc-skeleton.md) · [features/platform-control.md](../features/platform-control.md) |
 
@@ -34,10 +35,23 @@ Introduce a **parallel platform operator domain**, separate from tenant users:
 
 ### Explicit non-goals (MVP)
 
-- Minting tenant JWTs or silent cross-tenant impersonation (Phase 7+ only, with time-limited support sessions — see feature doc)
+- Minting tenant JWTs (`aud=ostoul`) or silent cross-tenant impersonation
 - Platform routes for immobilize, exports, GDPR erase, or other high-impact tenant mutations
 - Weakening or removing repository `tenant_id` filters
 - Hard-coded owner emails or user IDs
+
+### Amendment — Phase 7 support sessions (2026-08-24)
+
+Time-limited **platform support sessions** are the approved way for Ostoul staff to inspect tenant fleet data without borrowing a customer account:
+
+1. **Session row** — `platform_support_sessions`: operator, tenant, mandatory reason, expiry, optional tenant approval reference, links to platform audit ids on start/end.
+2. **Auth stays platform** — Operators continue using `aud=ostoul_platform` JWTs. **Never** mint or return `aud=ostoul` / `school_parent` tokens for support access.
+3. **Scoped read proxies only** — Active sessions unlock GET proxies under `/api/v1/platform/support/sessions/{id}/…` (vehicles, devices, latest positions, alerts). Proxies pass the session’s `tenant_id` into existing tenant-scoped services — they do not remove repository filters.
+4. **Hard exclusions** — No platform proxies for immobilize, exports, GDPR erase/export, or other high-impact mutations.
+5. **Controls** — Create and end require reason + MFA step-up; both write `platform_audit_entries`. UI must show a persistent banner while a session is active.
+6. **Permission** — `platform.support` (PlatformOwner, PlatformSupport).
+
+Silent impersonation (staff acting as a tenant user JWT) remains rejected.
 
 ## Consequences
 

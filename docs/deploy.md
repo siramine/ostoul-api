@@ -573,7 +573,7 @@ Enterprise tenants with `custom_roles` can manage least-privilege and audited em
 | Trust summary | `GET /governance/trust-summary` — 24h export / immobilize / break-glass / audit counts only (**not** Kafka lag or platform SLO) |
 | Review trail | Administration → Audit Log |
 
-**Out of scope here:** Ostoul staff cross-tenant impersonation (Deferred — see [platform-control.md](features/platform-control.md) Phase 7), staging VPS evidence (COMP-05b), Prometheus/Grafana product UI.
+**Out of scope here:** Silent tenant JWT impersonation (rejected — Phase 7 uses support sessions + scoped proxies only; see [platform-control.md](features/platform-control.md)), staging VPS evidence (COMP-05b), Prometheus/Grafana product UI.
 
 ### 13.0.1 Platform control (`ostoul-control`)
 
@@ -588,13 +588,14 @@ SaaS-owner operator UI — **separate hostname** from fleet web (e.g. `control.e
 | First operator | `go run ./cmd/bootstrap-platform-operator` (after migration) — no public signup |
 | Additional operators | Control **Operators** UI (`POST /platform/operators`) or CLI emergency |
 | Platform audit | Control **Audit** (`GET /platform/audit`) |
+| Support sessions | Control **Support** (`/platform/support/sessions`); persistent banner while active; scoped GET proxies only — never mint tenant JWTs |
 | Tenant onboarding | Use control **Provision tenant** — retire manual `cmd/bootstrap` for production |
 | Kafka lag / Prometheus | Still ops-only (`§13.1`); platform health MVP uses DB aggregates + `/ready` |
 | Local compose UI | `docker compose -f deploy/docker/docker-compose.yml up -d control` → http://localhost:5174 |
 | Prod compose UI | `control` service in `docker-compose.prod.yml` — bind `127.0.0.1:5174:80` |
 | TLS edge | Caddy `reverse_proxy 127.0.0.1:5174` on `control.example.com` (not fleet hostname) |
 | Image build | `ostoul-control/Dockerfile`; context `OSTOUL_CONTROL_CONTEXT` in prod compose |
-| CI hardening | `platform_auth_boundary_test.go` + `platform_phase6_test.go` (RBAC, IP, CORS/app header, login rate limit) |
+| CI hardening | `platform_auth_boundary_test.go` + `platform_phase6_test.go` + `platform_phase7_test.go` (support sessions / scoped proxies / no tenant JWT) |
 
 **Local stack (dev compose):** `control` nginx proxies `/api/` → `api:8080` (same-origin SPA). API defaults `OSTOUL_PLATFORM_ENABLED=true` and CORS for `http://localhost:5174`.
 

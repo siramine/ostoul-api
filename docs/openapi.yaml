@@ -1132,6 +1132,246 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
+  /platform/support/sessions:
+    get:
+      operationId: platformListSupportSessions
+      tags: [Platform]
+      summary: List platform support sessions
+      description: Requires platform.support. Non-owners only see their own sessions.
+      parameters:
+        - in: query
+          name: status
+          schema: { type: string, enum: [active, ended, expired] }
+        - in: query
+          name: tenantId
+          schema: { type: string }
+        - in: query
+          name: operatorId
+          schema: { type: string }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Paged support sessions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, pageSize]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PlatformSupportSession'
+                  total: { type: integer }
+                  page: { type: integer }
+                  pageSize: { type: integer }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: platformCreateSupportSession
+      tags: [Platform]
+      summary: Start a time-limited support session (high-risk)
+      description: |
+        Requires platform.support, reason, and X-Ostoul-Mfa-Step-Up.
+        Does **not** mint aud=ostoul tenant JWTs. One active session per operator.
+        Audits platform.support.session.start.
+      parameters:
+        - $ref: '#/components/parameters/PlatformMfaStepUp'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlatformCreateSupportSessionRequest'
+      responses:
+        '201':
+          description: Session started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformSupportSession'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /platform/support/sessions/active:
+    get:
+      operationId: platformActiveSupportSession
+      tags: [Platform]
+      summary: Caller’s active support session
+      description: Returns `{ session: null }` when none. Used by control banner.
+      responses:
+        '200':
+          description: Active session envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [session]
+                properties:
+                  session:
+                    nullable: true
+                    allOf:
+                      - $ref: '#/components/schemas/PlatformSupportSession'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /platform/support/sessions/{id}:
+    get:
+      operationId: platformGetSupportSession
+      tags: [Platform]
+      summary: Support session by id
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformSupportSession'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /platform/support/sessions/{id}/end:
+    post:
+      operationId: platformEndSupportSession
+      tags: [Platform]
+      summary: End support session (high-risk)
+      description: Requires platform.support, reason, and X-Ostoul-Mfa-Step-Up. Audits platform.support.session.end.
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+        - $ref: '#/components/parameters/PlatformMfaStepUp'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlatformReasonRequest'
+      responses:
+        '200':
+          description: Ended
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformSupportSession'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /platform/support/sessions/{id}/vehicles:
+    get:
+      operationId: platformSupportProxyVehicles
+      tags: [Platform]
+      summary: Scoped vehicles read proxy
+      description: Requires active own support session. Passes session tenantId into vehicles.List.
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Paged vehicles for session tenant
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /platform/support/sessions/{id}/devices:
+    get:
+      operationId: platformSupportProxyDevices
+      tags: [Platform]
+      summary: Scoped devices read proxy
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Devices for session tenant
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /platform/support/sessions/{id}/positions:
+    get:
+      operationId: platformSupportProxyPositions
+      tags: [Platform]
+      summary: Scoped latest positions read proxy
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Latest positions for session tenant
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /platform/support/sessions/{id}/alerts:
+    get:
+      operationId: platformSupportProxyAlerts
+      tags: [Platform]
+      summary: Scoped alerts read proxy
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+        - in: query
+          name: status
+          schema: { type: string }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Alerts for session tenant
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /auth/login:
     post:
       operationId: login
@@ -12731,6 +12971,36 @@ components:
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
         lastLoginAt: { type: string, format: date-time }
+
+    PlatformSupportSession:
+      type: object
+      required: [id, operatorId, tenantId, reason, status, startsAt, expiresAt, createdAt, updatedAt]
+      properties:
+        id: { type: string, example: pss_a1b2c3d4 }
+        operatorId: { type: string }
+        operatorEmail: { type: string }
+        tenantId: { type: string }
+        tenantName: { type: string }
+        reason: { type: string }
+        status: { type: string, enum: [active, ended, expired] }
+        startsAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        endedAt: { type: string, format: date-time }
+        endedByOperatorId: { type: string }
+        tenantApprovalRef: { type: string }
+        startAuditId: { type: string }
+        endAuditId: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    PlatformCreateSupportSessionRequest:
+      type: object
+      required: [tenantId, reason]
+      properties:
+        tenantId: { type: string }
+        reason: { type: string, minLength: 1 }
+        ttlMinutes: { type: integer, minimum: 5, maximum: 240, description: "0 or omit = 60 minutes" }
+        tenantApprovalRef: { type: string, description: Optional customer ticket / approval reference }
 
     PlatformCreateOperatorRequest:
       type: object

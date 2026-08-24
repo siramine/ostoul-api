@@ -30,7 +30,7 @@ The Ostoul SaaS owner today cannot **onboard, inspect, manage, or monitor tenant
 | **D8** | **Billing/commercial unchanged:** entitlements = `billing.PlanEntitlements(plan)`. Operators change **plan/status** only — no arbitrary entitlement mutations. “Adjust limits” in MVP = change plan tier (`PlanLimits`). |
 | **D9** | **Mandatory MFA** for all platform operators. Short sessions (15m access / 8h refresh). |
 | **D10** | **No platform routes** for immobilize, exports, GDPR erase, or tenant JWT minting in MVP. |
-| **D11** | Support impersonation = **Phase 7+** (time-limited support sessions + banner + audit — not silent JWT). |
+| **D11** | Support access = time-limited support sessions + banner + scoped read proxies + audit — **not** silent JWT minting. |
 | **D12** | Kafka consumer lag / Prometheus = **ops-only** in MVP (`deploy.md`); platform health uses DB aggregates + `/ready`. |
 
 ## MVP scope (tightened)
@@ -50,7 +50,7 @@ The Ostoul SaaS owner today cannot **onboard, inspect, manage, or monitor tenant
 ### Out of scope (MVP)
 
 - Per-tenant entitlement overrides or quota overrides beyond plan tier
-- Support impersonation / tenant JWT minting (Phase 7+)
+- Silent tenant JWT minting / impersonation (Phase 7 ships support sessions instead)
 - Platform operator CRUD UI — **shipped Phase 6** (`/operators`); CLI remains for emergencies
 - Automatic Stripe subscription sync on platform plan change (manual ops note until stretch)
 - Kafka lag in product UI (Prometheus / `deploy.md` only)
@@ -78,6 +78,7 @@ The Ostoul SaaS owner today cannot **onboard, inspect, manage, or monitor tenant
 | Reliability | Tenant + platform per-tenant summary | — |
 | Operator auth | Platform JWT + MFA + CRUD (`/operators`) | — |
 | Platform health | Summary + degraded + ingestion | — |
+| Support access | Sessions + scoped GET proxies (`/support`) | — |
 
 ## API design
 
@@ -140,6 +141,22 @@ All paths prefixed `/api/v1/platform`. Pagination: `page`, `pageSize`. Errors: e
 | PATCH | `/platform/operators/{id}` | `platform.operators` | Implemented |
 | POST | `/platform/operators/{id}/disable` | `platform.operators` | Implemented |
 
+### Support sessions (Phase 7)
+
+| Method | Path | Permission | Audit | Notes |
+|--------|------|------------|-------|-------|
+| GET | `/platform/support/sessions` | `platform.support` | — | List; non-owners see own only |
+| POST | `/platform/support/sessions` | `platform.support` | `platform.support.session.start` | Reason + MFA step-up; one active per operator |
+| GET | `/platform/support/sessions/active` | `platform.support` | — | Caller’s active session or `{session:null}` |
+| GET | `/platform/support/sessions/{id}` | `platform.support` | — | |
+| POST | `/platform/support/sessions/{id}/end` | `platform.support` | `platform.support.session.end` | Reason + MFA step-up |
+| GET | `/platform/support/sessions/{id}/vehicles` | `platform.support` | — | Active own-session proxy |
+| GET | `/platform/support/sessions/{id}/devices` | `platform.support` | — | Active own-session proxy |
+| GET | `/platform/support/sessions/{id}/positions` | `platform.support` | — | Latest positions proxy |
+| GET | `/platform/support/sessions/{id}/alerts` | `platform.support` | — | Alerts proxy |
+
+**Hard exclusions:** no immobilize, exports, GDPR, or tenant JWT minting under `/platform/support/*`.
+
 ### Provisioning request (`POST /platform/tenants`)
 
 ```json
@@ -194,7 +211,7 @@ Response includes `signals[]` with code, level, detail — worst signal wins.
 
 Migration (next free number at implement time — confirm against repo):
 
-**Platform tables:** `platform_operators`, `platform_refresh_tokens`, `platform_token_denylist`, `platform_audit_entries` — see [platform-operator.md](../data-models/platform-operator.md).
+**Platform tables:** `platform_operators`, `platform_refresh_tokens`, `platform_token_denylist`, `platform_audit_entries`, `platform_support_sessions` (Phase 7) — see [platform-operator.md](../data-models/platform-operator.md).
 
 **Tenant extensions:**
 
@@ -215,7 +232,7 @@ Update [tenant.md](../data-models/tenant.md).
 |------|---------|------------|
 | **Low** | List/read tenants, health, audit | Platform JWT + MFA |
 | **Medium** | Patch tenant metadata, resend invite, read DLQ, patch operator name/roles | Audit logged |
-| **High** | Create tenant, plan change, suspend/reactivate, DLQ replay/discard, create/disable operator | **Reason required** + **MFA step-up** + before/after audit |
+| **High** | Create tenant, plan change, suspend/reactivate, DLQ replay/discard, create/disable operator, start/end support session | **Reason required** + **MFA step-up** + before/after audit |
 
 ### Controls (MVP)
 
@@ -227,9 +244,9 @@ Update [tenant.md](../data-models/tenant.md).
 - Require `X-Ostoul-App: ostoul-control/<semver>`
 - `OSTOUL_PLATFORM_ENABLED` gate for platform routes
 
-### Phase 7+ — support sessions (design only)
+### Phase 7+ — support sessions
 
-Table `platform_support_sessions`: operator, tenant, reason, expiry, optional tenant approval, audit session id. Scoped read proxies only — **no silent tenant JWT**.
+Table `platform_support_sessions`: operator, tenant, reason, expiry, optional tenant approval ref, start/end audit ids. Scoped GET proxies only (vehicles, devices, positions, alerts) — **no silent tenant JWT**, no immobilize/exports/GDPR. Create/end require reason + MFA step-up + platform audit. Permission `platform.support` (Owner, Support).
 
 ## UI — ostoul-control
 
@@ -244,6 +261,7 @@ Table `platform_support_sessions`: operator, tenant, reason, expiry, optional te
 | Platform health | 5 | Ingestion + DLQ |
 | Platform audit | 6 | Operator action log |
 | Operators | 6 | Manage platform users |
+| Support sessions | 7 | Start/end sessions + scoped read proxies + active banner |
 
 Layout: [ostoul-control/docs/layout.md](../../ostoul-control/docs/layout.md).
 
@@ -369,9 +387,19 @@ Execute in order. Each phase has a **Definition of Done** — do not start the n
 
 **DoD:** Full audit trail; second operator creatable; staging deploy documented.
 
-### Phase 7 — Support access (later)
+### Phase 7 — Support access
 
-Not MVP. Requires ADR amendment + `platform_support_sessions` + scoped proxies + UI banner.
+| Step | Work |
+|------|------|
+| P7-1 | ADR-0016 amendment — **done** |
+| P7-2 | Migration `platform_support_sessions` — **done** |
+| P7-3 | Session create/list/end + scoped read proxies — **done** |
+| P7-4 | Reason + MFA step-up + platform audit on start/end — **done** |
+| P7-5 | Trust-boundary tests (`platform_phase7_test.go`) — **done** |
+| P7-6 | Control support UI + active banner — **done** |
+| P7-7 | OpenAPI + `api/implemented.md` + deploy notes — **done** |
+
+**DoD:** Operator starts a support session with reason + MFA; scoped proxies work while active; banner visible; session end audited; no tenant JWT minted.
 
 ## MVP exit criteria
 
@@ -382,7 +410,7 @@ Not MVP. Requires ADR amendment + `platform_support_sessions` + scoped proxies +
 - [x] Operator sees platform health + degraded tenants + cross-tenant DLQ
 - [x] Platform audit log browsable
 - [x] Tenant JWT cannot call `/platform/*`; platform JWT cannot call tenant fleet routes
-- [x] No cross-tenant impersonation API shipped
+- [x] No silent tenant JWT impersonation — Phase 7 support sessions use scoped read proxies only
 - [x] ADR-0016 + this doc + OpenAPI + `api/implemented.md` updated on ship
 
 ## Open questions
@@ -454,6 +482,7 @@ Do **not** reimplement tenant business rules. Platform handlers orchestrate exis
 | `GET /platform/dlq`, replay, discard | ✓ | — | — | ✓ |
 | `GET /platform/audit` | ✓ | ✓ | ✓ | ✓ |
 | Operator CRUD | ✓ | — | — | — |
+| Support sessions + read proxies | ✓ | — | ✓ | — |
 
 ### `lastActivityAt` derivation (read-model)
 
@@ -737,3 +766,15 @@ Kafka lag: ops runbook (`deploy.md` §13.1) — not product UI in MVP.
 2. Simple confirm (reason optional); no MFA step-up in MVP.
 3. `POST /platform/tenants/{id}/admins/{userId}/resend-invite`.
 4. Toast: "Invite resent".
+
+### C7 — Support session (Phase 7)
+
+**Entry:** `/support` or tenant id on start form.
+
+1. Operator enters `tenantId` (+ optional approval ref / TTL).
+2. **RiskConfirmModal**: reason + type tenant id + MFA step-up.
+3. `POST /platform/support/sessions` → shell **banner** appears.
+4. Detail `/support/{id}` loads scoped GET proxies (vehicles, devices, positions, alerts).
+5. End: RiskConfirmModal → `POST …/end` → banner clears; audits `platform.support.session.end`.
+
+**Never:** mint `aud=ostoul` JWTs; call immobilize / exports / GDPR from control.

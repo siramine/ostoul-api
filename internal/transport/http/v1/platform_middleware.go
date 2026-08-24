@@ -28,6 +28,7 @@ func (h *Handler) registerPlatformRoutes() {
 	h.registerPlatformDLQRoutes()
 	h.registerPlatformAuditRoutes()
 	h.registerPlatformOperatorRoutes()
+	h.registerPlatformSupportRoutes()
 }
 
 func (h *Handler) requirePlatform(requireMFA bool, perm platformcontrol.Permission, next http.HandlerFunc) http.Handler {

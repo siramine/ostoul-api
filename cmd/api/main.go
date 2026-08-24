@@ -463,6 +463,7 @@ func main() {
 			PlatformOperators:       &platformpg.OperatorRepo{Pool: pool},
 			PlatformTenants:         platformTenants,
 			PlatformHealth:          platformHealth,
+			PlatformSupportSessions: &platformpg.SupportSessionRepo{Pool: pool},
 			PlatformBootstrap: func(ctx context.Context, opts bootstrap.Options) (bootstrap.Result, error) {
 				return bootstrap.CreateTenantAdmin(ctx, pool, opts)
 			},
