@@ -116,7 +116,8 @@ Errors/DLQ remained **0** on the 500@5s gates. Position NOTIFY diet: mig `000031
 ## Stack changes
 
 - Postgres image → `timescale/timescaledb:2.17.2-pg16`
-- Migration `000030_positions_hypertable.sql` — hypertable, compress 7d, retain 90d
+- Migration `000030_positions_hypertable.sql` — hypertable, compress 7d (global retain removed in `000111`; prune-driven)
+- Migration `000111_positions_1min_cagg.sql` — cold 1/min CAGG + legal-hold-honest retention
 - Service `ingest-http` + topics `ostoul.positions.raw` / `ostoul.positions.raw.dlq`
 - Traccar `FORWARD_URL` → ingest-http; retry limit sized for ~100/s × outage budget
 - Compose Postgres: `synchronous_commit=on` (matches prod durability for load gates)
@@ -130,5 +131,20 @@ Errors/DLQ remained **0** on the 500@5s gates. Position NOTIFY diet: mig `000031
 - Compose must pass `shared_preload_libraries=timescaledb` (included in `docker-compose.yml`).
 - API `/health` is liveness-only; API `/ready` pings Postgres.
 - ingest-http `/health` is liveness-only; `/ready` checks Postgres + Kafka dial.
-- `make prune-telemetry` / compose `prune-telemetry` cleans audit / outbox / processed_events / device_diagnostic_events / geofence_events / notifications (and positions as a safety net).
+- `make prune-telemetry` / compose `prune-telemetry` cleans audit / outbox / processed_events / device_diagnostic_events / geofence_events / notifications (and positions / CAGG per tenant retention + legal hold).
 - Ad-hoc sampler: `tmp/perf-sampler.ps1` prints `sql_total` / `commit` alongside other stage avgs.
+
+## Telemetry storage (TSO — defaults ON)
+
+Write amplification and long-term disk are controlled by [telemetry-storage-optimization.md](telemetry-storage-optimization.md) (S0–S7). Flags default **on** after local gates (2026-08-25).
+
+| Signal | Guidance |
+|--------|----------|
+| Live map | Unchanged — `vehicle_current_state` every accepted fix |
+| History density | Parked: significant-change + ~10m heartbeat; cold-chain / active trip: full rate |
+| Cold history (>7d) | `positions_1min` CAGG (~1/min); raw pruned after hot window when tiered |
+| Legal hold | Prune skips tenant; no Timescale global drop (`000111`) |
+| Storage proof | Parked-heavy 60% @ 500 devices: hot write **−62%** (~6.3 vs 16.8 GB/day) |
+| Rollback | Set any `OSTOUL_*=0` and redeploy |
+
+Load gate remains `make seed-heavy` + `make compose-sim-heavy` (or `compose-sim-parked-heavy`) + `make load-acceptance` with **0** process/DLQ errors. Storage sampler: `scripts/tso-storage-baseline.ps1`.

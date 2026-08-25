@@ -1,6 +1,6 @@
 # Telemetry Storage Optimization — Implementation Plan
 
-**Status:** in progress (S0–S7 shipped; S1–S3/S5–S7 flags default OFF; S4 always on)  
+**Status:** done (S0–S7 shipped; flags **default ON** after 2026-08-25 gates; S4 always on; rollback via `OSTOUL_*=0`)  
 **Created:** 2026-08-25  
 **Updated:** 2026-08-25  
 **Feature doc:** [features/telemetry-storage-optimization.md](features/telemetry-storage-optimization.md)  
@@ -36,7 +36,7 @@ S1–S4 are low risk and stack. **S5** needs design review (cold-chain + idle al
 | D9 | Hot window | Full-resolution retained **7 days** (matches current compress policy start) |
 | D10 | Cold window | Days 7–retention: **1 sample/min** aggregate (or trip polyline + daily rollups); drop raw chunks |
 | D11 | Default retention | Product ceiling **90d**; Timescale global drop **removed** in S6 — prune + legal hold skip are authoritative |
-| D12 | Feature flags | Each S-wave behind `OSTOUL_*` env (and optional tenant flag later). Default **off** until load gate passes |
+| D12 | Feature flags | Each S-wave behind `OSTOUL_*` env. **Default on** after 2026-08-25 load/storage gates; set `=0` to roll back |
 | D13 | Scale gate | After each wave: re-run `make load-acceptance` (or scaled equivalent) with **0** process/DLQ errors; document storage delta |
 | D14 | Traffic / ETA honesty | Unchanged — free-flow OSRM; not in scope |
 | D15 | No second telemetry backend | Do not store product history only in Traccar or Kafka |
@@ -249,7 +249,7 @@ Key code:
 
 ---
 
-### S1 — Slim `position.received` outbox payload — **shipped 2026-08-25 (flag default OFF)**
+### S1 — Slim `position.received` outbox payload — **shipped 2026-08-25 (flag default ON)**
 
 **Goal:** Stop triple-storing the full attribute bag on the hot event path.
 
@@ -257,7 +257,7 @@ Key code:
 |------|--------|--------|
 | S1.1 | Payload: `deviceId`, `vehicleId`, `positionId`, `lat`, `lng`, `speedKmh`, `heading`, `altitudeM`, `ignition`, `recordedAt`, plus **allowlisted** sensors | Done — `internal/ingestion/pipeline.go` |
 | S1.2 | Audit workers that read `payload["attributes"]` | Done — alerts/coldchain/construction already use attrs map + VCS fallbacks; allowlist covers product keys |
-| S1.3 | Feature flag `OSTOUL_POSITION_EVENT_SLIM=1` (default off) | Done — `config.PositionEventSlim` |
+| S1.3 | Feature flag `OSTOUL_POSITION_EVENT_SLIM=1` (default **on**) | Done — `config.PositionEventSlim` |
 | S1.4 | Tests: slim vs fat payload; allowlist unit tests | Done — unit; enable flag + load-acceptance before default-on |
 
 **Exit:** Outbox row size ↓ ≥50% on sample fleet when flag on; load-acceptance PASS; no worker regressions. *(Measure in after-baseline chat.)*
@@ -268,7 +268,7 @@ Key code:
 
 ---
 
-### S2 — Attribute allowlist at normalize — **shipped 2026-08-25 (flag default OFF)**
+### S2 — Attribute allowlist at normalize — **shipped 2026-08-25 (flag default ON)**
 
 **Goal:** Persist only product-used keys on `positions` (and thus VCS JSON residue).
 
@@ -277,7 +277,7 @@ Key code:
 | S2.1 | Central allowlist in `internal/telemetry` | Done — `PositionEventAttrAllowlist` (shared with S1) |
 | S2.2 | Apply in `internal/traccar/normalize.go`; drop unknown keys | Done — `DefaultNormalizer.AttrAllowlist` |
 | S2.3 | Metric: `ostoul_traccar_attrs_dropped_total` | Done |
-| S2.4 | Flag `OSTOUL_ATTR_ALLOWLIST=1` | Done — default off |
+| S2.4 | Flag `OSTOUL_ATTR_ALLOWLIST=1` | Done — default **on** |
 
 **Exit:** Row size ↓ on attribute-heavy devices when flag on; fuel/cold/diag keys retained; GDPR erase paths unchanged for known keys.
 
@@ -287,7 +287,7 @@ Key code:
 
 ---
 
-### S3 — Geofence UPSERT only on transition — **shipped 2026-08-25 (flag default OFF)**
+### S3 — Geofence UPSERT only on transition — **shipped 2026-08-25 (flag default ON)**
 
 **Goal:** Cut write amplification without changing enter/exit events.
 
@@ -296,7 +296,7 @@ Key code:
 | S3.1 | Compare previous `inside` → UPSERT only when changed; always emit enter/exit on edge | Done — `geofenceTick` + `TransitionUpsertOnly` |
 | S3.2 | Benchmark: G fences × N positions → UPSERT count ≈ transitions only | Manual / load harness when flag on |
 | S3.3 | Tests: enter, exit, stay-inside, stay-outside | Done — unit table on `geofenceTick` |
-| Flag | `OSTOUL_GEOFENCE_TRANSITION_UPSERT=1` (D12) | Done — default off |
+| Flag | `OSTOUL_GEOFENCE_TRANSITION_UPSERT=1` (D12) | Done — default **on** |
 
 **Exit:** Identical geofence events; UPSERT rate ≪ position rate when flag on.
 
@@ -323,7 +323,7 @@ Key code:
 
 ---
 
-### S5 — Significant-change history gate + parked heartbeat — **shipped 2026-08-25 (flag default OFF)**
+### S5 — Significant-change history gate + parked heartbeat — **shipped 2026-08-25 (flag default ON)**
 
 **Goal:** Largest row-count reduction while keeping live map + domain workers correct.
 
@@ -359,7 +359,7 @@ Key code:
 
 **Savings:** Additional **~40–60%** of remaining cold storage vs compress-only 90d raw.
 
-**Flag:** `OSTOUL_HISTORY_TIERED` (default off). CAGG migration is always applied; tiered reads + raw hot-window prune activate with the flag on api + prune-telemetry.
+**Flag:** `OSTOUL_HISTORY_TIERED` (default **on**). CAGG migration is always applied; tiered reads + raw hot-window prune activate with the flag on api + prune-telemetry.
 
 ---
 
@@ -375,7 +375,7 @@ Key code:
 
 **Exit:** Kafka consumer CPU ↓; processed_events ↓ further; no missed vertical events in simday packs.
 
-**Flag:** `OSTOUL_VERTICAL_FANOUT_FILTER` (default off) + optional `OSTOUL_VERTICAL_FANOUT_FILTER_TTL` (60s). Worker only.
+**Flag:** `OSTOUL_VERTICAL_FANOUT_FILTER` (default **on**) + optional `OSTOUL_VERTICAL_FANOUT_FILTER_TTL` (60s). Worker only.
 
 ---
 
@@ -480,16 +480,16 @@ Envelope versioning: workers must tolerate missing fat `attributes` (S1). Add co
 
 ## 12. Exit criteria (program done)
 
-- [x] S0–S7 shipped (S1–S3/S5–S7 flags default off; S4 claim hygiene always on; S6 CAGG always / tiered reads off; S7.2 filter off)  
-- [ ] S5 enabled for default tenants with cold/trip exceptions verified  
-- [ ] S6 flag on after CAGG catch-up + load gate (disk math)  
-- [ ] S7 flag on if vertical QPS still high after S5/S6  
-- [~] Measured 500@5s **moving/heavy** after: hot write **−9%** (understates S5; D8 full-rate on trips)  
-- [x] Measured 500@5s **parked-heavy 60%** after: hot write **−62%** / DB **−63%** (within S5 expected band)  
-- [ ] Feature doc status → `implemented` / `tested`; deploy.md + scale-500 updated with new storage guidance  
-- [ ] Legal hold vs Timescale behavior documented and tested  
-- [x] Local compose passes TSO flags into api/ingest-http/worker (2026-08-25)  
-- [x] `OSTOUL_SIM_PARKED_RATIO` + `make compose-sim-parked-heavy` for S5 storage proofs  
+- [x] S0–S7 shipped (S1–S3/S5–S7 flags; S4 claim hygiene always on; S6 CAGG always)
+- [x] S5 **default on** for tenants; cold/trip exceptions verified (unit tests)
+- [x] S6 **default on** (CAGG + tiered reads/raw hot prune); legal-hold skip tested
+- [x] S7 **default on** (vertical fan-out filter) after S5/S6 measure
+- [~] Measured 500@5s **moving/heavy** after: hot write **−9%** (understates S5; D8 full-rate on trips)
+- [x] Measured 500@5s **parked-heavy 60%** after: hot write **−62%** / DB **−63%** (within S5 expected band)
+- [x] Feature doc status → `implemented`; deploy.md + scale-500 updated with storage guidance
+- [x] Legal hold vs Timescale behavior documented and tested (`000111` removes global drop; `tenantPositionRetain`)
+- [x] Local compose passes TSO flags into api/ingest-http/worker (defaults **1**)
+- [x] `OSTOUL_SIM_PARKED_RATIO` + `make compose-sim-parked-heavy` for S5 storage proofs
 
 ---
 

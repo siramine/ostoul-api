@@ -70,26 +70,26 @@ type Config struct {
 	PlatformAccessTTL          time.Duration
 	PlatformRefreshTTL         time.Duration
 	// PositionEventSlim (OSTOUL_POSITION_EVENT_SLIM) writes allowlisted attributes only
-	// on position.received outbox/Kafka payloads. Default off (TSO S1 / D12).
+	// on position.received outbox/Kafka payloads. Default on (TSO S1; measured 2026-08-25).
 	PositionEventSlim bool
 	// AttrAllowlist (OSTOUL_ATTR_ALLOWLIST) drops unknown keys at Traccar normalize.
-	// Default off (TSO S2 / D12).
+	// Default on (TSO S2).
 	AttrAllowlist bool
 	// GeofenceTransitionUpsert (OSTOUL_GEOFENCE_TRANSITION_UPSERT) writes
-	// vehicle_geofence_state only on inside/outside change. Default off (TSO S3 / D12).
+	// vehicle_geofence_state only on inside/outside change. Default on (TSO S3).
 	GeofenceTransitionUpsert bool
 	// HistorySignificantChange (OSTOUL_HISTORY_SIGNIFICANT_CHANGE) gates positions+outbox
-	// while always updating VCS. Default off (TSO S5 / D12).
+	// while always updating VCS. Default on (TSO S5; cold/trip exceptions apply).
 	HistorySignificantChange bool
 	HistoryMoveM             float64
 	HistorySpeedDeltaKmh     float64
 	HistoryHeartbeat         time.Duration
 	// HistoryTiered (OSTOUL_HISTORY_TIERED) unions positions_1min for ranges older than
-	// HistoryHotWindow and enables raw prune after the hot window. Default off (TSO S6 / D12).
+	// HistoryHotWindow and enables raw prune after the hot window. Default on (TSO S6).
 	HistoryTiered    bool
 	HistoryHotWindow time.Duration
 	// VerticalFanoutFilter (OSTOUL_VERTICAL_FANOUT_FILTER) enables TTL relevance caches
-	// on vertical position consumers (TSO S7.2). Default off (D12).
+	// on vertical position consumers (TSO S7.2). Default on after S5/S6 measure.
 	VerticalFanoutFilter    bool
 	VerticalFanoutFilterTTL time.Duration
 }
@@ -253,16 +253,16 @@ func Load() (Config, error) {
 		PlatformIPAllowlist:   splitCSV(os.Getenv("OSTOUL_PLATFORM_IP_ALLOWLIST")),
 		PlatformAccessTTL:     durationEnv("OSTOUL_PLATFORM_ACCESS_TTL", 15*time.Minute),
 		PlatformRefreshTTL:    durationEnv("OSTOUL_PLATFORM_REFRESH_TTL", 8*time.Hour),
-		PositionEventSlim:     boolEnv("OSTOUL_POSITION_EVENT_SLIM", false),
-		AttrAllowlist:            boolEnv("OSTOUL_ATTR_ALLOWLIST", false),
-		GeofenceTransitionUpsert: boolEnv("OSTOUL_GEOFENCE_TRANSITION_UPSERT", false),
-		HistorySignificantChange: boolEnv("OSTOUL_HISTORY_SIGNIFICANT_CHANGE", false),
+		PositionEventSlim:        boolEnv("OSTOUL_POSITION_EVENT_SLIM", true),
+		AttrAllowlist:            boolEnv("OSTOUL_ATTR_ALLOWLIST", true),
+		GeofenceTransitionUpsert: boolEnv("OSTOUL_GEOFENCE_TRANSITION_UPSERT", true),
+		HistorySignificantChange: boolEnv("OSTOUL_HISTORY_SIGNIFICANT_CHANGE", true),
 		HistoryMoveM:             floatEnv("OSTOUL_HISTORY_MOVE_M", 25),
 		HistorySpeedDeltaKmh:     floatEnv("OSTOUL_HISTORY_SPEED_DELTA_KMH", 3),
 		HistoryHeartbeat:         durationEnv("OSTOUL_HISTORY_HEARTBEAT", 10*time.Minute),
-		HistoryTiered:            boolEnv("OSTOUL_HISTORY_TIERED", false),
+		HistoryTiered:            boolEnv("OSTOUL_HISTORY_TIERED", true),
 		HistoryHotWindow:         durationEnv("OSTOUL_HISTORY_HOT_WINDOW", 7*24*time.Hour),
-		VerticalFanoutFilter:     boolEnv("OSTOUL_VERTICAL_FANOUT_FILTER", false),
+		VerticalFanoutFilter:     boolEnv("OSTOUL_VERTICAL_FANOUT_FILTER", true),
 		VerticalFanoutFilterTTL:  durationEnv("OSTOUL_VERTICAL_FANOUT_FILTER_TTL", 60*time.Second),
 		Traccar: TraccarConfig{
 			BaseURL:          getenv("OSTOUL_TRACCAR_BASE_URL", "http://localhost:8082"),

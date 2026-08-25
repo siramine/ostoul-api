@@ -3868,7 +3868,8 @@ paths:
       tags: [Trips]
       summary: Route polyline for playback
       description: |
-        GPS breadcrumbs from position history. When `OSTOUL_HISTORY_TIERED=1`, samples
+        GPS breadcrumbs from position history. When tiered history is on (default;
+        `OSTOUL_HISTORY_TIERED=1`), samples
         older than the hot window (~7d) come from the 1-minute continuous aggregate
         (coarser resolution). Trips that ended outside the hot window and have stored
         OSRM match geometry prefer that path over raw crumbs (TSO S6.5).
@@ -3918,7 +3919,7 @@ paths:
       tags: [Trips]
       summary: Time-indexed speed and fuel series
       description: |
-        Derived from position history. Under tiered history (`OSTOUL_HISTORY_TIERED`),
+        Derived from position history. Under tiered history (default; `OSTOUL_HISTORY_TIERED`),
         cold-window samples are ~1/min aggregates — series density drops after ~7 days.
       parameters:
         - $ref: '#/components/parameters/TripId'

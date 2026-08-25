@@ -37,7 +37,7 @@ func main() {
 	defer pool.Close()
 
 	defaultPositionDays := durationEnvDays("OSTOUL_RETAIN_POSITIONS", 90)
-	tiered := boolEnv("OSTOUL_HISTORY_TIERED", false)
+	tiered := boolEnv("OSTOUL_HISTORY_TIERED", true)
 	hotWindow := durationEnvDays("OSTOUL_HISTORY_HOT_WINDOW", 7)
 
 	globalJobs := []struct {
@@ -177,19 +177,32 @@ func listTenantRetentionJobs(ctx context.Context, pool *pgxpool.Pool, sourceSQL 
 		if err := rows.Scan(&tenantID, &retentionDays, &legalHold); err != nil {
 			return nil, err
 		}
-		if legalHold {
+		retain, skip := tenantPositionRetain(defaultDays, retentionDays, legalHold)
+		if skip {
 			continue
-		}
-		days := defaultDays
-		if retentionDays != nil {
-			days = *retentionDays
 		}
 		jobs = append(jobs, tenantJob{
 			tenantID: tenantID,
-			retain:   time.Duration(days) * 24 * time.Hour,
+			retain:   retain,
 		})
 	}
 	return jobs, rows.Err()
+}
+
+// tenantPositionRetain returns how long to keep position/CAGG rows for a tenant.
+// legal_hold tenants are skipped entirely (Timescale global drop removed in 000111).
+func tenantPositionRetain(defaultDays int, retentionDays *int, legalHold bool) (retain time.Duration, skip bool) {
+	if legalHold {
+		return 0, true
+	}
+	days := defaultDays
+	if retentionDays != nil {
+		days = *retentionDays
+	}
+	if days <= 0 {
+		days = defaultDays
+	}
+	return time.Duration(days) * 24 * time.Hour, false
 }
 
 type tenantJob struct {

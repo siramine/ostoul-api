@@ -5,7 +5,7 @@
 | **Status** | implemented |
 | **Owner** | platform |
 | **Created** | 2026-08-10 |
-| **Updated** | 2026-08-10 |
+| **Updated** | 2026-08-25 |
 | **Related ADRs** | ADR-0003, ADR-0004, ADR-0011 |
 
 ## Goal / problem statement
@@ -21,14 +21,13 @@ Enterprise admins need recoverable deletes for operational master data and a per
 - Admin restore: `POST /{entity}/{id}/restore`
 - List/Get exclude soft-deleted by default; Admin + entitlement may pass `?includeDeleted=true`
 - `tenant_retention_settings`: `retention_days` + `legal_hold`
-- `cmd/prune-telemetry` honors per-tenant retention for **positions** and skips legal-hold tenants (global env remains fallback/ceiling for ops tables)
+- `cmd/prune-telemetry` honors per-tenant retention for **positions** + **`positions_1min`** and skips legal-hold tenants (global env remains fallback/ceiling for ops tables)
 - Seed Atlas retention settings + one soft-deleted demo vehicle for restore demos
 - Audit on soft-delete, restore, retention updates
 
 ### Out of scope
 
 - Kafka / outbox / worker / Traccar / position ingest changes
-- Changing Timescale 90-day chunk drop policy (document as ops ceiling)
 - Soft-delete for config rows (webhooks, flags, SSO, device_models, branches, roles)
 - Merging with GDPR erase/export semantics (keep separate)
 
@@ -86,9 +85,9 @@ Soft-delete on DELETE remains available to Admin/Dispatcher write roles on all p
 
 - Soft-deleted Get → 404 (unless includeDeleted / restore path)
 - Restore without entitlement → 403
-- Legal hold → prune skips that tenant’s positions
+- Legal hold → prune skips that tenant’s raw positions **and** `positions_1min` CAGG
 - Retention days clamped 7–365; default 90
-- Timescale 90d policy may still drop older chunks cluster-wide — document in rollout
+- Timescale global 90d drop **removed** in `000111` — prune + legal hold are authoritative (see [telemetry-storage-optimization.md](telemetry-storage-optimization.md))
 - Plate/IMEI reuse after soft-delete allowed (partial unique)
 
 ## Rollout plan

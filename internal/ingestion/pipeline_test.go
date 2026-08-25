@@ -142,4 +142,26 @@ func TestHistoryGate_TripExceptionForcesHistory(t *testing.T) {
 	}
 }
 
+func TestHistoryGate_ColdExceptionForcesHistory(t *testing.T) {
+	base := time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
+	store := &captureStore{}
+	lookup := &stubLookup{
+		prev: map[string]telemetry.HistorySample{"org\x00veh": {Lat: 33.5, Lng: -7.6, At: base}},
+		cold: map[string]bool{"org\x00veh": true},
+	}
+	p := &ingestion.Pipeline{
+		Store: store, HistorySignificantChange: true, HistoryLookup: lookup,
+	}
+	err := p.HandlePosition(context.Background(), telemetry.Position{
+		ID: "pos_c", TenantID: "org", VehicleID: "veh",
+		Lat: 33.5, Lng: -7.6, SpeedKmh: 0, RecordedAt: base.Add(time.Second),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(store.last) != 1 || store.last[0].SkipHistory {
+		t.Fatalf("active cold channel must not skip history: %#v", store.last)
+	}
+}
+
 func boolPtr(v bool) *bool { return &v }

@@ -474,7 +474,7 @@ See go-live-plan §7.1 for the same checklist.
 | Timescale retain / drop | **Removed in `000111`** | Prune-driven only so legal hold is honest (plan Q1 still **90d** product default) |
 | Chunk interval | **1 day** (`000109`) | Safer compress/drop at ≥100 pos/s |
 | CAGG `positions_1min` | **`000111`** | 1 sample/min cold history; policy refresh 8d→1m |
-| `OSTOUL_HISTORY_TIERED` | **0** | When 1: History unions CAGG; prune drops raw after hot window |
+| `OSTOUL_HISTORY_TIERED` | **1** | History unions CAGG; prune drops raw after hot window |
 | `OSTOUL_HISTORY_HOT_WINDOW` | **7d** | Full-resolution raw retain when tiered |
 | `OSTOUL_RETAIN_POSITIONS` | 90d | Per-tenant override + legal-hold skip via prune (raw when untiered; CAGG always) |
 | `OSTOUL_RETAIN_PROCESSED_EVENTS` | 3d | Idempotency claims |
@@ -485,6 +485,20 @@ See go-live-plan §7.1 for the same checklist.
 | `OSTOUL_RETAIN_NOTIFICATIONS` | 30d | In-app notifications |
 
 **Product default retain:** **90 days** (not 45d) unless ops shortens via env / tenant settings.
+
+**Legal hold:** `tenant_retention_settings.legal_hold=true` → `prune-telemetry` skips that tenant’s raw `positions` and `positions_1min`. There is **no** Timescale global drop after `000111`, so hold tenants keep history indefinitely until hold is cleared.
+
+**TSO write-path flags (defaults ON):**
+
+| Flag | Default | Effect |
+|------|---------|--------|
+| `OSTOUL_POSITION_EVENT_SLIM` | **1** | Allowlisted attrs on `position.received` |
+| `OSTOUL_ATTR_ALLOWLIST` | **1** | Drop unknown keys at Traccar normalize |
+| `OSTOUL_GEOFENCE_TRANSITION_UPSERT` | **1** | Geofence state write on transition only |
+| `OSTOUL_HISTORY_SIGNIFICANT_CHANGE` | **1** | Parked history gate + heartbeat; cold/trip full-rate |
+| `OSTOUL_VERTICAL_FANOUT_FILTER` | **1** | Skip irrelevant vertical consumers |
+
+**Expected storage (500@5s local compose, 2026-08-25):** parked-heavy 60% → hot write **~6.3 GB/day (−62% vs pre-TSO ~16.8)**. At ~1,500 devices with similar parked mix, plan target **~0.25–0.45 TB** steady positions-related disk (90d) vs ~1.5–2 TB class. See [telemetry-storage-optimization-plan.md](telemetry-storage-optimization-plan.md) measured sections + [scale-500.md](features/scale-500.md).
 
 **Schedule prune daily** (not weekly):
 

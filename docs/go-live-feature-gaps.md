@@ -171,7 +171,7 @@ Ordered for engineering focus (not a full execution sequence — see go-live-pla
 | ~~No consent / terms acceptance **records**~~ | `consent_acceptances` + signup `acceptTerms` (terms+privacy versions) + web checkbox (en/fr/ar) | **Closed** | — | — |
 | ~~Web: no Terms, Privacy, cookie links~~ | `/legal/terms`, `/legal/privacy`, footers on login + `/t/:token` | **Closed (D6)** | — | — |
 | Google Fonts CDN in `index.html` (third-party without consent/CSP) | Self-hosted `@fontsource` Inter + Source Serif 4; CDN removed | **Closed** | — | — |
-| Retention: 90d hypertable + prune CLI; **no per-tenant retention / legal hold** | mig `000030`; `cmd/prune-telemetry` | Hardening | C | Policy + hold |
+| Retention: per-tenant days + legal hold; Timescale global drop removed (`000111`); prune skips hold | mig `000057`/`000111`; `cmd/prune-telemetry` | **Closed** (TSO S6) | — | [soft-delete-retention.md](features/soft-delete-retention.md), [telemetry-storage-optimization.md](features/telemetry-storage-optimization.md) |
 
 ---
 

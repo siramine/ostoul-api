@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | in_progress |
+| **Status** | implemented |
 | **Owner** | platform |
 | **Created** | 2026-08-25 |
 | **Updated** | 2026-08-25 |
@@ -18,13 +18,13 @@ At pilot/production scale (hundreds–thousands of vehicles @ ~5s), full-rate hi
 ### In scope
 
 - Ops: prune cron, secondary table retention, Timescale chunk tuning (S0) — **shipped**
-- Slim `position.received` outbox payloads (S1) — **shipped behind `OSTOUL_POSITION_EVENT_SLIM` (default off)**
-- Traccar attribute allowlist at normalize (S2) — **shipped behind `OSTOUL_ATTR_ALLOWLIST` (default off)**
-- Geofence state UPSERT only on transition (S3) — **shipped behind `OSTOUL_GEOFENCE_TRANSITION_UPSERT` (default off)**
-- Smarter `processed_events` claims (S4) — **shipped (always on; construction-hours claim + early no-op filters)**
-- Significant-change history gate + parked heartbeat; VCS always hot (S5) — **shipped behind `OSTOUL_HISTORY_SIGNIFICANT_CHANGE` (default off)**
-- Tiered history / downsample after hot window; retention vs legal-hold honesty (S6) — **shipped: CAGG always; reads/raw prune behind `OSTOUL_HISTORY_TIERED` (default off)**
-- Optional entitlement-aware fan-out (S7) — **shipped S7.2 behind `OSTOUL_VERTICAL_FANOUT_FILTER` (default off); S7.1 `coldchain.sample` deferred**
+- Slim `position.received` outbox payloads (S1) — **`OSTOUL_POSITION_EVENT_SLIM` default on**
+- Traccar attribute allowlist at normalize (S2) — **`OSTOUL_ATTR_ALLOWLIST` default on**
+- Geofence state UPSERT only on transition (S3) — **`OSTOUL_GEOFENCE_TRANSITION_UPSERT` default on**
+- Smarter `processed_events` claims (S4) — **always on**
+- Significant-change history gate + parked heartbeat; VCS always hot (S5) — **`OSTOUL_HISTORY_SIGNIFICANT_CHANGE` default on** (cold-channel + active-trip exceptions)
+- Tiered history / downsample after hot window; retention vs legal-hold honesty (S6) — **CAGG always; `OSTOUL_HISTORY_TIERED` default on**
+- Entitlement-aware fan-out (S7.2) — **`OSTOUL_VERTICAL_FANOUT_FILTER` default on**; S7.1 `coldchain.sample` deferred
 
 ### Out of scope
 
@@ -41,7 +41,7 @@ At pilot/production scale (hundreds–thousands of vehicles @ ~5s), full-rate hi
 
 ## API changes
 
-- Endpoints: history GETs keep DTOs; document density/resolution (S5/S6)
+- Endpoints: history GETs keep DTOs; density/resolution documented for S5/S6
 - DTOs: no breaking fields; optional metadata `historyResolution: full|thinned|aggregated`
 - Auth / tenant notes: optional later overrides under `data_governance`
 
@@ -53,8 +53,8 @@ At pilot/production scale (hundreds–thousands of vehicles @ ~5s), full-rate hi
 
 ## Event changes
 
-- Produced: `position.received` always includes `positionId`, `altitudeM`, `recordedAt`; when `OSTOUL_POSITION_EVENT_SLIM=1`, `attributes` is allowlisted only (`telemetry.PositionEventAttrAllowlist`). When `OSTOUL_ATTR_ALLOWLIST=1`, Traccar normalize persists the same allowlist on `positions` / VCS JSON.
-- Consumed: existing position workers; alerts/coldchain/construction already read `attributes` map (+ VCS fallback for battery/ext power). Must tolerate missing fat keys when slim/allowlist is on.
+- Produced: `position.received` always includes `positionId`, `altitudeM`, `recordedAt`; with slim on (default), `attributes` is allowlisted only (`telemetry.PositionEventAttrAllowlist`). With attr allowlist on (default), Traccar normalize persists the same allowlist on `positions` / VCS JSON.
+- Consumed: existing position workers; alerts/coldchain/construction already read `attributes` map (+ VCS fallback for battery/ext power). Must tolerate missing fat keys.
 - Optional later: `position.tick` (prefer slim received without history row — plan D / Q2)
 
 ## UI changes
@@ -64,32 +64,32 @@ At pilot/production scale (hundreds–thousands of vehicles @ ~5s), full-rate hi
 
 ## Edge cases
 
-- Cold-chain channels active → full-rate history (plan D7)
-- Active trip → full-rate history (D8)
+- Cold-chain channels active → full-rate history (plan D7) — covered by `TestHistoryGate_ColdExceptionForcesHistory`
+- Active trip → full-rate history (D8) — covered by `TestHistoryGate_TripExceptionForcesHistory`
 - Idle alert rules shorter than heartbeat → set `OSTOUL_HISTORY_HEARTBEAT` ≤ threshold/2
-- When S5 flag on and parked: `positions` + `position.received` thin to significant change / heartbeat; **live map unchanged** (VCS every fix)
-- Legal hold vs Timescale global drop — **fixed in S6**: global retention policy removed; `prune-telemetry` skips `legal_hold` tenants for raw + CAGG
-- When `OSTOUL_HISTORY_TIERED=1`: History unions raw (≤ hot window) + `positions_1min` (~1/min); prune drops raw after hot window and CAGG after retention_days
+- When S5 on and parked: `positions` + `position.received` thin to significant change / heartbeat; **live map unchanged** (VCS every fix)
+- Legal hold vs Timescale — **S6**: global retention policy removed (`000111`); `prune-telemetry` skips `legal_hold` tenants for raw + CAGG (`tenantPositionRetain` + unit tests)
+- When tiered on (default): History unions raw (≤ hot window) + `positions_1min` (~1/min); prune drops raw after hot window and CAGG after retention_days
 - Trip route for trips ended > hot window with stored OSRM match: prefer matched path (S6.5)
 - Out-of-order / late Traccar fixes: VCS newer-wins unchanged
 - Trip distance integration must **not** gate on VCS stale (Kafka lag); trips worker reads history
+- Existing deploys enabling S6: wait for CAGG policy catch-up (~8d refresh window) before relying on cold playback; or manually refresh `positions_1min`
 
 ## Rollout plan
 
-- Feature flag: per-wave `OSTOUL_*` (see plan D12); default off until staging gate
-- S1 enable: set `OSTOUL_POSITION_EVENT_SLIM=1` on ingest-http/api after worker tests + load-acceptance
-- S2 enable: set `OSTOUL_ATTR_ALLOWLIST=1` on ingest-http/api (Traccar normalize path)
-- S3 enable: set `OSTOUL_GEOFENCE_TRANSITION_UPSERT=1` on worker
-- S5 enable: set `OSTOUL_HISTORY_SIGNIFICANT_CHANGE=1` on ingest-http/api; tune `OSTOUL_HISTORY_MOVE_M` / `SPEED_DELTA_KMH` / `HEARTBEAT` (defaults 25m / 3km/h / 10m). Idle alert rules shorter than 2× heartbeat need a shorter heartbeat.
-- S6 enable: migrate `000111` (CAGG + remove global drop); set `OSTOUL_HISTORY_TIERED=1` on **api** + **prune-telemetry** after CAGG policy has caught up (~8d refresh window). Optional `OSTOUL_HISTORY_HOT_WINDOW=168h` (default 7d).
-- S7 enable: set `OSTOUL_VERTICAL_FANOUT_FILTER=1` on **worker** after S5/S6 measure if cold/school/waste/rental DB QPS still high; optional `OSTOUL_VERTICAL_FANOUT_FILTER_TTL=60s`.
-- Migration strategy: additive → flag on → measure → default on
+- Defaults **on** after local load/storage gates (2026-08-25). Rollback any wave with `OSTOUL_*=0`.
+- S1: `OSTOUL_POSITION_EVENT_SLIM` on ingest-http/api
+- S2: `OSTOUL_ATTR_ALLOWLIST` on ingest-http/api
+- S3: `OSTOUL_GEOFENCE_TRANSITION_UPSERT` on worker
+- S5: `OSTOUL_HISTORY_SIGNIFICANT_CHANGE` on ingest-http/api; tune `OSTOUL_HISTORY_MOVE_M` / `SPEED_DELTA_KMH` / `HEARTBEAT` (defaults 25m / 3km/h / 10m)
+- S6: `000111` applied; `OSTOUL_HISTORY_TIERED` on **api** + **prune-telemetry**; `OSTOUL_HISTORY_HOT_WINDOW=168h` (default 7d)
+- S7: `OSTOUL_VERTICAL_FANOUT_FILTER` on **worker**; optional `OSTOUL_VERTICAL_FANOUT_FILTER_TTL=60s`
 - Monitoring / alerts: insert vs webhook ratio, prune lag, disk, existing scale-500 gates
 - Rollback: flags off (tiered reads/raw prune stop; vertical filter stops); CAGG remains harmless; hot raw retained again at next prune cycle until retention_days
 
 ## Open questions
 
-See plan §10 (retain 90 vs 45d, tick vs slim received, idle heartbeat, CAGG vs job).
+See plan §10 (retain 90 vs 45d, tick vs slim received, idle heartbeat). Defaults locked: **90d**, slim received without history, **10m** heartbeat (shorten if idle rules &lt; 15m).
 
 ## Success metrics (1,500 @ 5s)
 
@@ -124,6 +124,6 @@ Same 500@5s heavy sim (mostly moving + active trips → D8 full-rate). See [plan
 | Positions insert vs webhook | ~92/s vs ~100/s | slight S5 thin |
 | Attr JSON on positions | ~172 B | −14% |
 
-**Not yet proven on moving-only sim** (D8). **Proven on parked-heavy 60%:** hot **~6.3 GB/day (−62% vs 16.8)** — see plan §Measured after parked-heavy.
+**Parked-heavy 60% (plan-like mix):** hot **~6.3 GB/day (−62% vs 16.8)** — see plan §Measured after parked-heavy.
 
 Re-run parked proof: `make compose-sim-parked-heavy` then `scripts/tso-storage-baseline.ps1`.

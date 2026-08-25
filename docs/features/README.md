@@ -22,7 +22,7 @@ Every product capability starts as a document in `docs/features/`.
 
 **Local full-ops simulation:** [simday.md](simday.md) — wipe+seed+Traccar+HTTP packs (`make simday`).
 
-**Telemetry storage (in progress — S0–S7 code shipped, flags off):** [telemetry-storage-optimization.md](telemetry-storage-optimization.md) — slim outbox, allowlist, parked history gate, tiered retain, vertical filter; plan [telemetry-storage-optimization-plan.md](../telemetry-storage-optimization-plan.md).
+**Telemetry storage (implemented — flags default ON):** [telemetry-storage-optimization.md](telemetry-storage-optimization.md) — slim outbox, allowlist, parked history gate, tiered retain, vertical filter; plan [telemetry-storage-optimization-plan.md](../telemetry-storage-optimization-plan.md).
 
 ## Lifecycle statuses
 
