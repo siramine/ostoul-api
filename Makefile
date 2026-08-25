@@ -1,4 +1,4 @@
-.PHONY: run run-api run-ingest run-ingest-http run-worker test tidy lint compose-up compose-down compose-logs compose-sim compose-sim-heavy compose-sim-stress compose-prod-config compose-osrm fmt vet migrate seed seed-heavy bootstrap bootstrap-platform-operator purge-dev-seed simulate simulate-heavy simday simday-waste dlq reset-telemetry prune-telemetry test-integration check-boundaries smoke-traccar smoke-security smoke-pilot load-acceptance backup-restore-drill staging-a10 osrm-build osrm-build-truck osrm-build-bus osrm-up osrm-down
+.PHONY: run run-api run-ingest run-ingest-http run-worker test tidy lint compose-up compose-down compose-logs compose-sim compose-sim-heavy compose-sim-parked-heavy compose-sim-stress compose-prod-config compose-osrm fmt vet migrate seed seed-heavy bootstrap bootstrap-platform-operator purge-dev-seed simulate simulate-heavy simday simday-waste dlq reset-telemetry prune-telemetry test-integration check-boundaries smoke-traccar smoke-security smoke-pilot load-acceptance backup-restore-drill staging-a10 osrm-build osrm-build-truck osrm-build-bus osrm-up osrm-down
 
 run: run-api
 
@@ -24,8 +24,10 @@ dlq:
 reset-telemetry:
 	go run ./cmd/reset-telemetry
 
-# Delete aged positions / processed_events / webhook audit / published outbox in batches.
-# Override retention with OSTOUL_RETAIN_POSITIONS (days or Go duration), etc.
+# Delete aged positions / processed_events / webhook audit / published outbox /
+# device_diagnostic_events / geofence_events / notifications in batches (TSO S0).
+# Override retention with OSTOUL_RETAIN_* (days or Go duration). Compose one-shot:
+#   docker compose -f deploy/docker/docker-compose.yml --profile ops run --rm prune-telemetry
 prune-telemetry:
 	go run ./cmd/prune-telemetry
 
@@ -213,6 +215,14 @@ ifeq ($(OS),Windows_NT)
 	powershell -Command "$$env:OSTOUL_SIM_HEAVY='1'; $$env:OSTOUL_SIM_INTERVAL='5s'; $$env:OSTOUL_SIM_WORKERS='64'; docker compose --env-file .env -f deploy/docker/docker-compose.yml --profile sim up -d --build --force-recreate simulate"
 else
 	OSTOUL_SIM_HEAVY=1 OSTOUL_SIM_INTERVAL=5s OSTOUL_SIM_WORKERS=64 docker compose --env-file .env -f deploy/docker/docker-compose.yml --profile sim up -d --build --force-recreate simulate
+endif
+
+# 500@5s with ~60% parked (TSO S5 storage proof). Pair with seed-heavy + TSO flags on.
+compose-sim-parked-heavy:
+ifeq ($(OS),Windows_NT)
+	powershell -Command "$$env:OSTOUL_SIM_HEAVY='1'; $$env:OSTOUL_SIM_INTERVAL='5s'; $$env:OSTOUL_SIM_WORKERS='64'; $$env:OSTOUL_SIM_PARKED_RATIO='0.6'; docker compose --env-file .env -f deploy/docker/docker-compose.yml --profile sim up -d --build --force-recreate simulate"
+else
+	OSTOUL_SIM_HEAVY=1 OSTOUL_SIM_INTERVAL=5s OSTOUL_SIM_WORKERS=64 OSTOUL_SIM_PARKED_RATIO=0.6 docker compose --env-file .env -f deploy/docker/docker-compose.yml --profile sim up -d --build --force-recreate simulate
 endif
 
 # Stress past ~100 pos/s: 500 devices @ 1s (~500/s target). Pair with seed-heavy.

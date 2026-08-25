@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Daily prune of secondary/hot tables (TSO S0). Install on the VPS host cron.
+#
+# Example crontab (daily 03:15 UTC):
+#   15 3 * * * /opt/ostoul/api/scripts/cron/prune-telemetry.example >>/var/log/ostoul-prune.log 2>&1
+#
+# Or compose one-shot (from /opt/ostoul):
+#   docker compose --env-file /opt/ostoul/.env -f /opt/ostoul/api/deploy/docker/docker-compose.prod.yml run --rm prune-telemetry
+#
+set -euo pipefail
+
+ENV_FILE="${OSTOUL_ENV_FILE:-/opt/ostoul/.env}"
+COMPOSE_FILE="${OSTOUL_COMPOSE_FILE:-/opt/ostoul/api/deploy/docker/docker-compose.prod.yml}"
+
+docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" run --rm prune-telemetry

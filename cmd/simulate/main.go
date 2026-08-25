@@ -44,6 +44,7 @@ func main() {
 		OsmAndURL:   telemetry.Getenv("OSTOUL_SIM_OSMAND_URL", "http://localhost:5055"),
 		Workers:     telemetry.IntEnv("OSTOUL_SIM_WORKERS", 64),
 		Heavy:       telemetry.EnvBool("OSTOUL_SIM_HEAVY", false),
+		ParkedRatio: telemetry.FloatEnv("OSTOUL_SIM_PARKED_RATIO", 0),
 		OSRMURL:     osrmURL,
 		OSRMTimeout: cfg.OSRM.Timeout,
 		OSRMProfile: cfg.OSRM.Profile,

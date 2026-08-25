@@ -25,6 +25,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/platform/db"
 	"github.com/ostoul/ostoul-api/internal/platform/logx"
 	"github.com/ostoul/ostoul-api/internal/platform/observ"
+	"github.com/ostoul/ostoul-api/internal/platform/ttlcache"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
 	telempg "github.com/ostoul/ostoul-api/internal/telemetry/postgres"
 	"github.com/ostoul/ostoul-api/internal/traccar"
@@ -100,7 +101,18 @@ func main() {
 		},
 	}
 	outBus := &outbox.BusPublisher{Pool: pool}
-	pipeline := &ingestion.Pipeline{Store: posStore, Bus: outBus}
+	pipeline := &ingestion.Pipeline{
+		Store: posStore, Bus: outBus, SlimPositionEvent: cfg.PositionEventSlim,
+		HistorySignificantChange: cfg.HistorySignificantChange,
+		HistoryGate: telemetry.HistoryGateConfig{
+			MoveM: cfg.HistoryMoveM, SpeedDeltaKmh: cfg.HistorySpeedDeltaKmh, Heartbeat: cfg.HistoryHeartbeat,
+		},
+	}
+	if cfg.HistorySignificantChange {
+		pipeline.HistoryLookup = &telempg.HistoryGateLookup{
+			Pool: pool, ExceptionCache: ttlcache.New[bool](30 * time.Second),
+		}
+	}
 
 	var mapper devices.Mapper = &devicespg.Mapper{Pool: pool}
 	if cfg.Traccar.MappingCacheTTL >= 0 {
@@ -116,7 +128,10 @@ func main() {
 		cmds = traccar.NewHTTPCommandClient(cfg.Traccar.BaseURL, cfg.Traccar.APIToken)
 	}
 	bridge := &traccar.Bridge{
-		Mapper: mapper, Normalizer: traccar.DefaultNormalizer{}, Pipeline: pipeline, Commands: cmds,
+		Mapper: mapper, Normalizer: traccar.DefaultNormalizer{
+			AttrAllowlist: cfg.AttrAllowlist,
+			Metrics:       metrics,
+		}, Pipeline: pipeline, Commands: cmds,
 	}
 	bridge.OTA = catalogpg.OTAProgressAdapter{Catalog: &catalogpg.CatalogService{Repo: &catalogpg.CatalogRepo{Pool: pool}}}
 

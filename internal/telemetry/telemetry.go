@@ -21,6 +21,10 @@ type Position struct {
 	ReceivedAt time.Time      `json:"receivedAt"`
 	Attributes map[string]any `json:"attributes,omitempty"`
 
+	// SkipHistory (TSO S5 liveOnly): update VCS only — no positions row, no outbox.
+	// Set by ingestion history gate when OSTOUL_HISTORY_SIGNIFICANT_CHANGE is on.
+	SkipHistory bool `json:"-"`
+
 	// Rental attribution (join by checkout/return window; omit when none).
 	RentalAgreementID string `json:"rentalAgreementId,omitempty"`
 	CustomerID        string `json:"customerId,omitempty"`

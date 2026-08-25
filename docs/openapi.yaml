@@ -3867,11 +3867,23 @@ paths:
       x-ostoul-status: implemented
       tags: [Trips]
       summary: Route polyline for playback
+      description: |
+        GPS breadcrumbs from position history. When `OSTOUL_HISTORY_TIERED=1`, samples
+        older than the hot window (~7d) come from the 1-minute continuous aggregate
+        (coarser resolution). Trips that ended outside the hot window and have stored
+        OSRM match geometry prefer that path over raw crumbs (TSO S6.5).
+        `?matched=1` still overlays/returns `matchedGeometry` when available.
       parameters:
         - $ref: '#/components/parameters/TripId'
+        - name: matched
+          in: query
+          schema:
+            type: string
+            enum: ["1", "true"]
+          description: Prefer stored or ephemeral OSRM snap-to-road geometry
       responses:
         '200':
-          description: Ordered coordinates
+          description: Ordered coordinates (full-rate in hot window; ~1/min when tiered cold)
           content:
             application/json:
               schema:
@@ -3905,11 +3917,14 @@ paths:
       x-ostoul-status: implemented
       tags: [Trips]
       summary: Time-indexed speed and fuel series
+      description: |
+        Derived from position history. Under tiered history (`OSTOUL_HISTORY_TIERED`),
+        cold-window samples are ~1/min aggregates — series density drops after ~7 days.
       parameters:
         - $ref: '#/components/parameters/TripId'
       responses:
         '200':
-          description: Telemetry series
+          description: Telemetry series (may be coarser for trips older than the hot window)
           content:
             application/json:
               schema:

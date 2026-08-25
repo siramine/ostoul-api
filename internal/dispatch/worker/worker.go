@@ -84,18 +84,12 @@ func (w *ETAWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
 	if _, recent := w.Recent.Get(key); recent {
 		return nil
 	}
-
-	ok, err := outbox.ClaimIdempotency(ctx, w.Pool, ConsumerETA, evt.IdempotencyKey)
-	if err != nil || !ok {
-		return err
-	}
 	if w.Svc == nil {
 		return nil
 	}
-	lat, _ := asFloat(evt.Payload["lat"])
-	lng, _ := asFloat(evt.Payload["lng"])
-	speed, _ := asFloat(evt.Payload["speedKmh"])
 
+	// Scope filter before claim (TSO S4.1): idle vehicles with no active jobs
+	// must not write processed_events every throttle window.
 	jobs, err := w.Svc.ActiveJobsByVehicle(ctx, evt.TenantID, vehicleID)
 	if err != nil {
 		return err
@@ -105,6 +99,14 @@ func (w *ETAWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
 	if len(jobs) == 0 {
 		return nil
 	}
+
+	ok, err := outbox.ClaimIdempotency(ctx, w.Pool, ConsumerETA, evt.IdempotencyKey)
+	if err != nil || !ok {
+		return err
+	}
+	lat, _ := asFloat(evt.Payload["lat"])
+	lng, _ := asFloat(evt.Payload["lng"])
+	speed, _ := asFloat(evt.Payload["speedKmh"])
 
 	// Prefer live ping speed; floor at 25 km/h (avoids AVG over positions history).
 	avgSpeed := speed

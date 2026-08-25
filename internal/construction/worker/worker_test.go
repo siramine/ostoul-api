@@ -30,9 +30,16 @@ func (s *stubHours) AdvanceHours(_ context.Context, _, _ string, _ time.Time, ca
 
 func TestConstructionHoursWorker_SkipsWhenNotEntitled(t *testing.T) {
 	stub := &stubHours{entitled: false}
-	w := &cxworker.Worker{Svc: stub}
+	claims := 0
+	w := &cxworker.Worker{
+		Svc: stub,
+		ClaimIdempotency: func(context.Context, string, string) (bool, error) {
+			claims++
+			return true, nil
+		},
+	}
 	err := w.Handle(context.Background(), eventbus.Envelope{
-		Type: eventbus.TypePositionReceived, TenantID: "t1",
+		Type: eventbus.TypePositionReceived, TenantID: "t1", IdempotencyKey: "pos_1",
 		Payload: map[string]any{"vehicleId": "v1", "ignition": true},
 	})
 	if err != nil {
@@ -41,13 +48,24 @@ func TestConstructionHoursWorker_SkipsWhenNotEntitled(t *testing.T) {
 	if stub.calls != 0 {
 		t.Fatalf("calls %d", stub.calls)
 	}
+	if claims != 0 {
+		t.Fatalf("must not claim when not entitled, got %d", claims)
+	}
 }
 
 func TestConstructionHoursWorker_AdvancesWithCAN(t *testing.T) {
 	stub := &stubHours{entitled: true}
-	w := &cxworker.Worker{Svc: stub}
+	claims := 0
+	w := &cxworker.Worker{
+		Svc: stub,
+		ClaimIdempotency: func(context.Context, string, string) (bool, error) {
+			claims++
+			return true, nil
+		},
+	}
 	err := w.Handle(context.Background(), eventbus.Envelope{
 		Type: eventbus.TypePositionReceived, TenantID: "t1", OccurredAt: time.Now().UTC(),
+		IdempotencyKey: "pos_2",
 		Payload: map[string]any{
 			"vehicleId":  "v1",
 			"ignition":   true,
@@ -59,5 +77,28 @@ func TestConstructionHoursWorker_AdvancesWithCAN(t *testing.T) {
 	}
 	if stub.calls != 1 || stub.lastCAN == nil || *stub.lastCAN != 12.5 || !stub.lastIgn {
 		t.Fatalf("calls=%d can=%v ign=%v", stub.calls, stub.lastCAN, stub.lastIgn)
+	}
+	if claims != 1 {
+		t.Fatalf("expected one claim, got %d", claims)
+	}
+}
+
+func TestConstructionHoursWorker_SkipsAdvanceOnDuplicateClaim(t *testing.T) {
+	stub := &stubHours{entitled: true}
+	w := &cxworker.Worker{
+		Svc: stub,
+		ClaimIdempotency: func(context.Context, string, string) (bool, error) {
+			return false, nil
+		},
+	}
+	err := w.Handle(context.Background(), eventbus.Envelope{
+		Type: eventbus.TypePositionReceived, TenantID: "t1", IdempotencyKey: "pos_dup",
+		Payload: map[string]any{"vehicleId": "v1", "ignition": true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stub.calls != 0 {
+		t.Fatalf("duplicate claim must not advance hours, calls=%d", stub.calls)
 	}
 }

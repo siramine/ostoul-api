@@ -4,7 +4,7 @@ Every product capability starts as a document in `docs/features/`.
 
 **Doc index (platform):** [README.md](../README.md) — which roadmap owns what. **Forward priority:** [competitive-implementation-plan.md](../competitive-implementation-plan.md).
 
-**Planned multi-epic tracks:** [competitive-implementation-plan.md](../competitive-implementation-plan.md) (forward platform priority) · [ops-crud-commercial-expansion.md](../ops-crud-commercial-expansion.md) (O1–O11 done) · [o12-verticals-implementation-plan.md](../o12-verticals-implementation-plan.md) · [o13-verticals-implementation-plan.md](../o13-verticals-implementation-plan.md) · [osrm-integration-plan.md](../osrm-integration-plan.md) · [mobile-four-apps-implementation-plan.md](../mobile-four-apps-implementation-plan.md)
+**Planned multi-epic tracks:** [competitive-implementation-plan.md](../competitive-implementation-plan.md) (forward platform priority) · [ops-crud-commercial-expansion.md](../ops-crud-commercial-expansion.md) (O1–O11 done) · [o12-verticals-implementation-plan.md](../o12-verticals-implementation-plan.md) · [o13-verticals-implementation-plan.md](../o13-verticals-implementation-plan.md) · [osrm-integration-plan.md](../osrm-integration-plan.md) · [mobile-four-apps-implementation-plan.md](../mobile-four-apps-implementation-plan.md) · [telemetry-storage-optimization-plan.md](../telemetry-storage-optimization-plan.md) (S0–S7 storage)
 
 **O12 feature docs (F0):** [vehicle-rental.md](vehicle-rental.md), [school-transport.md](school-transport.md), [remote-immobilization.md](remote-immobilization.md), [school-mobile-apps.md](school-mobile-apps.md).
 
@@ -21,6 +21,8 @@ Every product capability starts as a document in `docs/features/`.
 **Platform ops (SaaS owner):** [platform-control.md](platform-control.md) — `ostoul-control` + `/api/v1/platform/*` (approved, not shipped).
 
 **Local full-ops simulation:** [simday.md](simday.md) — wipe+seed+Traccar+HTTP packs (`make simday`).
+
+**Telemetry storage (in progress — S0–S7 code shipped, flags off):** [telemetry-storage-optimization.md](telemetry-storage-optimization.md) — slim outbox, allowlist, parked history gate, tiered retain, vertical filter; plan [telemetry-storage-optimization-plan.md](../telemetry-storage-optimization-plan.md).
 
 ## Lifecycle statuses
 

@@ -8,7 +8,6 @@ import (
 	"github.com/ostoul/ostoul-api/internal/eventbus"
 	"github.com/ostoul/ostoul-api/internal/outbox"
 	"github.com/ostoul/ostoul-api/internal/routing"
-	"github.com/ostoul/ostoul-api/internal/telemetry"
 	"github.com/ostoul/ostoul-api/internal/trips"
 	tripspg "github.com/ostoul/ostoul-api/internal/trips/postgres"
 	"github.com/ostoul/ostoul-api/pkg/geo"
@@ -28,20 +27,19 @@ type TripWorker struct {
 }
 
 func (w *TripWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
-	ok, err := outbox.ClaimIdempotency(ctx, w.Pool, ConsumerTrips, evt.IdempotencyKey)
-	if err != nil || !ok {
-		return err
-	}
 	tenantID := evt.TenantID
 	vehicleID, _ := evt.Payload["vehicleId"].(string)
 	if vehicleID == "" {
 		return nil
 	}
-	if stale, err := w.isStalePosition(ctx, tenantID, vehicleID, evt.OccurredAt); err != nil {
+	ok, err := outbox.ClaimIdempotency(ctx, w.Pool, ConsumerTrips, evt.IdempotencyKey)
+	if err != nil || !ok {
 		return err
-	} else if stale {
-		return nil
 	}
+	// Do NOT gate on vehicle_current_state freshness. VCS is always ahead of the
+	// Kafka consumer under load; skipping "stale" events drops haversine segments
+	// and leaves active trips at distance_km=0. Per-vehicle partition order +
+	// idempotency are enough; deltaFromPrevious reads positions history.
 	speed, _ := asFloat(evt.Payload["speedKmh"])
 	lat, hasLat := asFloat(evt.Payload["lat"])
 	lng, hasLng := asFloat(evt.Payload["lng"])
@@ -161,11 +159,6 @@ func (w *TripWorker) loadRoutePoints(ctx context.Context, t trips.Trip) ([]trips
 		out = append(out, p)
 	}
 	return out, rows.Err()
-}
-
-// isStalePosition skips trip mutations when a newer fix already exists for the vehicle.
-func (w *TripWorker) isStalePosition(ctx context.Context, tenantID, vehicleID string, at time.Time) (bool, error) {
-	return telemetry.IsStaleVsCurrentState(ctx, w.Pool, tenantID, vehicleID, at)
 }
 
 // deltaFromPrevious returns haversine km from the prior position strictly before at.

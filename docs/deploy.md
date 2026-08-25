@@ -466,10 +466,41 @@ See go-live-plan §7.1 for the same checklist.
 |------------|-----|-------|-----------|----------|-------------|----------|--------|
 | 2026-08-08 | local compose (`docker-compose.yml`) | `20260808T140134Z` | `data/backups/ostoul-20260808T140134Z.sql.gz` (76 223 bytes) | 1 | 4 | agent (Pilot-Trust A9) | **PASS** — scratch restore; counts tenants=4 users=3 memberships=2; scratch dropped. Note: `pg_dump` emits Timescale circular-FK warnings (hypertable/chunk); restore still succeeded. |
 
-### 9.2 Retention
+### 9.2 Retention (TSO S0 / S6)
 
-- Positions hypertable: **90 days** (migration `000030`) — adjust if contracts differ
-- Schedule `cmd/prune-telemetry` / Compose one-shot weekly for outbox / processed_events / webhook audit (see `.env.example` `OSTOUL_RETAIN_*`)
+| Knob | Default | Notes |
+|------|---------|-------|
+| Timescale compress | **7 days** (`000030`) | Hot window stays full-resolution |
+| Timescale retain / drop | **Removed in `000111`** | Prune-driven only so legal hold is honest (plan Q1 still **90d** product default) |
+| Chunk interval | **1 day** (`000109`) | Safer compress/drop at ≥100 pos/s |
+| CAGG `positions_1min` | **`000111`** | 1 sample/min cold history; policy refresh 8d→1m |
+| `OSTOUL_HISTORY_TIERED` | **0** | When 1: History unions CAGG; prune drops raw after hot window |
+| `OSTOUL_HISTORY_HOT_WINDOW` | **7d** | Full-resolution raw retain when tiered |
+| `OSTOUL_RETAIN_POSITIONS` | 90d | Per-tenant override + legal-hold skip via prune (raw when untiered; CAGG always) |
+| `OSTOUL_RETAIN_PROCESSED_EVENTS` | 3d | Idempotency claims |
+| `OSTOUL_RETAIN_EVENT_OUTBOX` | 3d | Published rows only |
+| `OSTOUL_RETAIN_WEBHOOK_AUDIT` | 1d | Sampled Traccar audit |
+| `OSTOUL_RETAIN_DEVICE_DIAGNOSTIC_EVENTS` | 90d | Reliability timeline |
+| `OSTOUL_RETAIN_GEOFENCE_EVENTS` | 90d | Enter/exit history |
+| `OSTOUL_RETAIN_NOTIFICATIONS` | 30d | In-app notifications |
+
+**Product default retain:** **90 days** (not 45d) unless ops shortens via env / tenant settings.
+
+**Schedule prune daily** (not weekly):
+
+```bash
+# Compose one-shot (prod)
+docker compose --env-file /opt/ostoul/.env -f /opt/ostoul/api/deploy/docker/docker-compose.prod.yml run --rm prune-telemetry
+
+# Host cron wrapper
+# 15 3 * * * /opt/ostoul/api/scripts/cron/prune-telemetry.example >>/var/log/ostoul-prune.log 2>&1
+
+# Local
+make prune-telemetry
+# or: docker compose -f deploy/docker/docker-compose.yml --profile ops run --rm prune-telemetry
+```
+
+**Disk alerts:** Prometheus stub `OstoulPostgresDiskLow` (`deploy/prometheus/alerts.yml`) — page when Docker filesystem &lt;15% free. Also watch prune lag (oldest `processed_events.processed_at` age ≫ retain+1d) and hypertable size growth vs ingest ok/s (see [telemetry-storage-optimization-plan.md](telemetry-storage-optimization-plan.md) §8).
 
 ---
 

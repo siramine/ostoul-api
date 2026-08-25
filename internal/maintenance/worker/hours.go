@@ -52,10 +52,6 @@ func (w *Worker) Handle(ctx context.Context, evt eventbus.Envelope) error {
 	if w.Svc == nil || evt.TenantID == "" {
 		return nil
 	}
-	ok, err := w.claim(ctx, ConsumerConstructionMaintenance, evt.IdempotencyKey+":cx3.maint")
-	if err != nil || !ok {
-		return err
-	}
 	entitled, err := w.Svc.TenantHasMaintenanceDepth(ctx, evt.TenantID)
 	if err != nil || !entitled {
 		return err
@@ -67,6 +63,10 @@ func (w *Worker) Handle(ctx context.Context, evt eventbus.Envelope) error {
 	hours, ok := asFloat(evt.Payload["hours"])
 	if !ok || hours < 0 {
 		return nil
+	}
+	okClaim, err := w.claim(ctx, ConsumerConstructionMaintenance, evt.IdempotencyKey+":cx3.maint")
+	if err != nil || !okClaim {
+		return err
 	}
 	results, err := w.Svc.EvaluateHourThresholds(ctx, evt.TenantID, vehicleID, hours)
 	if err != nil {

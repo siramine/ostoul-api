@@ -22,25 +22,31 @@ type GeofenceWorker struct {
 	Bus  eventbus.Bus
 	// FenceCache TTL-caches ListActive per tenant (nil = no cache).
 	FenceCache *ttlcache.Cache[[]geofences.Geofence]
+	// TransitionUpsertOnly (OSTOUL_GEOFENCE_TRANSITION_UPSERT) skips vehicle_geofence_state
+	// writes when inside is unchanged. Enter/exit events still fire on edges. Default off (D12).
+	TransitionUpsertOnly bool
 }
 
 func (w *GeofenceWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
-	ok, err := outbox.ClaimIdempotency(ctx, w.Pool, ConsumerGeofences, evt.IdempotencyKey)
-	if err != nil || !ok {
-		return err
-	}
 	tenantID := evt.TenantID
 	vehicleID, _ := evt.Payload["vehicleId"].(string)
-	lat, _ := asFloat(evt.Payload["lat"])
-	lng, _ := asFloat(evt.Payload["lng"])
 	if vehicleID == "" {
 		return nil
 	}
+	// Stale / empty filters before claim (TSO S4.1) — under load most late
+	// deliveries no-op without writing processed_events.
 	if stale, err := w.isStalePosition(ctx, tenantID, vehicleID, evt.OccurredAt); err != nil {
 		return err
 	} else if stale {
 		return nil
 	}
+
+	ok, err := outbox.ClaimIdempotency(ctx, w.Pool, ConsumerGeofences, evt.IdempotencyKey)
+	if err != nil || !ok {
+		return err
+	}
+	lat, _ := asFloat(evt.Payload["lat"])
+	lng, _ := asFloat(evt.Payload["lng"])
 	fences, err := w.listActiveCached(ctx, tenantID)
 	if err != nil {
 		return err
@@ -51,16 +57,19 @@ func (w *GeofenceWorker) Handle(ctx context.Context, evt eventbus.Envelope) erro
 		if err != nil {
 			return err
 		}
-		if err := w.setState(ctx, tenantID, vehicleID, g.ID, inside); err != nil {
-			return err
+		upsert, edge := geofenceTick(wasInside, inside, w.TransitionUpsertOnly)
+		if upsert {
+			if err := w.setState(ctx, tenantID, vehicleID, g.ID, inside); err != nil {
+				return err
+			}
 		}
-		if inside && !wasInside {
+		switch edge {
+		case "entered":
 			_ = w.recordEvent(ctx, tenantID, g.ID, vehicleID, "entered", evt.OccurredAt)
 			_ = w.publish(ctx, eventbus.TypeGeofenceEntered, tenantID, map[string]any{
 				"geofenceId": g.ID, "vehicleId": vehicleID, "at": evt.OccurredAt, "lat": lat, "lng": lng,
 			}, evt.IdempotencyKey+":"+g.ID+":enter")
-		}
-		if !inside && wasInside {
+		case "exited":
 			_ = w.recordEvent(ctx, tenantID, g.ID, vehicleID, "exited", evt.OccurredAt)
 			_ = w.publish(ctx, eventbus.TypeGeofenceExited, tenantID, map[string]any{
 				"geofenceId": g.ID, "vehicleId": vehicleID, "at": evt.OccurredAt, "lat": lat, "lng": lng,
@@ -68,6 +77,23 @@ func (w *GeofenceWorker) Handle(ctx context.Context, evt eventbus.Envelope) erro
 		}
 	}
 	return nil
+}
+
+// geofenceTick decides whether to UPSERT state and which edge event to emit.
+// When transitionOnly is false, always UPSERT (legacy). Events only on edges either way.
+func geofenceTick(wasInside, inside, transitionOnly bool) (upsert bool, edge string) {
+	changed := wasInside != inside
+	if changed {
+		if inside {
+			edge = "entered"
+		} else {
+			edge = "exited"
+		}
+	}
+	if transitionOnly {
+		return changed, edge
+	}
+	return true, edge
 }
 
 func (w *GeofenceWorker) listActiveCached(ctx context.Context, tenantID string) ([]geofences.Geofence, error) {

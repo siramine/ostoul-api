@@ -6,15 +6,20 @@ import (
 	"time"
 
 	"github.com/ostoul/ostoul-api/internal/devices"
+	"github.com/ostoul/ostoul-api/internal/platform/observ"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
 	"github.com/ostoul/ostoul-api/pkg/apperr"
 	"github.com/ostoul/ostoul-api/pkg/ids"
 )
 
 // DefaultNormalizer converts classic Traccar units into Ostoul telemetry.
-type DefaultNormalizer struct{}
+type DefaultNormalizer struct {
+	// AttrAllowlist (OSTOUL_ATTR_ALLOWLIST) drops unknown keys from persisted attributes.
+	AttrAllowlist bool
+	Metrics       *observ.Registry
+}
 
-func (DefaultNormalizer) Position(_ context.Context, raw RawPosition, mapping devices.Mapping) (telemetry.Position, error) {
+func (n DefaultNormalizer) Position(_ context.Context, raw RawPosition, mapping devices.Mapping) (telemetry.Position, error) {
 	recorded := raw.FixTime.Time
 	if recorded.IsZero() {
 		recorded = raw.DeviceTime.Time
@@ -31,6 +36,18 @@ func (DefaultNormalizer) Position(_ context.Context, raw RawPosition, mapping de
 	var ignition *bool
 	if v, ok := attrs["ignition"].(bool); ok {
 		ignition = &v
+	}
+
+	if n.AttrAllowlist {
+		kept, dropped := telemetry.FilterAttributesKeepAllowlistedCounted(attrs)
+		if dropped > 0 {
+			n.Metrics.Add("ostoul_traccar_attrs_dropped_total", int64(dropped), nil)
+		}
+		if kept == nil {
+			attrs = map[string]any{}
+		} else {
+			attrs = kept
+		}
 	}
 
 	// Traccar speed is typically knots; convert to km/h for Ostoul.

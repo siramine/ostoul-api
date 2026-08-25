@@ -6,9 +6,11 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/ostoul/ostoul-api/internal/billing"
 	"github.com/ostoul/ostoul-api/internal/eventbus"
 	"github.com/ostoul/ostoul-api/internal/geofences"
 	"github.com/ostoul/ostoul-api/internal/outbox"
+	"github.com/ostoul/ostoul-api/internal/platform/verticalfilter"
 	"github.com/ostoul/ostoul-api/internal/waste"
 	"github.com/ostoul/ostoul-api/pkg/geo"
 )
@@ -39,6 +41,8 @@ type ProgressWorker struct {
 	Log              *slog.Logger
 	ClaimIdempotency func(ctx context.Context, consumer, key string) (bool, error)
 	DwellSec         int
+	// Filter optionally caches waste entitlement + active stops (TSO S7.2).
+	Filter *verticalfilter.Gate
 }
 
 func (w *ProgressWorker) dwellSec() int {
@@ -72,12 +76,19 @@ func (w *ProgressWorker) Handle(ctx context.Context, evt eventbus.Envelope) erro
 	}
 }
 
+func (w *ProgressWorker) tenantHasWaste(ctx context.Context, tenantID string) (bool, error) {
+	if w.Filter != nil {
+		return w.Filter.TenantEntitled(ctx, tenantID, billing.EntitlementWaste)
+	}
+	return w.Svc.TenantHasWaste(ctx, tenantID)
+}
+
 func (w *ProgressWorker) handleGeofenceEntered(ctx context.Context, evt eventbus.Envelope) error {
 	ok, err := w.claim(ctx, ConsumerWasteProgress, evt.IdempotencyKey+":waste.enter")
 	if err != nil || !ok {
 		return err
 	}
-	entitled, err := w.Svc.TenantHasWaste(ctx, evt.TenantID)
+	entitled, err := w.tenantHasWaste(ctx, evt.TenantID)
 	if err != nil || !entitled {
 		return err
 	}
@@ -116,9 +127,15 @@ func (w *ProgressWorker) handlePosition(ctx context.Context, evt eventbus.Envelo
 	if !okLat || !okLng {
 		return nil
 	}
-	entitled, err := w.Svc.TenantHasWaste(ctx, evt.TenantID)
+	entitled, err := w.tenantHasWaste(ctx, evt.TenantID)
 	if err != nil || !entitled {
 		return err
+	}
+	if w.Filter != nil {
+		relevant, err := w.Filter.WasteStopsRelevant(ctx, evt.TenantID, vehicleID)
+		if err != nil || !relevant {
+			return err
+		}
 	}
 	at := evt.OccurredAt.UTC()
 	if at.IsZero() {

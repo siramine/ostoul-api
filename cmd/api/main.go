@@ -62,9 +62,10 @@ import (
 	"github.com/ostoul/ostoul-api/internal/platform/observ"
 	"github.com/ostoul/ostoul-api/internal/platform/ratelimit"
 	"github.com/ostoul/ostoul-api/internal/platform/secrets"
+	"github.com/ostoul/ostoul-api/internal/platform/storage"
+	"github.com/ostoul/ostoul-api/internal/platform/ttlcache"
 	platformauth "github.com/ostoul/ostoul-api/internal/platformcontrol/auth"
 	platformpg "github.com/ostoul/ostoul-api/internal/platformcontrol/postgres"
-	"github.com/ostoul/ostoul-api/internal/platform/storage"
 	portalpg "github.com/ostoul/ostoul-api/internal/portal/postgres"
 	"github.com/ostoul/ostoul-api/internal/realtime"
 	reliabilitypg "github.com/ostoul/ostoul-api/internal/reliability/postgres"
@@ -157,10 +158,13 @@ func main() {
 		composite := auth.Composite{Authns: composers}
 		bus := membus.New()
 		store := telemetry.NewMemoryStore()
-		pipeline := &ingestion.Pipeline{Store: store, Bus: bus}
+		pipeline := &ingestion.Pipeline{Store: store, Bus: bus, SlimPositionEvent: cfg.PositionEventSlim}
 		mapper := traccar.NewStubMapper()
 		bridge = &traccar.Bridge{
-			Mapper: mapper, Normalizer: traccar.DefaultNormalizer{}, Pipeline: pipeline, Commands: traccar.NoopCommandClient{},
+			Mapper: mapper, Normalizer: traccar.DefaultNormalizer{
+				AttrAllowlist: cfg.AttrAllowlist,
+				Metrics:       metrics,
+			}, Pipeline: pipeline, Commands: traccar.NoopCommandClient{},
 		}
 		apiDeps = v1.Dependencies{
 			Auth: composite, AuthSvc: &auth.AppService{JWT: jwtMgr, Authn: composite},
@@ -196,6 +200,8 @@ func main() {
 		stateStore := &vehiclespg.StateStore{Pool: pool}
 		posStore := &telempg.Store{
 			Pool: pool,
+			TieredHistory:    cfg.HistoryTiered,
+			HistoryHotWindow: cfg.HistoryHotWindow,
 			AfterPositionsTx: func(ctx context.Context, tx pgx.Tx, positions []telemetry.Position) error {
 				ins := make([]vehiclespg.PositionUpdate, len(positions))
 				for i, p := range positions {
@@ -216,7 +222,18 @@ func main() {
 			},
 		}
 		outBus := &outbox.BusPublisher{Pool: pool}
-		pipeline := &ingestion.Pipeline{Store: posStore, Bus: outBus}
+		pipeline := &ingestion.Pipeline{
+			Store: posStore, Bus: outBus, SlimPositionEvent: cfg.PositionEventSlim,
+			HistorySignificantChange: cfg.HistorySignificantChange,
+			HistoryGate: telemetry.HistoryGateConfig{
+				MoveM: cfg.HistoryMoveM, SpeedDeltaKmh: cfg.HistorySpeedDeltaKmh, Heartbeat: cfg.HistoryHeartbeat,
+			},
+		}
+		if cfg.HistorySignificantChange {
+			pipeline.HistoryLookup = &telempg.HistoryGateLookup{
+				Pool: pool, ExceptionCache: ttlcache.New[bool](30 * time.Second),
+			}
+		}
 		var mapper devices.Mapper = &devicespg.Mapper{Pool: pool}
 		if cfg.Traccar.MappingCacheTTL >= 0 {
 			ttl := cfg.Traccar.MappingCacheTTL
@@ -233,7 +250,10 @@ func main() {
 			deviceCmds = &traccar.DeviceCommands{Mapper: mapper, Client: httpClient, Devices: httpClient}
 		}
 		bridge = &traccar.Bridge{
-			Mapper: mapper, Normalizer: traccar.DefaultNormalizer{}, Pipeline: pipeline, Commands: cmds,
+			Mapper: mapper, Normalizer: traccar.DefaultNormalizer{
+				AttrAllowlist: cfg.AttrAllowlist,
+				Metrics:       metrics,
+			}, Pipeline: pipeline, Commands: cmds,
 		}
 
 		catalogSecrets, err := secrets.New(cfg.SecretsKey)
@@ -355,14 +375,14 @@ func main() {
 			platformDenylist := &platformpg.DenylistRepo{Pool: pool}
 			platformJWT.Denylist = platformDenylist
 			platformAuthSvc = &platformauth.AppService{
-				Operators:            &platformpg.OperatorRepo{Pool: pool},
-				JWT:                  platformJWT,
-				Denylist:             platformDenylist,
-				Refresh:              &platformpg.RefreshRepo{Pool: pool},
-				RefreshTTL:           cfg.PlatformRefreshTTL,
-				Secrets:              catalogSecrets,
-				RequireSecretsKey:    cfg.Env == "production",
-				DevLoginWithoutMFA:   cfg.Env == "development",
+				Operators:          &platformpg.OperatorRepo{Pool: pool},
+				JWT:                platformJWT,
+				Denylist:           platformDenylist,
+				Refresh:            &platformpg.RefreshRepo{Pool: pool},
+				RefreshTTL:         cfg.PlatformRefreshTTL,
+				Secrets:            catalogSecrets,
+				RequireSecretsKey:  cfg.Env == "production",
+				DevLoginWithoutMFA: cfg.Env == "development",
 			}
 			platformAuditor = &platformpg.AuditRepo{Pool: pool}
 			platformTenants = &platformpg.TenantRepo{Pool: pool}
@@ -391,7 +411,7 @@ func main() {
 			},
 			Installations:         installSvc,
 			Inventory:             inventorySvc,
-			HardwareLifecycle:       hardwareLifecycleSvc,
+			HardwareLifecycle:     hardwareLifecycleSvc,
 			Warranty:              warrantySvc,
 			Support:               supportSvc,
 			Rental:                rentalSvc,
@@ -433,26 +453,26 @@ func main() {
 			ReadyCheck: func(ctx context.Context) error {
 				return pool.Ping(ctx)
 			},
-			Positions:        stateStore,
-			TripPlay:         &tripspg.Playback{Pool: pool, Positions: posStore},
-			Catalog:          catalogSvc,
-			Dispatch:         dispatchSvc,
-			Webhooks:         deliveryRepo,
-			Exports:          exportRepo,
-			Notifications:    notifySvc,
-			Billing:          billingSvc,
-			Gdpr:             gdprStore,
-			SsoLogin:         ssoLogin,
-			Scim:             scimSvc,
-			Flags:            flagSvc,
-			Realtime:         rtHub,
-			DLQ:              &outbox.DLQStore{Pool: pool},
-			Storage:          blobStore,
-			Idempotency:      &outbox.PoolIdempotency{Pool: pool},
-			MaxImageBytes:    cfg.Storage.MaxImageBytes,
-			MaxDocumentBytes: cfg.Storage.MaxDocumentBytes,
-			Routing:          router,
-			JobRouteCacheTTL: cfg.OSRM.GeometryTTL,
+			Positions:               stateStore,
+			TripPlay:                &tripspg.Playback{Pool: pool, Positions: posStore, HotWindow: cfg.HistoryHotWindow},
+			Catalog:                 catalogSvc,
+			Dispatch:                dispatchSvc,
+			Webhooks:                deliveryRepo,
+			Exports:                 exportRepo,
+			Notifications:           notifySvc,
+			Billing:                 billingSvc,
+			Gdpr:                    gdprStore,
+			SsoLogin:                ssoLogin,
+			Scim:                    scimSvc,
+			Flags:                   flagSvc,
+			Realtime:                rtHub,
+			DLQ:                     &outbox.DLQStore{Pool: pool},
+			Storage:                 blobStore,
+			Idempotency:             &outbox.PoolIdempotency{Pool: pool},
+			MaxImageBytes:           cfg.Storage.MaxImageBytes,
+			MaxDocumentBytes:        cfg.Storage.MaxDocumentBytes,
+			Routing:                 router,
+			JobRouteCacheTTL:        cfg.OSRM.GeometryTTL,
 			PlatformEnabled:         cfg.PlatformEnabled,
 			PlatformAuth:            platformAuthSvc,
 			PlatformAuthenticator:   platformJWT,

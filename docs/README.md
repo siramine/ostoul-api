@@ -100,6 +100,7 @@ Use these for **scoped execution** within a domain. Forward **cross-cutting prio
 | Native apps | [mobile-four-apps-implementation-plan.md](mobile-four-apps-implementation-plan.md) | Manager, Driver, Guardian, Installer |
 | Platform control (`ostoul-control`) | [features/platform-control.md](features/platform-control.md) | SaaS owner tenant ops — separate trust boundary |
 | Control UI gaps / roadmap | [ostoul-control/docs/product-gaps.md](../../ostoul-control/docs/product-gaps.md) | Post-MVP operator UX — defers API truth to platform-control + implemented.md |
+| Telemetry storage optimization (S0–S7) | [telemetry-storage-optimization-plan.md](telemetry-storage-optimization-plan.md) | Cut write amp / disk at 500–1500 devices; keep live map + verticals |
 
 ---
 

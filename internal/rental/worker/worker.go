@@ -12,6 +12,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/eventbus"
 	"github.com/ostoul/ostoul-api/internal/geofences"
 	"github.com/ostoul/ostoul-api/internal/outbox"
+	"github.com/ostoul/ostoul-api/internal/platform/verticalfilter"
 	"github.com/ostoul/ostoul-api/internal/rental"
 	"github.com/ostoul/ostoul-api/pkg/ids"
 )
@@ -60,6 +61,8 @@ type LimitsWorker struct {
 	Log    *slog.Logger
 	// ClaimIdempotency overrides outbox.ClaimIdempotency when set (tests).
 	ClaimIdempotency func(ctx context.Context, consumer, key string) (bool, error)
+	// Filter optionally skips vehicles without an active rental (TSO S7.2).
+	Filter *verticalfilter.Gate
 }
 
 func (w *LimitsWorker) claim(ctx context.Context, consumer, key string) (bool, error) {
@@ -97,10 +100,6 @@ func (w *LimitsWorker) Handle(ctx context.Context, evt eventbus.Envelope) error 
 }
 
 func (w *LimitsWorker) handleTripEnded(ctx context.Context, evt eventbus.Envelope) error {
-	ok, err := w.claim(ctx, ConsumerRentalLimits, evt.IdempotencyKey+":mileage")
-	if err != nil || !ok {
-		return err
-	}
 	vehicleID, _ := evt.Payload["vehicleId"].(string)
 	if vehicleID == "" {
 		return nil
@@ -126,6 +125,10 @@ func (w *LimitsWorker) handleTripEnded(ctx context.Context, evt eventbus.Envelop
 	if used <= limit {
 		return nil
 	}
+	ok, err := w.claim(ctx, ConsumerRentalLimits, evt.IdempotencyKey+":mileage")
+	if err != nil || !ok {
+		return err
+	}
 	dedupe := fmt.Sprintf("rental.mileage:%s", a.ID)
 	return w.emitBreach(ctx, evt.TenantID, a, rental.BreachMileage, eventbus.TypeRentalMileageExceeded,
 		"rental_mileage_exceeded", alerts.SeverityWarning, dedupe, "", &used, &limit,
@@ -137,10 +140,6 @@ func (w *LimitsWorker) handleTripEnded(ctx context.Context, evt eventbus.Envelop
 }
 
 func (w *LimitsWorker) handleGeofenceExited(ctx context.Context, evt eventbus.Envelope) error {
-	ok, err := w.claim(ctx, ConsumerRentalLimits, evt.IdempotencyKey+":geofence")
-	if err != nil || !ok {
-		return err
-	}
 	vehicleID, _ := evt.Payload["vehicleId"].(string)
 	geofenceID, _ := evt.Payload["geofenceId"].(string)
 	if vehicleID == "" || geofenceID == "" {
@@ -162,6 +161,10 @@ func (w *LimitsWorker) handleGeofenceExited(ctx context.Context, evt eventbus.En
 	}
 	if !allowed {
 		return nil
+	}
+	ok, err := w.claim(ctx, ConsumerRentalLimits, evt.IdempotencyKey+":geofence")
+	if err != nil || !ok {
+		return err
 	}
 	dedupe := fmt.Sprintf("rental.geofence:%s:%s:%s", a.ID, geofenceID, evt.IdempotencyKey)
 	detail := map[string]any{"geofenceId": geofenceID}
@@ -187,6 +190,12 @@ func (w *LimitsWorker) handlePosition(ctx context.Context, evt eventbus.Envelope
 	lng, okLng := asFloat(evt.Payload["lng"])
 	if !okLat || !okLng {
 		return nil
+	}
+	if w.Filter != nil {
+		ok, err := w.Filter.RentalActiveRelevant(ctx, evt.TenantID, vehicleID, evt.OccurredAt)
+		if err != nil || !ok {
+			return err
+		}
 	}
 	a, found, err := w.Rental.FindActiveByVehicle(ctx, evt.TenantID, vehicleID, evt.OccurredAt)
 	if err != nil || !found || len(a.GeofenceIDs) == 0 {

@@ -43,7 +43,14 @@ func (s *stubAlerts) Create(_ context.Context, a alerts.Alert) (alerts.Alert, er
 
 func TestConstructionMaintenanceWorker_SkipsWhenNotEntitled(t *testing.T) {
 	stub := &stubHook{entitled: false}
-	w := &mworker.Worker{Svc: stub, ClaimIdempotency: func(context.Context, string, string) (bool, error) { return true, nil }}
+	claims := 0
+	w := &mworker.Worker{
+		Svc: stub,
+		ClaimIdempotency: func(context.Context, string, string) (bool, error) {
+			claims++
+			return true, nil
+		},
+	}
 	err := w.Handle(context.Background(), eventbus.Envelope{
 		Type: eventbus.TypeConstructionHoursUpdated, TenantID: "t1", IdempotencyKey: "k1",
 		Payload: map[string]any{"vehicleId": "v1", "hours": 100.0},
@@ -53,6 +60,9 @@ func TestConstructionMaintenanceWorker_SkipsWhenNotEntitled(t *testing.T) {
 	}
 	if stub.calls != 0 {
 		t.Fatalf("calls %d", stub.calls)
+	}
+	if claims != 0 {
+		t.Fatalf("must not claim when not entitled, got %d", claims)
 	}
 }
 

@@ -42,6 +42,29 @@ func TestHasStoredMatch(t *testing.T) {
 	}
 }
 
+func TestPreferMatchedPlayback(t *testing.T) {
+	ended := time.Now().UTC().Add(-8 * 24 * time.Hour)
+	old := Trip{
+		EndedAt:         &ended,
+		MatchedGeometry: [][]float64{{-7.59, 33.57}, {-7.58, 33.58}},
+	}
+	if !PreferMatchedPlayback(old, 0) {
+		t.Fatal("want prefer for old matched trip")
+	}
+	recentEnd := time.Now().UTC().Add(-time.Hour)
+	recent := Trip{EndedAt: &recentEnd, MatchedGeometry: old.MatchedGeometry}
+	if PreferMatchedPlayback(recent, 7*24*time.Hour) {
+		t.Fatal("recent trip should use crumbs")
+	}
+	if PreferMatchedPlayback(Trip{EndedAt: &ended}, 0) {
+		t.Fatal("no match geometry")
+	}
+	pts := RoutePointsFromMatch(old)
+	if len(pts) != 2 || pts[0].Lng != -7.59 || pts[0].Lat != 33.57 {
+		t.Fatalf("points %#v", pts)
+	}
+}
+
 type matchStub struct {
 	res *routing.MatchResult
 	err error

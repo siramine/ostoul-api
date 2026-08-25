@@ -122,6 +122,25 @@ services:
         condition: service_healthy
     restart: "no"
 
+  # One-shot retention prune (TSO S0). Schedule daily via host cron:
+  #   docker compose --env-file /opt/ostoul/.env -f deploy/docker/docker-compose.prod.yml run --rm prune-telemetry
+  # See scripts/cron/prune-telemetry.example
+  prune-telemetry:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.api
+      target: prod
+    command: ["ostoul-prune-telemetry"]
+    env_file: ${OSTOUL_ENV_FILE:-../../.env}
+    environment:
+      OSTOUL_ENV: production
+      OSTOUL_STORE: postgres
+      OSTOUL_AUTO_MIGRATE: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   api:
     build:
       context: ../..

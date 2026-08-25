@@ -15,9 +15,16 @@ import (
 type Playback struct {
 	Pool      *pgxpool.Pool
 	Positions telemetry.Store
+	// HotWindow is the full-resolution history window (TSO S6 / S6.5). Zero → 7d.
+	HotWindow time.Duration
 }
 
 func (p *Playback) Route(ctx context.Context, tenantID string, t trips.Trip) (trips.Route, error) {
+	if trips.PreferMatchedPlayback(t, p.HotWindow) {
+		route := trips.Route{TripID: t.ID, Points: trips.RoutePointsFromMatch(t)}
+		trips.ApplyStoredMatch(&route, t)
+		return route, nil
+	}
 	hist, err := p.history(ctx, tenantID, t)
 	if err != nil {
 		return trips.Route{}, err

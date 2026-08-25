@@ -130,5 +130,5 @@ Errors/DLQ remained **0** on the 500@5s gates. Position NOTIFY diet: mig `000031
 - Compose must pass `shared_preload_libraries=timescaledb` (included in `docker-compose.yml`).
 - API `/health` is liveness-only; API `/ready` pings Postgres.
 - ingest-http `/health` is liveness-only; `/ready` checks Postgres + Kafka dial.
-- `make prune-telemetry` still cleans audit / outbox / processed_events (and positions as a safety net).
+- `make prune-telemetry` / compose `prune-telemetry` cleans audit / outbox / processed_events / device_diagnostic_events / geofence_events / notifications (and positions as a safety net).
 - Ad-hoc sampler: `tmp/perf-sampler.ps1` prints `sql_total` / `commit` alongside other stage avgs.

@@ -67,7 +67,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | PATCH | `/alerts/{id}/notes` | implemented | Entitlement `alerts`; persist dispatcher notes (I10) |
 | GET | `/trips` | implemented | Entitlement `trips`; enriched list (plate/driver/from/to); optional rental attribution |
 | GET | `/trips/{id}` | implemented | Entitlement `trips`; enriched trip detail; optional rental attribution |
-| GET | `/trips/{id}/route` | implemented | Entitlement `trips`; GPS breadcrumbs; `?matched=1` prefers stored OSRM match (R3b) else ephemeral `matchedGeometry` when routing on |
+| GET | `/trips/{id}/route` | implemented | Entitlement `trips`; GPS breadcrumbs (tiered: ~1/min when older than hot window); trips ended >hot window with stored match prefer that path (TSO S6.5); `?matched=1` prefers stored OSRM match (R3b) else ephemeral `matchedGeometry` when routing on |
 | GET | `/trips/{id}/events` | implemented | Entitlement `trips`; start/end + geofence/alert timeline |
 | GET | `/trips/{id}/series` | implemented | Entitlement `trips`; speed/fuel series from positions |
 | GET/POST | `/geofences` | implemented | Entitlement `fleet` |

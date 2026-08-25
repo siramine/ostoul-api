@@ -10,6 +10,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/alerts"
 	"github.com/ostoul/ostoul-api/internal/eventbus"
 	"github.com/ostoul/ostoul-api/internal/outbox"
+	"github.com/ostoul/ostoul-api/internal/platform/verticalfilter"
 	"github.com/ostoul/ostoul-api/internal/routing"
 	"github.com/ostoul/ostoul-api/internal/school"
 	"github.com/ostoul/ostoul-api/pkg/ids"
@@ -183,6 +184,8 @@ type DeviationWorker struct {
 	Push             PushHook
 	Log              *slog.Logger
 	ClaimIdempotency func(ctx context.Context, consumer, key string) (bool, error)
+	// Filter optionally skips vehicles without an in-progress school run (TSO S7.2).
+	Filter *verticalfilter.Gate
 }
 
 func (w *DeviationWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
@@ -197,11 +200,6 @@ func (w *DeviationWorker) Handle(ctx context.Context, evt eventbus.Envelope) err
 }
 
 func (w *DeviationWorker) handleSkipStop(ctx context.Context, evt eventbus.Envelope) error {
-	claim := claimFn(w.Pool, w.ClaimIdempotency)
-	ok, err := claim(ctx, ConsumerSchoolDeviation, evt.IdempotencyKey+":skip")
-	if err != nil || !ok {
-		return err
-	}
 	runID, _ := evt.Payload["runId"].(string)
 	stopID, _ := evt.Payload["stopId"].(string)
 	vehicleID, _ := evt.Payload["vehicleId"].(string)
@@ -232,6 +230,11 @@ func (w *DeviationWorker) handleSkipStop(ctx context.Context, evt eventbus.Envel
 	if !skipped {
 		return nil
 	}
+	claim := claimFn(w.Pool, w.ClaimIdempotency)
+	ok, err := claim(ctx, ConsumerSchoolDeviation, evt.IdempotencyKey+":skip")
+	if err != nil || !ok {
+		return err
+	}
 	settings, _ := w.Store.GetSettings(ctx, evt.TenantID)
 	return w.emitDeviation(ctx, evt.TenantID, runID, vehicleID, "", "skip_stop",
 		fmt.Sprintf("school.route_deviated:skip:%s:%s", runID, stopID),
@@ -247,6 +250,12 @@ func (w *DeviationWorker) handleCorridor(ctx context.Context, evt eventbus.Envel
 	lng, okLng := asFloat(evt.Payload["lng"])
 	if !okLat || !okLng {
 		return nil
+	}
+	if w.Filter != nil {
+		ok, err := w.Filter.SchoolRunRelevant(ctx, evt.TenantID, vehicleID)
+		if err != nil || !ok {
+			return err
+		}
 	}
 	run, found, err := w.Store.FindInProgressRunByVehicle(ctx, evt.TenantID, vehicleID)
 	if err != nil || !found {
@@ -332,6 +341,8 @@ type ArrivalWorker struct {
 	ClaimIdempotency func(ctx context.Context, consumer, key string) (bool, error)
 	// Routing is optional OSRM client; nil / down → haversine distance + speed ETA.
 	Routing routing.Client
+	// Filter optionally skips vehicles without an in-progress school run (TSO S7.2).
+	Filter *verticalfilter.Gate
 }
 
 func (w *ArrivalWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
@@ -346,6 +357,12 @@ func (w *ArrivalWorker) Handle(ctx context.Context, evt eventbus.Envelope) error
 	lng, okLng := asFloat(evt.Payload["lng"])
 	if !okLat || !okLng {
 		return nil
+	}
+	if w.Filter != nil {
+		ok, err := w.Filter.SchoolRunRelevant(ctx, evt.TenantID, vehicleID)
+		if err != nil || !ok {
+			return err
+		}
 	}
 	run, found, err := w.Store.FindInProgressRunByVehicle(ctx, evt.TenantID, vehicleID)
 	if err != nil || !found {
@@ -371,16 +388,16 @@ func (w *ArrivalWorker) Handle(ctx context.Context, evt eventbus.Envelope) error
 		if dist > float64(threshold) {
 			continue
 		}
+		guardians, _ := w.Store.ListGuardiansPreferringArrival(ctx, evt.TenantID, t.StudentID)
+		if len(guardians) == 0 {
+			continue
+		}
 		dedupe := fmt.Sprintf("school.arrival_imminent:%s:%s", run.ID, t.StudentID)
 		ok, err := claim(ctx, ConsumerSchoolArrival, dedupe)
 		if err != nil || !ok {
 			if err != nil {
 				return err
 			}
-			continue
-		}
-		guardians, _ := w.Store.ListGuardiansPreferringArrival(ctx, evt.TenantID, t.StudentID)
-		if len(guardians) == 0 {
 			continue
 		}
 		payload := map[string]any{

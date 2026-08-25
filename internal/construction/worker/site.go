@@ -8,9 +8,11 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ostoul/ostoul-api/internal/alerts"
+	"github.com/ostoul/ostoul-api/internal/billing"
 	"github.com/ostoul/ostoul-api/internal/construction"
 	"github.com/ostoul/ostoul-api/internal/eventbus"
 	"github.com/ostoul/ostoul-api/internal/outbox"
+	"github.com/ostoul/ostoul-api/internal/platform/verticalfilter"
 	"github.com/ostoul/ostoul-api/internal/vehicles"
 	"github.com/ostoul/ostoul-api/pkg/ids"
 )
@@ -38,6 +40,8 @@ type SiteWorker struct {
 	Bus              eventbus.Bus
 	Log              *slog.Logger
 	ClaimIdempotency func(ctx context.Context, consumer, key string) (bool, error)
+	// Filter optionally caches tenant construction entitlement (TSO S7.2).
+	Filter *verticalfilter.Gate
 }
 
 func (w *SiteWorker) claim(ctx context.Context, consumer, key string) (bool, error) {
@@ -64,12 +68,19 @@ func (w *SiteWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
 	}
 }
 
+func (w *SiteWorker) tenantHasConstruction(ctx context.Context, tenantID string) (bool, error) {
+	if w.Filter != nil {
+		return w.Filter.TenantEntitled(ctx, tenantID, billing.EntitlementConstruction)
+	}
+	return w.Svc.TenantHasConstruction(ctx, tenantID)
+}
+
 func (w *SiteWorker) handleGeofenceExited(ctx context.Context, evt eventbus.Envelope) error {
 	ok, err := w.claim(ctx, ConsumerConstructionSite, evt.IdempotencyKey+":cx.exit")
 	if err != nil || !ok {
 		return err
 	}
-	entitled, err := w.Svc.TenantHasConstruction(ctx, evt.TenantID)
+	entitled, err := w.tenantHasConstruction(ctx, evt.TenantID)
 	if err != nil || !entitled {
 		return err
 	}
@@ -108,7 +119,7 @@ func (w *SiteWorker) handlePosition(ctx context.Context, evt eventbus.Envelope) 
 	if vehicleID == "" {
 		return nil
 	}
-	entitled, err := w.Svc.TenantHasConstruction(ctx, evt.TenantID)
+	entitled, err := w.tenantHasConstruction(ctx, evt.TenantID)
 	if err != nil || !entitled {
 		return err
 	}

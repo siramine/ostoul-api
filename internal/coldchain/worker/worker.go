@@ -10,6 +10,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/coldchain"
 	"github.com/ostoul/ostoul-api/internal/eventbus"
 	"github.com/ostoul/ostoul-api/internal/outbox"
+	"github.com/ostoul/ostoul-api/internal/platform/verticalfilter"
 	"github.com/ostoul/ostoul-api/internal/telemetry"
 	"github.com/ostoul/ostoul-api/pkg/ids"
 )
@@ -39,6 +40,8 @@ type Worker struct {
 	Alerts AlertCreator
 	Bus    eventbus.Bus
 	Log    *slog.Logger
+	// Filter optionally skips vehicles without cold channels (TSO S7.2).
+	Filter *verticalfilter.Gate
 }
 
 func (w *Worker) Handle(ctx context.Context, evt eventbus.Envelope) error {
@@ -49,6 +52,12 @@ func (w *Worker) Handle(ctx context.Context, evt eventbus.Envelope) error {
 	if vehicleID == "" || evt.TenantID == "" || w.CC == nil {
 		return nil
 	}
+	if w.Filter != nil {
+		ok, err := w.Filter.ColdRelevant(ctx, evt.TenantID, vehicleID)
+		if err != nil || !ok {
+			return err
+		}
+	}
 	at := evt.OccurredAt
 	if at.IsZero() {
 		at = time.Now().UTC()
@@ -58,7 +67,11 @@ func (w *Worker) Handle(ctx context.Context, evt eventbus.Envelope) error {
 	if err != nil {
 		return err
 	}
-	if err := w.evalDoor(ctx, evt, vehicleID, at, attrs, len(channels) > 0); err != nil {
+	// No cold-chain channels → pure no-op (TSO S4.1); door/disconnect claims never fire.
+	if len(channels) == 0 {
+		return nil
+	}
+	if err := w.evalDoor(ctx, evt, vehicleID, at, attrs, true); err != nil {
 		return err
 	}
 	for _, ch := range channels {

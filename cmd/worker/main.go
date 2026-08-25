@@ -42,6 +42,7 @@ import (
 	"github.com/ostoul/ostoul-api/internal/platform/logx"
 	"github.com/ostoul/ostoul-api/internal/platform/observ"
 	"github.com/ostoul/ostoul-api/internal/platform/ttlcache"
+	"github.com/ostoul/ostoul-api/internal/platform/verticalfilter"
 	rentalpg "github.com/ostoul/ostoul-api/internal/rental/postgres"
 	rentalworker "github.com/ostoul/ostoul-api/internal/rental/worker"
 	"github.com/ostoul/ostoul-api/internal/routing"
@@ -105,7 +106,8 @@ func main() {
 	tripsW := &tripworker.TripWorker{Pool: pool, Repo: &tripspg.TripRepo{Pool: pool}, Bus: publishBus}
 	geoW := &geoworker.GeofenceWorker{
 		Pool: pool, Repo: &geopg.GeofenceRepo{Pool: pool}, Bus: publishBus,
-		FenceCache: ttlcache.New[[]geofences.Geofence](2 * time.Minute),
+		FenceCache:           ttlcache.New[[]geofences.Geofence](2 * time.Minute),
+		TransitionUpsertOnly: cfg.GeofenceTransitionUpsert,
 	}
 	alertW := &alertworker.AlertWorker{Pool: pool, Alerts: &alertspg.AlertRepo{Pool: pool}, Bus: publishBus, DefaultLimit: cfg.OverspeedKmh}
 	alertW.EnableRulesCache(2 * time.Second)
@@ -139,18 +141,25 @@ func main() {
 		Pool: pool, Store: dispatchSvc, Alerts: &alertspg.AlertRepo{Pool: pool}, Bus: publishBus, Log: log,
 	}
 	rentalSvc := &rentalpg.Service{Pool: pool, Bus: publishBus, Alerts: &alertspg.AlertRepo{Pool: pool}}
+	var vertFilter *verticalfilter.Gate
+	if cfg.VerticalFanoutFilter {
+		vertFilter = verticalfilter.New(pool, cfg.VerticalFanoutFilterTTL)
+		log.Info("vertical fan-out filter enabled", "ttl", cfg.VerticalFanoutFilterTTL.String())
+	}
 	rentalLimitsW := &rentalworker.LimitsWorker{
 		Pool: pool, Rental: rentalSvc, Alerts: &alertspg.AlertRepo{Pool: pool},
-		Geo: &geopg.GeofenceRepo{Pool: pool}, Bus: publishBus, Log: log,
+		Geo: &geopg.GeofenceRepo{Pool: pool}, Bus: publishBus, Log: log, Filter: vertFilter,
 	}
 	coldchainSvc := &coldchainpg.Service{Pool: pool}
 	coldchainW := &coldchainworker.Worker{
 		Pool: pool, CC: coldchainSvc, Alerts: &alertspg.AlertRepo{Pool: pool}, Bus: publishBus, Log: log,
+		Filter: vertFilter,
 	}
 	constructionSvc := &constructionpg.Service{Pool: pool, Bus: publishBus}
-	constructionHoursW := &cxworker.Worker{Svc: constructionSvc, Log: log}
+	constructionHoursW := &cxworker.Worker{Pool: pool, Svc: constructionSvc, Log: log, Filter: vertFilter}
 	constructionSiteW := &cxworker.SiteWorker{
 		Pool: pool, Svc: constructionSvc, Alerts: &alertspg.AlertRepo{Pool: pool}, Bus: publishBus, Log: log,
+		Filter: vertFilter,
 	}
 	maintenanceSvc := &maintenancepg.Service{Pool: pool, Log: log}
 	constructionMaintW := &maintworker.Worker{
@@ -166,6 +175,7 @@ func main() {
 	wasteSvc := &wastepg.Service{Pool: pool, Bus: publishBus, Alerts: &alertspg.AlertRepo{Pool: pool}}
 	wasteProgressW := &wasteworker.ProgressWorker{
 		Pool: pool, Svc: wasteSvc, Geofences: &geopg.GeofenceService{Repo: &geopg.GeofenceRepo{Pool: pool}}, Log: log,
+		Filter: vertFilter,
 	}
 	driverSafetySvc := &driversafetypg.Service{Pool: pool, Bus: publishBus}
 	driverSafetyW := &driversafetyworker.ScoringWorker{Pool: pool, Svc: driverSafetySvc, Log: log}
@@ -200,9 +210,11 @@ func main() {
 	}
 	schoolDeviationW := &schoolworker.DeviationWorker{
 		Pool: pool, Store: schoolSvc, Alerts: alertRepo, Bus: publishBus, Push: schoolPush, Log: log,
+		Filter: vertFilter,
 	}
 	schoolArrivalW := &schoolworker.ArrivalWorker{
 		Pool: pool, Store: schoolSvc, Bus: publishBus, Push: schoolPush, Log: log, Routing: router,
+		Filter: vertFilter,
 	}
 
 	handlers := []struct {
@@ -320,7 +332,7 @@ func main() {
 		{
 			name: wasteworker.ConsumerWasteProgress,
 			accept: map[eventbus.Type]struct{}{
-				eventbus.TypeGeofenceEntered:   {},
+				eventbus.TypeGeofenceEntered:  {},
 				eventbus.TypePositionReceived: {},
 			},
 			fn: wasteProgressW.Handle,

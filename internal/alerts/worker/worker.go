@@ -68,6 +68,10 @@ func (w *AlertWorker) Handle(ctx context.Context, evt eventbus.Envelope) error {
 }
 
 func (w *AlertWorker) handlePosition(ctx context.Context, evt eventbus.Envelope) error {
+	vehicleID, _ := evt.Payload["vehicleId"].(string)
+	if vehicleID == "" {
+		return nil
+	}
 	ok, err := outbox.ClaimIdempotency(ctx, w.Pool, ConsumerAlerts, evt.IdempotencyKey)
 	if err != nil || !ok {
 		return err
@@ -77,7 +81,6 @@ func (w *AlertWorker) handlePosition(ctx context.Context, evt eventbus.Envelope)
 		return err
 	}
 	speed, _ := asFloat(evt.Payload["speedKmh"])
-	vehicleID, _ := evt.Payload["vehicleId"].(string)
 	for _, rule := range rules {
 		switch rule.RuleType {
 		case "overspeed":

@@ -85,6 +85,30 @@ func ApplyStoredMatch(route *Route, t Trip) bool {
 	return true
 }
 
+// PreferMatchedPlayback is true when the trip ended outside hotWindow and has
+// stored OSRM match geometry (TSO S6.5 — prefer road path over coarse crumbs).
+func PreferMatchedPlayback(t Trip, hotWindow time.Duration) bool {
+	if hotWindow <= 0 {
+		hotWindow = 7 * 24 * time.Hour
+	}
+	if !t.HasStoredMatch() || t.EndedAt == nil {
+		return false
+	}
+	return time.Since(*t.EndedAt) > hotWindow
+}
+
+// RoutePointsFromMatch builds breadcrumb points from stored [[lng,lat],…] geometry.
+func RoutePointsFromMatch(t Trip) []RoutePoint {
+	pts := make([]RoutePoint, 0, len(t.MatchedGeometry))
+	for _, ll := range t.MatchedGeometry {
+		if len(ll) < 2 {
+			continue
+		}
+		pts = append(pts, RoutePoint{Lng: ll[0], Lat: ll[1]})
+	}
+	return pts
+}
+
 type Event struct {
 	Type  string   `json:"type"`
 	At    time.Time `json:"at"`

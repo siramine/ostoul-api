@@ -27,6 +27,9 @@ type Config struct {
 	OsmAndURL   string
 	Workers     int
 	Heavy       bool
+	// ParkedRatio forces that fraction of devices onto the parked profile (0–1).
+	// Used for TSO S5 storage proofs (~0.6 ≈ plan D6 stationary mix). 0 = seed/load mix.
+	ParkedRatio float64
 	OSRMURL     string
 	OSRMTimeout time.Duration
 	OSRMProfile string
@@ -77,12 +80,51 @@ func (e *Engine) LoadDevices(ctx context.Context) error {
 			e.byVeh[d.VehicleID] = d
 		}
 	}
+	applyParkedRatio(e.devices, e.cfg.ParkedRatio)
+	if e.cfg.ParkedRatio > 0 {
+		parked := 0
+		for _, d := range e.devices {
+			if strings.EqualFold(d.Profile, "parked") {
+				parked++
+			}
+		}
+		e.log.Info("parked ratio applied", "ratio", e.cfg.ParkedRatio, "parked", parked, "total", len(e.devices))
+	}
 	timeout := e.cfg.OSRMTimeout
 	if timeout <= 0 {
 		timeout = 4 * time.Second
 	}
 	e.router = newOSRMRouter(e.cfg.OSRMURL, timeout, e.cfg.OSRMProfile)
 	return nil
+}
+
+// applyParkedRatio sets Profile=parked for a stable fraction of devices (by vehicle id hash).
+func applyParkedRatio(devices []*Device, ratio float64) {
+	if ratio <= 0 || len(devices) == 0 {
+		return
+	}
+	if ratio > 1 {
+		ratio = 1
+	}
+	parked, moving := 0, 0
+	for _, d := range devices {
+		switch strings.ToLower(d.Profile) {
+		case "maintenance", "critical", "offline":
+			// keep seed specials
+			continue
+		}
+		// Hash bucket 0..9999 → park if below ratio*10000
+		if float64(fnv32(d.VehicleID)%10000) < ratio*10000 {
+			d.Profile = "parked"
+			d.SpeedKmh = 0
+			d.Ignition = false
+			parked++
+		} else {
+			moving++
+		}
+	}
+	_ = parked
+	_ = moving
 }
 
 // Devices returns the loaded device list.
@@ -116,6 +158,7 @@ func (e *Engine) Run(ctx context.Context) {
 		"osmand", e.cfg.OsmAndURL,
 		"osrm", e.cfg.OSRMURL,
 		"roadFollow", e.router != nil,
+		"parkedRatio", e.cfg.ParkedRatio,
 	)
 	ticker := time.NewTicker(e.cfg.Interval)
 	defer ticker.Stop()
@@ -503,6 +546,18 @@ func IntEnv(k string, def int) int {
 		return def
 	}
 	n, err := strconv.Atoi(v)
+	if err != nil {
+		return def
+	}
+	return n
+}
+
+func FloatEnv(k string, def float64) float64 {
+	v := strings.TrimSpace(os.Getenv(k))
+	if v == "" {
+		return def
+	}
+	n, err := strconv.ParseFloat(v, 64)
 	if err != nil {
 		return def
 	}

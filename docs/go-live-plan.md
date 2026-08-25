@@ -266,10 +266,10 @@ Gaps to close:
 ### 7.1 Postgres / Timescale
 
 - [x] Automated backups (snapshots + logical) with tested restore — **script + local compose drill recorded** in [deploy.md](deploy.md) §9; keep provider weekly snapshots + cron on VPS.
-- [ ] Retention: positions hypertable retains **90d** (mig `000030`) — confirm product/compliance needs; adjust if contracts differ.
-- [ ] Schedule `make prune-telemetry` / `cmd/prune-telemetry` (or cron Job) for:
-  - processed events, webhook audit, event outbox (see `.env.example` `OSTOUL_RETAIN_*`)
-- [ ] Monitor disk: hypertables + Kafka log retention (`KAFKA_LOG_RETENTION_HOURS` in compose is 24h — set intentionally for prod).
+- [ ] Retention: positions hypertable retains **90d** (mig `000030`); chunk interval **1d** (`000109`) — confirm product/compliance needs; 45d only with product sign-off.
+- [ ] Schedule **daily** `prune-telemetry` (compose `run --rm prune-telemetry` or `scripts/cron/prune-telemetry.example`) for:
+  - processed events, webhook audit, event outbox, device_diagnostic_events, geofence_events, notifications, positions safety net (see `.env.example` `OSTOUL_RETAIN_*`)
+- [ ] Monitor disk: hypertables + Kafka log retention (`KAFKA_LOG_RETENTION_HOURS` in compose is 24h — set intentionally for prod); wire `OstoulPostgresDiskLow`.
 - [x] `synchronous_commit=on` (compose already uses prod-like durability for load gates).
 
 **Backup / restore drill (staging — document result in deploy log):**

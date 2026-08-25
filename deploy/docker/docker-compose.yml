@@ -172,6 +172,15 @@ services:
       OSTOUL_OSRM_PROFILE: ${OSTOUL_OSRM_PROFILE:-driving}
       OSTOUL_PLATFORM_ENABLED: ${OSTOUL_PLATFORM_ENABLED:-true}
       OSTOUL_PLATFORM_CORS_ORIGINS: ${OSTOUL_PLATFORM_CORS_ORIGINS:-http://localhost:5174,http://127.0.0.1:5174}
+      # TSO flags (from host .env; default off)
+      OSTOUL_POSITION_EVENT_SLIM: ${OSTOUL_POSITION_EVENT_SLIM:-0}
+      OSTOUL_ATTR_ALLOWLIST: ${OSTOUL_ATTR_ALLOWLIST:-0}
+      OSTOUL_HISTORY_SIGNIFICANT_CHANGE: ${OSTOUL_HISTORY_SIGNIFICANT_CHANGE:-0}
+      OSTOUL_HISTORY_MOVE_M: ${OSTOUL_HISTORY_MOVE_M:-25}
+      OSTOUL_HISTORY_SPEED_DELTA_KMH: ${OSTOUL_HISTORY_SPEED_DELTA_KMH:-3}
+      OSTOUL_HISTORY_HEARTBEAT: ${OSTOUL_HISTORY_HEARTBEAT:-10m}
+      OSTOUL_HISTORY_TIERED: ${OSTOUL_HISTORY_TIERED:-0}
+      OSTOUL_HISTORY_HOT_WINDOW: ${OSTOUL_HISTORY_HOT_WINDOW:-168h}
     depends_on:
       postgres:
         condition: service_healthy
@@ -212,6 +221,13 @@ services:
       OSTOUL_METRICS_ADDR: ":2113"
       OSTOUL_OTEL_ENDPOINT: ${OSTOUL_OTEL_ENDPOINT:-}
       OSTOUL_SHUTDOWN_GRACE: 20s
+      # TSO: slim outbox + allowlist + significant-change history (ingest path)
+      OSTOUL_POSITION_EVENT_SLIM: ${OSTOUL_POSITION_EVENT_SLIM:-0}
+      OSTOUL_ATTR_ALLOWLIST: ${OSTOUL_ATTR_ALLOWLIST:-0}
+      OSTOUL_HISTORY_SIGNIFICANT_CHANGE: ${OSTOUL_HISTORY_SIGNIFICANT_CHANGE:-0}
+      OSTOUL_HISTORY_MOVE_M: ${OSTOUL_HISTORY_MOVE_M:-25}
+      OSTOUL_HISTORY_SPEED_DELTA_KMH: ${OSTOUL_HISTORY_SPEED_DELTA_KMH:-3}
+      OSTOUL_HISTORY_HEARTBEAT: ${OSTOUL_HISTORY_HEARTBEAT:-10m}
     depends_on:
       postgres:
         condition: service_healthy
@@ -273,6 +289,10 @@ services:
       OSTOUL_OSRM_URL: ${OSTOUL_OSRM_URL:-}
       OSTOUL_OSRM_TIMEOUT: ${OSTOUL_OSRM_TIMEOUT:-2s}
       OSTOUL_OSRM_PROFILE: ${OSTOUL_OSRM_PROFILE:-driving}
+      # TSO: geofence transition UPSERT + vertical fan-out filter
+      OSTOUL_GEOFENCE_TRANSITION_UPSERT: ${OSTOUL_GEOFENCE_TRANSITION_UPSERT:-0}
+      OSTOUL_VERTICAL_FANOUT_FILTER: ${OSTOUL_VERTICAL_FANOUT_FILTER:-0}
+      OSTOUL_VERTICAL_FANOUT_FILTER_TTL: ${OSTOUL_VERTICAL_FANOUT_FILTER_TTL:-60s}
     depends_on:
       postgres:
         condition: service_healthy
@@ -282,6 +302,34 @@ services:
         condition: service_completed_successfully
       api:
         condition: service_started
+
+  # One-shot retention prune (TSO S0). Local:
+  #   docker compose -f deploy/docker/docker-compose.yml run --rm prune-telemetry
+  # Prod cron: scripts/cron/prune-telemetry.example
+  prune-telemetry:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.api
+      target: prod
+    command: ["ostoul-prune-telemetry"]
+    environment:
+      OSTOUL_ENV: development
+      OSTOUL_STORE: postgres
+      OSTOUL_DATABASE_URL: postgres://ostoul:ostoul@postgres:5432/ostoul?sslmode=disable
+      OSTOUL_RETAIN_PROCESSED_EVENTS: "3"
+      OSTOUL_RETAIN_WEBHOOK_AUDIT: "1"
+      OSTOUL_RETAIN_EVENT_OUTBOX: "3"
+      OSTOUL_RETAIN_DEVICE_DIAGNOSTIC_EVENTS: "90"
+      OSTOUL_RETAIN_GEOFENCE_EVENTS: "90"
+      OSTOUL_RETAIN_NOTIFICATIONS: "30"
+      OSTOUL_RETAIN_POSITIONS: "90"
+      OSTOUL_HISTORY_TIERED: ${OSTOUL_HISTORY_TIERED:-0}
+      OSTOUL_HISTORY_HOT_WINDOW: ${OSTOUL_HISTORY_HOT_WINDOW:-168h}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    profiles: ["ops"]
+    restart: "no"
 
   web:
     build:
@@ -355,6 +403,7 @@ services:
       OSTOUL_OSRM_URL: ${OSTOUL_OSRM_URL:-}
       OSTOUL_SIM_HEAVY: ${OSTOUL_SIM_HEAVY:-}
       OSTOUL_SIM_WORKERS: ${OSTOUL_SIM_WORKERS:-64}
+      OSTOUL_SIM_PARKED_RATIO: ${OSTOUL_SIM_PARKED_RATIO:-0}
     depends_on:
       postgres:
         condition: service_healthy

@@ -37,6 +37,8 @@ func main() {
 	defer pool.Close()
 
 	defaultPositionDays := durationEnvDays("OSTOUL_RETAIN_POSITIONS", 90)
+	tiered := boolEnv("OSTOUL_HISTORY_TIERED", false)
+	hotWindow := durationEnvDays("OSTOUL_HISTORY_HOT_WINDOW", 7)
 
 	globalJobs := []struct {
 		name   string
@@ -76,6 +78,39 @@ func main() {
 					LIMIT $2
 				)`,
 		},
+		{
+			name:   "device_diagnostic_events",
+			retain: durationEnvDays("OSTOUL_RETAIN_DEVICE_DIAGNOSTIC_EVENTS", 90),
+			sql: `
+				DELETE FROM device_diagnostic_events
+				WHERE ctid IN (
+					SELECT ctid FROM device_diagnostic_events
+					WHERE at < $1
+					LIMIT $2
+				)`,
+		},
+		{
+			name:   "geofence_events",
+			retain: durationEnvDays("OSTOUL_RETAIN_GEOFENCE_EVENTS", 90),
+			sql: `
+				DELETE FROM geofence_events
+				WHERE ctid IN (
+					SELECT ctid FROM geofence_events
+					WHERE occurred_at < $1
+					LIMIT $2
+				)`,
+		},
+		{
+			name:   "notifications",
+			retain: durationEnvDays("OSTOUL_RETAIN_NOTIFICATIONS", 30),
+			sql: `
+				DELETE FROM notifications
+				WHERE ctid IN (
+					SELECT ctid FROM notifications
+					WHERE created_at < $1
+					LIMIT $2
+				)`,
+		},
 	}
 
 	for _, j := range globalJobs {
@@ -84,15 +119,28 @@ func main() {
 			log.Error("prune", "table", j.name, "err", err)
 			os.Exit(1)
 		}
-		fmt.Printf("%-24s deleted=%d retain=%s\n", j.name, total, j.retain)
+		fmt.Printf("%-28s deleted=%d retain=%s\n", j.name, total, j.retain)
 	}
 
-	positionTotal, err := prunePositionsByTenant(ctx, pool, defaultPositionDays)
+	rawRetainNote := "per-tenant retention_days"
+	rawHot := time.Duration(0)
+	if tiered {
+		rawHot = hotWindow
+		rawRetainNote = fmt.Sprintf("hot window %s (tiered)", hotWindow)
+	}
+	positionTotal, err := prunePositionsByTenant(ctx, pool, defaultPositionDays, rawHot)
 	if err != nil {
 		log.Error("prune", "table", "positions", "err", err)
 		os.Exit(1)
 	}
-	fmt.Printf("%-24s deleted=%d retain=per-tenant (default=%s)\n", "positions", positionTotal, defaultPositionDays)
+	fmt.Printf("%-28s deleted=%d retain=%s (default=%s)\n", "positions", positionTotal, rawRetainNote, defaultPositionDays)
+
+	caggTotal, err := pruneCAGGByTenant(ctx, pool, defaultPositionDays)
+	if err != nil {
+		log.Error("prune", "table", "positions_1min", "err", err)
+		os.Exit(1)
+	}
+	fmt.Printf("%-28s deleted=%d retain=per-tenant (default=%s)\n", "positions_1min", caggTotal, defaultPositionDays)
 
 	log.Info("prune-telemetry complete")
 }
@@ -114,33 +162,20 @@ func pruneBatched(ctx context.Context, pool *pgxpool.Pool, retain time.Duration,
 	return total, nil
 }
 
-func prunePositionsByTenant(ctx context.Context, pool *pgxpool.Pool, defaultRetain time.Duration) (int64, error) {
-	defaultDays := int(defaultRetain / (24 * time.Hour))
-	if defaultDays <= 0 {
-		defaultDays = 90
-	}
-
-	rows, err := pool.Query(ctx, `
-		SELECT DISTINCT p.tenant_id, trs.retention_days, COALESCE(trs.legal_hold, false)
-		FROM positions p
-		LEFT JOIN tenant_retention_settings trs ON trs.tenant_id = p.tenant_id`)
+func listTenantRetentionJobs(ctx context.Context, pool *pgxpool.Pool, sourceSQL string, defaultDays int) ([]tenantJob, error) {
+	rows, err := pool.Query(ctx, sourceSQL)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	defer rows.Close()
 
-	type tenantJob struct {
-		tenantID  string
-		retain    time.Duration
-		legalHold bool
-	}
 	var jobs []tenantJob
 	for rows.Next() {
 		var tenantID string
 		var retentionDays *int
 		var legalHold bool
 		if err := rows.Scan(&tenantID, &retentionDays, &legalHold); err != nil {
-			return 0, err
+			return nil, err
 		}
 		if legalHold {
 			continue
@@ -154,7 +189,27 @@ func prunePositionsByTenant(ctx context.Context, pool *pgxpool.Pool, defaultReta
 			retain:   time.Duration(days) * 24 * time.Hour,
 		})
 	}
-	if err := rows.Err(); err != nil {
+	return jobs, rows.Err()
+}
+
+type tenantJob struct {
+	tenantID string
+	retain   time.Duration
+}
+
+// prunePositionsByTenant deletes raw positions older than each tenant's retention
+// (or hotWindow when >0 for TSO S6 tiered). Uses recorded_at (hypertable time).
+func prunePositionsByTenant(ctx context.Context, pool *pgxpool.Pool, defaultRetain, hotWindow time.Duration) (int64, error) {
+	defaultDays := int(defaultRetain / (24 * time.Hour))
+	if defaultDays <= 0 {
+		defaultDays = 90
+	}
+
+	jobs, err := listTenantRetentionJobs(ctx, pool, `
+		SELECT DISTINCT p.tenant_id, trs.retention_days, COALESCE(trs.legal_hold, false)
+		FROM positions p
+		LEFT JOIN tenant_retention_settings trs ON trs.tenant_id = p.tenant_id`, defaultDays)
+	if err != nil {
 		return 0, err
 	}
 
@@ -162,7 +217,62 @@ func prunePositionsByTenant(ctx context.Context, pool *pgxpool.Pool, defaultReta
 		DELETE FROM positions
 		WHERE ctid IN (
 			SELECT ctid FROM positions
-			WHERE tenant_id = $1 AND received_at < $2
+			WHERE tenant_id = $1 AND recorded_at < $2
+			LIMIT $3
+		)`
+
+	var total int64
+	for _, job := range jobs {
+		retain := job.retain
+		if hotWindow > 0 && (retain == 0 || hotWindow < retain) {
+			retain = hotWindow
+		}
+		cutoff := time.Now().UTC().Add(-retain)
+		for {
+			tag, err := pool.Exec(ctx, positionSQL, job.tenantID, cutoff, batchSize)
+			if err != nil {
+				return total, err
+			}
+			n := tag.RowsAffected()
+			total += n
+			if n < int64(batchSize) {
+				break
+			}
+		}
+	}
+	return total, nil
+}
+
+func pruneCAGGByTenant(ctx context.Context, pool *pgxpool.Pool, defaultRetain time.Duration) (int64, error) {
+	defaultDays := int(defaultRetain / (24 * time.Hour))
+	if defaultDays <= 0 {
+		defaultDays = 90
+	}
+
+	var exists bool
+	if err := pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM pg_matviews WHERE matviewname = 'positions_1min'
+		)`).Scan(&exists); err != nil {
+		return 0, err
+	}
+	if !exists {
+		return 0, nil
+	}
+
+	jobs, err := listTenantRetentionJobs(ctx, pool, `
+		SELECT DISTINCT p.tenant_id, trs.retention_days, COALESCE(trs.legal_hold, false)
+		FROM positions_1min p
+		LEFT JOIN tenant_retention_settings trs ON trs.tenant_id = p.tenant_id`, defaultDays)
+	if err != nil {
+		return 0, err
+	}
+
+	const caggSQL = `
+		DELETE FROM positions_1min
+		WHERE ctid IN (
+			SELECT ctid FROM positions_1min
+			WHERE tenant_id = $1 AND bucket < $2
 			LIMIT $3
 		)`
 
@@ -170,7 +280,7 @@ func prunePositionsByTenant(ctx context.Context, pool *pgxpool.Pool, defaultReta
 	for _, job := range jobs {
 		cutoff := time.Now().UTC().Add(-job.retain)
 		for {
-			tag, err := pool.Exec(ctx, positionSQL, job.tenantID, cutoff, batchSize)
+			tag, err := pool.Exec(ctx, caggSQL, job.tenantID, cutoff, batchSize)
 			if err != nil {
 				return total, err
 			}
@@ -196,4 +306,12 @@ func durationEnvDays(key string, defaultDays int) time.Duration {
 		return time.Duration(n) * 24 * time.Hour
 	}
 	return time.Duration(defaultDays) * 24 * time.Hour
+}
+
+func boolEnv(key string, def bool) bool {
+	v := strings.TrimSpace(strings.ToLower(os.Getenv(key)))
+	if v == "" {
+		return def
+	}
+	return v == "1" || v == "true" || v == "yes" || v == "on"
 }
