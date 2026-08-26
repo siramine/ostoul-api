@@ -211,7 +211,8 @@ OSTOUL_LOG_LEVEL=info
 OSTOUL_JWT_SECRET=<paste-48+-byte-secret>   # ≥32 chars required
 OSTOUL_JWT_TTL=1h                           # access-token TTL; default 1h outside development
 OSTOUL_JWT_REFRESH_TTL=720h                 # refresh-token TTL (D2 JSON body); default 30d
-# Push (FCM/APNs): optional — mobile_push_tokens store works with no-op sender when unset
+# Push (FCM/APNs): optional — register works without credentials; send no-ops when unset (M0)
+# OSTOUL_FCM_CREDENTIALS_JSON=...  OSTOUL_APNS_KEY_ID=...  OSTOUL_APNS_TEAM_ID=...  OSTOUL_APNS_KEY_PEM=...
 OSTOUL_STORE=postgres
 OSTOUL_AUTO_MIGRATE=false                   # migrate Job only; rejected if true
 OSTOUL_MIGRATIONS_DIR=/app/migrations

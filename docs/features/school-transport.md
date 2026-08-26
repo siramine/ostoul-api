@@ -86,7 +86,7 @@ External Driver app starts after **S2+S2b** on staging; Parent after **S3**; pho
 |---------|--------|
 | `POST /auth/refresh` + `auth_refresh_tokens` (D2 JSON body; user + guardian) | done |
 | Parent magic-link request/verify + admin `POST /guardians/{id}/invite` (D1 email) | done |
-| `mobile_push_tokens` register/unregister for `school_driver` + `school_parent` | done (send no-op OK) |
+| `mobile_push_tokens` register/unregister for `ostoul_driver` + `school_parent` (+ org apps via `/auth/me/push-tokens`) | done (FCM/APNs send when env set; no-op OK) |
 | OpenAPI tags `SchoolDriver` / `SchoolParent` | done |
 | ostoul-web **App invites** + guardian Invite action + en/fr/ar | done (same wave) |
 | Seed `org_atlas` guardian `seed_sgu_1` with `last_invited_at` | done |

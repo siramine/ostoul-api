@@ -33,6 +33,7 @@ import (
 	immobilizeworker "github.com/ostoul/ostoul-api/internal/immobilize/worker"
 	maintenancepg "github.com/ostoul/ostoul-api/internal/maintenance/postgres"
 	maintworker "github.com/ostoul/ostoul-api/internal/maintenance/worker"
+	"github.com/ostoul/ostoul-api/internal/mobilepush"
 	"github.com/ostoul/ostoul-api/internal/notifications"
 	notifypg "github.com/ostoul/ostoul-api/internal/notifications/postgres"
 	notifyworker "github.com/ostoul/ostoul-api/internal/notifications/worker"
@@ -203,7 +204,7 @@ func main() {
 	}
 	schoolSvc := &schoolpg.Service{Pool: pool, Bus: publishBus, Alerts: alertRepo}
 	schoolPush := &schoolworker.SchoolPushHook{
-		Tokens: schoolSvc, Sender: &schoolworker.NoopPushSender{Log: log}, Log: log,
+		Tokens: schoolSvc, Sender: mobilepush.NewSenderFromConfig(cfg, log), Log: log,
 	}
 	schoolBoardingW := &schoolworker.BoardingWorker{
 		Pool: pool, Store: schoolSvc, Alerts: alertRepo, Bus: publishBus, Push: schoolPush, Log: log,

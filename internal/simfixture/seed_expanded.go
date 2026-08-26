@@ -359,7 +359,7 @@ func seedExpandedFixtures(must seedFn, tenant string, now time.Time, plate map[s
 	}
 	if err := must(`
 		INSERT INTO mobile_push_tokens (id, tenant_id, subject_type, subject_id, platform, token, app_id, created_at, updated_at) VALUES
-		('seed_mpt_1',$1,'driver_user','user_driver','android','seed-driver-push-token','school_driver',$2,$2),
+		('seed_mpt_1',$1,'driver_user','user_driver','android','seed-driver-push-token','ostoul_driver',$2,$2),
 		('seed_mpt_2',$1,'guardian','seed_sgu_1','ios','seed-parent-push-token','school_parent',$2,$2)`,
 		tenant, now); err != nil {
 		return err

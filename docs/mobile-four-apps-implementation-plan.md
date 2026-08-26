@@ -562,8 +562,8 @@ M7  Polish       widgets LATER-gated, walk-around GPS, TTS, widgets skip if stil
 - [x] D2, D8, D17–D20 locked  
 - [x] Remaining feature IDs in §6–§9 accepted  
 - [x] Status → **approved**  
-- [ ] M0 API gaps ticketed in ostoul-api  
+- [x] M0 API gaps ticketed in ostoul-api (**MOBILE-M0-PUSH** in [features/mobile-push.md](features/mobile-push.md); GitHub issue create blocked from agent)
 - [ ] Bundle IDs / Apple / Play accounts owned  
 - [ ] FCM + APNs + Twilio OTP credentials in deploy  
 
-**Next:** ticket §11 gaps, then M0 (SDK + four app shells).
+**Next:** M0 app shells (SDK + four repos) after API push land; do not start M1 until shells exist.

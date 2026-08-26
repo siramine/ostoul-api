@@ -2016,6 +2016,66 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /auth/me/push-tokens:
+    post:
+      operationId: registerOrgPushToken
+      x-ostoul-status: implemented
+      tags: [Auth]
+      summary: Register FCM/APNs token for Fleet Manager / Driver / Installer
+      description: |
+        M0 mobile push. `appId` must be `fleet_manager`, `ostoul_driver`, or `ostoul_install`.
+        `ostoul_driver` stores `subjectType=driver_user`; other apps use `user`.
+        Send path is FCM HTTP v1 + APNs when credentials are configured; no-op otherwise.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [platform, token, appId]
+              properties:
+                platform:
+                  type: string
+                  enum: [ios, android]
+                token:
+                  type: string
+                appId:
+                  type: string
+                  enum: [fleet_manager, ostoul_driver, ostoul_install]
+      responses:
+        '201':
+          description: Stored token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MobilePushToken'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /auth/me/push-tokens/{id}:
+    delete:
+      operationId: unregisterOrgPushToken
+      x-ostoul-status: implemented
+      tags: [Auth]
+      summary: Unregister org mobile push token
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Removed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /auth/sso/discover:
     get:
       operationId: discoverSso
@@ -9181,7 +9241,7 @@ paths:
       operationId: registerSchoolDriverPushToken
       tags: [SchoolDriver]
       summary: Register FCM/APNs token for Driver app
-      description: O12 S2b. Stores token for `school_driver`. Push send may be no-op in dev.
+      description: O12 S2b / M0. Stores token for `ostoul_driver` with `subjectType=driver_user` (org user id). FCM/APNs send when credentials configured.
       x-ostoul-status: implemented
       requestBody:
         required: true
@@ -17024,11 +17084,11 @@ components:
       properties:
         id: { type: string }
         tenantId: { type: string }
-        subjectType: { type: string, enum: [driver_user, guardian] }
+        subjectType: { type: string, enum: [user, driver_user, guardian] }
         subjectId: { type: string }
         platform: { type: string, enum: [ios, android] }
         token: { type: string }
-        appId: { type: string, enum: [school_driver, school_parent] }
+        appId: { type: string, enum: [fleet_manager, ostoul_driver, school_parent, ostoul_install] }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
 

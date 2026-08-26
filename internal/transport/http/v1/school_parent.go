@@ -124,8 +124,12 @@ func (h *Handler) registerSchoolDriverPushToken(w http.ResponseWriter, r *http.R
 	if svc == nil {
 		return
 	}
-	driverID := h.schoolActorDriverID(r)
-	if strings.TrimSpace(driverID) == "" {
+	p, ok := auth.FromContext(r.Context())
+	if !ok || strings.TrimSpace(p.UserID) == "" || strings.HasPrefix(p.UserID, "apikey:") {
+		httpx.WriteError(w, apperr.Unauthorized(""))
+		return
+	}
+	if strings.TrimSpace(h.schoolActorDriverID(r)) == "" {
 		httpx.WriteError(w, apperr.Forbidden("driver profile required"))
 		return
 	}
@@ -134,7 +138,8 @@ func (h *Handler) registerSchoolDriverPushToken(w http.ResponseWriter, r *http.R
 		httpx.WriteError(w, err)
 		return
 	}
-	item, err := svc.RegisterPushToken(r.Context(), tid, school.PushSubjectDriver, driverID, school.PushAppSchoolDriver, in)
+	// subject_id = org user id so ListDriverUserIDs fan-out matches (M0).
+	item, err := svc.RegisterPushToken(r.Context(), tid, school.PushSubjectDriver, p.UserID, school.PushAppOstoulDriver, in)
 	if err != nil {
 		httpx.WriteError(w, err)
 		return
@@ -156,12 +161,16 @@ func (h *Handler) unregisterSchoolDriverPushToken(w http.ResponseWriter, r *http
 	if svc == nil {
 		return
 	}
-	driverID := h.schoolActorDriverID(r)
-	if strings.TrimSpace(driverID) == "" {
+	p, ok := auth.FromContext(r.Context())
+	if !ok || strings.TrimSpace(p.UserID) == "" {
+		httpx.WriteError(w, apperr.Unauthorized(""))
+		return
+	}
+	if strings.TrimSpace(h.schoolActorDriverID(r)) == "" {
 		httpx.WriteError(w, apperr.Forbidden("driver profile required"))
 		return
 	}
-	if err := svc.UnregisterPushToken(r.Context(), tid, school.PushSubjectDriver, driverID, r.PathValue("id")); err != nil {
+	if err := svc.UnregisterPushToken(r.Context(), tid, school.PushSubjectDriver, p.UserID, r.PathValue("id")); err != nil {
 		httpx.WriteError(w, err)
 		return
 	}

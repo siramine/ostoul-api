@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/ostoul/ostoul-api/internal/mobilepush"
 	"github.com/ostoul/ostoul-api/internal/school"
 )
 
@@ -20,7 +21,7 @@ type TokenLister interface {
 
 // PushSender delivers push notifications (no-op OK when FCM/APNs unset).
 type PushSender interface {
-	Send(ctx context.Context, tokens []school.PushToken, title, body string, data map[string]string) error
+	Send(ctx context.Context, tokens []mobilepush.DeviceToken, title, body string, data map[string]string) error
 }
 
 // NoopPushSender logs push intents without delivering.
@@ -28,11 +29,8 @@ type NoopPushSender struct {
 	Log *slog.Logger
 }
 
-func (n *NoopPushSender) Send(_ context.Context, tokens []school.PushToken, title, body string, data map[string]string) error {
-	if n != nil && n.Log != nil {
-		n.Log.Debug("school push noop", "tokens", len(tokens), "title", title, "body", body, "data", data)
-	}
-	return nil
+func (n *NoopPushSender) Send(ctx context.Context, tokens []mobilepush.DeviceToken, title, body string, data map[string]string) error {
+	return (&mobilepush.NoopSender{Log: n.Log}).Send(ctx, tokens, title, body, data)
 }
 
 // SchoolPushHook fans out S4 events to registered mobile tokens.
@@ -49,6 +47,14 @@ func (h *SchoolPushHook) sender() PushSender {
 	return &NoopPushSender{Log: h.Log}
 }
 
+func toDeviceTokens(in []school.PushToken) []mobilepush.DeviceToken {
+	out := make([]mobilepush.DeviceToken, 0, len(in))
+	for _, t := range in {
+		out = append(out, mobilepush.DeviceToken{Platform: t.Platform, Token: t.Token, AppID: t.AppID})
+	}
+	return out
+}
+
 func (h *SchoolPushHook) NotifyMissedPickup(ctx context.Context, tenantID, runID, studentID, stopID, vehicleID, driverID string) error {
 	if h == nil || h.Tokens == nil {
 		return nil
@@ -60,12 +66,12 @@ func (h *SchoolPushHook) NotifyMissedPickup(ctx context.Context, tenantID, runID
 	}
 	if gids, err := h.Tokens.ListGuardiansPreferringMissed(ctx, tenantID, studentID); err == nil && len(gids) > 0 {
 		toks, _ := h.Tokens.ListPushTokensForSubjects(ctx, tenantID, school.PushSubjectGuardian, gids, school.PushAppSchoolParent)
-		_ = h.sender().Send(ctx, toks, title, body, data)
+		_ = h.sender().Send(ctx, toDeviceTokens(toks), title, body, data)
 	}
 	if driverID != "" {
 		if uids, err := h.Tokens.ListDriverUserIDs(ctx, tenantID, driverID); err == nil && len(uids) > 0 {
-			toks, _ := h.Tokens.ListPushTokensForSubjects(ctx, tenantID, school.PushSubjectDriver, uids, school.PushAppSchoolDriver)
-			_ = h.sender().Send(ctx, toks, title, body, data)
+			toks, _ := h.Tokens.ListPushTokensForSubjects(ctx, tenantID, school.PushSubjectDriver, uids, school.PushAppOstoulDriver)
+			_ = h.sender().Send(ctx, toDeviceTokens(toks), title, body, data)
 		}
 	}
 	return nil
@@ -82,7 +88,7 @@ func (h *SchoolPushHook) NotifyArrivalImminent(ctx context.Context, tenantID, ru
 	toks, _ := h.Tokens.ListPushTokensForSubjects(ctx, tenantID, school.PushSubjectGuardian, gids, school.PushAppSchoolParent)
 	title := "Bus arriving soon"
 	body := fmt.Sprintf("About %.0f m away · ETA %s", distanceM, etaAt.UTC().Format(time.RFC3339))
-	return h.sender().Send(ctx, toks, title, body, map[string]string{
+	return h.sender().Send(ctx, toDeviceTokens(toks), title, body, map[string]string{
 		"type": "school.arrival_imminent", "runId": runID, "studentId": studentID,
 		"etaAt": etaAt.UTC().Format(time.RFC3339),
 	})
@@ -97,14 +103,14 @@ func (h *SchoolPushHook) NotifyRouteDeviated(ctx context.Context, tenantID, runI
 	data := map[string]string{"type": "school.route_deviated", "runId": runID, "vehicleId": vehicleID}
 	if driverID != "" {
 		if uids, err := h.Tokens.ListDriverUserIDs(ctx, tenantID, driverID); err == nil && len(uids) > 0 {
-			toks, _ := h.Tokens.ListPushTokensForSubjects(ctx, tenantID, school.PushSubjectDriver, uids, school.PushAppSchoolDriver)
-			_ = h.sender().Send(ctx, toks, title, body, data)
+			toks, _ := h.Tokens.ListPushTokensForSubjects(ctx, tenantID, school.PushSubjectDriver, uids, school.PushAppOstoulDriver)
+			_ = h.sender().Send(ctx, toDeviceTokens(toks), title, body, data)
 		}
 	}
 	if notifyParent {
 		if gids, err := h.Tokens.ListRunStudentGuardianIDs(ctx, tenantID, runID); err == nil && len(gids) > 0 {
 			toks, _ := h.Tokens.ListPushTokensForSubjects(ctx, tenantID, school.PushSubjectGuardian, gids, school.PushAppSchoolParent)
-			_ = h.sender().Send(ctx, toks, title, body, data)
+			_ = h.sender().Send(ctx, toDeviceTokens(toks), title, body, data)
 		}
 	}
 	return nil

@@ -258,9 +258,9 @@ Legacy SMS web share links: **shipped** as `school_share_links` (HTTPS public li
 
 | Table | Purpose | Status |
 |-------|---------|--------|
-| `mobile_push_tokens` | `id`, `tenant_id`, `subject_type` (`driver_user`\|`guardian`), `subject_id`, `platform` (`ios`\|`android`), `token`, `app_id` (`school_driver`\|`school_parent`), `updated_at` | **S2b** store |
+| `mobile_push_tokens` | `id`, `tenant_id`, `subject_type` (`user`\|`driver_user`\|`guardian`), `subject_id`, `platform` (`ios`\|`android`), `token`, `app_id` (`fleet_manager`\|`ostoul_driver`\|`school_parent`\|`ostoul_install`), `updated_at` | **S2b** store · **M0** four apps |
 
-Fan-out from notifications worker + school push hooks when event is guardian- or driver-relevant — **send path still no-op / later** when FCM/APNs unset (**S4** workers emit events):
+Fan-out from notifications worker + school push hooks when event is guardian- or driver-relevant — **FCM HTTP v1 + APNs** when env set; no-op when unset (**S4** workers emit events; **M0** wired real sender):
 
 | Event | Parent push | Driver push | Wave |
 |-------|-------------|-------------|------|
@@ -271,7 +271,9 @@ Fan-out from notifications worker + school push hooks when event is guardian- or
 | `school.route_deviated` | policy (`notifyParentOnDeviation`) | yes | **S4** |
 | Run assigned / starts soon | no | yes | later |
 
-Provider: FCM HTTP v1 + APNs (env-configured); stub no-op when unset.
+Provider: FCM HTTP v1 + APNs (env-configured); stub no-op when unset. See [mobile-push.md](mobile-push.md).
+
+Org apps register via `POST /auth/me/push-tokens` (`fleet_manager` / `ostoul_driver` / `ostoul_install`). School driver route also stores `ostoul_driver`.
 
 ---
 

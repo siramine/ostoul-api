@@ -29,6 +29,8 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | POST | `/auth/mfa/totp/disable` | implemented | Password or backup code |
 | POST | `/auth/mfa/totp/verify` | implemented | Challenge `mfaToken` + TOTP/backup → access + refresh; rate-limited; audit ok/fail |
 | GET | `/auth/me` | implemented | Includes `mfaEnabled`, `notificationPrefs.webpush`, `providers.webpush`, `vapidPublicKey` when VAPID set (IPC W8) |
+| POST | `/auth/me/push-tokens` | implemented | M0; org JWT; `appId` = `fleet_manager` \| `ostoul_driver` \| `ostoul_install`; FCM/APNs send when env set |
+| DELETE | `/auth/me/push-tokens/{id}` | implemented | M0; unregister org mobile push token |
 | POST | `/auth/logout` | implemented | Denylists JWT `jti` (I13) + revokes refresh for subject; clears cookie when session cookies on |
 | POST | `/auth/revoke-all` | implemented | User-wide JWT revoke watermark + refresh revoke |
 | GET | `/overview/stats` | implemented | Requires `analytics` entitlement (Pro+) |
@@ -425,7 +427,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | POST | `/school/driver/runs/{id}/attendance/batch` | implemented | Offline catch-up |
 | POST | `/school/driver/runs/{id}/sos` | implemented | Alert `school_sos` + event `school.sos` (D7 driver-app only; no Traccar dual-write) |
 | POST | `/school/driver/runs/{id}/positions` | implemented | O12 S3b; phone GPS → Pipeline; virtual `devices.kind=mobile_driver` IMEI `MOBILE-{vehicleId}`; `position_source` tracker→409 / phone allow / hybrid prefer fresher tracker; idempotencyKey → Position.ID; attrs `source=mobile_driver` |
-| POST | `/school/driver/push-tokens` | implemented | O12 S2b; FCM/APNs register (`school_driver`); no-op send OK in dev |
+| POST | `/school/driver/push-tokens` | implemented | O12 S2b / M0; FCM/APNs register (`ostoul_driver`, subject = org user id); send when FCM/APNs env set |
 | DELETE | `/school/driver/push-tokens/{id}` | implemented | Unregister driver push token |
 | POST | `/school/parent/auth/magic-link/request` | implemented | O12 S2b; email magic-link (D1); always 202 (no enumeration); rate-limited |
 | POST | `/school/parent/auth/magic-link/verify` | implemented | Returns parent JWT (`aud=school_parent`) + refresh; requires `school_transport` |
@@ -436,7 +438,7 @@ Entitlement → route map: [entitlement-matrix.md](entitlement-matrix.md) (IPC W
 | GET | `/school/parent/students/{id}/live` | implemented | Poll primary (D9); snapped VCS location + road distance/ETA to child's stop when OSRM on (`etaSource`); haversine fallback |
 | GET | `/school/parent/students/{id}/live/stream` | implemented | SSE `event: live`; temporary `?access_token=` for EventSource (school mobile follow-up) |
 | GET | `/school/parent/students/{id}/attendance` | implemented | History `?from=&to=`; linked student only |
-| POST | `/school/parent/push-tokens` | implemented | Parent JWT; register (`school_parent`) |
+| POST | `/school/parent/push-tokens` | implemented | Parent JWT; register (`school_parent`); send when FCM/APNs env set |
 | DELETE | `/school/parent/push-tokens/{id}` | implemented | Unregister parent push token |
 | GET/POST | `/school/students/{id}/share-links` | implemented | Parent-without-app share links (create returns token once) |
 | POST | `/school/share-links/{id}/revoke` | implemented | Revoke share link |

@@ -270,6 +270,8 @@ func (h *Handler) routes() {
 	h.mux.Handle("PATCH /api/v1/auth/me/notification-prefs", h.withAuth(h.patchNotificationPrefs))
 	h.mux.Handle("POST /api/v1/auth/me/web-push", h.withAuth(h.registerWebPush))
 	h.mux.Handle("DELETE /api/v1/auth/me/web-push", h.withAuth(h.unregisterWebPush))
+	h.mux.Handle("POST /api/v1/auth/me/push-tokens", h.withAuth(h.registerOrgPushToken))
+	h.mux.Handle("DELETE /api/v1/auth/me/push-tokens/{id}", h.withAuth(h.unregisterOrgPushToken))
 	h.mux.Handle("POST /api/v1/auth/logout", h.withAuth(h.logout))
 	h.mux.Handle("POST /api/v1/auth/revoke-all", h.withAuth(h.revokeAllTokens))
 	h.mux.Handle("GET /api/v1/orgs", h.withAuth(h.listOrgs))

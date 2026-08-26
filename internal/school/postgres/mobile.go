@@ -220,10 +220,16 @@ func (s *Service) RegisterPushToken(ctx context.Context, tenantID, subjectType, 
 	if token == "" {
 		return school.PushToken{}, apperr.Validation("token is required", apperr.FieldIssue{Field: "token", Issue: "required"})
 	}
-	if subjectType != school.PushSubjectDriver && subjectType != school.PushSubjectGuardian {
+	if subjectType != school.PushSubjectDriver && subjectType != school.PushSubjectGuardian && subjectType != school.PushSubjectUser {
 		return school.PushToken{}, apperr.Validation("subjectType invalid", apperr.FieldIssue{Field: "subjectType", Issue: "invalid"})
 	}
-	if appID != school.PushAppSchoolDriver && appID != school.PushAppSchoolParent {
+	appID = strings.TrimSpace(appID)
+	if appID == "" {
+		appID = strings.TrimSpace(in.AppID)
+	}
+	switch appID {
+	case school.PushAppOstoulDriver, school.PushAppSchoolParent, school.PushAppFleetManager, school.PushAppOstoulInstall:
+	default:
 		return school.PushToken{}, apperr.Validation("appId invalid", apperr.FieldIssue{Field: "appId", Issue: "invalid"})
 	}
 	now := time.Now().UTC()

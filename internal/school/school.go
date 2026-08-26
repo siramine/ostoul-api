@@ -456,15 +456,21 @@ type SOSInput struct {
 }
 
 const (
-	PushAppSchoolDriver = "school_driver"
+	// PushAppOstoulDriver is the Ostoul Driver store app (D10). Replaces legacy school_driver.
+	PushAppOstoulDriver = "ostoul_driver"
 	PushAppSchoolParent = "school_parent"
+	PushAppFleetManager = "fleet_manager"
+	PushAppOstoulInstall = "ostoul_install"
+	// PushAppSchoolDriver is the pre-M0 id; rejected on write after migration 000112.
+	PushAppSchoolDriver = "school_driver"
+	PushSubjectUser     = "user"
 	PushSubjectDriver   = "driver_user"
 	PushSubjectGuardian = "guardian"
 	PushPlatformIOS     = "ios"
 	PushPlatformAndroid = "android"
 )
 
-// PushToken is an FCM/APNs registration for a school mobile app.
+// PushToken is an FCM/APNs registration for a native Ostoul app.
 type PushToken struct {
 	ID          string    `json:"id"`
 	TenantID    string    `json:"tenantId"`
@@ -480,6 +486,8 @@ type PushToken struct {
 type RegisterPushTokenInput struct {
 	Platform string `json:"platform"`
 	Token    string `json:"token"`
+	// AppID is required for org /auth/me/push-tokens; ignored when the route pins app_id.
+	AppID string `json:"appId,omitempty"`
 }
 
 type InviteGuardianInput struct {

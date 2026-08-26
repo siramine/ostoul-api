@@ -37,6 +37,7 @@ type Config struct {
 	Email         EmailConfig
 	SMS           SMSConfig
 	WebPush       WebPushConfig
+	MobilePush    MobilePushConfig
 	OTA           OTAConfig
 	Stripe        StripeConfig
 	OverspeedKmh  float64
@@ -150,6 +151,32 @@ type WebPushConfig struct {
 
 func (c WebPushConfig) Configured() bool {
 	return strings.TrimSpace(c.PublicKey) != "" && strings.TrimSpace(c.PrivateKey) != ""
+}
+
+// MobilePushConfig is FCM HTTP v1 + APNs token auth for native apps (M0).
+// Unset credentials → register still works; send path no-ops.
+type MobilePushConfig struct {
+	FCMProjectID        string
+	FCMCredentialsJSON  string // service-account JSON (preferred over file in k8s secrets)
+	FCMCredentialsFile  string
+	APNsKeyID           string
+	APNsTeamID          string
+	APNsKeyPEM          string
+	APNsKeyFile         string
+	APNsProduction      bool
+	APNsTopicFleetManager  string
+	APNsTopicOstoulDriver  string
+	APNsTopicSchoolParent  string
+	APNsTopicOstoulInstall string
+}
+
+func (c MobilePushConfig) FCMConfigured() bool {
+	return strings.TrimSpace(c.FCMCredentialsJSON) != "" || strings.TrimSpace(c.FCMCredentialsFile) != ""
+}
+
+func (c MobilePushConfig) APNsConfigured() bool {
+	hasKey := strings.TrimSpace(c.APNsKeyPEM) != "" || strings.TrimSpace(c.APNsKeyFile) != ""
+	return hasKey && strings.TrimSpace(c.APNsKeyID) != "" && strings.TrimSpace(c.APNsTeamID) != ""
 }
 
 // StorageConfig selects S3 when Bucket is set; otherwise local disk.
@@ -320,6 +347,20 @@ func Load() (Config, error) {
 			PublicKey:  os.Getenv("OSTOUL_VAPID_PUBLIC_KEY"),
 			PrivateKey: os.Getenv("OSTOUL_VAPID_PRIVATE_KEY"),
 			Subject:    getenv("OSTOUL_VAPID_SUBJECT", "mailto:ops@ostoul.com"),
+		},
+		MobilePush: MobilePushConfig{
+			FCMProjectID:           os.Getenv("OSTOUL_FCM_PROJECT_ID"),
+			FCMCredentialsJSON:     os.Getenv("OSTOUL_FCM_CREDENTIALS_JSON"),
+			FCMCredentialsFile:     os.Getenv("OSTOUL_FCM_CREDENTIALS_FILE"),
+			APNsKeyID:              os.Getenv("OSTOUL_APNS_KEY_ID"),
+			APNsTeamID:             os.Getenv("OSTOUL_APNS_TEAM_ID"),
+			APNsKeyPEM:             os.Getenv("OSTOUL_APNS_KEY_PEM"),
+			APNsKeyFile:            os.Getenv("OSTOUL_APNS_KEY_FILE"),
+			APNsProduction:         boolEnv("OSTOUL_APNS_PRODUCTION", false),
+			APNsTopicFleetManager:  getenv("OSTOUL_APNS_TOPIC_FLEET_MANAGER", "ma.ostoul.fleet"),
+			APNsTopicOstoulDriver:  getenv("OSTOUL_APNS_TOPIC_OSTOUL_DRIVER", "ma.ostoul.driver"),
+			APNsTopicSchoolParent:  getenv("OSTOUL_APNS_TOPIC_SCHOOL_PARENT", "ma.ostoul.guardian"),
+			APNsTopicOstoulInstall: getenv("OSTOUL_APNS_TOPIC_OSTOUL_INSTALL", "ma.ostoul.install"),
 		},
 		OTA: OTAConfig{
 			AckTimeout: durationEnv("OSTOUL_OTA_ACK_TIMEOUT", 24*time.Hour),

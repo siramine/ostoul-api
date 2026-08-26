@@ -146,6 +146,7 @@ Today `config.Load` rejects weak JWT when `OSTOUL_ENV=production`, and rejects e
 | `OSTOUL_EMAIL_*` | worker notifications | Required if email alerts sold |
 | `OSTOUL_SMS_TWILIO_*` / `OSTOUL_SMS_FROM` | worker | Optional; unset → SMS stays failed/noop |
 | `OSTOUL_VAPID_PUBLIC_KEY` / `OSTOUL_VAPID_PRIVATE_KEY` / `OSTOUL_VAPID_SUBJECT` | api + worker | Optional Web Push; unset → in_app/email only (IPC W8) |
+| `OSTOUL_FCM_*` / `OSTOUL_APNS_*` | worker (+ api if sending) | Optional native FCM/APNs; unset → register OK, send no-op (M0) |
 | `OSTOUL_S3_*` | POD / GDPR / uploads | Prefer S3 over local disk in prod |
 | `OSTOUL_STRIPE_SECRET_KEY` / webhook secret / price IDs / success-cancel-portal URLs | api billing | Live keys only for Tier C; URLs must be **prod web origin**, not `localhost:5173` |
 | `OSTOUL_OIDC_ISSUER` / `OSTOUL_OIDC_AUDIENCE` | api SSO | Empty = local JWT only; set for enterprise SSO |
