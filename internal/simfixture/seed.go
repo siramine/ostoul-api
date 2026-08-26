@@ -307,7 +307,7 @@ func SeedWorld(ctx context.Context, tx pgx.Tx) error {
 				temp_c, temp_updated_at, humidity_pct, humidity_updated_at, door_open, door_open_updated_at,
 				engine_hours, engine_hours_updated_at
 			) VALUES (
-				$1,$2,'online','stopped',$3,$4,0,false,90,$5,$5,'',$5,
+				$1,$2,'online','parked',$3,$4,0,false,90,$5,$5,'',$5,
 				$6,$5,
 				$7,$8,$9,$10,$11,$12,
 				$13,$14

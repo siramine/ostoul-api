@@ -423,6 +423,9 @@ func seedGuideFixtures(must seedFn, tenant string, now time.Time, plate map[stri
 	}
 
 	_ = plate
+	if err := seedBrochureDensity(must, tenant, now, plate); err != nil {
+		return err
+	}
 	t1 := now.Add(-20 * time.Minute).UTC().Format(time.RFC3339)
 	t2 := now.Add(-2 * time.Hour).UTC().Format(time.RFC3339)
 	t3 := now.Add(-6 * time.Hour).UTC().Format(time.RFC3339)
@@ -433,4 +436,442 @@ func seedGuideFixtures(must seedFn, tenant string, now time.Time, plate map[stri
 		('seed_audit_5',$1,'user_admin','export.created','export:seed_export_1',$6,'127.0.0.1',$7::timestamptz)
 		ON CONFLICT (id) DO NOTHING`,
 		tenant, t1, t1, t2, t2, t3, t3)
+}
+
+// seedBrochureDensity adds browse-friendly rows so Fleet Control brochure screens are not empty.
+func seedBrochureDensity(must seedFn, tenant string, now time.Time, plate map[string]string) error {
+	monthStart := time.Date(now.Year(), now.Month(), 1, 8, 0, 0, 0, time.UTC)
+	yesterday := now.Add(-24 * time.Hour)
+
+	// Trips with distance — fuel L/100km + trips list + reporting distance.
+	if err := must(`
+		INSERT INTO trips (id, tenant_id, vehicle_id, driver_id, status, started_at, ended_at, distance_km) VALUES
+		('seed_trip_1',$1,$2,'seed_drv_1','completed',$3,$4,186.4),
+		('seed_trip_2',$1,$5,'seed_drv_2','completed',$6,$7,142.0),
+		('seed_trip_3',$1,$8,'seed_drv_7','completed',$9,$10,64.5),
+		('seed_trip_4',$1,$11,'seed_drv_3','completed',$12,$13,98.2),
+		('seed_trip_5',$1,$14,'seed_drv_8','completed',$15,$16,210.0),
+		('seed_trip_6',$1,$2,'seed_drv_1','completed',$17,$18,55.0),
+		('seed_trip_7',$1,$5,'seed_drv_4','active',$19,NULL,12.0),
+		('seed_trip_8',$1,$20,'seed_drv_11','completed',$21,$22,48.5)
+		ON CONFLICT (id) DO NOTHING`,
+		tenant,
+		VehDispatch, monthStart.Add(24*time.Hour), monthStart.Add(30*time.Hour),
+		VehColdChilled, monthStart.Add(48*time.Hour), monthStart.Add(54*time.Hour),
+		VehFieldService, monthStart.Add(72*time.Hour), monthStart.Add(76*time.Hour),
+		VehConstruction, monthStart.Add(96*time.Hour), monthStart.Add(102*time.Hour),
+		VehRental, monthStart.Add(120*time.Hour), monthStart.Add(130*time.Hour),
+		monthStart.Add(140*time.Hour), monthStart.Add(143*time.Hour),
+		now.Add(-90*time.Minute),
+		VehWasteA, yesterday.Add(-6*time.Hour), yesterday.Add(-3*time.Hour),
+	); err != nil {
+		return err
+	}
+
+	// Job templates + recurring (Templates / Recurring screens).
+	if err := must(`
+		INSERT INTO job_templates (
+			id, tenant_id, name, customer_name, priority, notes, branch_id,
+			required_payload_kg, required_license_class, stops_json, active, created_at, updated_at
+		) VALUES
+		('seed_jtpl_2',$1,'Marjane restock','Marjane Californie','Medium','Weekly grocery restock','seed_br_casa',
+		 800,'C',
+		 '[{"kind":"pickup","address":"Casablanca DC","lat":33.5892,"lng":-7.6328},{"kind":"delivery","address":"Marjane Californie","lat":33.5550,"lng":-7.6400}]'::jsonb,
+		 true,$2,$2),
+		('seed_jtpl_3',$1,'Port express','Tanger Med Logistics','High','North corridor express','seed_br_north',
+		 1200,'C',
+		 '[{"kind":"pickup","address":"Casa DC","lat":33.5892,"lng":-7.6328},{"kind":"delivery","address":"Tanger Med","lat":35.856,"lng":-5.508}]'::jsonb,
+		 true,$2,$2),
+		('seed_jtpl_4',$1,'School charter spare','Atlas School Services','Low','Charter spare bus','seed_br_casa',
+		 0,'D',
+		 '[{"kind":"pickup","address":"School Gate","lat":33.5731,"lng":-7.5898},{"kind":"dropoff","address":"Depot Casa","lat":33.5892,"lng":-7.6328}]'::jsonb,
+		 true,$2,$2)
+		ON CONFLICT (id) DO NOTHING`,
+		tenant, now); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO job_recurring_schedules (
+			id, tenant_id, template_id, name, interval_days, next_run_at, active, last_run_at, created_at, updated_at
+		) VALUES
+		('seed_jsch_2',$1,'seed_jtpl_2','Weekly Marjane restock',7,$2,true,$3,$4,$4),
+		('seed_jsch_3',$1,'seed_jtpl_3','Twice-weekly port express',3,$5,true,$6,$4,$4)
+		ON CONFLICT (id) DO NOTHING`,
+		tenant, now.Add(3*24*time.Hour), now.Add(-4*24*time.Hour), now,
+		now.Add(2*24*time.Hour), now.Add(-2*24*time.Hour)); err != nil {
+		return err
+	}
+
+	// Assets trailer park.
+	if err := must(`
+		INSERT INTO assets (id, tenant_id, name, type, plate, assigned_vehicle, site, status) VALUES
+		('seed_ast_3',$1,'Curtain Trailer B','trailer','TR-3088',$2,'Rabat Hub','active'),
+		('seed_ast_4',$1,'Fuel Bowser','equipment','FB-1120','','Casablanca DC','active'),
+		('seed_ast_5',$1,'Tipper Body 12m³','trailer','TR-4410',$3,'Tanger Med','maintenance'),
+		('seed_ast_6',$1,'Mobile Workshop','equipment','MW-2201',$4,'Kenitra Staging','active')
+		ON CONFLICT (id) DO NOTHING`,
+		tenant, VehSchoolMorning, VehConstruction, VehFieldService); err != nil {
+		return err
+	}
+
+	// Install sessions — completed + in progress.
+	if err := must(`
+		INSERT INTO installation_sessions (
+			id, tenant_id, device_id, vehicle_id, installer_user_id, status, started_at, finished_at,
+			lat, lng, notes, report_key, checklist, created_at, updated_at
+		) VALUES
+		('seed_ins_2',$1,'seed_dev_2',$2,'user_ops','completed',$3,$4,34.2610,-6.5802,
+		 'Cold van install — probe verified','seed/install/report-2.html',
+		 '[{"id":"imei","status":"passed"},{"id":"vehicle","status":"passed"},{"id":"assign","status":"passed"},{"id":"comms","status":"passed"},{"id":"gps","status":"passed"},{"id":"ext_power","status":"passed"},{"id":"ignition","status":"passed"},{"id":"photos","status":"passed"},{"id":"notes","status":"passed"},{"id":"result","status":"passed"}]'::jsonb,
+		 $3,$4),
+		('seed_ins_3',$1,'seed_dev_4',$5,'user_ops','in_progress',$6,NULL,33.9716,-6.8498,
+		 'Field van — awaiting ignition confirm','',
+		 '[{"id":"imei","status":"passed"},{"id":"vehicle","status":"passed"},{"id":"assign","status":"passed"},{"id":"comms","status":"passed"},{"id":"gps","status":"passed"},{"id":"ext_power","status":"passed"},{"id":"ignition","status":"pending"},{"id":"photos","status":"pending"},{"id":"notes","status":"pending"},{"id":"result","status":"pending"}]'::jsonb,
+		 $6,$6),
+		('seed_ins_4',$1,'seed_dev_11',$7,'user_ops','failed',$8,$9,33.5892,-7.6328,
+		 'Waste truck — external power fail, reschedule','seed/install/report-4.html',
+		 '[{"id":"imei","status":"passed"},{"id":"vehicle","status":"passed"},{"id":"assign","status":"passed"},{"id":"comms","status":"failed"},{"id":"gps","status":"passed"},{"id":"ext_power","status":"failed"},{"id":"result","status":"failed"}]'::jsonb,
+		 $8,$9)
+		ON CONFLICT (id) DO NOTHING`,
+		tenant, VehColdChilled, now.Add(-12*24*time.Hour), now.Add(-12*24*time.Hour+70*time.Minute),
+		VehFieldService, now.Add(-40*time.Minute),
+		VehWasteA, now.Add(-20*24*time.Hour), now.Add(-20*24*time.Hour+55*time.Minute)); err != nil {
+		return err
+	}
+
+	// PM due board — overdue + due-soon WOs + second hour schedule gap.
+	if err := must(`
+		INSERT INTO work_orders (
+			id, tenant_id, vehicle, type, priority, due, assignee, status, cost,
+			vendor_id, template_id, approval_status, vehicle_id, invoice_storage_key, invoice_name,
+			odometer_due, meter_interval_km, blocks_dispatch, engine_hours_due, meter_interval_hours,
+			source_fault_code
+		) VALUES
+		('seed_wo_4',$1,$2,'Quarterly PM overdue','Medium',$3,'Atlas Garage Casa','overdue','3200 MAD',
+		 'seed_mv_1','seed_mt_1','approved',$4,'','',0,12000,false,0,0,''),
+		('seed_wo_5',$1,$5,'Reefer calibration due','High',$6,'ColdTech Maroc','due-soon','1500 MAD',
+		 'seed_mv_2','seed_mt_2','pending',$7,'','',0,0,false,0,0,''),
+		('seed_wo_6',$1,$8,'Oil + filter service','Low',$9,'Atlas Garage Casa','due-soon','900 MAD',
+		 'seed_mv_1','seed_mt_1','draft',$10,'','',0,10000,false,0,0,'')
+		ON CONFLICT (id) DO NOTHING`,
+		tenant,
+		plate[VehColdFrozen], now.Add(-5*24*time.Hour).Format("2006-01-02"), VehColdFrozen,
+		plate[VehColdChilled], now.Add(4*24*time.Hour).Format("2006-01-02"), VehColdChilled,
+		plate[VehRental], now.Add(8*24*time.Hour).Format("2006-01-02"), VehRental); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO work_order_lines (
+			id, tenant_id, work_order_id, kind, description, quantity, unit_cost, currency, created_at
+		) VALUES
+		('seed_wol_5',$1,'seed_wo_4','labour','Quarterly PM labour',4,350,'MAD',$2),
+		('seed_wol_6',$1,'seed_wo_5','labour','Probe calibration',2,400,'MAD',$2),
+		('seed_wol_7',$1,'seed_wo_6','parts','Oil filter kit',1,220,'MAD',$2)
+		ON CONFLICT (id) DO NOTHING`,
+		tenant, now); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO maintenance_hour_schedules (
+			id, tenant_id, vehicle_id, template_id, next_due_hours, last_service_hours, last_work_order_id, active, created_at, updated_at
+		) VALUES
+		('seed_mhs_2',$1,$2,'seed_mt_3',7700,7650,'',true,$3,$3)
+		ON CONFLICT (id) DO NOTHING`,
+		tenant, VehChaosOOS, now); err != nil {
+		return err
+	}
+
+	// Rental: more customers + returned history agreement + blocks for availability.
+	if err := must(`
+		INSERT INTO rental_customers (
+			id, tenant_id, name, email, phone, national_id, license_no, notes, created_at, updated_at
+		) VALUES
+		('seed_rcu_3',$1,'Hicham Benjelloun','hicham.b@example.ma','+212661300003','CD778899','MA-B-300003','Tourist rental',$2,$2),
+		('seed_rcu_4',$1,'Agadir Events SARL','ops@agadirevents.ma','+212528400004','RC-445566','','Seasonal fleet',$2,$2)
+		ON CONFLICT (id) DO NOTHING`,
+		tenant, now); err != nil {
+		return err
+	}
+	histStart := now.Add(-40 * 24 * time.Hour)
+	histEnd := now.Add(-28 * 24 * time.Hour)
+	if err := must(`
+		INSERT INTO rental_agreements (
+			id, tenant_id, customer_id, vehicle_id, rate_plan_id, branch_id, status,
+			start_at, end_at, deposit_cents, currency, odo_baseline_km, fuel_baseline, notes, created_at, updated_at
+		) VALUES
+		('seed_rag_hist',$1,'seed_rcu_1',$2,'seed_rrp_1','seed_br_casa','returned',
+		 $3,$4,500000,'MAD',47000,'full','Completed Marrakech weekend — history demo',$5,$5),
+		('seed_rag_3',$1,'seed_rcu_3',$6,'seed_rrp_1','seed_br_casa','active',
+		 $7,$8,400000,'MAD',88000,'3/4','Active short hire — Agadir',$5,$5)
+		ON CONFLICT (id) DO NOTHING`,
+		tenant, VehSchoolAfternoon, histStart, histEnd, now,
+		VehWasteB, now.Add(-2*24*time.Hour), now.Add(5*24*time.Hour)); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO rental_checkouts (
+			id, tenant_id, agreement_id, checked_out_at, odo_km, fuel_level, photo_keys, signature_key, checklist, notes, created_by, created_at
+		) VALUES
+		('seed_rco_hist',$1,'seed_rag_hist',$2,47000,'full','["seed/rental/checkout-hist.jpg"]'::jsonb,'seed/rental/checkout-hist-sign.png',
+		 '{"body":"ok","tyres":"ok"}'::jsonb,'Weekend checkout','user_dispatcher',$2),
+		('seed_rco_3',$1,'seed_rag_3',$3,88000,'3/4','["seed/rental/checkout-3.jpg"]'::jsonb,'seed/rental/checkout-3-sign.png',
+		 '{"body":"ok"}'::jsonb,'Agadir short hire','user_dispatcher',$3)
+		ON CONFLICT (id) DO NOTHING`,
+		tenant, histStart.Add(time.Hour), now.Add(-2*24*time.Hour+time.Hour)); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO rental_returns (
+			id, tenant_id, agreement_id, returned_at, odo_km, fuel_level, damage_status, damage_notes,
+			photo_keys, signature_key, checklist, notes, created_by, created_at
+		) VALUES
+		('seed_rrt_hist',$1,'seed_rag_hist',$2,47640,'3/4','none','',
+		 '["seed/rental/return-hist.jpg"]'::jsonb,'seed/rental/return-hist-sign.png',
+		 '{"body":"ok","interior":"clean"}'::jsonb,'Returned on time','user_dispatcher',$2)
+		ON CONFLICT (id) DO NOTHING`,
+		tenant, histEnd.Add(-2*time.Hour)); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO rental_renter_reviews (
+			id, tenant_id, agreement_id, customer_id, vehicle_id, punctuality, cleanliness, communication, vehicle_respect,
+			comment, overall_score, created_by, visibility, created_at
+		) VALUES
+		('seed_rrv_hist',$1,'seed_rag_hist','seed_rcu_1',$2,5,5,5,5,'Excellent weekend hire',5.00,'user_admin','visible',$3)
+		ON CONFLICT (id) DO NOTHING`,
+		tenant, VehSchoolAfternoon, histEnd); err != nil {
+		return err
+	}
+	if err := must(`
+		UPDATE rental_customers
+		SET review_count=2, completed_agreement_count=2, avg_punctuality=4.50, avg_cleanliness=5.00,
+			avg_communication=4.50, avg_vehicle_respect=5.00, avg_overall=4.75, rating_updated_at=$2
+		WHERE id='seed_rcu_1' AND tenant_id=$1`,
+		tenant, now); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO rental_vehicle_blocks (
+			id, tenant_id, vehicle_id, agreement_id, kind, start_at, end_at, notes, created_at
+		) VALUES
+		('seed_rvb_2',$1,$2,NULL,'maintenance',$3,$4,'Workshop hold — availability demo',$5),
+		('seed_rvb_3',$1,$6,'seed_rag_3','reserved',$7,$8,'Active short hire',$5)
+		ON CONFLICT (id) DO NOTHING`,
+		tenant,
+		VehConstruction, now.Add(-24*time.Hour), now.Add(3*24*time.Hour), now,
+		VehWasteB, now.Add(-2*24*time.Hour), now.Add(5*24*time.Hour)); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO rental_usage_charges (id, tenant_id, agreement_id, kind, label, quantity, unit_cents, amount_cents, currency, meta, created_at) VALUES
+		('seed_ruc_hist_1',$1,'seed_rag_hist','base','Base rental',3,45000,135000,'MAD','{}'::jsonb,$2),
+		('seed_ruc_hist_2',$1,'seed_rag_hist','excess_km','Extra mileage',12,350,4200,'MAD','{"includedKm":600,"actualKm":612}'::jsonb,$2)
+		ON CONFLICT (id) DO NOTHING`,
+		tenant, histEnd); err != nil {
+		return err
+	}
+
+	// Waste: more misses + second completed run for completion reports.
+	if err := must(`
+		INSERT INTO waste_misses (
+			id, tenant_id, run_id, stop_id, route_id, contract_id, run_date, stop_name, seq, reason, vehicle_id, alert_id, created_at
+		) VALUES
+		('seed_wmiss_2',$1,'seed_wrn_y1','seed_wst_4','seed_wrt_2','seed_wctr_1',$2::date,
+		 'Centre stop A',0,'late_service',$3,'',$4),
+		('seed_wmiss_3',$1,'seed_wrn_1','seed_wst_3','seed_wrt_1','seed_wctr_1',$5::date,
+		 'Anfa corner',2,'access_blocked',$6,'',$7)
+		ON CONFLICT (id) DO NOTHING`,
+		tenant, yesterday.Format("2006-01-02"), VehWasteB, yesterday.Add(-20*time.Hour),
+		now.UTC().Format("2006-01-02"), VehWasteA, now.Add(-30*time.Minute)); err != nil {
+		return err
+	}
+
+	// Field service presets + proof pack templates.
+	if err := must(`
+		INSERT INTO field_service_presets (
+			id, tenant_id, name, industry, customer_name, priority, notes, branch_id,
+			sla_hours, default_window_minutes, stops, active, created_at, updated_at
+		) VALUES
+		('seed_fsp_2',$1,'HVAC service call','field_service','',
+		 'Medium','Commercial HVAC visit','seed_br_casa',4,180,
+		 '[{"kind":"service","address":"Technopolis Rabat","lat":33.9716,"lng":-6.8498}]'::jsonb,
+		 true,$2,$2),
+		('seed_fsp_3',$1,'Pharmacy cold delivery','last_mile','Atlas Pharma',
+		 'High','Temperature-controlled last mile','seed_br_casa',3,90,
+		 '[{"kind":"pickup","address":"Casa DC","lat":33.5892,"lng":-7.6328},{"kind":"delivery","address":"Rabat Hub","lat":34.0181,"lng":-6.8355}]'::jsonb,
+		 true,$2,$2)
+		ON CONFLICT (id) DO NOTHING`,
+		tenant, now); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO field_service_proof_pack_templates (
+			id, tenant_id, name, locale, is_default, include_branding, include_customer,
+			include_reference, include_priority, include_pod_notes, include_pod_geo,
+			include_summary_pdf, created_at, updated_at
+		) VALUES
+		('seed_fspt_1',$1,'Standard customer pack','en',true,true,true,true,true,true,false,true,$2,$2),
+		('seed_fspt_2',$1,'Pack client (FR)','fr',false,true,true,true,false,true,true,true,$2,$2)
+		ON CONFLICT (id) DO NOTHING`,
+		tenant, now); err != nil {
+		return err
+	}
+
+	// School attendance denser + on-time friendly arrivals vs windows.
+	if err := must(`
+		INSERT INTO school_attendance (
+			id, tenant_id, run_id, student_id, stop_id, action, source, note, recorded_at, idempotency_key, created_at
+		) VALUES
+		('seed_sat_4',$1,'seed_srn_y1','seed_sst_3','seed_ssp_2','board','driver_app','Late to stop',$2,'seed-att-4',$2),
+		('seed_sat_5',$1,'seed_srn_y1','seed_sst_2','seed_ssp_4','alight','driver_app','',$3,'seed-att-5',$3),
+		('seed_sat_6',$1,'seed_srn_y1','seed_sst_4','seed_ssp_3','board','driver_app','',$4,'seed-att-6',$4),
+		('seed_sat_7',$1,'seed_srn_1','seed_sst_1','seed_ssp_1','board','driver_app','Morning board',$5,'seed-att-7',$5),
+		('seed_sat_8',$1,'seed_srn_1','seed_sst_2','seed_ssp_1','board','driver_app','',$5,'seed-att-8',$5)
+		ON CONFLICT (id) DO NOTHING`,
+		tenant,
+		yesterday.Add(-23*time.Hour), yesterday.Add(-22*time.Hour), yesterday.Add(-22*time.Hour-30*time.Minute),
+		now.Add(-85*time.Minute)); err != nil {
+		return err
+	}
+
+	// Construction: denser hours + movement.
+	if err := must(`
+		INSERT INTO construction_hour_ledger (
+			id, tenant_id, vehicle_id, day, hours_start, hours_end, delta_hours, source, updated_at
+		) VALUES
+		('seed_chl_5',$1,$2,$3::date,8360,8385,25,'can',$4),
+		('seed_chl_6',$1,$5,$3::date,9060,9085,25,'can',$4),
+		('seed_chl_7',$1,$6,$7::date,7610,7635,25,'estimated',$4)
+		ON CONFLICT (id) DO NOTHING`,
+		tenant, VehConstruction, yesterday.Add(-48*time.Hour).Format("2006-01-02"), now,
+		VehRental, VehChaosOOS, yesterday.Add(-72*time.Hour).Format("2006-01-02")); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO construction_movement_events (
+			id, tenant_id, vehicle_id, worksite_id, geofence_id, assignment_id, kind, status,
+			lat, lng, detail, alert_id, dedupe_key, occurred_at, created_at
+		) VALUES
+		('seed_cme_3',$1,$2,'seed_cx_site_tng','seed_gf_2','seed_cx_asg_1','unauthorized_site_exit','open',
+		 $3,$4,'{"note":"Left worksite without ticket"}'::jsonb,'','seed-cme-idle',$5,$5),
+		('seed_cme_4',$1,$6,'seed_cx_site_casa','seed_gf_3','seed_cx_asg_2','after_hours_movement','open',
+		 $7,$8,'{"note":"Sunday movement"}'::jsonb,'','seed-cme-sunday',$9,$9)
+		ON CONFLICT (id) DO NOTHING`,
+		tenant, VehConstruction, 35.856, -5.508, now.Add(-8*time.Hour),
+		VehChaosOOS, 33.5892, -7.6328, now.Add(-50*time.Hour)); err != nil {
+		return err
+	}
+
+	// Inbox / notifications denser.
+	if err := must(`
+		INSERT INTO driver_messages (id, tenant_id, driver_id, body, channel, status, created_by, created_at, job_id, direction, read_at) VALUES
+		('seed_msg_4',$1,'seed_drv_11','Skip Anfa if access still blocked — photo the barrier.','inbox','delivered','user_dispatcher',$2,'','to_driver',NULL),
+		('seed_msg_5',$1,'seed_drv_3','Site closes at 18:00 — no after-hours movement.','inbox','delivered','user_ops',$3,'','to_driver',NULL),
+		('seed_msg_6',$1,'seed_drv_1','Parent reported late pickup yesterday — check attendance.','inbox','read','user_dispatcher',$4,'','to_driver',$5)
+		ON CONFLICT (id) DO NOTHING`,
+		tenant, now.Add(-15*time.Minute), now.Add(-50*time.Minute), now.Add(-3*time.Hour), now.Add(-2*time.Hour)); err != nil {
+		return err
+	}
+	if err := must(`
+		INSERT INTO notifications (id, tenant_id, user_id, channel, title, body, source_type, source_id, read_at, created_at) VALUES
+		('seed_notif_3',$1,'user_dispatcher','in_app','Waste miss logged','Anfa corner access blocked','waste_miss','seed_wmiss_3',NULL,$2),
+		('seed_notif_4',$1,'user_admin','in_app','Rental overdue','Agreement seed_rag_1 past end + grace','rental','seed_rag_1',NULL,$2),
+		('seed_notif_5',$1,'user_ops','in_app','Install in progress','Field van ignition confirm pending','install','seed_ins_3',NULL,$2)
+		ON CONFLICT (id) DO NOTHING`,
+		tenant, now.Add(-12*time.Minute)); err != nil {
+		return err
+	}
+
+	// Extra fuel logs aligned to trip distances for efficiency cards.
+	if err := must(`
+		INSERT INTO fuel_logs (id, tenant_id, vehicle_id, job_id, liters, cost_mad, odometer, receipt_key, notes, logged_by, logged_at) VALUES
+		('seed_flog_4',$1,$2,'',72,936,88420,'seed/fuel/receipt-4.jpg','Dispatch van — month top-up','user_dispatcher',$3),
+		('seed_flog_5',$1,$4,'',90,1170,49100,'seed/fuel/receipt-5.jpg','Rental unit fill','user_dispatcher',$5),
+		('seed_flog_6',$1,$6,'',40,520,55100,'seed/fuel/receipt-6.jpg','Construction site fill','user_ops',$7)
+		ON CONFLICT (id) DO NOTHING`,
+		tenant,
+		VehDispatch, monthStart.Add(32*time.Hour),
+		VehRental, monthStart.Add(132*time.Hour),
+		VehConstruction, monthStart.Add(104*time.Hour)); err != nil {
+		return err
+	}
+
+	// Cold-chain series: recent positions with probe attributes (live + charts).
+	for i := 0; i < 24; i++ {
+		at := now.Add(-time.Duration(23-i) * time.Hour)
+		tempChilled := 4.0 + float64(i%5)*0.4
+		if i == 20 || i == 21 {
+			tempChilled = 10.5 // matches open excursion
+		}
+		humChilled := 55.0 + float64(i%4)*2
+		door := i == 18 || i == 19
+		tempFrozen := -17.5 + float64(i%3)*0.3
+		humFrozen := 35.0 + float64(i%3)
+		idChilled := "seed_pos_cc2_" + at.UTC().Format("2006010215")
+		idFrozen := "seed_pos_cc8_" + at.UTC().Format("2006010215")
+		if err := must(`
+			INSERT INTO positions (
+				id, tenant_id, device_id, vehicle_id, lat, lng, speed_kmh, heading, altitude_m, ignition, recorded_at, received_at, attributes
+			) VALUES
+			($1,$2,'seed_dev_2',$3,$4,$5,$6,90,40,true,$7,$7,
+			 jsonb_build_object('temp_c',$8::float8,'humidity_pct',$9::float8,'door_open',$10::bool)),
+			($11,$2,'seed_dev_8',$12,$13,$14,$15,180,35,true,$7,$7,
+			 jsonb_build_object('temp_c',$16::float8,'humidity_pct',$17::float8,'door_open',false))
+			ON CONFLICT (id, recorded_at) DO NOTHING`,
+			idChilled, tenant, VehColdChilled, PlaceKenitra[0]+float64(i)*0.001, PlaceKenitra[1]-float64(i)*0.0005,
+			30.0+float64(i%8), at, tempChilled, humChilled, door,
+			idFrozen, VehColdFrozen, PlaceAgadir[0]+float64(i)*0.0008, PlaceAgadir[1]+float64(i)*0.0004,
+			25.0+float64(i%6), tempFrozen, humFrozen,
+		); err != nil {
+			return err
+		}
+	}
+
+	// Freshen live map: online presence + mixed motion so screenshots are not all-offline.
+	// Extend stale_after so MarkStale worker does not flip the fleet offline during capture (~5–10m).
+	if err := must(`
+		UPDATE vehicle_current_state vcs SET
+			presence = 'online',
+			stale_after = INTERVAL '30 minutes',
+			motion = CASE
+				WHEN vcs.vehicle_id = $2 THEN 'moving'
+				WHEN vcs.vehicle_id = $3 THEN 'moving'
+				WHEN vcs.vehicle_id = $4 THEN 'idling'
+				WHEN vcs.vehicle_id = $5 THEN 'moving'
+				WHEN vcs.vehicle_id = $6 THEN 'parked'
+				WHEN vcs.vehicle_id = $7 THEN 'parked'
+				ELSE 'moving'
+			END,
+			speed_kmh = CASE
+				WHEN vcs.vehicle_id = $6 THEN 0
+				WHEN vcs.vehicle_id = $7 THEN 0
+				WHEN vcs.vehicle_id = $4 THEN 2
+				ELSE 48 + (ABS(HASHTEXT(vcs.vehicle_id)) % 40)
+			END,
+			ignition = true,
+			last_event_at = $8,
+			last_position_at = $8,
+			last_online_at = $8,
+			updated_at = $8,
+			temp_updated_at = CASE WHEN vcs.temp_c IS NOT NULL THEN $8 ELSE vcs.temp_updated_at END,
+			humidity_updated_at = CASE WHEN vcs.humidity_pct IS NOT NULL THEN $8 ELSE vcs.humidity_updated_at END,
+			door_open_updated_at = CASE WHEN vcs.door_open IS NOT NULL THEN $8 ELSE vcs.door_open_updated_at END
+		WHERE vcs.tenant_id = $1`,
+		tenant, VehDispatch, VehColdChilled, VehConstruction, VehFieldService, VehChaosOOS, VehRental, now); err != nil {
+		return err
+	}
+	if err := must(`
+		UPDATE vehicles SET status = CASE
+			WHEN id = $2 THEN 'maintenance'
+			WHEN id = $3 THEN 'parked'
+			WHEN id = $4 THEN 'idling'
+			ELSE 'moving'
+		END, updated_at = $5
+		WHERE tenant_id = $1 AND deleted_at IS NULL`,
+		tenant, VehChaosOOS, VehRental, VehConstruction, now); err != nil {
+		return err
+	}
+
+	_ = plate
+	return nil
 }
