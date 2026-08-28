@@ -23,6 +23,7 @@ School **driver** work lives in **Ostoul Driver** (not a fifth store listing). S
 | 2026-08-18 | **Approved:** remaining §6–§9 IDs accepted as proposed (no flips). Plan status → approved. |
 | 2026-08-18 | Delivery = four repos `ostoul-manager` · `ostoul-driver` · `ostoul-guardian` · `ostoul-installer` (not a mobile monorepo). |
 | 2026-08-18 | Product mark locked: orange Q + cream road on charcoal `#141419`. Store/splash/login use `assets/icon.png` (same file in all four apps). ostoul-web uses `public/ostoul-logo.png`. Do not redraw a compass. |
+| 2026-08-27 | **M4 Installer client** shipped in `ostoul-installer` (checklist, scan, stock, signals, report, offline outbox). API gaps in §11 remain open (`assignedUserId`/my-queue, Installer role, typed photo slots). |
 
 ---
 
@@ -511,7 +512,7 @@ M0  Platform     SDK, auth, push send, entitlements, design, app shells
 M1  Driver core  My Day, jobs, DVIR, POD, SOS, driver-scoped map, in-app TBT, offline
 M2  Fleet core   Now, map, alerts, jobs assign, tracking share, follow, immobilize
 M3  Guardian     onboarding, SMS OTP, today, live, at-stop, push, quiet hours, share-link
-M4  Installer    checklist, scan, stock, signals, report, offline
+M4  Installer    checklist, scan, stock, signals, report, offline  ✅ client 2026-08-27
 M5  Driver verts school, waste, FS, cold, construction, rental lot
 M6  Fleet verts  school ops, waste, cold, construction, rental yard, immobilize
 M7  Polish       widgets LATER-gated, walk-around GPS, TTS, widgets skip if still LATER

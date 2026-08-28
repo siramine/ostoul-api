@@ -10,6 +10,8 @@ Every product capability starts as a document in `docs/features/`.
 
 **Mobile M0 push:** [mobile-push.md](mobile-push.md) — four-app `app_id`, FCM/APNs send, org `/auth/me/push-tokens`.
 
+**Mobile M1 Driver API gaps:** [driver-day-sos.md](driver-day-sos.md) — `GET /drivers/me/day`, `POST /drivers/me/sos` + `driver_sos`, driver-scoped positions.
+
 **O13 feature docs (F0 done; cold-chain CC0–CC4 done; construction CX1–CX3 done; field-service FS1–FS3 done; waste WM1–WM4 done):** [cold-chain.md](cold-chain.md), [construction-equipment.md](construction-equipment.md), [waste-municipal.md](waste-municipal.md), [field-service.md](field-service.md) — see [O13 plan](../o13-verticals-implementation-plan.md).
 
 **OSRM (R0–R6 + R3b — persist matched trip geometry on finalize):** [osrm-routing.md](osrm-routing.md) — see [OSRM integration plan](../osrm-integration-plan.md) (keep OSRM, no Valhalla).
